@@ -1,0 +1,321 @@
+import { app } from 'electron'
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:net'
+import { join } from 'node:path'
+import { parseDshUrl } from '../shared/dsh-url'
+import type { DshState, DshStatus } from '../shared/types'
+
+const DEFAULT_PORT = 3180
+const PORT_TRIES = 20
+const START_TIMEOUT_MS = 45_000
+
+interface EngineRecord {
+  pid: number
+  port: number
+  url: string
+}
+
+export class DshEngine {
+  private child: ChildProcess | null = null
+  private status: DshStatus = 'stopped'
+  private port: number | null = null
+  private url: string | null = null
+  private error: string | null = null
+  private nodePath: string | null = null
+  private reused = false
+  private reusedPid: number | null = null
+  private starting: Promise<DshState> | null = null
+  private stopping = false
+  private readonly dshHome: string
+  private readonly recordPath: string
+  private readonly onState: (state: DshState) => void
+
+  constructor(onState: (state: DshState) => void) {
+    this.onState = onState
+    this.dshHome = process.env.PERSON_WORKBENCH_DSH_HOME || join(app.getPath('userData'), 'dsh')
+    this.recordPath = join(app.getPath('userData'), 'dsh-engine.json')
+  }
+
+  state(): DshState {
+    return {
+      status: this.status,
+      port: this.port,
+      url: this.url,
+      error: this.error,
+      nodePath: this.nodePath,
+      dshHome: this.dshHome,
+      reused: this.reused
+    }
+  }
+
+  start(): Promise<DshState> {
+    if (this.starting) return this.starting
+    this.starting = this.startInternal().finally(() => {
+      this.starting = null
+    })
+    return this.starting
+  }
+
+  async restart(): Promise<DshState> {
+    // 等当前启动流程落地再停，避免旧进程的 stdout 回调把新状态覆盖掉。
+    if (this.starting) {
+      try {
+        await this.starting
+      } catch {
+        // 启动失败也要继续重启
+      }
+    }
+    this.stopping = true
+    this.stop(true)
+    this.stopping = false
+    return this.start()
+  }
+
+  /**
+   * 开发时主进程会因热重启而退出，此时不能杀掉引擎，否则每次改 main 都要重新登录。
+   * 正常退出或手动重启时传 killReused=true，确保不留下后台进程。
+   */
+  stop(killReused = false): void {
+    this.stopping = true
+    const child = this.child
+    this.child = null
+    if (child?.pid) killTree(child.pid)
+    if (this.reused && killReused && this.reusedPid) killTree(this.reusedPid)
+    this.reused = false
+    this.reusedPid = null
+    this.url = null
+    this.port = null
+    this.clearRecord()
+    this.setStatus('stopped')
+  }
+
+  private async startInternal(): Promise<DshState> {
+    if (this.status === 'running' && this.url) return this.state()
+
+    this.stopping = false
+    this.error = null
+    this.reused = false
+    this.reusedPid = null
+
+    if (await this.tryReuse()) return this.state()
+
+    this.setStatus('starting')
+    try {
+      this.nodePath = resolveDshNode()
+      const bin = resolveDshBin()
+      mkdirSync(this.dshHome, { recursive: true })
+      const port = await findFreePort(DEFAULT_PORT)
+      const child = spawn(this.nodePath, [bin, 'web', '--no-open', '--port', String(port)], {
+        cwd: process.env.PERSON_WORKBENCH_DSH_CWD || app.getAppPath(),
+        env: { ...process.env, DSH_HOME: this.dshHome, NO_COLOR: '1' },
+        stdio: ['ignore', 'pipe', 'pipe'],
+        windowsHide: true
+      })
+      this.child = child
+      this.port = port
+
+      const url = await waitForUrl(child)
+
+      // 启动期间用户可能点了“重启”或关了窗口，此时这个子进程已经不该留下。
+      if (this.stopping || this.child !== child) {
+        if (child.pid) killTree(child.pid)
+        return this.state()
+      }
+
+      this.url = url
+      if (child.pid) this.writeRecord({ pid: child.pid, port, url })
+      child.on('error', (error) => {
+        if (this.child !== child) return
+        this.error = error.message
+        this.setStatus('error')
+      })
+      child.once('exit', (code) => {
+        if (this.child !== child) return
+        this.child = null
+        this.url = null
+        this.port = null
+        this.error = `DSH 引擎退出（code ${code ?? 'null'}）`
+        this.setStatus('error')
+      })
+      this.setStatus('running')
+      return this.state()
+    } catch (error) {
+      if (this.stopping) return this.state()
+      this.error = error instanceof Error ? error.message : String(error)
+      this.clearRecord()
+      this.setStatus('error')
+      return this.state()
+    }
+  }
+
+  private async tryReuse(): Promise<boolean> {
+    if (!existsSync(this.recordPath)) return false
+    try {
+      const record = JSON.parse(readFileSync(this.recordPath, 'utf8')) as EngineRecord
+      if (!record.pid || !record.port || !record.url) return false
+      process.kill(record.pid, 0)
+      const response = await fetch(record.url, { signal: AbortSignal.timeout(1500) })
+      if (response.status >= 500) return false
+      this.reused = true
+      this.reusedPid = record.pid
+      this.port = record.port
+      this.url = record.url
+      this.nodePath = null
+      this.error = null
+      this.setStatus('running')
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  private writeRecord(record: EngineRecord): void {
+    try {
+      writeFileSync(this.recordPath, JSON.stringify(record), 'utf8')
+    } catch {
+      // 记录失败不影响本次启动，只是下次无法复用。
+    }
+  }
+
+  private clearRecord(): void {
+    try {
+      rmSync(this.recordPath, { force: true })
+    } catch {
+      // ignore
+    }
+  }
+
+  private setStatus(status: DshStatus): void {
+    this.status = status
+    this.onState(this.state())
+  }
+}
+
+function waitForUrl(child: ChildProcess): Promise<string> {
+  return new Promise((resolve, reject) => {
+    let buffer = ''
+    let settled = false
+    const timer = setTimeout(() => {
+      finish(new Error(`DSH 引擎启动超时（${START_TIMEOUT_MS / 1000}s）`))
+    }, START_TIMEOUT_MS)
+
+    const onData = (chunk: Buffer): void => {
+      buffer = (buffer + chunk.toString('utf8')).slice(-16_384)
+      const url = parseDshUrl(buffer)
+      if (url) finish(null, url)
+    }
+    const onExit = (code: number | null): void => {
+      finish(new Error(`DSH 引擎启动失败（exit ${code ?? 'null'}）`))
+    }
+    const onError = (error: Error): void => {
+      finish(error)
+    }
+
+    function finish(error: Error | null, url?: string): void {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      child.stdout?.off('data', onData)
+      child.stderr?.off('data', onData)
+      child.off('exit', onExit)
+      child.off('error', onError)
+      if (error) reject(error)
+      else resolve(url as string)
+    }
+
+    child.stdout?.on('data', onData)
+    child.stderr?.on('data', onData)
+    child.once('exit', onExit)
+    child.once('error', onError)
+  })
+}
+
+function resolveDshNode(): string {
+  const candidates = [
+    process.env.PERSON_WORKBENCH_DSH_NODE,
+    process.env.DSH_NODE,
+    'D:\\deepseek-harness\\resources\\runtime\\primary-runtime\\dependencies\\node\\bin\\node.exe',
+    'C:\\Program Files\\nodejs\\node.exe'
+  ].filter((value): value is string => Boolean(value))
+
+  for (const candidate of candidates) {
+    if (existsSync(candidate) && nodeVersionOk(candidate)) return candidate
+  }
+
+  const fromPath = findNodeOnPath()
+  if (fromPath && nodeVersionOk(fromPath)) return fromPath
+
+  throw new Error('找不到 Node 24.9+，请设置 PERSON_WORKBENCH_DSH_NODE 指向 Node 24 可执行文件。')
+}
+
+function findNodeOnPath(): string | null {
+  try {
+    if (process.platform === 'win32') {
+      const out = execFileSync('where', ['node.exe'], { encoding: 'utf8', windowsHide: true })
+      return out.split(/\r?\n/).map((line) => line.trim()).find(Boolean) ?? null
+    }
+    const out = execFileSync('which', ['node'], { encoding: 'utf8' })
+    return out.trim() || null
+  } catch {
+    return null
+  }
+}
+
+function nodeVersionOk(executable: string): boolean {
+  try {
+    const out = execFileSync(executable, ['-v'], { encoding: 'utf8', windowsHide: true }).trim()
+    const match = out.match(/^v(\d+)\.(\d+)/)
+    if (!match) return false
+    const major = Number(match[1])
+    const minor = Number(match[2])
+    return major > 24 || (major === 24 && minor >= 9)
+  } catch {
+    return false
+  }
+}
+
+function resolveDshBin(): string {
+  const candidate = join(app.getAppPath(), 'node_modules', '@deepseek-ai', 'dsh', 'lib', 'bin.js')
+  const unpacked = candidate.replace('app.asar', 'app.asar.unpacked')
+  if (existsSync(unpacked)) return unpacked
+  if (existsSync(candidate)) return candidate
+  throw new Error('未找到 @deepseek-ai/dsh，请先在项目里执行 npm install。')
+}
+
+async function findFreePort(start: number): Promise<number> {
+  for (let port = start; port < start + PORT_TRIES; port += 1) {
+    if (await isPortFree(port)) return port
+  }
+  throw new Error(`端口 ${start}-${start + PORT_TRIES - 1} 都被占用。`)
+}
+
+function isPortFree(port: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    const server = createServer()
+    server.once('error', () => resolve(false))
+    server.once('listening', () => {
+      server.close(() => resolve(true))
+    })
+    server.listen(port, '127.0.0.1')
+  })
+}
+
+function killTree(pid: number): void {
+  try {
+    if (process.platform === 'win32') {
+      execFileSync('taskkill', ['/pid', String(pid), '/T', '/F'], {
+        stdio: 'ignore',
+        windowsHide: true
+      })
+    } else {
+      process.kill(-pid, 'SIGTERM')
+    }
+  } catch {
+    try {
+      process.kill(pid, 'SIGTERM')
+    } catch {
+      // 进程已经退出
+    }
+  }
+}

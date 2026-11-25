@@ -1,0 +1,19 @@
+import type { DetailedHTMLProps, HTMLAttributes } from 'react'
+
+declare module 'react' {
+  namespace JSX {
+    interface IntrinsicElements {
+      webview: DetailedHTMLProps<
+        HTMLAttributes<HTMLElement> & {
+          src?: string
+          partition?: string
+          allowpopups?: string
+          webpreferences?: string
+        },
+        HTMLElement
+      >
+    }
+  }
+}
+
+export {}

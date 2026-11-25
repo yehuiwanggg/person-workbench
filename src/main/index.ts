@@ -1,0 +1,107 @@
+import { app, BrowserWindow, ipcMain, shell } from 'electron'
+import { join } from 'node:path'
+import { DshEngine } from './dsh-engine'
+import type { DshState } from '../shared/types'
+
+const isDev = !app.isPackaged
+let mainWindow: BrowserWindow | null = null
+let engine: DshEngine | null = null
+
+app.setName('Person Workbench')
+
+if (process.env.PERSON_WORKBENCH_DEBUG === '1') {
+  app.commandLine.appendSwitch('remote-debugging-port', '9334')
+}
+
+const gotLock = app.requestSingleInstanceLock()
+if (!gotLock) {
+  app.quit()
+} else {
+  app.on('second-instance', () => {
+    if (!mainWindow) return
+    if (mainWindow.isMinimized()) mainWindow.restore()
+    mainWindow.focus()
+  })
+
+  app.whenReady().then(async () => {
+    engine = new DshEngine(broadcast)
+    ipcMain.handle('dsh:get-state', () => engine?.state() ?? null)
+    ipcMain.handle('dsh:restart', () => engine?.restart() ?? null)
+
+    await createWindow()
+    void engine.start()
+
+    app.on('activate', () => {
+      if (BrowserWindow.getAllWindows().length === 0) void createWindow()
+    })
+  })
+
+  app.on('window-all-closed', () => {
+    if (process.platform !== 'darwin') app.quit()
+  })
+
+  app.on('before-quit', () => {
+    engine?.stop(true)
+  })
+
+  const shutdown = (): void => {
+    // 开发时 main 热重启会发 SIGTERM；这里不阻塞清理，正常退出由 dev wrapper 兜底。
+    if (isDev) {
+      app.exit(0)
+      return
+    }
+    engine?.stop(true)
+    app.exit(0)
+  }
+  process.on('SIGINT', shutdown)
+  process.on('SIGTERM', shutdown)
+}
+
+function broadcast(state: DshState): void {
+  if (!mainWindow || mainWindow.isDestroyed()) return
+  mainWindow.webContents.send('dsh:state', state)
+}
+
+async function createWindow(): Promise<void> {
+  mainWindow = new BrowserWindow({
+    width: 1440,
+    height: 900,
+    minWidth: 1000,
+    minHeight: 640,
+    show: false,
+    backgroundColor: '#0f1110',
+    title: 'Person Workbench',
+    webPreferences: {
+      preload: join(__dirname, '../preload/index.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      webviewTag: true
+    }
+  })
+
+  mainWindow.once('ready-to-show', () => {
+    mainWindow?.show()
+  })
+
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    void shell.openExternal(url)
+    return { action: 'deny' }
+  })
+
+  mainWindow.webContents.on('will-attach-webview', (event, webPreferences, params) => {
+    delete webPreferences.preload
+    webPreferences.nodeIntegration = false
+    webPreferences.contextIsolation = true
+    webPreferences.sandbox = true
+    if (params.src && !/^http:\/\/(?:127\.0\.0\.1|localhost):\d+(?:\/|$)/.test(params.src)) {
+      event.preventDefault()
+    }
+  })
+
+  if (isDev && process.env.ELECTRON_RENDERER_URL) {
+    await mainWindow.loadURL(process.env.ELECTRON_RENDERER_URL)
+  } else {
+    await mainWindow.loadFile(join(__dirname, '../renderer/index.html'))
+  }
+}

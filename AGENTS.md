@@ -1,0 +1,7 @@
+# person-workbench 项目约定
+
+- Electron + Vite + React；主进程拉起 `@deepseek-ai/dsh`，渲染层用 `<webview>` 嵌官方 DSH Web UI。
+- 不 fork DSH Web UI；需要裁剪时再局部注入，优先保持官方 UI 可升级。
+- 壳保持薄：窗口、引擎生命周期、后续场景/控制台；不在壳里重写聊天。
+- 改 `src/renderer` 走 Vite HMR；改 `src/main`/`src/preload` 由 electron-vite 重启；DSH 引擎代码改动需手动重启。
+- 交付前跑 `npm run check`，并真实启动确认 DSH 页面加载。

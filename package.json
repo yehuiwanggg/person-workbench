@@ -1,0 +1,33 @@
+{
+  "name": "person-workbench",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Personal workbench shell embedding DeepSeek Harness",
+  "main": "./out/main/index.js",
+  "license": "MIT",
+  "scripts": {
+    "postinstall": "node scripts/ensure-electron.mjs",
+    "dev": "node scripts/electron-vite.mjs dev",
+    "build": "electron-vite build",
+    "start": "node scripts/electron-vite.mjs preview",
+    "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
+    "test": "tsx --test test/dsh-url.test.ts",
+    "check": "npm run typecheck && npm run test && npm run build"
+  },
+  "dependencies": {
+    "@deepseek-ai/dsh": "0.2.2-rc.5",
+    "react": "18.3.1",
+    "react-dom": "18.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "22.15.0",
+    "@types/react": "18.3.12",
+    "@types/react-dom": "18.3.1",
+    "@vitejs/plugin-react": "4.3.4",
+    "electron": "43.4.0",
+    "electron-vite": "2.3.0",
+    "tsx": "4.19.2",
+    "typescript": "5.9.3",
+    "vite": "5.4.21"
+  }
+}
