@@ -71,6 +71,7 @@ async function createWindow(): Promise<void> {
     show: false,
     backgroundColor: '#0f1110',
     title: 'Person Workbench',
+    autoHideMenuBar: true,
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       contextIsolation: true,

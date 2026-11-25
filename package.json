@@ -12,6 +12,7 @@
     "start": "node scripts/electron-vite.mjs preview",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
     "test": "tsx --test test/dsh-url.test.ts",
+    "link:dev-workbench": "node scripts/link-dev-workbench.mjs",
     "check": "npm run typecheck && npm run test && npm run build"
   },
   "dependencies": {

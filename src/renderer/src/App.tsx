@@ -1,12 +1,14 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ReactElement, RefObject } from 'react'
 import type { DshState } from '../../shared/types'
 
 const isDev = import.meta.env.DEV
 
 type WebviewElement = HTMLElement & {
+  src: string
   reload?: () => void
   openDevTools?: () => void
+  executeJavaScript?: (code: string) => Promise<unknown>
 }
 
 interface WebviewFailEvent extends Event {
@@ -14,11 +16,106 @@ interface WebviewFailEvent extends Event {
   errorDescription?: string
 }
 
+/**
+ * 左侧工作台只借用官方 DSH 页面里的「开发工作台」面板：
+ * - 隐藏 DSH 自带的侧栏，让插件面板占满整个 webview；
+ * - 点一次侧栏里的「开发工作台」入口，切到插件面板；
+ * - 首次登录提示会挡住面板，这里只在这个 webview 里关掉，不影响右侧聊天登录。
+ * 全部靠官方 DOM，DSH 升级后选择器可能要跟着改。
+ */
+const PREPARE_DEV_PANE = `(() => {
+  if (window.__pwDevPrepared) return 'already';
+  window.__pwDevPrepared = true;
+  const style = document.createElement('style');
+  style.textContent =
+    '.pw-dev-host{grid-template-columns:0 1fr 0 !important}' +
+    '.pw-dev-host>[class*="sidebarCol"]{display:none !important}' +
+    '.pw-dev-host>[data-side="sidebar"]{display:none !important}';
+  document.head.appendChild(style);
+  const apply = () => {
+    const side = document.querySelector('[class*="sidebarCol"]');
+    const handle = document.querySelector('[data-side="sidebar"]');
+    const frame = (side && side.parentElement) || (handle && handle.parentElement);
+    if (frame) frame.classList.add('pw-dev-host');
+    const modal = [...document.querySelectorAll('div')].find((el) => {
+      const s = getComputedStyle(el);
+      return s.position === 'fixed' && Number(s.zIndex) >= 900 && (el.innerText || '').trim().startsWith('开始使用');
+    });
+    if (modal) modal.style.display = 'none';
+    const button = document.querySelector('[aria-label="开发工作台"]');
+    if (button && !window.__pwWorkbenchOpened) {
+      window.__pwWorkbenchOpened = true;
+      button.click();
+    }
+  };
+  apply();
+  const timer = setInterval(apply, 300);
+  setTimeout(() => clearInterval(timer), 20000);
+  return 'ok';
+})()`
+
+interface PaneProps {
+  label: string
+  url: string
+  partition: string
+  className: string
+  onReady: () => void
+  onFail: (message: string) => void
+  register: (element: WebviewElement | null) => void
+  error?: string | null
+}
+
+function Pane(props: PaneProps): ReactElement {
+  const ref = useRef<HTMLElement | null>(null)
+  const { label, url, partition, className, onReady, onFail, register, error } = props
+
+  useEffect(() => {
+    const element = ref.current as WebviewElement | null
+    register(element)
+    if (!element) return
+
+    const ready = (): void => onReady()
+    const fail = (event: Event): void => {
+      const detail = event as WebviewFailEvent
+      onFail(`${detail.errorDescription ?? '加载失败'}（${detail.errorCode ?? '未知错误'}）`)
+    }
+
+    element.addEventListener('dom-ready', ready)
+    element.addEventListener('did-fail-load', fail)
+    return () => {
+      element.removeEventListener('dom-ready', ready)
+      element.removeEventListener('did-fail-load', fail)
+      register(null)
+    }
+  }, [url, onReady, onFail, register])
+
+  return (
+    <section className={`pane ${className}`}>
+      <div className="pane-head">{label}</div>
+      <div className="pane-body">
+        <webview
+          ref={ref as unknown as RefObject<WebviewElement>}
+          className="dsh-frame"
+          src={url}
+          partition={partition}
+          allowpopups=""
+          webpreferences="contextIsolation=yes,sandbox=yes"
+        />
+        {error ? <div className="pane-error">{error}</div> : null}
+      </div>
+    </section>
+  )
+}
+
 export function App(): ReactElement {
   const [state, setState] = useState<DshState | null>(null)
-  const [page, setPage] = useState<'idle' | 'loading' | 'ready' | 'failed'>('idle')
-  const [pageError, setPageError] = useState<string | null>(null)
-  const webviewRef = useRef<WebviewElement | null>(null)
+  const [chatPage, setChatPage] = useState<'idle' | 'loading' | 'ready' | 'failed'>('idle')
+  const [chatError, setChatError] = useState<string | null>(null)
+  const [devError, setDevError] = useState<string | null>(null)
+  const [chatWidth, setChatWidth] = useState(420)
+  const devRef = useRef<WebviewElement | null>(null)
+  const chatRef = useRef<WebviewElement | null>(null)
+  const draggingRef = useRef(false)
 
   useEffect(() => {
     let alive = true
@@ -35,30 +132,60 @@ export function App(): ReactElement {
   const url = state?.url ?? null
 
   useEffect(() => {
-    const element = webviewRef.current
-    if (!element || !url) return
-
-    setPage('loading')
-    setPageError(null)
-
-    const onStart = (): void => setPage('loading')
-    const onStop = (): void => setPage('ready')
-    const onFail = (event: Event): void => {
-      const detail = event as WebviewFailEvent
-      setPage('failed')
-      setPageError(`${detail.errorDescription ?? '加载失败'}（${detail.errorCode ?? '未知错误'}）`)
-    }
-
-    element.addEventListener('did-start-loading', onStart)
-    element.addEventListener('did-stop-loading', onStop)
-    element.addEventListener('did-fail-load', onFail)
-
-    return () => {
-      element.removeEventListener('did-start-loading', onStart)
-      element.removeEventListener('did-stop-loading', onStop)
-      element.removeEventListener('did-fail-load', onFail)
-    }
+    if (!url) return
+    setChatPage('loading')
+    setChatError(null)
+    setDevError(null)
   }, [url])
+
+  useEffect(() => {
+    const move = (event: PointerEvent): void => {
+      if (!draggingRef.current) return
+      const max = Math.max(340, Math.min(window.innerWidth * 0.6, window.innerWidth - 340))
+      const next = Math.max(340, Math.min(max, window.innerWidth - event.clientX))
+      setChatWidth(next)
+    }
+    const up = (): void => {
+      if (!draggingRef.current) return
+      draggingRef.current = false
+      document.body.style.cursor = ''
+    }
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', up)
+    return () => {
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', up)
+    }
+  }, [])
+
+  const registerDev = useCallback((element: WebviewElement | null): void => {
+    devRef.current = element
+  }, [])
+
+  const registerChat = useCallback((element: WebviewElement | null): void => {
+    chatRef.current = element
+  }, [])
+
+  const prepareDev = useCallback((): void => {
+    const element = devRef.current
+    if (!element?.executeJavaScript) return
+    void element.executeJavaScript(PREPARE_DEV_PANE).catch(() => {
+      // 插件没装或 DOM 变了：左侧就保留官方 DSH 页面，不阻塞右侧聊天。
+    })
+  }, [])
+
+  const chatReady = useCallback((): void => {
+    setChatPage('ready')
+  }, [])
+
+  const chatFail = useCallback((message: string): void => {
+    setChatPage('failed')
+    setChatError(message)
+  }, [])
+
+  const devFail = useCallback((message: string): void => {
+    setDevError(message)
+  }, [])
 
   const running = state?.status === 'running'
   const starting = state?.status === 'starting'
@@ -71,16 +198,21 @@ export function App(): ReactElement {
         : 'DSH 未启动'
 
   const reload = (): void => {
-    webviewRef.current?.reload?.()
+    devRef.current?.reload?.()
+    chatRef.current?.reload?.()
+    setChatPage('loading')
+    setChatError(null)
+    setDevError(null)
   }
 
   const openDevTools = (): void => {
-    webviewRef.current?.openDevTools?.()
+    chatRef.current?.openDevTools?.()
   }
 
   const restart = (): void => {
-    setPage('loading')
-    setPageError(null)
+    setChatPage('loading')
+    setChatError(null)
+    setDevError(null)
     void window.personWorkbench.restartDsh().then((next) => setState(next))
   }
 
@@ -108,14 +240,49 @@ export function App(): ReactElement {
 
       <main className="stage">
         {url ? (
-          <webview
-            ref={webviewRef as unknown as RefObject<HTMLElement>}
-            className="dsh-frame"
-            src={url}
-            partition="persist:person-workbench-dsh"
-            allowpopups=""
-            webpreferences="contextIsolation=yes,sandbox=yes"
-          />
+          <div className="workspace">
+            <Pane
+              label="开发工作台"
+              url={url}
+              partition="persist:person-workbench-dev"
+              className="pane-dev"
+              onReady={prepareDev}
+              onFail={devFail}
+              register={registerDev}
+              error={devError}
+            />
+            <div
+              className="divider"
+              onPointerDown={(event) => {
+                draggingRef.current = true
+                event.preventDefault()
+                document.body.style.cursor = 'col-resize'
+              }}
+              onDoubleClick={() => setChatWidth(420)}
+            />
+            <div className="pane-chat" style={{ width: chatWidth }}>
+              <Pane
+                label="DSH"
+                url={url}
+                partition="persist:person-workbench-dsh"
+                className="pane-chat-inner"
+                onReady={chatReady}
+                onFail={chatFail}
+                register={registerChat}
+              />
+              {chatPage === 'failed' ? (
+                <div className="overlay">
+                  <div className="card">
+                    <div className="card-title">DSH 页面加载失败</div>
+                    <div className="error">{chatError}</div>
+                    <button type="button" className="primary" onClick={reload}>
+                      重载页面
+                    </button>
+                  </div>
+                </div>
+              ) : null}
+            </div>
+          </div>
         ) : null}
 
         {!url && (starting || !state) ? (
@@ -123,7 +290,6 @@ export function App(): ReactElement {
             <div className="card">
               <div className="spinner" />
               <div className="card-title">正在启动 DSH</div>
-              <div className="muted">首次启动需要几秒。</div>
             </div>
           </div>
         ) : null}
@@ -137,18 +303,6 @@ export function App(): ReactElement {
               <div className="meta">DSH_HOME: {state.dshHome}</div>
               <button type="button" className="primary" onClick={restart}>
                 重试
-              </button>
-            </div>
-          </div>
-        ) : null}
-
-        {url && page === 'failed' ? (
-          <div className="overlay">
-            <div className="card">
-              <div className="card-title">DSH 页面加载失败</div>
-              <div className="error">{pageError}</div>
-              <button type="button" className="primary" onClick={reload}>
-                重载页面
               </button>
             </div>
           </div>

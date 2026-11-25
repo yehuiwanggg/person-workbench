@@ -1,5 +1,13 @@
 import type { DetailedHTMLProps, HTMLAttributes } from 'react'
 
+type WebviewElement = HTMLElement & {
+  src: string
+  reload?: () => void
+  openDevTools?: () => void
+  executeJavaScript?: (code: string) => Promise<unknown>
+  insertCSS?: (css: string) => Promise<string>
+}
+
 declare module 'react' {
   namespace JSX {
     interface IntrinsicElements {
@@ -10,7 +18,7 @@ declare module 'react' {
           allowpopups?: string
           webpreferences?: string
         },
-        HTMLElement
+        WebviewElement
       >
     }
   }

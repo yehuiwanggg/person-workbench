@@ -118,9 +118,89 @@ button.primary:hover:not(:disabled) {
 
 .stage {
   position: relative;
+  display: flex;
   flex: 1;
+  min-width: 0;
   min-height: 0;
   background: #0b0d0c;
+}
+
+.workspace {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+.pane {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.pane-dev {
+  flex: 1;
+}
+
+.pane-chat {
+  position: relative;
+  display: flex;
+  flex: 0 0 auto;
+  min-width: 0;
+  min-height: 0;
+}
+
+.pane-chat-inner {
+  flex: 1;
+}
+
+.pane-head {
+  display: flex;
+  align-items: center;
+  flex: 0 0 30px;
+  height: 30px;
+  padding: 0 12px;
+  border-bottom: 1px solid #1f2622;
+  background: #101412;
+  color: #8ea096;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.pane-body {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.divider {
+  flex: 0 0 5px;
+  border-right: 1px solid #1f2622;
+  border-left: 1px solid #1f2622;
+  background: #0b0d0c;
+  cursor: col-resize;
+}
+
+.divider:hover {
+  background: #1d2a24;
+}
+
+.pane-error {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 3;
+  padding: 6px 10px;
+  background: #2a1414;
+  color: #fca5a5;
+  font-size: 11px;
+  line-height: 1.5;
 }
 
 .dsh-frame {
