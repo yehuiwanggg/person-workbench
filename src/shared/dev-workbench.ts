@@ -1,0 +1,176 @@
+// 开发工作台的数据契约。
+//
+// 这里只声明壳真正用到的字段：Host 返回的探测结果会随项目类型变化，
+// 未列出的字段用 unknown 接住，避免为了“类型完整”把后端实现抄一遍。
+
+export interface DevGitInfo {
+  isRepo?: boolean
+  branch?: string | null
+  remote?: string | null
+  remoteName?: string | null
+}
+
+export interface DevDetected {
+  git?: DevGitInfo
+  port?: number | null
+  framework?: string | null
+  kind?: string | null
+  devCommand?: string | null
+  buildCommand?: string | null
+  testCommand?: string | null
+  error?: string | null
+  children?: unknown[]
+}
+
+export interface DevTarget {
+  id: string
+  name?: string
+  env?: string
+  type?: string
+}
+
+export interface DevProject {
+  id: string
+  path: string
+  name?: string
+  port?: number | null
+  previewUrl?: string | null
+  detected?: DevDetected
+  targets?: DevTarget[]
+}
+
+export type DevServerStatus =
+  | 'stopped'
+  | 'starting'
+  | 'running'
+  | 'installing'
+  | 'exited'
+  | 'error'
+  | (string & {})
+
+export interface DevServer {
+  id: string
+  path?: string
+  status: DevServerStatus
+  command?: string | null
+  url?: string | null
+  port?: number | null
+  kind?: string | null
+  framework?: string | null
+  startedAt?: number | null
+  pid?: number | null
+  exit?: number | null
+  phases?: unknown[]
+}
+
+export interface DevJob {
+  id: string
+  projectId?: string
+  path?: string
+  name?: string
+  kind?: string
+  status?: string
+  phase?: string
+  startedAt?: number
+  finishedAt?: number
+  duration?: number
+  exitCode?: number | null
+  command?: string
+  output?: string
+  snapshot?: unknown
+}
+
+export interface DevDeploy {
+  id: string
+  projectId?: string
+  path?: string
+  name?: string
+  target?: string
+  targetId?: string
+  targetName?: string
+  env?: string
+  status?: string
+  phase?: string
+  detail?: string
+  startedAt?: number
+  finishedAt?: number
+  duration?: number
+}
+
+export interface DevStateSnapshot {
+  mode?: string
+  projects?: DevProject[]
+  activeProjectId?: string | null
+  servers?: DevServer[]
+  builds?: DevJob[]
+  jobs?: DevJob[]
+  deploys?: DevDeploy[]
+  capabilities?: Record<string, unknown>
+}
+
+export interface DevTreeEntry {
+  name: string
+  path: string
+  dir: boolean
+  children?: DevTreeEntry[]
+  more?: boolean
+}
+
+export interface DevTreeResponse {
+  ok: boolean
+  tree: {
+    path: string
+    name: string
+    entries: DevTreeEntry[]
+  }
+}
+
+export interface DevFindItem {
+  name: string
+  path: string
+  rel?: string
+}
+
+export interface DevFindResponse {
+  ok: boolean
+  items: DevFindItem[]
+  truncated?: boolean
+}
+
+export interface DevWorkspace {
+  id: string
+  path: string
+  title?: string
+  sessions?: number
+}
+
+export interface DevWorkspacesResponse {
+  ok: boolean
+  workspaces: DevWorkspace[]
+}
+
+export interface DevContextResponse {
+  ok: boolean
+  sessionId?: string
+  directory?: string
+  root?: string
+  source?: string
+}
+
+export interface DevLogsResponse {
+  lines: string[]
+  total: number
+  status?: string
+}
+
+export interface DevGitResult {
+  ok: boolean
+  output: string
+}
+
+export interface DevWorkbenchApi {
+  request: <T = unknown>(path: string, method?: 'GET' | 'POST', body?: unknown) => Promise<T>
+  openPath: (path: string) => Promise<void>
+  pickFolder: () => Promise<string | null>
+  gitCommit: (path: string, message: string) => Promise<DevGitResult>
+}

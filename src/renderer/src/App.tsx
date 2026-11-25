@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { PointerEvent as ReactPointerEvent, ReactElement, RefObject } from 'react'
 import type { DshState } from '../../shared/types'
+import { DevWorkbenchPane } from './DevWorkbenchPane'
 
 const isDev = import.meta.env.DEV
 const MIN_CHAT_WIDTH = 340
@@ -21,44 +22,6 @@ interface WebviewFailEvent extends Event {
   errorCode?: number
   errorDescription?: string
 }
-
-/**
- * 左侧工作台只借用官方 DSH 页面里的「开发工作台」面板：
- * - 隐藏 DSH 自带的侧栏，让插件面板占满整个 webview；
- * - 点一次侧栏里的「开发工作台」入口，切到插件面板；
- * - 首次登录提示会挡住面板，这里只在这个 webview 里关掉，不影响右侧聊天登录。
- * 全部靠官方 DOM，DSH 升级后选择器可能要跟着改。
- */
-const PREPARE_DEV_PANE = `(() => {
-  if (window.__pwDevPrepared) return 'already';
-  window.__pwDevPrepared = true;
-  const style = document.createElement('style');
-  style.textContent =
-    '.pw-dev-host{grid-template-columns:0 1fr 0 !important}' +
-    '.pw-dev-host>[class*="sidebarCol"]{display:none !important}' +
-    '.pw-dev-host>[data-side="sidebar"]{display:none !important}';
-  document.head.appendChild(style);
-  const apply = () => {
-    const side = document.querySelector('[class*="sidebarCol"]');
-    const handle = document.querySelector('[data-side="sidebar"]');
-    const frame = (side && side.parentElement) || (handle && handle.parentElement);
-    if (frame) frame.classList.add('pw-dev-host');
-    const modal = [...document.querySelectorAll('div')].find((el) => {
-      const s = getComputedStyle(el);
-      return s.position === 'fixed' && Number(s.zIndex) >= 900 && (el.innerText || '').trim().startsWith('开始使用');
-    });
-    if (modal) modal.style.display = 'none';
-    const button = document.querySelector('[aria-label="开发工作台"]');
-    if (button && !window.__pwWorkbenchOpened) {
-      window.__pwWorkbenchOpened = true;
-      button.click();
-    }
-  };
-  apply();
-  const timer = setInterval(apply, 300);
-  setTimeout(() => clearInterval(timer), 20000);
-  return 'ok';
-})()`
 
 interface PaneProps {
   label: string
@@ -117,10 +80,8 @@ export function App(): ReactElement {
   const [state, setState] = useState<DshState | null>(null)
   const [chatPage, setChatPage] = useState<'idle' | 'loading' | 'ready' | 'failed'>('idle')
   const [chatError, setChatError] = useState<string | null>(null)
-  const [devError, setDevError] = useState<string | null>(null)
   const [chatWidth, setChatWidth] = useState(420)
   const [dragging, setDragging] = useState(false)
-  const devRef = useRef<WebviewElement | null>(null)
   const chatRef = useRef<WebviewElement | null>(null)
   const dividerRef = useRef<HTMLDivElement | null>(null)
   const chatPaneRef = useRef<HTMLDivElement | null>(null)
@@ -150,7 +111,6 @@ export function App(): ReactElement {
     if (!url) return
     setChatPage('loading')
     setChatError(null)
-    setDevError(null)
   }, [url])
 
   const finishDrag = useCallback((): void => {
@@ -225,20 +185,8 @@ export function App(): ReactElement {
     }
   }, [])
 
-  const registerDev = useCallback((element: WebviewElement | null): void => {
-    devRef.current = element
-  }, [])
-
   const registerChat = useCallback((element: WebviewElement | null): void => {
     chatRef.current = element
-  }, [])
-
-  const prepareDev = useCallback((): void => {
-    const element = devRef.current
-    if (!element?.executeJavaScript) return
-    void element.executeJavaScript(PREPARE_DEV_PANE).catch(() => {
-      // 插件没装或 DOM 变了：左侧就保留官方 DSH 页面，不阻塞右侧聊天。
-    })
   }, [])
 
   const chatReady = useCallback((): void => {
@@ -248,10 +196,6 @@ export function App(): ReactElement {
   const chatFail = useCallback((message: string): void => {
     setChatPage('failed')
     setChatError(message)
-  }, [])
-
-  const devFail = useCallback((message: string): void => {
-    setDevError(message)
   }, [])
 
   const running = state?.status === 'running'
@@ -265,11 +209,9 @@ export function App(): ReactElement {
         : 'DSH 未启动'
 
   const reload = (): void => {
-    devRef.current?.reload?.()
     chatRef.current?.reload?.()
     setChatPage('loading')
     setChatError(null)
-    setDevError(null)
   }
 
   const openDevTools = (): void => {
@@ -279,7 +221,6 @@ export function App(): ReactElement {
   const restart = (): void => {
     setChatPage('loading')
     setChatError(null)
-    setDevError(null)
     void window.personWorkbench.restartDsh().then((next) => setState(next))
   }
 
@@ -308,16 +249,9 @@ export function App(): ReactElement {
       <main className="stage">
         {url ? (
           <div className={`workspace ${dragging ? 'is-dragging' : ''}`}>
-            <Pane
-              label="开发工作台"
-              url={url}
-              partition="persist:person-workbench-dev"
-              className="pane-dev"
-              onReady={prepareDev}
-              onFail={devFail}
-              register={registerDev}
-              error={devError}
-            />
+            <section className="pane pane-dev">
+              <DevWorkbenchPane port={state?.port ?? null} />
+            </section>
             <div
               ref={dividerRef}
               className="divider"

@@ -1,6 +1,6 @@
 # person-workbench
 
-Electron 桌面壳，内嵌官方 DeepSeek Harness Web UI。左侧是既有的开发工作台插件，右侧是 DSH 聊天；壳只做窗口、引擎生命周期和后续的场景/控制台扩展，不 fork DSH。
+Electron 桌面壳，内嵌官方 DeepSeek Harness Web UI。左侧是原生开发工作台（文件树、发布、运行/预览），右侧是 DSH 聊天；壳只做窗口、引擎生命周期和后续的场景/控制台扩展，不 fork DSH。
 
 ## 运行
 
@@ -9,15 +9,19 @@ npm install
 npm run dev
 ```
 
-左侧开发工作台来自 `dsh-dev-workbench` 插件。首次启动会创建独立的 DSH profile，然后执行一次：
+右侧 DSH 首次启动需要登录一次，登录态在独立 profile：
+
+```
+%APPDATA%\Person Workbench\dsh
+```
+
+左侧原生工作台通过主进程 IPC 调 `dsh-dev-workbench` 插件的 Host API，不再加载第二个 DSH webview。插件需要先链进 profile：
 
 ```powershell
 npm run link:dev-workbench
 ```
 
-重启应用后生效。默认从 `..\plugins\dsh-dev-workbench` 链接；插件在别处时用 `PERSON_WORKBENCH_DEV_PLUGIN` 指定。
-
-左侧不是重新实现的 UI：壳加载同一个 DSH 页面，隐藏 DSH 侧栏并点开插件里的「开发工作台」面板。它依赖官方 DSH DOM，DSH 升级后选择器可能需要跟着改；左侧与右侧的会话/项目联动暂未接。
+默认从 `..\plugins\dsh-dev-workbench` 链接；插件在别处时用 `PERSON_WORKBENCH_DEV_PLUGIN` 指定。
 
 构建并预览生产产物：
 
@@ -32,11 +36,15 @@ npm start
 - DSH 引擎需要 Node 24.9+。默认依次尝试 `PERSON_WORKBENCH_DSH_NODE`、`DSH_NODE`、本机 DSH Desktop 自带 Node、PATH 里的 Node。
 - DSH 引擎包 `@deepseek-ai/dsh@0.2.2-rc.5` 随项目安装。
 
-首次启动会打开官方 DSH 登录页；登录态保存在独立的 DSH_HOME，不与桌面版 DSH 共用：
+## 左侧开发工作台
 
-```
-%APPDATA%\Person Workbench\dsh
-```
+- 工作区：默认跟随 DSH 最近工作区；可下拉切换或打开任意文件夹。
+- 文件：目录树懒展开；搜索按文件名命中；双击文件用系统默认程序打开。
+- 发布：读取插件已有的 Git 信息与部署目标；支持提交、推送、拉取、配置远端、构建、按目标部署。
+- 运行：启动/停止/自检/清空日志；前端项目在内嵌 iframe 里预览，后端项目看日志。
+- 不包含：过程面板、思考、子 agent、插件五页签、内置代码编辑器。
+
+提交由主进程直接执行 `git add -A && git commit -m <说明>`，提交说明由左栏输入；推送/拉取仍走插件后端，以便复用 Windows git 凭据。
 
 ## 热更新
 
@@ -58,10 +66,12 @@ npm start
 ## 结构
 
 ```
-src/main/index.ts       窗口、webview 安全策略、IPC
-src/main/dsh-engine.ts  拉起/重启 DSH，解析带 token 的地址
-src/preload/index.ts    最小 contextBridge API
-src/renderer/           React 壳：左「开发工作台」+ 右「DSH」两个 webview
+src/main/index.ts          窗口、webview 安全策略、IPC
+src/main/dsh-engine.ts     拉起/重启 DSH，解析带 token 的地址
+src/main/dev-workbench.ts  Host API 代理、打开文件/文件夹、git 提交
+src/preload/index.ts       最小 contextBridge API
+src/renderer/              React 壳：左原生工作台 + 右 DSH webview
+src/shared/dev-workbench.ts 宿主数据契约
 scripts/link-dev-workbench.mjs  把插件链进独立 DSH profile
 ```
 

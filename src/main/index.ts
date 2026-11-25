@@ -1,6 +1,7 @@
 import { app, BrowserWindow, ipcMain, shell } from 'electron'
 import { join } from 'node:path'
 import { DshEngine } from './dsh-engine'
+import { registerDevWorkbenchIpc } from './dev-workbench'
 import type { DshState } from '../shared/types'
 
 const isDev = !app.isPackaged
@@ -27,6 +28,10 @@ if (!gotLock) {
     engine = new DshEngine(broadcast)
     ipcMain.handle('dsh:get-state', () => engine?.state() ?? null)
     ipcMain.handle('dsh:restart', () => engine?.restart() ?? null)
+    registerDevWorkbenchIpc(
+      () => engine?.state().port ?? null,
+      () => mainWindow,
+    )
 
     await createWindow()
     void engine.start()
