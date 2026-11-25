@@ -179,15 +179,38 @@ button.primary:hover:not(:disabled) {
 }
 
 .divider {
+  position: relative;
   flex: 0 0 5px;
   border-right: 1px solid #1f2622;
   border-left: 1px solid #1f2622;
   background: #0b0d0c;
   cursor: col-resize;
+  touch-action: none;
 }
 
-.divider:hover {
-  background: #1d2a24;
+/* 视觉条只有 5px，命中区向两侧各扩 4px，减少拖不中的情况。 */
+.divider::after {
+  position: absolute;
+  inset: 0 -4px;
+  content: '';
+}
+
+.divider:hover,
+.workspace.is-dragging .divider {
+  background: #2f5d50;
+}
+
+body.dragging,
+body.dragging * {
+  user-select: none !important;
+}
+
+.drag-shield {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  cursor: col-resize;
+  background: transparent;
 }
 
 .pane-error {

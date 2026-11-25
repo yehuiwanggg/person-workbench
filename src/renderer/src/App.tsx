@@ -1,8 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { ReactElement, RefObject } from 'react'
+import type { PointerEvent as ReactPointerEvent, ReactElement, RefObject } from 'react'
 import type { DshState } from '../../shared/types'
 
 const isDev = import.meta.env.DEV
+const MIN_CHAT_WIDTH = 340
+
+function clampChatWidth(width: number): number {
+  const max = Math.max(MIN_CHAT_WIDTH, Math.min(window.innerWidth * 0.6, window.innerWidth - MIN_CHAT_WIDTH))
+  return Math.max(MIN_CHAT_WIDTH, Math.min(max, width))
+}
 
 type WebviewElement = HTMLElement & {
   src: string
@@ -113,9 +119,18 @@ export function App(): ReactElement {
   const [chatError, setChatError] = useState<string | null>(null)
   const [devError, setDevError] = useState<string | null>(null)
   const [chatWidth, setChatWidth] = useState(420)
+  const [dragging, setDragging] = useState(false)
   const devRef = useRef<WebviewElement | null>(null)
   const chatRef = useRef<WebviewElement | null>(null)
-  const draggingRef = useRef(false)
+  const dividerRef = useRef<HTMLDivElement | null>(null)
+  const chatPaneRef = useRef<HTMLDivElement | null>(null)
+  const dragRef = useRef<{
+    pointerId: number
+    startX: number
+    startWidth: number
+    latest: number
+  } | null>(null)
+  const rafRef = useRef<number | null>(null)
 
   useEffect(() => {
     let alive = true
@@ -138,23 +153,75 @@ export function App(): ReactElement {
     setDevError(null)
   }, [url])
 
+  const finishDrag = useCallback((): void => {
+    const drag = dragRef.current
+    if (!drag) return
+    dragRef.current = null
+    if (rafRef.current !== null) {
+      cancelAnimationFrame(rafRef.current)
+      rafRef.current = null
+    }
+    setChatWidth(drag.latest)
+    setDragging(false)
+    document.body.classList.remove('dragging')
+    const divider = dividerRef.current
+    if (divider?.hasPointerCapture(drag.pointerId)) {
+      divider.releasePointerCapture(drag.pointerId)
+    }
+  }, [])
+
+  // 指针捕捉 + 全窗遮罩：鼠标移进 webview 时，指针事件仍归壳，不会中断拖动。
+  const startDrag = (event: ReactPointerEvent<HTMLDivElement>): void => {
+    if (event.button !== 0) return
+    const startWidth = chatPaneRef.current?.getBoundingClientRect().width ?? chatWidth
+    dragRef.current = { pointerId: event.pointerId, startX: event.clientX, startWidth, latest: startWidth }
+    event.preventDefault()
+    event.currentTarget.setPointerCapture(event.pointerId)
+    setDragging(true)
+    document.body.classList.add('dragging')
+  }
+
+  const moveDrag = (event: ReactPointerEvent<HTMLDivElement>): void => {
+    const drag = dragRef.current
+    if (!drag || drag.pointerId !== event.pointerId) return
+    if (event.buttons === 0) {
+      finishDrag()
+      return
+    }
+    drag.latest = clampChatWidth(drag.startWidth + drag.startX - event.clientX)
+    if (rafRef.current !== null) return
+    rafRef.current = requestAnimationFrame(() => {
+      rafRef.current = null
+      const current = dragRef.current
+      if (current) setChatWidth(current.latest)
+    })
+  }
+
+  const endDrag = (event: ReactPointerEvent<HTMLDivElement>): void => {
+    const drag = dragRef.current
+    if (!drag || drag.pointerId !== event.pointerId) return
+    event.preventDefault()
+    finishDrag()
+  }
+
   useEffect(() => {
-    const move = (event: PointerEvent): void => {
-      if (!draggingRef.current) return
-      const max = Math.max(340, Math.min(window.innerWidth * 0.6, window.innerWidth - 340))
-      const next = Math.max(340, Math.min(max, window.innerWidth - event.clientX))
-      setChatWidth(next)
-    }
-    const up = (): void => {
-      if (!draggingRef.current) return
-      draggingRef.current = false
-      document.body.style.cursor = ''
-    }
-    window.addEventListener('pointermove', move)
-    window.addEventListener('pointerup', up)
+    const end = (): void => finishDrag()
+    window.addEventListener('pointerup', end)
+    window.addEventListener('pointercancel', end)
+    window.addEventListener('blur', end)
     return () => {
-      window.removeEventListener('pointermove', move)
-      window.removeEventListener('pointerup', up)
+      window.removeEventListener('pointerup', end)
+      window.removeEventListener('pointercancel', end)
+      window.removeEventListener('blur', end)
+    }
+  }, [finishDrag])
+
+  useEffect(() => {
+    const onResize = (): void => setChatWidth((width) => clampChatWidth(width))
+    window.addEventListener('resize', onResize)
+    return () => {
+      window.removeEventListener('resize', onResize)
+      document.body.classList.remove('dragging')
     }
   }, [])
 
@@ -240,7 +307,7 @@ export function App(): ReactElement {
 
       <main className="stage">
         {url ? (
-          <div className="workspace">
+          <div className={`workspace ${dragging ? 'is-dragging' : ''}`}>
             <Pane
               label="开发工作台"
               url={url}
@@ -252,15 +319,16 @@ export function App(): ReactElement {
               error={devError}
             />
             <div
+              ref={dividerRef}
               className="divider"
-              onPointerDown={(event) => {
-                draggingRef.current = true
-                event.preventDefault()
-                document.body.style.cursor = 'col-resize'
-              }}
-              onDoubleClick={() => setChatWidth(420)}
+              onPointerDown={startDrag}
+              onPointerMove={moveDrag}
+              onPointerUp={endDrag}
+              onPointerCancel={endDrag}
+              onLostPointerCapture={finishDrag}
+              onDoubleClick={() => setChatWidth(clampChatWidth(420))}
             />
-            <div className="pane-chat" style={{ width: chatWidth }}>
+            <div ref={chatPaneRef} className="pane-chat" style={{ width: chatWidth }}>
               <Pane
                 label="DSH"
                 url={url}
@@ -308,6 +376,14 @@ export function App(): ReactElement {
           </div>
         ) : null}
       </main>
+      {dragging ? (
+        <div
+          className="drag-shield"
+          onPointerMove={moveDrag}
+          onPointerUp={endDrag}
+          onPointerCancel={endDrag}
+        />
+      ) : null}
     </div>
   )
 }
