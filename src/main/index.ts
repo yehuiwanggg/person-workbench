@@ -74,7 +74,7 @@ async function createWindow(): Promise<void> {
     minWidth: 1000,
     minHeight: 640,
     show: false,
-    backgroundColor: '#0f1110',
+    backgroundColor: '#f6f7f6',
     title: 'Person Workbench',
     autoHideMenuBar: true,
     webPreferences: {

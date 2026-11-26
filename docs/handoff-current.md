@@ -1,6 +1,6 @@
 # person-workbench handoff
 
-## 当前状态（2026-11-25）
+## 当前状态（2026-11-26）
 
 - 新建项目 `D:\project\person-workbench`。
 - Electron 主进程拉起 `@deepseek-ai/dsh@0.2.2-rc.5`，解析 stdout 里的带 token 地址；右侧 `<webview>` 加载官方 DSH Web UI，保留原生聊天/登录/会话。
@@ -13,6 +13,7 @@
 - 中间分隔条保留：pointer capture + 全窗透明遮罩 + rAF 合并；默认右侧 420px，双击复位。
 - 右侧仍使用独立 partition；登录态在同一个独立 DSH profile。
 - 渲染层 Vite HMR；主进程/preload 由 electron-vite `--watch` 重建并重启 Electron。
+- 2026-11-26 改为亮色主题：壳与原生左栏白底/浅灰侧栏，右侧官方 DSH UI 保持原样；`color-scheme: light`、BrowserWindow 背景色同步，表单/滚动条跟随亮色。截图 `.shots/light-theme-final3.png`。
 
 ## 运行
 
@@ -42,6 +43,7 @@ Node 24.9+ 默认自动找 DSH Desktop 自带运行时；其他机器设置 `PER
 - 运行/预览：临时 Node 项目经左栏「启动」拉起，状态变为「运行中」，内嵌 iframe 显示页面；`/stop` 后 3000 端口关闭。截图 `.shots/native-run-running2.png`；临时项目与工作区记录已清理。
 - `gitCommit` IPC 在临时仓库实测成功：`test commit from ipc`，提交后 `git log` 可查；测试目录已清理。
 - 左栏不再有第二个 DSH webview，DOM 中只有右侧一个 `webview`。
+- 亮色主题真机截图 `.shots/light-theme-final3.png`：左侧白底、浅灰侧栏与分组头，右侧 DSH 白底；`npm run check` 仍全过。
 
 ## 已知限制
 
