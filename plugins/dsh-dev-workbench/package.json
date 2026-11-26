@@ -1,0 +1,47 @@
+{
+	"name": "dsh-dev-workbench",
+	"version": "0.35.1",
+	"description": "开发模式与个人开发工作台：在侧栏底部切换「正常 / 开发」模式；开发模式下集中管理项目、启动本地服务并用内置浏览器预览、实时查看 AI 的思考与文件改动与子 agent 编排、一键走 Gitee / Jenkins / WSL / HBuilderX 发布，并把进度推到微信机器人。",
+	"type": "module",
+	"main": "index.js",
+	"exports": {
+		".": "./index.js",
+		"./client": "./lib/client.js",
+		"./cordis.patch.yml": "./cordis.patch.yml",
+		"./package.json": "./package.json",
+		"./locale/en.json": "./locale/en.json",
+		"./locale/zh.json": "./locale/zh.json"
+	},
+	"files": [
+		"index.js",
+		"lib",
+		"cordis.patch.yml",
+		"locale",
+		"icon.svg",
+		"README.md"
+	],
+	"license": "MIT",
+	"keywords": [
+		"dsh",
+		"dsh-plugin",
+		"deepseek-harness",
+		"dev-workbench",
+		"developer-mode"
+	],
+	"dsh": {
+		"manifestVersion": 1,
+		"bundle": {
+			"patch": "./cordis.patch.yml"
+		},
+		"client": {
+			"platform": "web",
+			"immediately": true
+		}
+	}
+}
+
+
+
+
+
+

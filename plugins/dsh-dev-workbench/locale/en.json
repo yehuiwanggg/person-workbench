@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Dev Workbench",
+    "description": "Switch between normal and developer mode from the sidebar foot. Developer mode treats any folder as a workspace: it detects the framework, start command and port, runs the local service with a built-in browser preview, streams the AI reasoning, file edits and subagent orchestration, ships through Gitee / Jenkins / WSL / HBuilderX and pushes progress to a WeCom bot."
+  }
+}

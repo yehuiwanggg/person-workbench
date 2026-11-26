@@ -9,7 +9,7 @@ const appData = process.env.APPDATA
   || (process.platform === 'darwin'
     ? join(homedir(), 'Library', 'Application Support')
     : join(homedir(), '.config'))
-const source = process.env.PERSON_WORKBENCH_DEV_PLUGIN || resolve(root, '..', 'plugins', 'dsh-dev-workbench')
+const source = process.env.PERSON_WORKBENCH_DEV_PLUGIN || resolve(root, 'plugins', 'dsh-dev-workbench')
 const home = process.env.PERSON_WORKBENCH_DSH_HOME || join(appData, 'Person Workbench', 'dsh')
 const profile = join(home, 'profiles', 'web')
 const recordPath = join(appData, 'Person Workbench', 'dsh-engine.json')

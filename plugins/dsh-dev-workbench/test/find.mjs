@@ -1,0 +1,65 @@
+// 文件名搜索的后端单测：不启动宿主，直接调 findFiles。
+// 重点验证三件事：找得到（多层）、排得对（完整/前缀优先）、不该翻的目录没翻。
+
+import assert from 'node:assert/strict';
+import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { findFiles } from '../index.js';
+
+const root = await mkdtemp(join(tmpdir(), 'wb-find-'));
+
+async function touch(...parts) {
+	const file = join(root, ...parts);
+	await mkdir(join(file, '..'), { recursive: true });
+	await writeFile(file, '');
+}
+
+try {
+	await touch('src', 'api.ts');
+	await touch('src', 'api-client.ts');
+	await touch('src', 'deep', 'ApiHelper.ts');
+	await touch('src', 'deep', 'readme.md');
+	await touch('node_modules', 'pkg', 'api.js');
+	await touch('.git', 'api.lock');
+	await touch('docs', 'api.md');
+
+	// 1. 多层目录都能搜到，依赖/产物与 .git 不进来。
+	const hits = await findFiles(root, 'api');
+	const names = hits.items.map((item) => item.name);
+	assert.deepEqual(
+		[...names].sort(),
+		['ApiHelper.ts', 'api-client.ts', 'api.md', 'api.ts'].sort(),
+		`不应包含 node_modules/.git 里的文件: ${JSON.stringify(names)}`,
+	);
+	assert.ok(hits.dirs > 0 && hits.scanned > 0, '应统计扫过的目录与文件');
+
+	// 2. 排序：整个名字等于查询词的排第一；大小写不敏感。
+	const exact = await findFiles(root, 'API.TS');
+	assert.equal(exact.items[0].name, 'api.ts', JSON.stringify(exact.items));
+
+	// 3. 前缀优先于中间包含。
+	const prefix = await findFiles(root, 'api');
+	assert.equal(prefix.items[0].name, 'api.ts', JSON.stringify(prefix.items));
+	assert.ok(
+	prefix.items.findIndex((item) => item.name === 'api.md') < prefix.items.findIndex((item) => item.name === 'ApiHelper.ts'),
+	`前缀命中应排在文件名中间命中之前: ${JSON.stringify(prefix.items)}`,
+);
+
+	// 4. limit 生效，且 rel 用正斜杠（客户端直接展示）。
+	const limited = await findFiles(root, 'api', 2);
+	assert.equal(limited.items.length, 2);
+	assert.ok(limited.items.every((item) => !item.rel.includes('\\')), JSON.stringify(limited.items));
+
+	// 5. 空查询与无命中。
+	assert.deepEqual((await findFiles(root, '   ')).items, []);
+	assert.deepEqual((await findFiles(root, 'no-such-file-xyz')).items, []);
+
+	// 6. 目录不存在：给空结果而不是抛错（路由层已经先拦成 400）。
+	const missing = await findFiles(join(root, 'missing'), 'api');
+	assert.deepEqual(missing.items, []);
+
+	console.log('find 测试通过：匹配、排序、跳过目录、上限、空结果');
+} finally {
+	await rm(root, { recursive: true, force: true });
+}

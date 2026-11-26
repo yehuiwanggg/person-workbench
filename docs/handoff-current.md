@@ -21,6 +21,7 @@
 - 2026-11-26 右侧改成上下可拖：发布卡与 DSH 之间加纵向分隔条，默认各占 50%（发布 408px / DSH 403px，分隔条 5px），拖动用 pointer capture + 全窗遮罩 + rAF，双击复位 50%；发布卡不再是固定 260px 上限。
 - 2026-11-26 日志保留：服务退出后不再清空 `logs`，预览页在服务未运行时显示最后一份日志；切目标时才清空，避免串日志。
 - 2026-11-26 左栏 → 右侧聊天联动：选中目录后调用插件新增的 `POST /session`，自动登记/复用该目录的 DSH workspace 并建会话；路径 → sessionId 存在 `localStorage['person-workbench.dev-sessions.v2']`。右栏通过壳事件 `person-workbench:open-session` + 插件 client 的 `uiWorkspace.openSession(sessionId)` 打开会话，不刷新页面；webview 重载/DSH 重启后会自动重开上次会话。
+- 2026-11-26 插件随仓库：`plugins/dsh-dev-workbench` 内置 v0.35.1（Host + client + locale + 测试，545 KB）；`link:dev-workbench` 与 `doctor` 默认改指仓库内副本，已把现有 profile 从仓库外路径切到仓库内并重启验证。插件 `node --check`、`test/find.mjs`、`test/smoke.mjs` 全过。
 - 2026-11-26 交付审计与安装验证：
   - webview 只允许本次引擎端口；`window.open` 只把 `http(s)` 交给系统浏览器；Host 代理拒绝 `..`、编码穿越和反斜杠；DSH Node 探测覆盖标准安装路径/本机 DSH Desktop/Unix 路径。
   - 新增 `scripts/doctor.mjs`：检查 Node、Electron、DSH 包、运行时 Node、插件源码、profile 依赖/bundle/junction、遗留引擎记录。
@@ -40,7 +41,7 @@ npm run dev        # 重启后左栏插件才生效
 npm run doctor
 ```
 
-`npm run link:dev-workbench` 把 `..\plugins\dsh-dev-workbench` 链进 `%APPDATA%\Person Workbench\dsh\profiles\web`，并写入 profile 的 dependencies/bundles；插件不在默认位置时用 `PERSON_WORKBENCH_DEV_PLUGIN`。
+`npm run link:dev-workbench` 把仓库内的 `plugins/dsh-dev-workbench` 链进 `%APPDATA%\Person Workbench\dsh\profiles\web`，并写入 profile 的 dependencies/bundles。插件源码随仓库提交，不需要另外安装；`PERSON_WORKBENCH_DEV_PLUGIN` 只用于临时指向外部开发目录。
 
 Node 24.9+ 默认自动找 DSH Desktop 自带运行时；其他机器设置 `PERSON_WORKBENCH_DSH_NODE`。
 

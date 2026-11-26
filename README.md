@@ -14,7 +14,7 @@ npm run dev        # 重启后左栏插件才生效
 npm run doctor
 ```
 
-`npm run link:dev-workbench` 把 `..\plugins\dsh-dev-workbench` 链进 `%APPDATA%\Person Workbench\dsh\profiles\web`；插件不在默认位置时用 `PERSON_WORKBENCH_DEV_PLUGIN` 指定。link 之后必须重启应用。
+`npm run link:dev-workbench` 把仓库内的 `plugins\dsh-dev-workbench` 链进 `%APPDATA%\Person Workbench\dsh\profiles\web`；插件源码随仓库提交，不需要另外安装。link 之后必须重启应用。
 
 已经 link 过时只需：
 
@@ -76,7 +76,7 @@ npm start
 | `PERSON_WORKBENCH_DSH_NODE` | 指定 Node 24.9+ 可执行文件 |
 | `PERSON_WORKBENCH_DSH_HOME` | 指定 DSH profile 目录 |
 | `PERSON_WORKBENCH_DSH_CWD` | 指定引擎工作目录，默认项目根目录 |
-| `PERSON_WORKBENCH_DEV_PLUGIN` | 开发工作台插件源码路径，默认 `..\plugins\dsh-dev-workbench` |
+| `PERSON_WORKBENCH_DEV_PLUGIN` | 插件源码路径，默认仓库内 `plugins\dsh-dev-workbench`；只在开发插件本身时覆盖 |
 | `PERSON_WORKBENCH_DEBUG=1` | 打开 Electron CDP 9334 |
 
 ## 结构
@@ -88,6 +88,7 @@ src/main/dev-workbench.ts  Host API 代理、打开文件/文件夹、git 提交
 src/preload/index.ts       最小 contextBridge API
 src/renderer/              React 壳：左原生工作台 + 右 DSH webview
 src/shared/dev-workbench.ts 宿主数据契约
+plugins/dsh-dev-workbench/ 随仓库的开发工作台插件（Host + client）
 scripts/link-dev-workbench.mjs  把插件链进独立 DSH profile
 scripts/doctor.mjs             安装与运行时自检
 ```

@@ -1,9 +1,10 @@
-import { copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-const source = process.env.PERSON_WORKBENCH_DEV_PLUGIN || resolve(root, '..', 'plugins', 'dsh-dev-workbench')
+// 插件源码随仓库放在 plugins/dsh-dev-workbench；仍允许环境变量覆盖成外部开发目录。
+const source = process.env.PERSON_WORKBENCH_DEV_PLUGIN || resolve(root, 'plugins', 'dsh-dev-workbench')
 const home =
   process.env.PERSON_WORKBENCH_DSH_HOME || join(process.env.APPDATA || '', 'Person Workbench', 'dsh')
 const profile = join(home, 'profiles', 'web')
@@ -24,12 +25,18 @@ mkdirSync(modules, { recursive: true })
 
 if (existsSync(target)) {
   const stat = lstatSync(target)
-  const current = stat.isSymbolicLink() ? realpathSync(target) : null
-  if (current && current.toLowerCase() === realpathSync(source).toLowerCase()) {
-    console.log(`已链接：${target}`)
-  } else {
+  if (!stat.isSymbolicLink()) {
     console.error(`目标已存在但不是指向插件的链接：${target}`)
     process.exit(1)
+  }
+  const current = realpathSync(target)
+  if (current.toLowerCase() === realpathSync(source).toLowerCase()) {
+    console.log(`已链接：${target}`)
+  } else {
+    // 旧版本指向仓库外的插件；迁移时换成仓库内副本，避免继续依赖外部目录。
+    unlinkSync(target)
+    symlinkSync(source, target, 'junction')
+    console.log(`已切换：${target} -> ${source}`)
   }
 } else {
   symlinkSync(source, target, 'junction')

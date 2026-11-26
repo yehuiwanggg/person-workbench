@@ -1,0 +1,12 @@
+# dsh-dev-workbench bundle patch
+#
+# 这一层只做一件事：把本 bundle 的宿主半边（./index.js）插入插件树。
+# `name` 写成相对路径是刻意的 —— DSH 会把相对 name 锚定到 patch 文件所在目录，
+# 因此无论包被装进哪个 node_modules 子目录（npm、file: 链接、pnpm store），
+# 都会加载本包自己的 index.js，而不会去猜一个与目录名耦合的包名。
+#
+# 不在这里挂客户端半边：客户端由 `dsh.client` 声明，构建产物 lib/client.js
+# 由 Web 侧按 manifest 自动加载。
+- insert:
+    - id: dev-workbench
+      name: './index.js'
