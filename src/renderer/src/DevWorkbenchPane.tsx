@@ -23,6 +23,8 @@ import type {
 const ROOT_KEY = 'person-workbench.dev-root'
 const ACTIVE_KEY = 'person-workbench.dev-active'
 const HISTORY_KEY = 'person-workbench.dev-history'
+const TABS_KEY = 'person-workbench.dev-tabs'
+const MAX_OPEN_TABS = 8
 // v2 起映射对应“workspace 会话”；旧版 cwd-only 会话打不开，直接忽略旧键。
 const SESSION_KEY = 'person-workbench.dev-sessions.v2'
 
@@ -53,6 +55,23 @@ function readSessionMap(): Record<string, string> {
     return map
   } catch {
     return {}
+  }
+}
+
+function readOpenTabs(): string[] {
+  try {
+    const raw = localStorage.getItem(TABS_KEY)
+    const parsed: unknown = raw ? JSON.parse(raw) : []
+    if (!Array.isArray(parsed)) return []
+    const list: string[] = []
+    for (const item of parsed) {
+      if (typeof item === 'string' && item && !list.some((path) => samePath(path, item))) {
+        list.push(item)
+      }
+    }
+    return list.slice(-MAX_OPEN_TABS)
+  } catch {
+    return []
   }
 }
 
@@ -121,6 +140,10 @@ function serverLabel(status?: string): string {
     default:
       return '未运行'
   }
+}
+
+function tabClosable(status?: string): boolean {
+  return status !== 'running' && status !== 'starting' && status !== 'installing'
 }
 
 function elapsed(ms?: number): string {
@@ -200,6 +223,7 @@ export function DevWorkbenchPane({ port, publishHost, onOpenSession }: Props): R
   const [snapshot, setSnapshot] = useState<DevStateSnapshot | null>(null)
   const [scan, setScan] = useState<DevScanResponse | null>(null)
   const [activePath, setActivePath] = useState<string | null>(null)
+  const [openPaths, setOpenPaths] = useState<string[]>(readOpenTabs)
   const [tree, setTree] = useState<DevTreeEntry[] | null>(null)
   const [treeError, setTreeError] = useState<string | null>(null)
   const [expanded, setExpanded] = useState<Record<string, boolean>>({})
@@ -211,7 +235,7 @@ export function DevWorkbenchPane({ port, publishHost, onOpenSession }: Props): R
   const [busy, setBusy] = useState<string | null>(null)
   const [notice, setNotice] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null)
   const [view, setView] = useState<'preview' | 'logs'>('preview')
-  const [logs, setLogs] = useState<string[]>([])
+  const [logsByPath, setLogsByPath] = useState<Record<string, string[]>>({})
   const [skipBuild, setSkipBuild] = useState(false)
   const [commitOpen, setCommitOpen] = useState(false)
   const [commitMessage, setCommitMessage] = useState('chore: update')
@@ -224,10 +248,36 @@ export function DevWorkbenchPane({ port, publishHost, onOpenSession }: Props): R
   const sessionMapRef = useRef<Record<string, string>>(initialSessionMap)
   const onOpenSessionRef = useRef(onOpenSession)
   const linkingRef = useRef<string | null>(null)
+  const openPathsRef = useRef(openPaths)
 
   useEffect(() => {
     onOpenSessionRef.current = onOpenSession
   }, [onOpenSession])
+
+  useEffect(() => {
+    openPathsRef.current = openPaths
+    try {
+      localStorage.setItem(TABS_KEY, JSON.stringify(openPaths))
+    } catch {
+      // 标签只是视图状态，localStorage 写失败不影响本次使用。
+    }
+  }, [openPaths])
+
+  // 别的入口（例如插件面板）启动的服务也要出现在 tab 里，否则用户
+  // 只能看到当前 activePath 的应用，跑着的服务会被藏起来。
+  useEffect(() => {
+    const running = (snapshot?.servers ?? [])
+      .filter((item) => item.status === 'running' || item.status === 'starting' || item.status === 'installing')
+      .flatMap((item) => (item.path ? [item.path] : []))
+    if (!running.length) return
+    setOpenPaths((current) => {
+      let next = current
+      for (const path of running) {
+        if (!next.some((item) => samePath(item, path))) next = [...next, path].slice(-MAX_OPEN_TABS)
+      }
+      return next
+    })
+  }, [snapshot])
 
   useEffect(() => {
     if (!port) {
@@ -289,7 +339,6 @@ export function DevWorkbenchPane({ port, publishHost, onOpenSession }: Props): R
     setRemoteOpen(false)
     setNotice(null)
     setScan(null)
-    setActivePath(null)
 
     void (async () => {
       try {
@@ -314,7 +363,18 @@ export function DevWorkbenchPane({ port, publishHost, onOpenSession }: Props): R
           runnable.find((item) => samePath(item.path, savedActive)) ??
           runnable.find((item) => samePath(item.path, root)) ??
           runnable[0]
-        setActivePath(preferred?.path ?? root)
+        // 切目录时不要把已经打开的 tab 踢掉；只有当前目标不属于任何 tab
+        // 且不是新目录的默认目标时，才回到默认目标。
+        setActivePath((current) => {
+          const inTabs = Boolean(current && openPathsRef.current.some((item) => samePath(item, current)))
+          if (current && (inTabs || samePath(current, preferred?.path) || samePath(current, root))) {
+            return current
+          }
+          const stored = localStorage.getItem(ACTIVE_KEY)
+          if (stored && openPathsRef.current.some((item) => samePath(item, stored))) return stored
+          if (openPathsRef.current.length) return openPathsRef.current[0]
+          return preferred?.path ?? root
+        })
       } catch (error) {
         if (alive) setTreeError(errorText(error))
       }
@@ -344,8 +404,10 @@ export function DevWorkbenchPane({ port, publishHost, onOpenSession }: Props): R
   }, [root, port])
 
   useEffect(() => {
-    if (!activePath || !port) return
-    localStorage.setItem(ACTIVE_KEY, activePath)
+    if (!port) return
+    if (activePath) localStorage.setItem(ACTIVE_KEY, activePath)
+    else localStorage.removeItem(ACTIVE_KEY)
+    if (!activePath) return
     let alive = true
     void (async () => {
       try {
@@ -467,6 +529,10 @@ export function DevWorkbenchPane({ port, publishHost, onOpenSession }: Props): R
       null,
     [snapshot, activeProject, activePath],
   )
+  const serverForPath = useCallback(
+    (path: string) => snapshot?.servers?.find((item) => samePath(item.path, path)) ?? null,
+    [snapshot],
+  )
   const git =
     activeProject?.detected?.git ??
     (activeTarget?.branch
@@ -496,15 +562,17 @@ export function DevWorkbenchPane({ port, publishHost, onOpenSession }: Props): R
     return snapshot?.deploys?.find((item) => samePath(item.path, activePath)) ?? null
   }, [snapshot, activePath])
 
-  // 换目标时清空日志，避免把上一个服务的输出当成当前目标的日志。
-  useEffect(() => {
-    setLogs([])
-  }, [activePath])
+  // 日志按路径分开保存：切换 tab 时看到的是该应用自己的输出，
+  // 停止后也保留最后一份，方便回看报错。只有显式清空才删除。
+  const logs = activePath ? logsByPath[sessionKey(activePath)] ?? [] : []
 
   useEffect(() => {
-    // 服务退出后 server 可能短暂消失；不要把日志一起清掉，
-    // 否则“停止后看最后几行”这个最基本的需求会变成空白。
-    if (!port || !server?.id) return
+    if (!port || !activePath || !server?.id) return
+    // 显式 stop 后 Host 会清空日志环；但 error/exited 期间的报错还要能读出来。
+    // 下面写入时也会保护已缓存的非空日志，避免被空结果覆盖。
+    if (server.status === 'stopped') return
+    const path = activePath
+    const key = sessionKey(path)
     let alive = true
     const load = async (): Promise<void> => {
       try {
@@ -512,7 +580,14 @@ export function DevWorkbenchPane({ port, publishHost, onOpenSession }: Props): R
           `/logs?id=${encodeURIComponent(server.id)}`,
         )
         if (alive) {
-          setLogs((result.lines ?? []).map((line) => (typeof line === 'string' ? line : line.text)))
+          const lines = (result.lines ?? []).map((line) =>
+            typeof line === 'string' ? line : line.text,
+          )
+          setLogsByPath((current) => {
+            // 停止后接口返回空数组，不能把停止前的最后一份日志覆盖掉。
+            if (!lines.length && (current[key] ?? []).length) return current
+            return { ...current, [key]: lines }
+          })
         }
       } catch {
         // 日志是辅助信息，打不开就保持上一份，不打断预览。
@@ -524,7 +599,7 @@ export function DevWorkbenchPane({ port, publishHost, onOpenSession }: Props): R
       alive = false
       window.clearInterval(timer)
     }
-  }, [server?.id, port])
+  }, [activePath, server?.id, server?.status, port])
 
   useEffect(() => {
     if (!notice) return
@@ -560,6 +635,32 @@ export function DevWorkbenchPane({ port, publishHost, onOpenSession }: Props): R
     [refreshState],
   )
 
+  const addTab = useCallback((path: string): void => {
+    setOpenPaths((current) => {
+      if (current.some((item) => samePath(item, path))) return current
+      return [...current, path].slice(-MAX_OPEN_TABS)
+    })
+  }, [])
+
+  const closeTab = useCallback(
+    (path: string): void => {
+      const next = openPaths.filter((item) => !samePath(item, path))
+      setOpenPaths(next)
+      if (samePath(activePath, path)) setActivePath(next[0] ?? null)
+    },
+    [activePath, openPaths],
+  )
+
+  const startTarget = useCallback(
+    (path: string): void => {
+      setActivePath(path)
+      setView('preview')
+      addTab(path)
+      void runAction('start', () => api().request('/server', 'POST', { action: 'start', path }), '已启动')
+    },
+    [addTab, runAction],
+  )
+
   const openFile = useCallback(async (path: string): Promise<void> => {
     setSelected(path)
     try {
@@ -575,7 +676,7 @@ export function DevWorkbenchPane({ port, publishHost, onOpenSession }: Props): R
 
   const startServer = (): void => {
     if (!activePath) return
-    void runAction('start', () => api().request('/server', 'POST', { action: 'start', path: activePath }), '已启动')
+    startTarget(activePath)
   }
 
   const stopServer = (): void => {
@@ -592,8 +693,13 @@ export function DevWorkbenchPane({ port, publishHost, onOpenSession }: Props): R
 
   const clearLogs = (): void => {
     const id = activeProject?.id || server?.id
-    if (!id) return
-    void runAction('clear', () => api().request('/server', 'POST', { action: 'clear', id }), '日志已清空')
+    if (!id || !activePath) return
+    const key = sessionKey(activePath)
+    void runAction('clear', () => api().request('/server', 'POST', { action: 'clear', id }), '日志已清空').then(
+      (ok) => {
+        if (ok) setLogsByPath((current) => ({ ...current, [key]: [] }))
+      },
+    )
   }
 
   const buildProject = (): void => {
@@ -683,6 +789,10 @@ export function DevWorkbenchPane({ port, publishHost, onOpenSession }: Props): R
     for (const item of workspaces) push(item)
     return options
   }, [workspaces, root, recentRoots])
+
+  const newTargets = targetOptions.filter(
+    (item) => !openPaths.some((path) => samePath(path, item.path)),
+  )
 
   const renderTree = (entry: DevTreeEntry): ReactNode => (
     <TreeRow
@@ -890,22 +1000,6 @@ export function DevWorkbenchPane({ port, publishHost, onOpenSession }: Props): R
                 日志
               </button>
             </div>
-            {targetOptions.length > 1 ? (
-              <select
-                className="dev-target-select"
-                value={activePath ?? ''}
-                onChange={(event) => {
-                  setActivePath(event.target.value || null)
-                  setView('preview')
-                }}
-              >
-                {targetOptions.map((item) => (
-                  <option key={`${item.path}:${item.devCommand ?? ''}`} value={item.path}>
-                    {relativeLabel(item.path, root)}
-                  </option>
-                ))}
-              </select>
-            ) : null}
             <div className="dev-actions">
               {running ? (
                 <button type="button" onClick={stopServer} disabled={Boolean(busy)}>
@@ -938,6 +1032,57 @@ export function DevWorkbenchPane({ port, publishHost, onOpenSession }: Props): R
                 浏览器
               </button>
             </div>
+          </div>
+
+          <div className="dev-run-tabs">
+            {openPaths.map((path) => {
+              const tab = serverForPath(path)
+              const active = samePath(activePath, path)
+              const closable = tabClosable(tab?.status) && !busy
+              return (
+                <div className={`dev-run-tab${active ? ' is-active' : ''}`} key={path}>
+                  <button
+                    type="button"
+                    className="dev-run-tab-main"
+                    title={path}
+                    onClick={() => {
+                      setActivePath(path)
+                      setView('preview')
+                    }}
+                  >
+                    <span className={`dev-dot ${tab?.status ?? 'stopped'}`} />
+                    <span className="dev-run-tab-name">{relativeLabel(path, root)}</span>
+                    <span className="dev-muted">{serverLabel(tab?.status)}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="dev-run-tab-close"
+                    title={closable ? '关闭标签' : '先停止应用再关闭'}
+                    disabled={!closable}
+                    onClick={() => closeTab(path)}
+                  >
+                    ×
+                  </button>
+                </div>
+              )
+            })}
+            <select
+              className="dev-add-tab"
+              value=""
+              onChange={(event) => {
+                const path = event.target.value
+                if (path) startTarget(path)
+              }}
+              disabled={!newTargets.length || Boolean(busy)}
+              title={newTargets.length ? '启动一个新应用' : '当前目录没有可启动的目标'}
+            >
+              <option value="">{newTargets.length ? '+ 新应用' : '无可启动目标'}</option>
+              {newTargets.map((item) => (
+                <option key={`${item.path}:${item.devCommand ?? ''}`} value={item.path}>
+                  {relativeLabel(item.path, root)}
+                </option>
+              ))}
+            </select>
           </div>
 
           <div className="dev-server-line">

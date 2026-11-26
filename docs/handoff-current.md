@@ -14,12 +14,13 @@
 - 右侧仍使用独立 partition；登录态在同一个独立 DSH profile。
 - 渲染层 Vite HMR；主进程/preload 由 electron-vite `--watch` 重建并重启 Electron。
 - 2026-11-26 改为亮色主题：壳与原生左栏白底/浅灰侧栏，右侧官方 DSH UI 保持原样；`color-scheme: light`、BrowserWindow 背景色同步，表单/滚动条跟随亮色。截图 `.shots/light-theme-final3.png`。
-- 2026-11-26 修启动目标与右侧布局：工作区根目录（如 `D:\project`）本身没有启动命令时，`/scan` 的可运行子目录进入预览工具条下拉，启动/停止/构建/发布都按当前目标执行；发布卡通过 portal 放到右上角（最高 260px），DSH 聊天在右下角。右侧宽度仍可拖。
+- 2026-11-26 修启动目标与右侧布局：工作区根目录（如 `D:\project`）本身没有启动命令时，`/scan` 的可运行子目录进入预览工具条的运行实例 tab/`+ 新应用`，启动/停止/构建/发布都按当前实例执行；发布卡通过 portal 放到右上角，DSH 聊天在右下角。右侧宽度仍可拖。
 - 日志接口返回 `{t,text}`，左栏已映射为文本；之前显示的 `[object Object]` 已修复。
 - 修复「打开文件夹后，工作区下拉不再显示当前目录」：select 的 value 必须精确匹配 option，`/workspaces` 里路径的尾斜杠/大小写差异会让 `samePath` 判等但原生 select 匹配不上；现在把当前 root 放在第一项，并按归一化路径去重。
 - 2026-11-26 进一步修复「选了 project 后，再打开工作区下拉 project 消失」：下拉原来只收当前 root + `/workspaces`；`D:\project` 是项目，不是 DSH workspace，切走一次就不在名单里。现在额外维护最近打开目录（localStorage `person-workbench.dev-history`，最多 8 个），下拉来源改为「当前目录 + 最近目录 + DSH 工作区」，不再把全部已登记项目塞进下拉，避免已删除项目残留。
 - 2026-11-26 右侧改成上下可拖：发布卡与 DSH 之间加纵向分隔条，默认各占 50%（发布 408px / DSH 403px，分隔条 5px），拖动用 pointer capture + 全窗遮罩 + rAF，双击复位 50%；发布卡不再是固定 260px 上限。
 - 2026-11-26 日志保留：服务退出后不再清空 `logs`，预览页在服务未运行时显示最后一份日志；切目标时才清空，避免串日志。
+- 2026-11-26 运行实例 tab：中间预览顶部改成运行实例 tab，每个 tab 对应一个应用运行（状态点/名称/停止/关闭），`+ 新应用` 列出当前 root 未打开的可运行子目录；停止后 tab 和最后日志保留，运行中需先停止再关闭；tab 列表存 `localStorage['person-workbench.dev-tabs']`，刷新后恢复；日志按 `sessionKey(path)` 分开，停止返回空数组时不覆盖已有日志，error/exited 仍会补读报错日志。
 - 2026-11-26 左栏 → 右侧聊天联动：选中目录后调用插件新增的 `POST /session`，自动登记/复用该目录的 DSH workspace 并建会话；路径 → sessionId 存在 `localStorage['person-workbench.dev-sessions.v2']`。右栏通过壳事件 `person-workbench:open-session` + 插件 client 的 `uiWorkspace.openSession(sessionId)` 打开会话，不刷新页面；webview 重载/DSH 重启后会自动重开上次会话。
 - 2026-11-26 修聊天工作区错跟运行目标：左栏选中 `D:\yurun`，预览目标自动落到可运行子目录 `app-main` 时，右侧 DSH 会话却建在 `app-main`。原因是 session effect 用了 `activePath`；现在改用 `root`，运行目标只影响启动/构建/发布。已重新 typecheck/build 验证。
 - 2026-11-26 插件随仓库：`plugins/dsh-dev-workbench` 内置 v0.35.1（Host + client + locale + 测试，545 KB）；`link:dev-workbench` 与 `doctor` 默认改指仓库内副本，已把现有 profile 从仓库外路径切到仓库内并重启验证。插件 `node --check`、`test/find.mjs`、`test/smoke.mjs` 全过。
@@ -65,6 +66,7 @@ Node 24.9+ 默认自动找 DSH Desktop 自带运行时；其他机器设置 `PER
 - 2026-11-26 右栏纵向分割验证：默认比例 0.5（发布 408px、聊天 403px、分隔条 5px）；真实鼠标从分隔条向下拖 100px 后比例 0.592，双击 / synthetic dblclick 复位 0.5；截图 `.shots/vsplit-final.png`。日志页能读到 `water_service` 的完整 Spring Boot 输出（`[INFO] Scanning for projects...` 等）。
 - 2026-11-26 限制右栏最大宽度：按「左侧 300px 文件栏 + 中间 600px 预览 + 分隔条」给 `clampChatWidth` 算上限，避免把预览工具条挤到按钮换行叠字；工具条改为可换行、自适应高度，窄窗口最多换行，不会压到状态行。CDP 在 1264px 宽下实测中间 601px、工具条 35px 高、按钮单行、与状态行无重叠。
 - 2026-11-26 聊天联动验证：`D:\project\person-workbench` 与 `D:\project\tradeBeacon\frontend` 各建一个 workspace 会话；切换目标后右侧标题分别变为 `person-workbench` / `frontend`，`dsh.sessions.current` 同步；切回 `person-workbench` 复用原 session，不新建。右侧 webview 单独重载、DSH 引擎重启后都恢复到上次会话。探针 `.shots/probe-link-state.mjs`、`.shots/probe-shell-sessions.mjs`、`.shots/probe-reload-webview.mjs`、`.shots/probe-restart.mjs`。
+- 2026-11-26 运行实例 tab 验证：临时 `app-a`/`app-b` 同时启动为两个 tab，iframe 分别 3011/3012，日志不串；停止 `app-a` 后 tab 保留、最后日志仍显示，关闭后切到 `app-b`；`+ 新应用` 能启动 `app-a` 并成为当前 tab。测试项目/服务/工作区记录已清理。截图 `.shots/tabs-final-active.png`、`.shots/tabs-final-stopped.png`。
 - 插件侧验证：`node --check index.js lib/client.js`、`test/find.mjs`、`test/smoke.mjs` 全过；插件版本 0.35.1。
 - 交付审计：`npm run check` 全过（main 16.99 kB、preload 0.89 kB、renderer 261.96 kB，8 个测试）；`npm run doctor` 在现项目和干净副本均通过；干净副本 `npm ci` → `npm start` 生产模式启动成功，左栏与插件 API 正常。
 - 安全修复：webview 只允许本次引擎端口；`window.open` 只放行 `http(s)`；Host 代理拒绝 `..`/编码穿越/反斜杠；DSH Node 探测覆盖标准路径和 Unix。
@@ -76,7 +78,7 @@ Node 24.9+ 默认自动找 DSH Desktop 自带运行时；其他机器设置 `PER
 - 聊天联动是单向的：左栏选目录会切右侧会话；在右侧手动新建/切换会话不会反推左栏，需要手动在顶部下拉/打开文件夹。
 - `npm audit --omit=dev` 的生产依赖漏洞来自 DSH 传递依赖（含 `undici` high）；升级 DSH 才能消除，未做 `npm audit fix --force`。
 - `npm install` 可能出现 `EBADENGINE`（DSH 要求 Node >=24.9、构建 Node 为 22）；只要 `doctor` 找到运行时 Node 24 即可。
-- 工作区根目录若是容器（例如 `D:\project`），本身没有启动命令，必须先在预览工具条的目标下拉里选可运行子目录。
+- 工作区根目录若是容器（例如 `D:\project`），本身没有启动命令，必须先用中间预览的 `+ 新应用` 选可运行子目录（或从已运行实例自动补 tab）。
 - 文件双击用系统默认程序打开，不支持内置编辑/宿主文件页签。
 - Git 提交由壳直接执行，提交说明需手填；没有复用插件原来的 AI 生成提交说明。
 - 发布目标读取插件已有配置；左栏暂不提供新增/编辑目标表单。

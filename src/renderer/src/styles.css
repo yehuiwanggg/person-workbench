@@ -720,6 +720,98 @@ body.dragging-v * {
   color: #1f2321;
 }
 
+/* 运行实例 tab：每个 tab 是一次应用运行，不是目录。 */
+.dev-run-tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 0 auto;
+  min-height: 32px;
+  padding: 3px 10px;
+  overflow-x: auto;
+  border-bottom: 1px solid #e3e7e4;
+  background: #fbfcfb;
+  scrollbar-width: thin;
+}
+
+.dev-run-tab {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+  height: 26px;
+  overflow: hidden;
+  border: 1px solid #dde3df;
+  border-radius: 5px;
+  background: #fff;
+}
+
+.dev-run-tab.is-active {
+  border-color: #8faa96;
+  background: #eef5ef;
+}
+
+.dev-run-tab-main {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  max-width: 190px;
+  padding: 0 6px;
+  border: 0;
+  background: transparent;
+  color: #35423b;
+  font-size: 11px;
+}
+
+.dev-run-tab-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dev-run-tab-main .dev-muted {
+  font-size: 9px;
+}
+
+.dev-run-tab-close {
+  flex: 0 0 20px;
+  width: 20px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-left: 1px solid #e7ebe8;
+  background: transparent;
+  color: #7b8780;
+  font-size: 13px;
+  line-height: 1;
+}
+
+.dev-run-tab-close:hover:not(:disabled) {
+  background: #f4e9e6;
+  color: #a3412f;
+}
+
+.dev-run-tab-close:disabled {
+  opacity: 0.3;
+  cursor: not-allowed;
+}
+
+.dev-add-tab {
+  flex: 0 0 auto;
+  height: 26px;
+  max-width: 150px;
+  padding: 0 6px;
+  border: 1px dashed #c9d2cb;
+  border-radius: 5px;
+  background: #fff;
+  color: #4e5d55;
+  font-size: 11px;
+}
+
+.dev-add-tab:disabled {
+  opacity: 0.55;
+}
+
 .dev-preview-head .dev-actions {
   flex-wrap: wrap;
   justify-content: flex-end;
