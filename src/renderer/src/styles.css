@@ -155,17 +155,14 @@ button.primary:hover:not(:disabled) {
 
 .publish-slot {
   flex: 0 0 auto;
-  max-height: 260px;
-  min-height: 0;
+  min-height: 120px;
   overflow: hidden;
-  border-bottom: 1px solid #e3e7e4;
 }
 
 .publish-slot .dev-publish {
   display: flex;
   flex-direction: column;
-  height: auto;
-  max-height: 260px;
+  height: 100%;
   overflow: auto;
   border-top: 0;
   background: #ffffff;
@@ -181,7 +178,7 @@ button.primary:hover:not(:disabled) {
   display: flex;
   flex: 1;
   min-width: 0;
-  min-height: 0;
+  min-height: 160px;
 }
 
 .pane-chat-inner {
@@ -233,8 +230,31 @@ button.primary:hover:not(:disabled) {
   background: #2f5d50;
 }
 
+.publish-splitter {
+  position: relative;
+  flex: 0 0 5px;
+  border-top: 1px solid #e3e7e4;
+  border-bottom: 1px solid #e3e7e4;
+  background: #eef1ef;
+  cursor: row-resize;
+  touch-action: none;
+}
+
+/* 纵向分隔条同样把命中区上下各扩 4px。 */
+.publish-splitter::after {
+  position: absolute;
+  inset: -4px 0;
+  content: '';
+}
+
+.publish-splitter:hover {
+  background: #2f5d50;
+}
+
 body.dragging,
-body.dragging * {
+body.dragging *,
+body.dragging-v,
+body.dragging-v * {
   user-select: none !important;
 }
 
@@ -244,6 +264,10 @@ body.dragging * {
   z-index: 9999;
   cursor: col-resize;
   background: transparent;
+}
+
+.drag-shield.vertical {
+  cursor: row-resize;
 }
 
 .pane-error {

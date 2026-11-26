@@ -18,6 +18,8 @@
 - 日志接口返回 `{t,text}`，左栏已映射为文本；之前显示的 `[object Object]` 已修复。
 - 修复「打开文件夹后，工作区下拉不再显示当前目录」：select 的 value 必须精确匹配 option，`/workspaces` 里路径的尾斜杠/大小写差异会让 `samePath` 判等但原生 select 匹配不上；现在把当前 root 放在第一项，并按归一化路径去重。
 - 2026-11-26 进一步修复「选了 project 后，再打开工作区下拉 project 消失」：下拉原来只收当前 root + `/workspaces`；`D:\project` 是项目，不是 DSH workspace，切走一次就不在名单里。现在额外维护最近打开目录（localStorage `person-workbench.dev-history`，最多 8 个），下拉来源改为「当前目录 + 最近目录 + DSH 工作区」，不再把全部已登记项目塞进下拉，避免已删除项目残留。
+- 2026-11-26 右侧改成上下可拖：发布卡与 DSH 之间加纵向分隔条，默认各占 50%（发布 408px / DSH 403px，分隔条 5px），拖动用 pointer capture + 全窗遮罩 + rAF，双击复位 50%；发布卡不再是固定 260px 上限。
+- 2026-11-26 日志保留：服务退出后不再清空 `logs`，预览页在服务未运行时显示最后一份日志；切目标时才清空，避免串日志。
 
 ## 运行
 
@@ -40,7 +42,7 @@ Node 24.9+ 默认自动找 DSH Desktop 自带运行时；其他机器设置 `PER
 
 - `npm run typecheck` 通过。
 - `npm test`（4 个 URL 解析用例）通过。
-- `npm run build` 通过（main 15.84 kB、preload 0.89 kB、renderer 255.26 kB）。
+- `npm run build` 通过（main 15.84 kB、preload 0.89 kB、renderer 258.64 kB）。
 - 真实启动 1440×900：左侧原生工作台渲染，右侧一个 DSH webview；工作区/文件树/发布/预览链路可用。截图 `.shots/native-left-final.png`。
 - 真实工作区切换：默认 `default-workspace`；切到 `D:\project\person-workbench` 后目录树、Git 分支、探测到的启动命令（`npm run dev`）和预览地址都出现。
 - 宿主 API 代理：`/workspaces`、`/context`、`/tree`、`/state`、`/workspace` 均经 IPC 实际返回；工作区自动登记成功。
@@ -52,6 +54,7 @@ Node 24.9+ 默认自动找 DSH Desktop 自带运行时；其他机器设置 `PER
 - 2026-11-26 右侧布局验证：发布卡在右上（101px 高，空内容时自动收缩，最高 260px），DSH 在右下，webview 正常显示新会话页；`tradeBeacon\frontend` 经左栏启动后在 iframe 里运行（5175），截图 `.shots/native-final-layout.png`。右栏默认 420px；CDP 鼠标拖拽 420→500，双击复位 420。`npm run check` 全过（build renderer 254.29 kB）。
 - 2026-11-26 工作区下拉回归：localStorage 里 root 带尾斜杠 `D:\project\` 时重载，select 仍显示并选中 `project`；恢复 `D:\project` 后同样正常。CDP 探针 `.shots/probe-root-slash.mjs`。
 - 2026-11-26 最近目录回归：强制重载后下拉为 `project` / `default-workspace`；切到 `default-workspace` 后下拉仍保留 `project`，再切回 `project` 目录树恢复，value 精确匹配。CDP 探针 `.shots/probe-switch.mjs`；页面截图 `.shots/native-layout-latest.png`。之前窗口显示旧行为是 HMR 没替换已挂载组件，重载后新代码生效。
+- 2026-11-26 右栏纵向分割验证：默认比例 0.5（发布 408px、聊天 403px、分隔条 5px）；真实鼠标从分隔条向下拖 100px 后比例 0.592，双击 / synthetic dblclick 复位 0.5；截图 `.shots/vsplit-final.png`。日志页能读到 `water_service` 的完整 Spring Boot 输出（`[INFO] Scanning for projects...` 等）。
 
 ## 已知限制
 
@@ -61,6 +64,7 @@ Node 24.9+ 默认自动找 DSH Desktop 自带运行时；其他机器设置 `PER
 - 文件双击用系统默认程序打开，不支持内置编辑/宿主文件页签。
 - Git 提交由壳直接执行，提交说明需手填；没有复用插件原来的 AI 生成提交说明。
 - 发布目标读取插件已有配置；左栏暂不提供新增/编辑目标表单。
+- 发布/DSH 上下比例不持久化，重启回到默认 50/50；发布内容超出分到的高度时在卡内滚动。
 - iframe 预览受目标站点 `X-Frame-Options/CSP` 限制；前端 dev server 通常可用，后端项目看日志。
 - 主进程热重启会重启 DSH 引擎（几秒），不会丢登录态。
 - 未做安装包；`@deepseek-ai/dsh` 若打进 asar，spawn 需要 asarUnpack，当前只覆盖开发运行。

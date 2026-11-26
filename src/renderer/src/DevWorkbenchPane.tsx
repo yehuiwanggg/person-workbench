@@ -418,11 +418,15 @@ export function DevWorkbenchPane({ port, publishHost }: Props): ReactElement {
     return snapshot?.deploys?.find((item) => samePath(item.path, activePath)) ?? null
   }, [snapshot, activePath])
 
+  // 换目标时清空日志，避免把上一个服务的输出当成当前目标的日志。
   useEffect(() => {
-    if (!server?.id || !port) {
-      setLogs([])
-      return
-    }
+    setLogs([])
+  }, [activePath])
+
+  useEffect(() => {
+    // 服务退出后 server 可能短暂消失；不要把日志一起清掉，
+    // 否则“停止后看最后几行”这个最基本的需求会变成空白。
+    if (!port || !server?.id) return
     let alive = true
     const load = async (): Promise<void> => {
       try {
@@ -872,6 +876,9 @@ export function DevWorkbenchPane({ port, publishHost }: Props): ReactElement {
             {view === 'preview' ? (
               running && previewUrl ? (
                 <iframe className="dev-frame" src={previewUrl} title="运行预览" />
+              ) : logs.length ? (
+                // 服务退出后保留最后一份日志；用户最常见的动作就是停下来看报错。
+                <pre className="dev-logs">{logs.join('\n')}</pre>
               ) : (
                 <div className="dev-empty">服务未运行</div>
               )

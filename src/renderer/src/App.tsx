@@ -5,10 +5,16 @@ import { DevWorkbenchPane } from './DevWorkbenchPane'
 
 const isDev = import.meta.env.DEV
 const MIN_CHAT_WIDTH = 340
+const MIN_PUBLISH_RATIO = 0.12
+const MAX_PUBLISH_RATIO = 0.85
 
 function clampChatWidth(width: number): number {
   const max = Math.max(MIN_CHAT_WIDTH, Math.min(window.innerWidth * 0.6, window.innerWidth - MIN_CHAT_WIDTH))
   return Math.max(MIN_CHAT_WIDTH, Math.min(max, width))
+}
+
+function clampPublishRatio(value: number): number {
+  return Math.max(MIN_PUBLISH_RATIO, Math.min(MAX_PUBLISH_RATIO, value))
 }
 
 type WebviewElement = HTMLElement & {
@@ -81,11 +87,14 @@ export function App(): ReactElement {
   const [chatPage, setChatPage] = useState<'idle' | 'loading' | 'ready' | 'failed'>('idle')
   const [chatError, setChatError] = useState<string | null>(null)
   const [chatWidth, setChatWidth] = useState(420)
+  const [publishRatio, setPublishRatio] = useState(0.5)
   const [publishHost, setPublishHost] = useState<HTMLDivElement | null>(null)
   const [dragging, setDragging] = useState(false)
+  const [vDragging, setVDragging] = useState(false)
   const chatRef = useRef<WebviewElement | null>(null)
   const dividerRef = useRef<HTMLDivElement | null>(null)
   const chatPaneRef = useRef<HTMLDivElement | null>(null)
+  const publishSplitRef = useRef<HTMLDivElement | null>(null)
   const dragRef = useRef<{
     pointerId: number
     startX: number
@@ -93,6 +102,14 @@ export function App(): ReactElement {
     latest: number
   } | null>(null)
   const rafRef = useRef<number | null>(null)
+  const vDragRef = useRef<{
+    pointerId: number
+    startY: number
+    startRatio: number
+    height: number
+    latest: number
+  } | null>(null)
+  const vRafRef = useRef<number | null>(null)
 
   useEffect(() => {
     let alive = true
@@ -165,8 +182,70 @@ export function App(): ReactElement {
     finishDrag()
   }
 
+  const finishVDrag = useCallback((): void => {
+    const drag = vDragRef.current
+    if (!drag) return
+    vDragRef.current = null
+    if (vRafRef.current !== null) {
+      cancelAnimationFrame(vRafRef.current)
+      vRafRef.current = null
+    }
+    setPublishRatio(drag.latest)
+    setVDragging(false)
+    document.body.classList.remove('dragging-v')
+    const splitter = publishSplitRef.current
+    if (splitter?.hasPointerCapture(drag.pointerId)) {
+      splitter.releasePointerCapture(drag.pointerId)
+    }
+  }, [])
+
+  // 纵向分隔条同样用 pointer capture + 全窗遮罩；右侧是 webview，
+  // 没有遮罩时鼠标一进入 webview 就收不到 pointermove。
+  const startVDrag = (event: ReactPointerEvent<HTMLDivElement>): void => {
+    if (event.button !== 0) return
+    const rect = chatPaneRef.current?.getBoundingClientRect()
+    if (!rect || rect.height <= 0) return
+    event.preventDefault()
+    event.currentTarget.setPointerCapture(event.pointerId)
+    vDragRef.current = {
+      pointerId: event.pointerId,
+      startY: event.clientY,
+      startRatio: publishRatio,
+      height: rect.height,
+      latest: publishRatio,
+    }
+    setVDragging(true)
+    document.body.classList.add('dragging-v')
+  }
+
+  const moveVDrag = (event: ReactPointerEvent<HTMLDivElement>): void => {
+    const drag = vDragRef.current
+    if (!drag || drag.pointerId !== event.pointerId) return
+    if (event.buttons === 0) {
+      finishVDrag()
+      return
+    }
+    drag.latest = clampPublishRatio(drag.startRatio + (event.clientY - drag.startY) / drag.height)
+    if (vRafRef.current !== null) return
+    vRafRef.current = requestAnimationFrame(() => {
+      vRafRef.current = null
+      const current = vDragRef.current
+      if (current) setPublishRatio(current.latest)
+    })
+  }
+
+  const endVDrag = (event: ReactPointerEvent<HTMLDivElement>): void => {
+    const drag = vDragRef.current
+    if (!drag || drag.pointerId !== event.pointerId) return
+    event.preventDefault()
+    finishVDrag()
+  }
+
   useEffect(() => {
-    const end = (): void => finishDrag()
+    const end = (): void => {
+      finishDrag()
+      finishVDrag()
+    }
     window.addEventListener('pointerup', end)
     window.addEventListener('pointercancel', end)
     window.addEventListener('blur', end)
@@ -175,7 +254,7 @@ export function App(): ReactElement {
       window.removeEventListener('pointercancel', end)
       window.removeEventListener('blur', end)
     }
-  }, [finishDrag])
+  }, [finishDrag, finishVDrag])
 
   useEffect(() => {
     const onResize = (): void => setChatWidth((width) => clampChatWidth(width))
@@ -183,6 +262,7 @@ export function App(): ReactElement {
     return () => {
       window.removeEventListener('resize', onResize)
       document.body.classList.remove('dragging')
+      document.body.classList.remove('dragging-v')
     }
   }, [])
 
@@ -264,7 +344,21 @@ export function App(): ReactElement {
               onDoubleClick={() => setChatWidth(clampChatWidth(420))}
             />
             <div ref={chatPaneRef} className="pane-right" style={{ width: chatWidth }}>
-              <div className="publish-slot" ref={setPublishHost} />
+              <div
+                className="publish-slot"
+                ref={setPublishHost}
+                style={{ flexBasis: `${publishRatio * 100}%` }}
+              />
+              <div
+                ref={publishSplitRef}
+                className="publish-splitter"
+                onPointerDown={startVDrag}
+                onPointerMove={moveVDrag}
+                onPointerUp={endVDrag}
+                onPointerCancel={endVDrag}
+                onLostPointerCapture={finishVDrag}
+                onDoubleClick={() => setPublishRatio(0.5)}
+              />
               <div className="chat-slot">
                 <Pane
                   label="DSH"
@@ -320,6 +414,14 @@ export function App(): ReactElement {
           onPointerMove={moveDrag}
           onPointerUp={endDrag}
           onPointerCancel={endDrag}
+        />
+      ) : null}
+      {vDragging ? (
+        <div
+          className="drag-shield vertical"
+          onPointerMove={moveVDrag}
+          onPointerUp={endVDrag}
+          onPointerCancel={endVDrag}
         />
       ) : null}
     </div>
