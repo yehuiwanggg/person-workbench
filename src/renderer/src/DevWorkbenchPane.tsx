@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { ReactElement, ReactNode } from 'react'
 import { EnvironmentDialog } from './EnvironmentDialog'
+import { SshPanel } from './SshPanel'
 import { environmentLabel } from '../../shared/environment'
 import type { EnvironmentState } from '../../shared/environment'
 import type {
@@ -275,6 +276,7 @@ export function DevWorkbenchPane({ port, publishHost, onOpenSession }: Props): R
   const [commitMessage, setCommitMessage] = useState('chore: update')
   const [remoteOpen, setRemoteOpen] = useState(false)
   const [remoteValue, setRemoteValue] = useState('')
+  const [publishTab, setPublishTab] = useState<'publish' | 'ssh'>('publish')
 
   // 路径 → DSH sessionId。只做“这个目录上次聊过哪条会话”的本地记忆；
   // 不写 DSH 的 workspace，避免用户还要在 DSH 里手动同步建项目。
@@ -1058,10 +1060,31 @@ export function DevWorkbenchPane({ port, publishHost, onOpenSession }: Props): R
           {publishHost ? createPortal(
             <section className="dev-section dev-publish">
               <div className="dev-section-head">
-                <span>发布</span>
-                <span className="dev-sub">{activePath ? baseName(activePath) : ''}</span>
+                <span>{publishTab === 'publish' ? '发布' : '服务器'}</span>
+                {publishTab === 'publish' && activePath ? (
+                  <span className="dev-sub">{baseName(activePath)}</span>
+                ) : null}
+                <div className="dev-publish-tabs">
+                  <button
+                    type="button"
+                    className={publishTab === 'publish' ? 'is-active' : ''}
+                    onClick={() => setPublishTab('publish')}
+                  >
+                    发布
+                  </button>
+                  <button
+                    type="button"
+                    className={publishTab === 'ssh' ? 'is-active' : ''}
+                    onClick={() => setPublishTab('ssh')}
+                  >
+                    服务器
+                  </button>
+                </div>
               </div>
 
+              <div className={`dev-publish-body${publishTab === 'ssh' ? ' is-server' : ''}`}>
+                {publishTab === 'publish' ? (
+                  <>
             {git?.isRepo ? (
               <div className="dev-git">
                 <div className="dev-row">
@@ -1157,6 +1180,10 @@ export function DevWorkbenchPane({ port, publishHost, onOpenSession }: Props): R
                 </div>
               ) : null}
             </div>
+                  </>
+                ) : null}
+                <SshPanel active={publishTab === 'ssh'} />
+              </div>
           </section>,
           publishHost,
         ) : null}

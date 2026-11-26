@@ -55,6 +55,16 @@ npm start
 - 布局：左侧文件树 + 中间运行预览（顶部为实例 tab）；右侧上方发布卡、下方 DSH 聊天，两者默认各占 50% 且可上下拖；右栏宽度也可拖，但会保留中间预览的最小操作宽度。
 - 不包含：过程面板、思考、子 agent、插件五页签、内置代码编辑器。
 
+### 服务器（SSH/SFTP）
+
+发布区顶部有「发布 / 服务器」两个 tab。服务器 tab 是手动运维面板，不做自动部署：
+
+- 服务器：保存名称、主机、端口、用户；认证支持密码或私钥（可选口令）。密码和私钥口令用 Electron `safeStorage` 加密后存在用户数据目录，列表接口不返回明文。
+- 首次连接会显示服务器 SHA256 指纹，必须点「信任并连接」；之后指纹变化会拒绝连接，不会静默接受。服务器重装/轮换 key 后，用服务器栏的「指纹」清除旧指纹，再重新确认。
+- 文件：浏览远端目录、上传本地文件、新建文件夹、删除；上传是手动选择文件，带独立上传队列和进度。
+- 终端：xterm 交互终端，随窗口调整列宽/行高。
+- 边界：不保存 sudo 密码，不做端口转发、远程编辑或自动部署；上传/删除都需要服务器账号本身有权限。
+
 提交由主进程直接执行 `git add -A && git commit -m <说明>`，提交说明由左栏输入；推送/拉取仍走插件后端，以便复用 Windows git 凭据。
 
 ## 环境管理
@@ -75,6 +85,7 @@ P1 范围是 Windows 本机、只检测和选择，不做工具链下载/解压/
 - 本地单机应用，没有安装包；主进程信任渲染层传入的路径（`openPath`/`gitCommit`），只适合本机可信代码。
 - 环境管理 P1 不做工具链下载/安装；`mvnw` 目前只展示，不会自动替换启动命令。
 - 除 JDK/Maven 外，Node/Git 只做检测并注入 `NODE_HOME`/前置 PATH，不提供 per-project 选择界面。
+- SSH/SFTP 只做手动上传和终端，不做端口转发、远程编辑、断点续传或自动部署；host key 采用首次信任（TOFU），更换服务器/重装后需要重新确认。
 - 聊天联动是单向的：左栏选目录会切右侧会话；右侧手动切换不会反推左栏。
 - `npm audit --omit=dev` 的生产依赖漏洞来自 DSH 传递依赖（含 `undici` high）；升级 DSH 才能消除，未做 `npm audit fix --force`。
 
@@ -102,11 +113,15 @@ src/main/index.ts          窗口、webview 安全策略、IPC
 src/main/dsh-engine.ts     拉起/重启 DSH，解析带 token 的地址
 src/main/dev-workbench.ts  Host API 代理、打开文件/文件夹、git 提交
 src/main/environment.ts    工具链检测、环境解析、环境设置 IPC
+src/main/ssh.ts            SSH 连接、SFTP、终端、凭据加密
+src/main/ssh-ipc.ts        SSH IPC 注册
 src/preload/index.ts       最小 contextBridge API
 src/renderer/              React 壳：左原生工作台 + 右 DSH webview
 src/shared/dev-workbench.ts 宿主数据契约
 src/shared/environment.ts   环境模型与纯解析函数
+src/shared/ssh.ts           SSH/SFTP 数据契约
 src/renderer/src/EnvironmentDialog.tsx  环境设置弹窗
+src/renderer/src/SshPanel.tsx           服务器/文件/终端面板
 plugins/dsh-dev-workbench/ 随仓库的开发工作台插件（Host + client）
 scripts/link-dev-workbench.mjs  把插件链进独立 DSH profile
 scripts/doctor.mjs             安装与运行时自检

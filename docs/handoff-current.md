@@ -38,6 +38,12 @@
   - 启动/测试/构建/部署经 Host API 注入 `JAVA_HOME`、`MAVEN_HOME`、`NODE_HOME`、`MAVEN_OPTS=-Dmaven.repo.local=...`、前置工具链 PATH；插件 0.35.2 只接受允许列表里的变量。
   - 真实 Spring Boot 3.3.2 / Java 17 验证：`/server start` 后 Maven 依赖写入配置的本地仓库（约 50.4 MB/1089 文件），3060 启动成功；`C:\Users\<user>\.m2\repository` 时间戳未变；`/env` 返回注入的 JAVA_HOME/Maven/MAVEN_OPTS。
   - 限制：P1 只检测和选择，不自动下载；`mvnw` 只参与检测展示；项目环境绑定到命名环境的数据模型已留，但 UI 目前只暴露默认环境 + 项目覆盖。
+- 2026-11-26 SSH/SFTP 服务器面板（发布区「服务器」tab）：
+  - 主进程 `ssh.ts` 管连接、SFTP、xterm shell、上传队列；`ssh-ipc.ts` 注册 IPC；密码/私钥口令用 Electron `safeStorage` 加密，`ssh-servers.json` 只存密文。
+  - 首次连接必须确认 SHA256 host key，指纹保存；指纹变化拒绝；服务器栏「指纹」可清除旧指纹重新确认；编辑主机/端口会自动清指纹。`SshService.success()` 返回会话指纹，复用连接不丢。
+  - 面板支持服务器增删改、密码/私钥、文件浏览/上传/新建文件夹/删除/刷新、xterm 终端；上传是手动动作，无自动部署。
+  - 真实链路验证：本地 mock SSH/SFTP（127.0.0.1:52493）经 UI 保存服务器 → 首次指纹确认 → 信任并连接 → 文件列出 `welcome.txt`/上传文件 → xterm 终端可交互；API 另验证 `listDir`/`upload`/`mkdir`/`rename`/`remove`/`startTerminal`。截图 `.shots/ssh-panel-connected.png`。
+  - 测试 mock 与临时目录已清理，发布区切回「发布」。
 
 ## 运行
 
@@ -59,7 +65,7 @@ Node 24.9+ 默认自动找 DSH Desktop 自带运行时；其他机器设置 `PER
 
 - `npm run typecheck` 通过。
 - `npm test`（16 个用例：4 个 URL 解析 + 4 个路由安全 + 8 个环境解析/项目检测）通过。
-- `npm run build` 通过（main 39.40 kB、preload 1.69 kB、renderer 288.63 kB）；`npm run check` 全过。
+- `npm run build` 通过（main 61.00 kB、preload 4.48 kB、renderer 741.03 kB）；`npm run check` 全过。
 - 真实启动 1440×900：左侧原生工作台渲染，右侧一个 DSH webview；工作区/文件树/发布/预览链路可用。截图 `.shots/native-left-final.png`。
 - 真实工作区切换：默认 `default-workspace`；切到 `D:\project\person-workbench` 后目录树、Git 分支、探测到的启动命令（`npm run dev`）和预览地址都出现。
 - 宿主 API 代理：`/workspaces`、`/context`、`/tree`、`/state`、`/workspace` 均经 IPC 实际返回；工作区自动登记成功。
@@ -86,6 +92,7 @@ Node 24.9+ 默认自动找 DSH Desktop 自带运行时；其他机器设置 `PER
   - 环境弹窗截图 `.shots/env-dialog.png`、`.shots/env-dialog-spring.png`；测试项目、本地仓库和 Host workspace 已清理，`environment.json` 的 `repoPath` 为 null。
 - 交付审计：`npm run check` 全过（本轮环境改动后 main 39.40 kB、preload 1.69 kB、renderer 288.63 kB，16 个测试）；`npm run doctor` 在现项目和干净副本均通过；干净副本 `npm ci` → `npm start` 生产模式启动成功，左栏与插件 API 正常。
 - 安全修复：webview 只允许本次引擎端口；`window.open` 只放行 `http(s)`；Host 代理拒绝 `..`/编码穿越/反斜杠；DSH Node 探测覆盖标准路径和 Unix。
+- 2026-11-26 SSH/SFTP 面板验证：UI 服务器表单保存、首次指纹确认、信任连接、文件列表、xterm 终端均通过；API 上传/新建/重命名/删除通过；`npm run check` 16 项全过，插件未改动。
 
 ## 已知限制
 
@@ -101,6 +108,7 @@ Node 24.9+ 默认自动找 DSH Desktop 自带运行时；其他机器设置 `PER
 - Git 提交由壳直接执行，提交说明需手填；没有复用插件原来的 AI 生成提交说明。
 - 发布目标读取插件已有配置；左栏暂不提供新增/编辑目标表单。
 - 发布/DSH 上下比例不持久化，重启回到默认 50/50；发布内容超出分到的高度时在卡内滚动。
+- SSH/SFTP 目前只有文件浏览/上传/新建/删除、终端和服务器管理，没有端口转发、远程编辑、断点续传或自动部署；host key 采用首次信任（TOFU），服务器重装/换 key 后需要重新确认。
 - iframe 预览受目标站点 `X-Frame-Options/CSP` 限制；前端 dev server 通常可用，后端项目看日志。
 - 主进程热重启会重启 DSH 引擎（几秒），不会丢登录态。
 - 未做安装包；`@deepseek-ai/dsh` 若打进 asar，spawn 需要 asarUnpack，当前只覆盖开发运行。

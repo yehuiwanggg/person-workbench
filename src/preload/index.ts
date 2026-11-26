@@ -10,6 +10,7 @@ import type {
   Toolchain,
   ToolchainKind,
 } from '../shared/environment'
+import type { SshConnectResult, SshEntry, SshServer, SshServerInput, SshUploadProgress, SshUploadResult } from '../shared/ssh'
 
 const api: PersonWorkbenchApi = {
   getDshState: () => ipcRenderer.invoke('dsh:get-state') as Promise<DshState>,
@@ -47,6 +48,63 @@ const api: PersonWorkbenchApi = {
     pickFolder: (title?: string) =>
       ipcRenderer.invoke('env:pick-folder', title ?? '选择目录') as Promise<string | null>,
     openPath: (path: string) => ipcRenderer.invoke('env:open-path', path) as Promise<void>,
+  },
+  ssh: {
+    listServers: () => ipcRenderer.invoke('ssh:list-servers') as Promise<SshServer[]>,
+    saveServer: (input: SshServerInput) => ipcRenderer.invoke('ssh:save-server', input) as Promise<SshServer>,
+    deleteServer: (id: string) => ipcRenderer.invoke('ssh:delete-server', id) as Promise<void>,
+    resetHostKey: (id: string) => ipcRenderer.invoke('ssh:reset-host-key', id) as Promise<SshServer>,
+    pickKey: () => ipcRenderer.invoke('ssh:pick-key') as Promise<string | null>,
+    connect: (serverId: string, trustHostKey?: boolean) =>
+      ipcRenderer.invoke('ssh:connect', serverId, trustHostKey === true) as Promise<SshConnectResult>,
+    disconnect: (sessionId: string) => ipcRenderer.invoke('ssh:disconnect', sessionId) as Promise<void>,
+    startTerminal: (sessionId: string, cols: number, rows: number) =>
+      ipcRenderer.invoke('ssh:terminal-start', sessionId, cols, rows) as Promise<void>,
+    terminalInput: (sessionId: string, data: string) => ipcRenderer.send('ssh:terminal-input', sessionId, data),
+    terminalResize: (sessionId: string, cols: number, rows: number) =>
+      ipcRenderer.send('ssh:terminal-resize', sessionId, cols, rows),
+    closeTerminal: (sessionId: string) => ipcRenderer.send('ssh:terminal-close', sessionId),
+    onTerminalData: (callback) => {
+      const listener = (_event: Electron.IpcRendererEvent, payload: { sessionId: string; data: string }): void => {
+        callback(payload)
+      }
+      ipcRenderer.on('ssh:terminal-data', listener)
+      return () => ipcRenderer.removeListener('ssh:terminal-data', listener)
+    },
+    onTerminalClosed: (callback) => {
+      const listener = (
+        _event: Electron.IpcRendererEvent,
+        payload: { sessionId: string; reason?: string },
+      ): void => {
+        callback(payload)
+      }
+      ipcRenderer.on('ssh:terminal-closed', listener)
+      return () => ipcRenderer.removeListener('ssh:terminal-closed', listener)
+    },
+    onSessionClosed: (callback) => {
+      const listener = (_event: Electron.IpcRendererEvent, payload: { sessionId: string }): void => {
+        callback(payload)
+      }
+      ipcRenderer.on('ssh:session-closed', listener)
+      return () => ipcRenderer.removeListener('ssh:session-closed', listener)
+    },
+    listDir: (sessionId: string, path: string) =>
+      ipcRenderer.invoke('ssh:sftp-list', sessionId, path) as Promise<SshEntry[]>,
+    mkdir: (sessionId: string, path: string) => ipcRenderer.invoke('ssh:sftp-mkdir', sessionId, path) as Promise<void>,
+    remove: (sessionId: string, path: string, dir: boolean) =>
+      ipcRenderer.invoke('ssh:sftp-remove', sessionId, path, dir) as Promise<void>,
+    rename: (sessionId: string, from: string, to: string) =>
+      ipcRenderer.invoke('ssh:sftp-rename', sessionId, from, to) as Promise<void>,
+    pickFiles: () => ipcRenderer.invoke('ssh:pick-files') as Promise<string[]>,
+    upload: (sessionId: string, localPaths: string[], remoteDir: string, overwrite?: boolean) =>
+      ipcRenderer.invoke('ssh:sftp-upload', sessionId, localPaths, remoteDir, overwrite === true) as Promise<SshUploadResult>,
+    onUploadProgress: (callback) => {
+      const listener = (_event: Electron.IpcRendererEvent, payload: SshUploadProgress): void => {
+        callback(payload)
+      }
+      ipcRenderer.on('ssh:upload-progress', listener)
+      return () => ipcRenderer.removeListener('ssh:upload-progress', listener)
+    },
   },
 }
 

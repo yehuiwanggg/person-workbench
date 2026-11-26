@@ -3,11 +3,14 @@ import { join } from 'node:path'
 import { DshEngine } from './dsh-engine'
 import { registerDevWorkbenchIpc } from './dev-workbench'
 import { EnvironmentService, registerEnvironmentIpc } from './environment'
+import { SshService } from './ssh'
+import { registerSshIpc } from './ssh-ipc'
 import type { DshState } from '../shared/types'
 
 const isDev = !app.isPackaged
 let mainWindow: BrowserWindow | null = null
 let engine: DshEngine | null = null
+let sshService: SshService | null = null
 
 app.setName('Person Workbench')
 
@@ -35,6 +38,11 @@ if (!gotLock) {
     )
     // 环境配置独立于 DSH 端口：即使引擎没起来，用户也能先选本地仓库/工具链。
     registerEnvironmentIpc(new EnvironmentService(app.getPath('userData')), () => mainWindow)
+    sshService = new SshService(app.getPath('userData'), (channel, payload) => {
+      if (!mainWindow || mainWindow.isDestroyed()) return
+      mainWindow.webContents.send(channel, payload)
+    })
+    registerSshIpc(sshService, () => mainWindow)
 
     await createWindow()
     void engine.start()
@@ -50,6 +58,7 @@ if (!gotLock) {
 
   app.on('before-quit', () => {
     engine?.stop(true)
+    sshService?.dispose()
   })
 
   const shutdown = (): void => {

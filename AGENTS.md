@@ -9,4 +9,5 @@
 - 环境解析放 `src/shared/environment.ts` 的纯函数；不要改 `process.env` 全局环境，也不要写用户全局 `.m2/settings.xml`。运行/构建/测试/部署通过 Host `/server`、`/build`、`/deploy` 的 `env` 字段注入，插件只接受允许列表里的变量。
 - 工具链、仓库、项目覆盖都在环境设置里显式选择；Maven 项目没有独立仓库时阻止启动，不能静默落到 C 盘默认 `.m2`。
 - P1 只做检测/选择/注入，不自动下载工具链；`mvnw` 目前只展示，不替换启动命令。
+- SSH/SFTP 密码和私钥口令必须走 `safeStorage`，不得写日志/明文文件；首次连接必须让用户确认 host key，指纹变化拒绝；上传/部署是手动动作，不做自动部署。
 - 交付前跑 `npm run check`、插件 `node --check`/`find`/`smoke`、`npm run doctor`，并真实启动确认 DSH 页面加载。
