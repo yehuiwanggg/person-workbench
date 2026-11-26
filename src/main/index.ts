@@ -91,7 +91,13 @@ async function createWindow(): Promise<void> {
   })
 
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    void shell.openExternal(url)
+    // 只把 http(s) 交给系统浏览器；file://、javascript: 等协议不能从页面直接拉起。
+    try {
+      const target = new URL(url)
+      if (target.protocol === 'http:' || target.protocol === 'https:') void shell.openExternal(url)
+    } catch {
+      // 非法 URL 直接丢弃
+    }
     return { action: 'deny' }
   })
 
@@ -100,9 +106,16 @@ async function createWindow(): Promise<void> {
     webPreferences.nodeIntegration = false
     webPreferences.contextIsolation = true
     webPreferences.sandbox = true
-    if (params.src && !/^http:\/\/(?:127\.0\.0\.1|localhost):\d+(?:\/|$)/.test(params.src)) {
-      event.preventDefault()
-    }
+    // 只允许嵌本次拉起的 DSH 端口，避免页面把任意本机服务装进 webview。
+    const port = engine?.state().port ?? null
+    const source = params.src ?? ''
+    const allowed =
+      port !== null &&
+      (source.startsWith(`http://127.0.0.1:${port}/`) ||
+        source === `http://127.0.0.1:${port}` ||
+        source.startsWith(`http://localhost:${port}/`) ||
+        source === `http://localhost:${port}`)
+    if (!allowed) event.preventDefault()
   })
 
   if (isDev && process.env.ELECTRON_RENDERER_URL) {

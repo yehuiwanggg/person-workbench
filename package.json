@@ -5,14 +5,18 @@
   "description": "Personal workbench shell embedding DeepSeek Harness",
   "main": "./out/main/index.js",
   "license": "MIT",
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "postinstall": "node scripts/ensure-electron.mjs",
     "dev": "node scripts/electron-vite.mjs dev",
     "build": "electron-vite build",
     "start": "node scripts/electron-vite.mjs preview",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
-    "test": "tsx --test test/dsh-url.test.ts",
+    "test": "tsx --test test/dsh-url.test.ts test/dev-workbench-route.test.ts",
     "link:dev-workbench": "node scripts/link-dev-workbench.mjs",
+    "doctor": "node scripts/doctor.mjs",
     "check": "npm run typecheck && npm run test && npm run build"
   },
   "dependencies": {

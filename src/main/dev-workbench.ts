@@ -2,6 +2,7 @@ import { dialog, ipcMain, shell, type BrowserWindow } from 'electron'
 import { execFile } from 'node:child_process'
 import { stat } from 'node:fs/promises'
 import { isAbsolute } from 'node:path'
+import { isSafeHostRoute } from '../shared/dev-workbench-route'
 import type { DevGitResult } from '../shared/dev-workbench'
 
 const PREFIX = '/dsh-dev-workbench'
@@ -80,7 +81,8 @@ export function registerDevWorkbenchIpc(
   ipcMain.handle('devwb:request', async (_event, input: unknown) => {
     const request = (input ?? {}) as RequestInput
     const route = typeof request.path === 'string' ? request.path : ''
-    if (!route.startsWith('/') || route.includes('://')) {
+    // 路由校验集中在纯函数里，测试覆盖误杀与双重编码穿越。
+    if (!isSafeHostRoute(route)) {
       throw new Error('无效的工作台接口')
     }
     const port = getPort()

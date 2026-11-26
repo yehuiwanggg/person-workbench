@@ -235,8 +235,12 @@ function resolveDshNode(): string {
   const candidates = [
     process.env.PERSON_WORKBENCH_DSH_NODE,
     process.env.DSH_NODE,
+    process.env.ProgramFiles ? join(process.env.ProgramFiles, 'nodejs', 'node.exe') : null,
+    process.env.LOCALAPPDATA ? join(process.env.LOCALAPPDATA, 'Programs', 'nodejs', 'node.exe') : null,
+    // 本机 DSH Desktop 自带的 Node；换机器时由上面的环境变量/标准安装路径兜底。
     'D:\\deepseek-harness\\resources\\runtime\\primary-runtime\\dependencies\\node\\bin\\node.exe',
-    'C:\\Program Files\\nodejs\\node.exe'
+    '/usr/local/bin/node',
+    '/opt/homebrew/bin/node'
   ].filter((value): value is string => Boolean(value))
 
   for (const candidate of candidates) {

@@ -21,29 +21,34 @@
 - 2026-11-26 右侧改成上下可拖：发布卡与 DSH 之间加纵向分隔条，默认各占 50%（发布 408px / DSH 403px，分隔条 5px），拖动用 pointer capture + 全窗遮罩 + rAF，双击复位 50%；发布卡不再是固定 260px 上限。
 - 2026-11-26 日志保留：服务退出后不再清空 `logs`，预览页在服务未运行时显示最后一份日志；切目标时才清空，避免串日志。
 - 2026-11-26 左栏 → 右侧聊天联动：选中目录后调用插件新增的 `POST /session`，自动登记/复用该目录的 DSH workspace 并建会话；路径 → sessionId 存在 `localStorage['person-workbench.dev-sessions.v2']`。右栏通过壳事件 `person-workbench:open-session` + 插件 client 的 `uiWorkspace.openSession(sessionId)` 打开会话，不刷新页面；webview 重载/DSH 重启后会自动重开上次会话。
+- 2026-11-26 交付审计与安装验证：
+  - webview 只允许本次引擎端口；`window.open` 只把 `http(s)` 交给系统浏览器；Host 代理拒绝 `..`、编码穿越和反斜杠；DSH Node 探测覆盖标准安装路径/本机 DSH Desktop/Unix 路径。
+  - 新增 `scripts/doctor.mjs`：检查 Node、Electron、DSH 包、运行时 Node、插件源码、profile 依赖/bundle/junction、遗留引擎记录。
+  - 干净副本 `D:\project\.tmp\pw-install-check-20261126`：`npm ci` 747 包、40s；`npm run check` 全过；`npm start` 生产模式加载 `file://.../out/renderer/index.html` + `http://127.0.0.1:3180/`；左栏渲染、插件 `/workspaces` 正常、右侧恢复上次会话。验证后已停止并删除副本。
+  - `npm ci` 的 `EBADENGINE` 是 DSH 要求 Node >=24.9、构建 Node 为 22 的警告；运行时用 Node 24，`doctor` 通过。
+  - `npm audit --omit=dev`：75 个生产依赖漏洞（74 moderate、1 high，`undici` 为 DSH 传递依赖），不能用 `npm audit fix --force`，需升级 DSH。
 
 ## 运行
 
+首次安装：
+
 ```powershell
 npm install
-npm run dev
-```
-
-首次启动后执行一次：
-
-```powershell
+npm run dev        # 先启动一次，创建独立 DSH profile；右侧登录后退出
 npm run link:dev-workbench
+npm run dev        # 重启后左栏插件才生效
+npm run doctor
 ```
 
-把 `..\plugins\dsh-dev-workbench` 链进 `%APPDATA%\Person Workbench\dsh\profiles\web`，并写入 profile 的 dependencies/bundles；插件不在默认位置时用 `PERSON_WORKBENCH_DEV_PLUGIN`。
+`npm run link:dev-workbench` 把 `..\plugins\dsh-dev-workbench` 链进 `%APPDATA%\Person Workbench\dsh\profiles\web`，并写入 profile 的 dependencies/bundles；插件不在默认位置时用 `PERSON_WORKBENCH_DEV_PLUGIN`。
 
 Node 24.9+ 默认自动找 DSH Desktop 自带运行时；其他机器设置 `PERSON_WORKBENCH_DSH_NODE`。
 
 ## 已验证
 
 - `npm run typecheck` 通过。
-- `npm test`（4 个 URL 解析用例）通过。
-- `npm run build` 通过（main 15.84 kB、preload 0.89 kB、renderer 261.96 kB）；`npm run check` 全过。
+- `npm test`（8 个用例：4 个 URL 解析 + 4 个路由安全）通过。
+- `npm run build` 通过（main 16.99 kB、preload 0.89 kB、renderer 261.96 kB）；`npm run check` 全过。
 - 真实启动 1440×900：左侧原生工作台渲染，右侧一个 DSH webview；工作区/文件树/发布/预览链路可用。截图 `.shots/native-left-final.png`。
 - 真实工作区切换：默认 `default-workspace`；切到 `D:\project\person-workbench` 后目录树、Git 分支、探测到的启动命令（`npm run dev`）和预览地址都出现。
 - 宿主 API 代理：`/workspaces`、`/context`、`/tree`、`/state`、`/workspace` 均经 IPC 实际返回；工作区自动登记成功。
@@ -58,11 +63,16 @@ Node 24.9+ 默认自动找 DSH Desktop 自带运行时；其他机器设置 `PER
 - 2026-11-26 右栏纵向分割验证：默认比例 0.5（发布 408px、聊天 403px、分隔条 5px）；真实鼠标从分隔条向下拖 100px 后比例 0.592，双击 / synthetic dblclick 复位 0.5；截图 `.shots/vsplit-final.png`。日志页能读到 `water_service` 的完整 Spring Boot 输出（`[INFO] Scanning for projects...` 等）。
 - 2026-11-26 聊天联动验证：`D:\project\person-workbench` 与 `D:\project\tradeBeacon\frontend` 各建一个 workspace 会话；切换目标后右侧标题分别变为 `person-workbench` / `frontend`，`dsh.sessions.current` 同步；切回 `person-workbench` 复用原 session，不新建。右侧 webview 单独重载、DSH 引擎重启后都恢复到上次会话。探针 `.shots/probe-link-state.mjs`、`.shots/probe-shell-sessions.mjs`、`.shots/probe-reload-webview.mjs`、`.shots/probe-restart.mjs`。
 - 插件侧验证：`node --check index.js lib/client.js`、`test/find.mjs`、`test/smoke.mjs` 全过；插件版本 0.35.1。
+- 交付审计：`npm run check` 全过（main 16.99 kB、preload 0.89 kB、renderer 261.96 kB，8 个测试）；`npm run doctor` 在现项目和干净副本均通过；干净副本 `npm ci` → `npm start` 生产模式启动成功，左栏与插件 API 正常。
+- 安全修复：webview 只允许本次引擎端口；`window.open` 只放行 `http(s)`；Host 代理拒绝 `..`/编码穿越/反斜杠；DSH Node 探测覆盖标准路径和 Unix。
 
 ## 已知限制
 
 - 右侧首次使用需要登录；登录态独立，不与桌面版 DSH 共用。
-- 联动是单向的：左栏选目录会切右侧会话；在右侧手动新建/切换会话不会反推左栏，需要手动在顶部下拉/打开文件夹。
+- 本地单机应用，没有安装包；主进程信任渲染层传入的路径（`openPath`/`gitCommit`），只适合本机可信代码。
+- 聊天联动是单向的：左栏选目录会切右侧会话；在右侧手动新建/切换会话不会反推左栏，需要手动在顶部下拉/打开文件夹。
+- `npm audit --omit=dev` 的生产依赖漏洞来自 DSH 传递依赖（含 `undici` high）；升级 DSH 才能消除，未做 `npm audit fix --force`。
+- `npm install` 可能出现 `EBADENGINE`（DSH 要求 Node >=24.9、构建 Node 为 22）；只要 `doctor` 找到运行时 Node 24 即可。
 - 工作区根目录若是容器（例如 `D:\project`），本身没有启动命令，必须先在预览工具条的目标下拉里选可运行子目录。
 - 文件双击用系统默认程序打开，不支持内置编辑/宿主文件页签。
 - Git 提交由壳直接执行，提交说明需手填；没有复用插件原来的 AI 生成提交说明。
