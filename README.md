@@ -61,11 +61,11 @@ npm start
 
 左栏顶部的「环境」打开环境设置，P1 负责“检测 + 选择 + 注入”，不自动下载：
 
-- 数据目录：首次选择后，工作台只在目录下创建 `cache\m2\repository` 和 `toolchains`，不碰用户全局 `.m2`；也可以直接输入路径后点「应用」。
+- 本地仓库：默认环境里的「本地仓库」就是 Maven 的本地仓库（例如 `D:\maven-repository`），依赖写这里，不碰用户全局 `.m2`；可以直接输入或选择目录。
 - 默认环境：启动时检测 PATH 与常见安装目录里的 JDK、Maven、Node、Git；可手动添加 JDK/Maven 目录。默认环境被所有项目共用。
-- 当前项目：默认跟随默认环境；取消「跟随默认环境」后，可只覆盖 JDK、Maven 或 Maven 仓库，解析顺序是项目覆盖 → 项目环境 → 默认环境。
-- 运行注入：启动/测试/构建/部署时把 `JAVA_HOME`、`MAVEN_HOME`、`NODE_HOME`、`MAVEN_OPTS=-Dmaven.repo.local=...` 和前置工具链 `bin` 的 `PATH` 交给 Host 子进程；Maven 依赖写入数据目录下的仓库。
-- Maven 项目在没有仓库路径时会阻止启动，并提示先设置数据目录或仓库，避免依赖写进 `C:\Users\<user>\.m2\repository`。
+- 当前项目：默认跟随默认环境；取消「跟随默认环境」后，可只覆盖 JDK、Maven 或本地仓库，解析顺序是项目覆盖 → 项目环境 → 默认环境。
+- 运行注入：启动/测试/构建/部署时把 `JAVA_HOME`、`MAVEN_HOME`、`NODE_HOME`、`MAVEN_OPTS=-Dmaven.repo.local=...` 和前置工具链 `bin` 的 `PATH` 交给 Host 子进程；Maven 依赖写入配置的本地仓库。
+- Maven 项目在没有本地仓库路径时会阻止启动，避免依赖写进 `C:\Users\<user>\.m2\repository`。
 - 项目检测：打开目录时读取 `pom.xml` / `package.json` / `mvnw` / `gradlew`，显示 Maven/Node、Java 版本、Spring Boot 版本和 wrapper；Java 版本不匹配只警告，不阻止启动。
 
 P1 范围是 Windows 本机、只检测和选择，不做工具链下载/解压/卸载；Maven wrapper 目前只参与检测展示，启动命令仍由插件的项目探测结果决定（通常是 `mvn`）。

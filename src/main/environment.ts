@@ -232,7 +232,9 @@ export class EnvironmentService {
     this.loaded = true
     try {
       const raw = await readFile(this.file, 'utf8')
-      const parsed = JSON.parse(raw) as Partial<EnvironmentSettings>
+      const parsed = JSON.parse(raw) as Partial<EnvironmentSettings> & { dataRoot?: unknown }
+      // 旧版本短暂存过 dataRoot；现在仓库路径直接由用户指定，读旧配置时丢弃它。
+      delete parsed.dataRoot
       const base = emptySettings()
       this.settings = {
         ...base,
@@ -389,19 +391,6 @@ export class EnvironmentService {
     )
   }
 
-  async setDataRoot(rawPath: string): Promise<EnvironmentState> {
-    await this.load()
-    const target = resolve(rawPath)
-    const info = await stat(target).catch(() => null)
-    if (!info?.isDirectory()) throw new Error('数据目录不存在')
-    // 只创建工作台自己的子目录，不碰用户已有的 Maven 配置。
-    await mkdir(join(target, 'cache', 'm2', 'repository'), { recursive: true })
-    await mkdir(join(target, 'toolchains'), { recursive: true })
-    this.settings.dataRoot = target
-    await this.save()
-    return this.state()
-  }
-
   async setDefault(patch: DefaultEnvironmentPatch, projectPath?: string | null): Promise<EnvironmentState> {
     await this.load()
     const state = await this.state(projectPath)
@@ -472,18 +461,6 @@ export class EnvironmentService {
     return toolchain
   }
 
-  async chooseDataRoot(window: BrowserWindow | null): Promise<EnvironmentState | null> {
-    const options: Electron.OpenDialogOptions = {
-      title: '选择工作台数据目录',
-      properties: ['openDirectory', 'createDirectory'],
-    }
-    const result = window
-      ? await dialog.showOpenDialog(window, options)
-      : await dialog.showOpenDialog(options)
-    if (result.canceled || !result.filePaths[0]) return null
-    return this.setDataRoot(result.filePaths[0])
-  }
-
   async chooseToolchain(
     kind: ToolchainKind,
     window: BrowserWindow | null,
@@ -529,11 +506,6 @@ export function registerEnvironmentIpc(
       throw new Error('缺少项目路径')
     }
     return service.inspectProject(projectPath)
-  })
-  ipcMain.handle('env:choose-data-root', () => service.chooseDataRoot(getWindow()))
-  ipcMain.handle('env:set-data-root', (_event, value: unknown) => {
-    if (typeof value !== 'string' || !value.trim()) throw new Error('数据目录不能为空')
-    return service.setDataRoot(value.trim())
   })
   ipcMain.handle('env:set-default', (_event, patch: unknown, projectPath: unknown) =>
     service.setDefault(

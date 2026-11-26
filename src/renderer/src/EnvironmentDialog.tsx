@@ -35,7 +35,6 @@ export function EnvironmentDialog({ projectPath, onClose, onChanged }: Props): R
   const [defaultJdk, setDefaultJdk] = useState('')
   const [defaultMaven, setDefaultMaven] = useState('')
   const [defaultRepo, setDefaultRepo] = useState('')
-  const [dataRootDraft, setDataRootDraft] = useState('')
   const [projectFollow, setProjectFollow] = useState(true)
   const [projectJdk, setProjectJdk] = useState('')
   const [projectMaven, setProjectMaven] = useState('')
@@ -47,7 +46,6 @@ export function EnvironmentDialog({ projectPath, onClose, onChanged }: Props): R
     setDefaultJdk(next.defaultEnvironment?.jdkId ?? '')
     setDefaultMaven(next.defaultEnvironment?.mavenId ?? '')
     setDefaultRepo(next.defaultEnvironment?.repoPath ?? '')
-    setDataRootDraft(next.settings.dataRoot ?? '')
     const overrides = next.project?.overrides ?? {}
     const hasOverride = Boolean(overrides.jdkId || overrides.mavenId || overrides.repoPath)
     setProjectFollow(!hasOverride)
@@ -93,21 +91,6 @@ export function EnvironmentDialog({ projectPath, onClose, onChanged }: Props): R
     } finally {
       setBusy(null)
     }
-  }
-
-  const chooseDataRoot = (): void => {
-    void run('data-root', async () => {
-      const next = await environmentApi().chooseDataRoot()
-      if (next) applyState(next)
-    })
-  }
-
-  const applyDataRoot = (): void => {
-    if (!dataRootDraft.trim()) return
-    void run('data-root', async () => {
-      const next = await environmentApi().setDataRoot(dataRootDraft.trim())
-      applyState(next)
-    })
   }
 
   const pickToolchain = (kind: ToolchainKind): void => {
@@ -160,11 +143,6 @@ export function EnvironmentDialog({ projectPath, onClose, onChanged }: Props): R
     })
   }
 
-  const openDataRoot = (): void => {
-    if (!state?.settings.dataRoot) return
-    void environmentApi().openPath(state.settings.dataRoot).catch((caught) => setError(errorText(caught)))
-  }
-
   const resolved = state?.resolved ?? null
   const inspection = state?.inspection ?? null
 
@@ -186,41 +164,6 @@ export function EnvironmentDialog({ projectPath, onClose, onChanged }: Props): R
 
         <div className="env-body">
           {error ? <div className="dev-note error">{error}</div> : null}
-
-          <section className="env-section">
-            <div className="env-section-head">
-              <span>数据目录</span>
-              <div className="dev-actions">
-                <button type="button" onClick={chooseDataRoot} disabled={Boolean(busy)}>
-                  选择
-                </button>
-                <button
-                  type="button"
-                  onClick={openDataRoot}
-                  disabled={!state?.settings.dataRoot || Boolean(busy)}
-                >
-                  打开
-                </button>
-              </div>
-            </div>
-            <div className="env-row">
-              <label>目录</label>
-              <input
-                value={dataRootDraft}
-                onChange={(event) => setDataRootDraft(event.target.value)}
-                placeholder="选择或输入数据目录"
-                spellCheck={false}
-                title={state?.settings.dataRoot ?? ''}
-              />
-              <button
-                type="button"
-                onClick={applyDataRoot}
-                disabled={!dataRootDraft.trim() || Boolean(busy)}
-              >
-                应用
-              </button>
-            </div>
-          </section>
 
           <section className="env-section">
             <div className="env-section-head">
@@ -261,11 +204,11 @@ export function EnvironmentDialog({ projectPath, onClose, onChanged }: Props): R
             </div>
 
             <div className="env-row">
-              <label>仓库</label>
+              <label>本地仓库</label>
               <input
                 value={defaultRepo}
                 onChange={(event) => setDefaultRepo(event.target.value)}
-                placeholder={state?.settings.dataRoot ? '默认使用数据目录下的 cache/m2' : '未设置'}
+                placeholder="例如 D:\maven-repository"
                 spellCheck={false}
               />
               <button type="button" onClick={() => pickRepo('default')} disabled={Boolean(busy)}>
@@ -328,7 +271,7 @@ export function EnvironmentDialog({ projectPath, onClose, onChanged }: Props): R
                   </select>
                 </div>
                 <div className="env-row">
-                  <label>仓库</label>
+                  <label>本地仓库</label>
                   <input
                     value={projectRepo}
                     onChange={(event) => setProjectRepo(event.target.value)}

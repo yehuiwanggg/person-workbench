@@ -87,23 +87,32 @@ test('resolves the default environment and blocks a Maven project without a repo
   assert.ok(resolved.blocking)
 })
 
-test('uses the data root repository and injects it as a Maven property', () => {
+test('injects the configured local repository as a Maven property', () => {
   const inspection = parsePomXml('<project><java.version>17</java.version></project>')
   const resolved = resolveEnvironment(
-    settingsWith({ dataRoot: 'D:\\PersonWorkbench' }),
+    settingsWith({
+      environments: [
+        {
+          id: 'env-default',
+          name: '默认环境',
+          jdkId: jdk17.id,
+          mavenId: maven.id,
+          repoPath: 'D:\\maven-repository',
+        },
+      ],
+    }),
     [jdk17, maven],
     inspection,
     'C:\\work\\app',
     { basePath: 'C:\\Windows', platform: 'win32' },
   )
-  assert.equal(resolved.repoPath, 'D:\\PersonWorkbench\\cache\\m2\\repository')
+  assert.equal(resolved.repoPath, 'D:\\maven-repository')
   assert.equal(resolved.blocking, null)
-  assert.match(resolved.vars.MAVEN_OPTS, /-Dmaven\.repo\.local=D:\/PersonWorkbench\/cache\/m2\/repository/)
+  assert.match(resolved.vars.MAVEN_OPTS, /-Dmaven\.repo\.local=D:\/maven-repository/)
 })
 
 test('project JDK overrides the default and reports a version mismatch', () => {
   const settings = settingsWith({
-    dataRoot: 'D:\\PersonWorkbench',
     projects: {
       'c:\\work\\app': {
         overrides: { jdkId: jdk21.id },
@@ -120,7 +129,6 @@ test('project JDK overrides the default and reports a version mismatch', () => {
 
 test('a project bound to a non-default environment uses it', () => {
   const settings = settingsWith({
-    dataRoot: 'D:\\PersonWorkbench',
     environments: [
       {
         id: 'env-default',
@@ -149,7 +157,6 @@ test('a project bound to a non-default environment uses it', () => {
 
 test('falls back to the default environment when a project binding is gone', () => {
   const settings = settingsWith({
-    dataRoot: 'D:\\PersonWorkbench',
     projects: {
       'c:\\work\\app': { environmentId: 'env-deleted' },
     },
@@ -163,7 +170,7 @@ test('falls back to the default environment when a project binding is gone', () 
 })
 
 test('missing toolchain references surface a warning instead of crashing', () => {
-  const settings = settingsWith({ dataRoot: 'D:\\PersonWorkbench' })
+  const settings = settingsWith()
   const inspection = parsePomXml('<project><java.version>17</java.version></project>')
   const resolved = resolveEnvironment(settings, [maven], inspection, 'C:\\work\\app')
   assert.equal(resolved.jdk, null)

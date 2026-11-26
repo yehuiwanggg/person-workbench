@@ -38,8 +38,6 @@ const api: PersonWorkbenchApi = {
       ipcRenderer.invoke('env:resolve', projectPath) as Promise<ResolvedEnvironment>,
     inspect: (projectPath: string) =>
       ipcRenderer.invoke('env:inspect', projectPath) as Promise<ProjectInspection>,
-    chooseDataRoot: () => ipcRenderer.invoke('env:choose-data-root') as Promise<EnvironmentState | null>,
-    setDataRoot: (path: string) => ipcRenderer.invoke('env:set-data-root', path) as Promise<EnvironmentState>,
     setDefault: (patch: DefaultEnvironmentPatch, projectPath?: string | null) =>
       ipcRenderer.invoke('env:set-default', patch, projectPath ?? null) as Promise<EnvironmentState>,
     setProject: (projectPath: string, patch: ProjectEnvironmentPatch) =>

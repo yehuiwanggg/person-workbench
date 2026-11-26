@@ -37,7 +37,6 @@ export interface ProjectEnvironmentSetting {
 
 export interface EnvironmentSettings {
   version: 1
-  dataRoot: string | null
   environments: EnvironmentProfile[]
   defaultEnvironmentId: string | null
   projects: Record<string, ProjectEnvironmentSetting>
@@ -93,8 +92,6 @@ export interface EnvironmentApi {
   getState: (projectPath?: string | null, force?: boolean) => Promise<EnvironmentState>
   resolve: (projectPath: string) => Promise<ResolvedEnvironment>
   inspect: (projectPath: string) => Promise<ProjectInspection>
-  chooseDataRoot: () => Promise<EnvironmentState | null>
-  setDataRoot: (path: string) => Promise<EnvironmentState>
   setDefault: (
     patch: DefaultEnvironmentPatch,
     projectPath?: string | null,
@@ -113,7 +110,6 @@ export const DEFAULT_ENVIRONMENT_ID = 'env-default'
 export function emptySettings(): EnvironmentSettings {
   return {
     version: 1,
-    dataRoot: null,
     environments: [],
     defaultEnvironmentId: null,
     projects: {},
@@ -275,10 +271,7 @@ export function resolveEnvironment(
   const maven = pick('mavenId')
   const node = pick('nodeId')
   const git = pick('gitId')
-  const repoPath =
-    overrides.repoPath ||
-    environment?.repoPath ||
-    (settings.dataRoot ? joinPath(settings.dataRoot, 'cache', 'm2', 'repository') : null)
+  const repoPath = overrides.repoPath || environment?.repoPath || null
 
   const vars: Record<string, string> = {}
   const pathParts: string[] = []
@@ -321,7 +314,7 @@ export function resolveEnvironment(
 
   let blocking: string | null = null
   if (inspection?.kind === 'maven' && !repoPath) {
-    blocking = '先设置数据目录或 Maven 仓库，避免依赖写进 C 盘默认仓库'
+    blocking = '先设置 Maven 本地仓库，避免依赖写进 C 盘默认仓库'
   }
 
   return {
