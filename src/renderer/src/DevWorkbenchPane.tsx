@@ -561,13 +561,15 @@ export function DevWorkbenchPane({ port, publishHost }: Props): ReactElement {
   }
 
   const workspaceOptions = useMemo<DevWorkspace[]>(() => {
-    const list = [...workspaces]
-    // 当前 root 可能只是刚打开、还没出现在 /workspaces 里的目录；
-    // 必须补进下拉，否则 select 会显示成列表第一项，和实际 root 不一致。
-    if (root && !list.some((item) => samePath(item.path, root))) {
-      list.unshift({ id: 'current', path: root, title: baseName(root) })
-    }
-    return list
+    if (!root) return workspaces
+    // select 的 value 必须是选项 value 的精确字符串。/workspaces 里的路径可能
+    // 带尾部分隔符或大小写不同，samePath 会认为相等，但原生 select 匹配不上，
+    // 结果就是刚打开的目录从下拉里“消失”。这里始终把当前 root 放在第一项，
+    // 再按 samePath 去掉重复项。
+    return [
+      { id: 'current', path: root, title: baseName(root) },
+      ...workspaces.filter((item) => !samePath(item.path, root)),
+    ]
   }, [workspaces, root])
 
   const renderTree = (entry: DevTreeEntry): ReactNode => (
