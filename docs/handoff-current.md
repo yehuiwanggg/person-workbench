@@ -16,7 +16,8 @@
 - 2026-11-26 改为亮色主题：壳与原生左栏白底/浅灰侧栏，右侧官方 DSH UI 保持原样；`color-scheme: light`、BrowserWindow 背景色同步，表单/滚动条跟随亮色。截图 `.shots/light-theme-final3.png`。
 - 2026-11-26 修启动目标与右侧布局：工作区根目录（如 `D:\project`）本身没有启动命令时，`/scan` 的可运行子目录进入预览工具条下拉，启动/停止/构建/发布都按当前目标执行；发布卡通过 portal 放到右上角（最高 260px），DSH 聊天在右下角。右侧宽度仍可拖。
 - 日志接口返回 `{t,text}`，左栏已映射为文本；之前显示的 `[object Object]` 已修复。
-- 修复「打开文件夹后，工作区下拉不再显示当前目录」：select 的 value 必须精确匹配 option，`/workspaces` 里路径的尾斜杠/大小写差异会让 `samePath` 判等但原生 select 匹配不上；现在始终把当前 root 作为第一项，再按 `samePath` 去重。
+- 修复「打开文件夹后，工作区下拉不再显示当前目录」：select 的 value 必须精确匹配 option，`/workspaces` 里路径的尾斜杠/大小写差异会让 `samePath` 判等但原生 select 匹配不上；现在把当前 root 放在第一项，并按归一化路径去重。
+- 2026-11-26 进一步修复「选了 project 后，再打开工作区下拉 project 消失」：下拉原来只收当前 root + `/workspaces`；`D:\project` 是项目，不是 DSH workspace，切走一次就不在名单里。现在额外维护最近打开目录（localStorage `person-workbench.dev-history`，最多 8 个），下拉来源改为「当前目录 + 最近目录 + DSH 工作区」，不再把全部已登记项目塞进下拉，避免已删除项目残留。
 
 ## 运行
 
@@ -39,7 +40,7 @@ Node 24.9+ 默认自动找 DSH Desktop 自带运行时；其他机器设置 `PER
 
 - `npm run typecheck` 通过。
 - `npm test`（4 个 URL 解析用例）通过。
-- `npm run build` 通过（main 15.84 kB、preload 0.89 kB、renderer 249.21 kB）。
+- `npm run build` 通过（main 15.84 kB、preload 0.89 kB、renderer 255.26 kB）。
 - 真实启动 1440×900：左侧原生工作台渲染，右侧一个 DSH webview；工作区/文件树/发布/预览链路可用。截图 `.shots/native-left-final.png`。
 - 真实工作区切换：默认 `default-workspace`；切到 `D:\project\person-workbench` 后目录树、Git 分支、探测到的启动命令（`npm run dev`）和预览地址都出现。
 - 宿主 API 代理：`/workspaces`、`/context`、`/tree`、`/state`、`/workspace` 均经 IPC 实际返回；工作区自动登记成功。
@@ -50,6 +51,7 @@ Node 24.9+ 默认自动找 DSH Desktop 自带运行时；其他机器设置 `PER
 - 2026-11-26 启动目标验证：工作区切到 `D:\project` 后，目标下拉出现 `futures-lab`/`person-workbench`/`tradeBeacon\backend` 等 7 个子目录；临时 `pw-run-test2` 经目标下拉启动，状态变为「运行中」，iframe 显示 `pw run test 2`，日志按行显示；停止后 3999 端口关闭，临时项目已删除。截图 `.shots/native-project-start.png`、`.shots/native-running-preview.png`。
 - 2026-11-26 右侧布局验证：发布卡在右上（101px 高，空内容时自动收缩，最高 260px），DSH 在右下，webview 正常显示新会话页；`tradeBeacon\frontend` 经左栏启动后在 iframe 里运行（5175），截图 `.shots/native-final-layout.png`。右栏默认 420px；CDP 鼠标拖拽 420→500，双击复位 420。`npm run check` 全过（build renderer 254.29 kB）。
 - 2026-11-26 工作区下拉回归：localStorage 里 root 带尾斜杠 `D:\project\` 时重载，select 仍显示并选中 `project`；恢复 `D:\project` 后同样正常。CDP 探针 `.shots/probe-root-slash.mjs`。
+- 2026-11-26 最近目录回归：强制重载后下拉为 `project` / `default-workspace`；切到 `default-workspace` 后下拉仍保留 `project`，再切回 `project` 目录树恢复，value 精确匹配。CDP 探针 `.shots/probe-switch.mjs`；页面截图 `.shots/native-layout-latest.png`。之前窗口显示旧行为是 HMR 没替换已挂载组件，重载后新代码生效。
 
 ## 已知限制
 

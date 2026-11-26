@@ -21,6 +21,7 @@ import type {
 
 const ROOT_KEY = 'person-workbench.dev-root'
 const ACTIVE_KEY = 'person-workbench.dev-active'
+const HISTORY_KEY = 'person-workbench.dev-history'
 
 function api() {
   return window.personWorkbench.devWorkbench
@@ -162,6 +163,15 @@ interface Props {
 
 export function DevWorkbenchPane({ port, publishHost }: Props): ReactElement {
   const [root, setRoot] = useState<string | null>(null)
+  const [recentRoots, setRecentRoots] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem(HISTORY_KEY)
+      const parsed: unknown = raw ? JSON.parse(raw) : []
+      return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === 'string') : []
+    } catch {
+      return []
+    }
+  })
   const [workspaces, setWorkspaces] = useState<DevWorkspace[]>([])
   const [snapshot, setSnapshot] = useState<DevStateSnapshot | null>(null)
   const [scan, setScan] = useState<DevScanResponse | null>(null)
@@ -223,6 +233,17 @@ export function DevWorkbenchPane({ port, publishHost }: Props): ReactElement {
     if (!root || !port) return
     let alive = true
     localStorage.setItem(ROOT_KEY, root)
+    // 记录最近打开过的目录。项目本身不是 DSH workspace，只靠 /workspaces
+    // 无法让它在切走之后继续留在下拉里；最近目录是独立于工作区名单的。
+    setRecentRoots((current) => {
+      const next = [root, ...current.filter((item) => !samePath(item, root))].slice(0, 8)
+      try {
+        localStorage.setItem(HISTORY_KEY, JSON.stringify(next))
+      } catch {
+        // localStorage 写满时不影响当前选择，最多丢历史。
+      }
+      return next
+    })
     setTree(null)
     setTreeError(null)
     setExpanded({})
@@ -561,16 +582,25 @@ export function DevWorkbenchPane({ port, publishHost }: Props): ReactElement {
   }
 
   const workspaceOptions = useMemo<DevWorkspace[]>(() => {
-    if (!root) return workspaces
-    // select 的 value 必须是选项 value 的精确字符串。/workspaces 里的路径可能
-    // 带尾部分隔符或大小写不同，samePath 会认为相等，但原生 select 匹配不上，
-    // 结果就是刚打开的目录从下拉里“消失”。这里始终把当前 root 放在第一项，
-    // 再按 samePath 去掉重复项。
-    return [
-      { id: 'current', path: root, title: baseName(root) },
-      ...workspaces.filter((item) => !samePath(item.path, root)),
-    ]
-  }, [workspaces, root])
+    const options: DevWorkspace[] = []
+    const seen = new Set<string>()
+    // 原生 select 的 value 必须和 option 的字符串完全一致，所以这里统一用
+    // 原始 path 作为 value，只把归一化后的路径用于去重。
+    // 来源：当前目录 + 最近打开目录 + DSH 工作区。
+    // 项目不是 DSH workspace，只把 /workspaces 当来源时，切走后项目就会
+    // 从下拉里消失；最近目录保证“选过的 project 还在”。
+    const push = (item: DevWorkspace): void => {
+      if (!item.path) return
+      const key = item.path.replace(/[\\/]+$/, '').toLowerCase()
+      if (seen.has(key)) return
+      seen.add(key)
+      options.push(item)
+    }
+    if (root) push({ id: 'current', path: root, title: baseName(root) })
+    for (const path of recentRoots) push({ id: `recent:${path}`, path, title: baseName(path) })
+    for (const item of workspaces) push(item)
+    return options
+  }, [workspaces, root, recentRoots])
 
   const renderTree = (entry: DevTreeEntry): ReactNode => (
     <TreeRow
