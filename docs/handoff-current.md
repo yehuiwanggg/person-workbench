@@ -21,6 +21,7 @@
 - 2026-11-26 右侧改成上下可拖：发布卡与 DSH 之间加纵向分隔条，默认各占 50%（发布 408px / DSH 403px，分隔条 5px），拖动用 pointer capture + 全窗遮罩 + rAF，双击复位 50%；发布卡不再是固定 260px 上限。
 - 2026-11-26 日志保留：服务退出后不再清空 `logs`，预览页在服务未运行时显示最后一份日志；切目标时才清空，避免串日志。
 - 2026-11-26 运行实例 tab：中间预览顶部改成运行实例 tab，每个 tab 对应一个应用运行（状态点/名称/停止/关闭），`+ 新应用` 列出当前 root 未打开的可运行子目录；停止后 tab 和最后日志保留，运行中需先停止再关闭；tab 列表存 `localStorage['person-workbench.dev-tabs']`，刷新后恢复；日志按 `sessionKey(path)` 分开，停止返回空数组时不覆盖已有日志，error/exited 仍会补读报错日志。
+- 2026-11-26 修切换实例时短暂露出上一个项目：iframe 现在用 `activePath + previewUrl + server.startedAt` 作为 key，切 tab/重启服务时 React 直接卸载旧 iframe；新 iframe 加载期间盖一层“正在加载预览…”（失败可重试），不再等新地址响应完才消失。验证：A 立即响应、B 延迟 2.5s；点 B 后 DOM 只剩一个 iframe 且 src=3032，覆盖层显示加载中，2.5s 后消失。截图 `.shots/frame-switch-loading.png`。
 - 2026-11-26 左栏 → 右侧聊天联动：选中目录后调用插件新增的 `POST /session`，自动登记/复用该目录的 DSH workspace 并建会话；路径 → sessionId 存在 `localStorage['person-workbench.dev-sessions.v2']`。右栏通过壳事件 `person-workbench:open-session` + 插件 client 的 `uiWorkspace.openSession(sessionId)` 打开会话，不刷新页面；webview 重载/DSH 重启后会自动重开上次会话。
 - 2026-11-26 修聊天工作区错跟运行目标：左栏选中 `D:\yurun`，预览目标自动落到可运行子目录 `app-main` 时，右侧 DSH 会话却建在 `app-main`。原因是 session effect 用了 `activePath`；现在改用 `root`，运行目标只影响启动/构建/发布。已重新 typecheck/build 验证。
 - 2026-11-26 插件随仓库：`plugins/dsh-dev-workbench` 内置 v0.35.1（Host + client + locale + 测试，545 KB）；`link:dev-workbench` 与 `doctor` 默认改指仓库内副本，已把现有 profile 从仓库外路径切到仓库内并重启验证。插件 `node --check`、`test/find.mjs`、`test/smoke.mjs` 全过。
@@ -67,6 +68,7 @@ Node 24.9+ 默认自动找 DSH Desktop 自带运行时；其他机器设置 `PER
 - 2026-11-26 限制右栏最大宽度：按「左侧 300px 文件栏 + 中间 600px 预览 + 分隔条」给 `clampChatWidth` 算上限，避免把预览工具条挤到按钮换行叠字；工具条改为可换行、自适应高度，窄窗口最多换行，不会压到状态行。CDP 在 1264px 宽下实测中间 601px、工具条 35px 高、按钮单行、与状态行无重叠。
 - 2026-11-26 聊天联动验证：`D:\project\person-workbench` 与 `D:\project\tradeBeacon\frontend` 各建一个 workspace 会话；切换目标后右侧标题分别变为 `person-workbench` / `frontend`，`dsh.sessions.current` 同步；切回 `person-workbench` 复用原 session，不新建。右侧 webview 单独重载、DSH 引擎重启后都恢复到上次会话。探针 `.shots/probe-link-state.mjs`、`.shots/probe-shell-sessions.mjs`、`.shots/probe-reload-webview.mjs`、`.shots/probe-restart.mjs`。
 - 2026-11-26 运行实例 tab 验证：临时 `app-a`/`app-b` 同时启动为两个 tab，iframe 分别 3011/3012，日志不串；停止 `app-a` 后 tab 保留、最后日志仍显示，关闭后切到 `app-b`；`+ 新应用` 能启动 `app-a` 并成为当前 tab。测试项目/服务/工作区记录已清理。截图 `.shots/tabs-final-active.png`、`.shots/tabs-final-stopped.png`。
+- 2026-11-26 切换实例防串台验证：A（3031）立即响应、B（3032）延迟 2.5s；点 B 后 100ms 内 DOM 只剩一个 iframe（src=3032），`.dev-frame-loading` 显示“正在加载预览…”，3s 后覆盖层消失，旧 A 的 iframe 已不在 DOM。截图 `.shots/frame-switch-loading.png`、`.shots/frame-switch-ready.png`。
 - 插件侧验证：`node --check index.js lib/client.js`、`test/find.mjs`、`test/smoke.mjs` 全过；插件版本 0.35.1。
 - 交付审计：`npm run check` 全过（main 16.99 kB、preload 0.89 kB、renderer 261.96 kB，8 个测试）；`npm run doctor` 在现项目和干净副本均通过；干净副本 `npm ci` → `npm start` 生产模式启动成功，左栏与插件 API 正常。
 - 安全修复：webview 只允许本次引擎端口；`window.open` 只放行 `http(s)`；Host 代理拒绝 `..`/编码穿越/反斜杠；DSH Node 探测覆盖标准路径和 Unix。

@@ -878,6 +878,31 @@ body.dragging-v * {
   background: #fff;
 }
 
+/* 换 iframe 时盖住旧文档：新地址没响应前不能让人看到上一个项目的画面。 */
+.dev-frame-loading {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  background: #ffffff;
+  color: #66736c;
+  font-size: 12px;
+}
+
+.dev-frame-loading button {
+  height: 24px;
+  padding: 0 10px;
+  border: 1px solid #cfd8d1;
+  border-radius: 4px;
+  background: #fff;
+  color: #2f5d50;
+  font-size: 11px;
+}
+
 .dev-empty {
   display: grid;
   place-items: center;

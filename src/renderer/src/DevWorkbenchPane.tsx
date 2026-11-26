@@ -548,6 +548,16 @@ export function DevWorkbenchPane({ port, publishHost, onOpenSession }: Props): R
       : activeTarget?.port
         ? `http://127.0.0.1:${activeTarget.port}/`
         : '')
+  // 给 iframe 一个跟“这次运行”绑定的 key：切 tab / 重启服务时 React 会换掉
+  // 整个 iframe，旧页面立即消失；否则浏览器会一直显示上一个项目的画面，
+  // 直到新地址响应，用户会以为串台了。
+  const [frameEpoch, setFrameEpoch] = useState(0)
+  const [frameState, setFrameState] = useState<{ key: string; status: 'loading' | 'ready' | 'error' }>({
+    key: '',
+    status: 'loading',
+  })
+  const frameKey = `${activePath ?? ''}|${previewUrl}|${server?.startedAt ?? ''}|${frameEpoch}`
+  const frameStatus = frameState.key === frameKey ? frameState.status : 'loading'
 
   const lastBuild = useMemo<DevJob | null>(() => {
     if (!activePath) return null
@@ -1098,7 +1108,29 @@ export function DevWorkbenchPane({ port, publishHost, onOpenSession }: Props): R
           <div className="dev-preview-body">
             {view === 'preview' ? (
               running && previewUrl ? (
-                <iframe className="dev-frame" src={previewUrl} title="运行预览" />
+                <>
+                  <iframe
+                    key={frameKey}
+                    className="dev-frame"
+                    src={previewUrl}
+                    title="运行预览"
+                    onLoad={() => setFrameState({ key: frameKey, status: 'ready' })}
+                    onError={() => setFrameState({ key: frameKey, status: 'error' })}
+                  />
+                  {frameStatus === 'loading' ? (
+                    <div className="dev-frame-loading">
+                      <span className="spinner" />
+                      <span>正在加载预览…</span>
+                    </div>
+                  ) : frameStatus === 'error' ? (
+                    <div className="dev-frame-loading">
+                      <span>预览加载失败</span>
+                      <button type="button" onClick={() => setFrameEpoch((value) => value + 1)}>
+                        重试
+                      </button>
+                    </div>
+                  ) : null}
+                </>
               ) : logs.length ? (
                 // 服务退出后保留最后一份日志；用户最常见的动作就是停下来看报错。
                 <pre className="dev-logs">{logs.join('\n')}</pre>
