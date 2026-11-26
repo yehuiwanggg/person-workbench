@@ -21,6 +21,7 @@
 - 2026-11-26 右侧改成上下可拖：发布卡与 DSH 之间加纵向分隔条，默认各占 50%（发布 408px / DSH 403px，分隔条 5px），拖动用 pointer capture + 全窗遮罩 + rAF，双击复位 50%；发布卡不再是固定 260px 上限。
 - 2026-11-26 日志保留：服务退出后不再清空 `logs`，预览页在服务未运行时显示最后一份日志；切目标时才清空，避免串日志。
 - 2026-11-26 左栏 → 右侧聊天联动：选中目录后调用插件新增的 `POST /session`，自动登记/复用该目录的 DSH workspace 并建会话；路径 → sessionId 存在 `localStorage['person-workbench.dev-sessions.v2']`。右栏通过壳事件 `person-workbench:open-session` + 插件 client 的 `uiWorkspace.openSession(sessionId)` 打开会话，不刷新页面；webview 重载/DSH 重启后会自动重开上次会话。
+- 2026-11-26 修聊天工作区错跟运行目标：左栏选中 `D:\yurun`，预览目标自动落到可运行子目录 `app-main` 时，右侧 DSH 会话却建在 `app-main`。原因是 session effect 用了 `activePath`；现在改用 `root`，运行目标只影响启动/构建/发布。已重新 typecheck/build 验证。
 - 2026-11-26 插件随仓库：`plugins/dsh-dev-workbench` 内置 v0.35.1（Host + client + locale + 测试，545 KB）；`link:dev-workbench` 与 `doctor` 默认改指仓库内副本，已把现有 profile 从仓库外路径切到仓库内并重启验证。插件 `node --check`、`test/find.mjs`、`test/smoke.mjs` 全过。
 - 2026-11-26 交付审计与安装验证：
   - webview 只允许本次引擎端口；`window.open` 只把 `http(s)` 交给系统浏览器；Host 代理拒绝 `..`、编码穿越和反斜杠；DSH Node 探测覆盖标准安装路径/本机 DSH Desktop/Unix 路径。

@@ -361,11 +361,11 @@ export function DevWorkbenchPane({ port, publishHost, onOpenSession }: Props): R
     }
   }, [activePath, port])
 
-  // 选中的目录要成为右侧聊天的工作目录：首次选中时用 cwd 建一个会话，
-  // 之后同一目录复用；会话 ID 只存本地，不建 workspace。
+  // 左栏选中的工作区根目录才对应右侧聊天；预览目标（activePath）只是启动/构建的作用对象，
+  // 不能因为它自动选到某个子目录就把聊天工作区也切过去。
   useEffect(() => {
-    if (!activePath || !port) return
-    const key = sessionKey(activePath)
+    if (!root || !port) return
+    const key = sessionKey(root)
     const existing = sessionMapRef.current[key]
     if (existing) {
       onOpenSessionRef.current(existing)
@@ -374,12 +374,12 @@ export function DevWorkbenchPane({ port, publishHost, onOpenSession }: Props): R
     if (linkingRef.current === key) return
     linkingRef.current = key
     let alive = true
-    // 目录树加载后 activePath 会先落一次；等 300ms 再建，避免连续切换时建出一串空会话。
+    // 工作区切换后等 300ms 再建，避免连续切换时建出一串空会话。
     const timer = window.setTimeout(() => {
       void (async () => {
         try {
           const created = await api().request<DevSessionCreateResponse>('/session', 'POST', {
-            path: activePath,
+            path: root,
           })
           if (!alive || !created?.sessionId) return
           const next = { ...sessionMapRef.current, [key]: created.sessionId }
@@ -402,7 +402,7 @@ export function DevWorkbenchPane({ port, publishHost, onOpenSession }: Props): R
       window.clearTimeout(timer)
       if (linkingRef.current === key) linkingRef.current = null
     }
-  }, [activePath, port])
+  }, [root, port])
 
   useEffect(() => {
     const text = query.trim()
