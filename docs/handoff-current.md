@@ -63,6 +63,7 @@ Node 24.9+ 默认自动找 DSH Desktop 自带运行时；其他机器设置 `PER
 - 2026-11-26 工作区下拉回归：localStorage 里 root 带尾斜杠 `D:\project\` 时重载，select 仍显示并选中 `project`；恢复 `D:\project` 后同样正常。CDP 探针 `.shots/probe-root-slash.mjs`。
 - 2026-11-26 最近目录回归：强制重载后下拉为 `project` / `default-workspace`；切到 `default-workspace` 后下拉仍保留 `project`，再切回 `project` 目录树恢复，value 精确匹配。CDP 探针 `.shots/probe-switch.mjs`；页面截图 `.shots/native-layout-latest.png`。之前窗口显示旧行为是 HMR 没替换已挂载组件，重载后新代码生效。
 - 2026-11-26 右栏纵向分割验证：默认比例 0.5（发布 408px、聊天 403px、分隔条 5px）；真实鼠标从分隔条向下拖 100px 后比例 0.592，双击 / synthetic dblclick 复位 0.5；截图 `.shots/vsplit-final.png`。日志页能读到 `water_service` 的完整 Spring Boot 输出（`[INFO] Scanning for projects...` 等）。
+- 2026-11-26 限制右栏最大宽度：按「左侧 300px 文件栏 + 中间 600px 预览 + 分隔条」给 `clampChatWidth` 算上限，避免把预览工具条挤到按钮换行叠字；工具条改为可换行、自适应高度，窄窗口最多换行，不会压到状态行。CDP 在 1264px 宽下实测中间 601px、工具条 35px 高、按钮单行、与状态行无重叠。
 - 2026-11-26 聊天联动验证：`D:\project\person-workbench` 与 `D:\project\tradeBeacon\frontend` 各建一个 workspace 会话；切换目标后右侧标题分别变为 `person-workbench` / `frontend`，`dsh.sessions.current` 同步；切回 `person-workbench` 复用原 session，不新建。右侧 webview 单独重载、DSH 引擎重启后都恢复到上次会话。探针 `.shots/probe-link-state.mjs`、`.shots/probe-shell-sessions.mjs`、`.shots/probe-reload-webview.mjs`、`.shots/probe-restart.mjs`。
 - 插件侧验证：`node --check index.js lib/client.js`、`test/find.mjs`、`test/smoke.mjs` 全过；插件版本 0.35.1。
 - 交付审计：`npm run check` 全过（main 16.99 kB、preload 0.89 kB、renderer 261.96 kB，8 个测试）；`npm run doctor` 在现项目和干净副本均通过；干净副本 `npm ci` → `npm start` 生产模式启动成功，左栏与插件 API 正常。

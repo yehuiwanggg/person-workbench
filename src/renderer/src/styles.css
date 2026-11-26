@@ -405,7 +405,8 @@ body.dragging-v * {
 }
 
 .dev-target-select {
-  flex: 0 0 auto;
+  flex: 0 1 180px;
+  min-width: 96px;
   max-width: 180px;
 }
 
@@ -690,15 +691,17 @@ body.dragging-v * {
 .dev-preview-head {
   display: flex;
   align-items: center;
-  gap: 10px;
-  flex: 0 0 34px;
-  height: 34px;
-  padding: 0 10px;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  gap: 5px 10px;
+  min-height: 34px;
+  padding: 5px 10px;
   border-bottom: 1px solid #e3e7e4;
 }
 
 .dev-tabs {
   display: flex;
+  flex: 0 0 auto;
   gap: 2px;
 }
 
@@ -718,7 +721,10 @@ body.dragging-v * {
 }
 
 .dev-preview-head .dev-actions {
+  flex-wrap: wrap;
+  justify-content: flex-end;
   margin-left: auto;
+  row-gap: 5px;
 }
 
 .dev-server-line {

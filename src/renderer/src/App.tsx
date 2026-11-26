@@ -7,9 +7,15 @@ const isDev = import.meta.env.DEV
 const MIN_CHAT_WIDTH = 340
 const MIN_PUBLISH_RATIO = 0.12
 const MAX_PUBLISH_RATIO = 0.85
+// 左侧文件栏固定 300px；中间预览工具条需要约 600px 才不挤成一团。
+// 右栏宽度给中间留出这个下限，窗口太小时才退回 MIN_CHAT_WIDTH。
+const DEV_SIDE_WIDTH = 300
+const DEV_MAIN_MIN_WIDTH = 600
+const DIVIDER_WIDTH = 6
 
 function clampChatWidth(width: number): number {
-  const max = Math.max(MIN_CHAT_WIDTH, Math.min(window.innerWidth * 0.6, window.innerWidth - MIN_CHAT_WIDTH))
+  const maxByCenter = window.innerWidth - DEV_SIDE_WIDTH - DEV_MAIN_MIN_WIDTH - DIVIDER_WIDTH
+  const max = Math.max(MIN_CHAT_WIDTH, Math.min(window.innerWidth * 0.6, maxByCenter))
   return Math.max(MIN_CHAT_WIDTH, Math.min(max, width))
 }
 
