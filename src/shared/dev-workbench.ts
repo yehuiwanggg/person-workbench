@@ -157,8 +157,34 @@ export interface DevContextResponse {
   source?: string
 }
 
+export interface DevRunnable {
+  path: string
+  name?: string
+  folderName?: string
+  kind?: string
+  framework?: string | null
+  devCommand?: string | null
+  buildCommand?: string | null
+  testCommand?: string | null
+  port?: number | null
+  branch?: string | null
+  remote?: string | null
+}
+
+export interface DevScanResponse {
+  ok: boolean
+  detected?: DevDetected
+  runnable?: DevRunnable[]
+}
+
+export interface DevLogLine {
+  t?: number
+  text: string
+}
+
 export interface DevLogsResponse {
-  lines: string[]
+  // Host 现在返回 {t,text}；保留 string 兼容旧数据/直出日志。
+  lines: Array<string | DevLogLine>
   total: number
   status?: string
 }

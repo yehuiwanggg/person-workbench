@@ -14,6 +14,8 @@
 - 右侧仍使用独立 partition；登录态在同一个独立 DSH profile。
 - 渲染层 Vite HMR；主进程/preload 由 electron-vite `--watch` 重建并重启 Electron。
 - 2026-11-26 改为亮色主题：壳与原生左栏白底/浅灰侧栏，右侧官方 DSH UI 保持原样；`color-scheme: light`、BrowserWindow 背景色同步，表单/滚动条跟随亮色。截图 `.shots/light-theme-final3.png`。
+- 2026-11-26 修启动目标与右侧布局：工作区根目录（如 `D:\project`）本身没有启动命令时，`/scan` 的可运行子目录进入预览工具条下拉，启动/停止/构建/发布都按当前目标执行；发布卡通过 portal 放到右上角（最高 260px），DSH 聊天在右下角。右侧宽度仍可拖。
+- 日志接口返回 `{t,text}`，左栏已映射为文本；之前显示的 `[object Object]` 已修复。
 
 ## 运行
 
@@ -44,11 +46,14 @@ Node 24.9+ 默认自动找 DSH Desktop 自带运行时；其他机器设置 `PER
 - `gitCommit` IPC 在临时仓库实测成功：`test commit from ipc`，提交后 `git log` 可查；测试目录已清理。
 - 左栏不再有第二个 DSH webview，DOM 中只有右侧一个 `webview`。
 - 亮色主题真机截图 `.shots/light-theme-final3.png`：左侧白底、浅灰侧栏与分组头，右侧 DSH 白底；`npm run check` 仍全过。
+- 2026-11-26 启动目标验证：工作区切到 `D:\project` 后，目标下拉出现 `futures-lab`/`person-workbench`/`tradeBeacon\backend` 等 7 个子目录；临时 `pw-run-test2` 经目标下拉启动，状态变为「运行中」，iframe 显示 `pw run test 2`，日志按行显示；停止后 3999 端口关闭，临时项目已删除。截图 `.shots/native-project-start.png`、`.shots/native-running-preview.png`。
+- 2026-11-26 右侧布局验证：发布卡在右上（101px 高，空内容时自动收缩，最高 260px），DSH 在右下，webview 正常显示新会话页；`tradeBeacon\frontend` 经左栏启动后在 iframe 里运行（5175），截图 `.shots/native-final-layout.png`。右栏默认 420px；CDP 鼠标拖拽 420→500，双击复位 420。`npm run check` 全过（build renderer 254.31 kB）。
 
 ## 已知限制
 
 - 右侧首次使用需要登录；登录态独立，不与桌面版 DSH 共用。
 - 左侧工作区暂不跟随右侧聊天会话切换；需要手动在顶部下拉/打开文件夹。
+- 工作区根目录若是容器（例如 `D:\project`），本身没有启动命令，必须先在预览工具条的目标下拉里选可运行子目录。
 - 文件双击用系统默认程序打开，不支持内置编辑/宿主文件页签。
 - Git 提交由壳直接执行，提交说明需手填；没有复用插件原来的 AI 生成提交说明。
 - 发布目标读取插件已有配置；左栏暂不提供新增/编辑目标表单。

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { createPortal } from 'react-dom'
 import type { ReactElement, ReactNode } from 'react'
 import type {
   DevDeploy,
@@ -7,6 +8,8 @@ import type {
   DevJob,
   DevLogsResponse,
   DevProject,
+  DevRunnable,
+  DevScanResponse,
   DevStateSnapshot,
   DevTarget,
   DevTreeEntry,
@@ -17,6 +20,7 @@ import type {
 } from '../../shared/dev-workbench'
 
 const ROOT_KEY = 'person-workbench.dev-root'
+const ACTIVE_KEY = 'person-workbench.dev-active'
 
 function api() {
   return window.personWorkbench.devWorkbench
@@ -39,6 +43,43 @@ function errorText(error: unknown): string {
 
 function firstLine(text: string): string {
   return text.split(/\r?\n/).find((line) => line.trim())?.trim().slice(0, 240) ?? ''
+}
+
+function relativeLabel(path: string, root: string | null): string {
+  if (!root || samePath(path, root)) return baseName(path)
+  const normalized = root.replace(/[\\/]+$/, '')
+  if (path.toLowerCase().startsWith(`${normalized.toLowerCase()}\\`)) {
+    return path.slice(normalized.length + 1)
+  }
+  return baseName(path)
+}
+
+function collectRunnable(
+  root: string,
+  project: DevProject | undefined,
+  scan: DevScanResponse | null,
+): DevRunnable[] {
+  const list: DevRunnable[] = []
+  const add = (item: DevRunnable): void => {
+    if (item.path && !list.some((entry) => samePath(entry.path, item.path))) list.push(item)
+  }
+  if (project?.detected?.devCommand) {
+    add({
+      path: project.path,
+      name: project.name,
+      devCommand: project.detected.devCommand,
+      buildCommand: project.detected.buildCommand,
+      testCommand: project.detected.testCommand,
+      port: project.detected.port,
+      framework: project.detected.framework,
+    })
+  }
+  for (const item of scan?.runnable ?? []) {
+    if (item.devCommand) add(item)
+  }
+  // 有些目录探测不到根命令，但子目录可运行；此时保留根作为兜底，让按钮给出明确错误。
+  if (!list.length) add({ path: root, name: baseName(root) })
+  return list
 }
 
 function serverLabel(status?: string): string {
@@ -116,12 +157,15 @@ function TreeRow(props: TreeRowProps): ReactElement {
 
 interface Props {
   port: number | null
+  publishHost: HTMLElement | null
 }
 
-export function DevWorkbenchPane({ port }: Props): ReactElement {
+export function DevWorkbenchPane({ port, publishHost }: Props): ReactElement {
   const [root, setRoot] = useState<string | null>(null)
   const [workspaces, setWorkspaces] = useState<DevWorkspace[]>([])
   const [snapshot, setSnapshot] = useState<DevStateSnapshot | null>(null)
+  const [scan, setScan] = useState<DevScanResponse | null>(null)
+  const [activePath, setActivePath] = useState<string | null>(null)
   const [tree, setTree] = useState<DevTreeEntry[] | null>(null)
   const [treeError, setTreeError] = useState<string | null>(null)
   const [expanded, setExpanded] = useState<Record<string, boolean>>({})
@@ -188,19 +232,33 @@ export function DevWorkbenchPane({ port }: Props): ReactElement {
     setCommitOpen(false)
     setRemoteOpen(false)
     setNotice(null)
+    setScan(null)
+    setActivePath(null)
 
     void (async () => {
       try {
         // addWorkspace 对同一路径是幂等的；这样即使还没在插件里打开过这个目录，
         // 下面的 build/deploy/server 也能按 path 直接找到项目。
         await api().request('/workspace', 'POST', { action: 'add', path: root })
-        const [treeResult, stateResult] = await Promise.all([
+        const [treeResult, stateResult, scanResult] = await Promise.all([
           api().request<DevTreeResponse>(`/tree?path=${encodeURIComponent(root)}&depth=3`),
           api().request<DevStateSnapshot>('/state'),
+          api()
+            .request<DevScanResponse>(`/scan?path=${encodeURIComponent(root)}`)
+            .catch(() => null),
         ])
         if (!alive) return
         setTree(treeResult.tree.entries)
         setSnapshot(stateResult)
+        setScan(scanResult)
+        const rootProject = stateResult.projects?.find((item) => samePath(item.path, root))
+        const runnable = collectRunnable(root, rootProject, scanResult)
+        const savedActive = localStorage.getItem(ACTIVE_KEY)
+        const preferred =
+          runnable.find((item) => samePath(item.path, savedActive)) ??
+          runnable.find((item) => samePath(item.path, root)) ??
+          runnable[0]
+        setActivePath(preferred?.path ?? root)
       } catch (error) {
         if (alive) setTreeError(errorText(error))
       }
@@ -228,6 +286,24 @@ export function DevWorkbenchPane({ port }: Props): ReactElement {
       window.clearInterval(timer)
     }
   }, [root, port])
+
+  useEffect(() => {
+    if (!activePath || !port) return
+    localStorage.setItem(ACTIVE_KEY, activePath)
+    let alive = true
+    void (async () => {
+      try {
+        await api().request('/workspace', 'POST', { action: 'add', path: activePath })
+        const next = await api().request<DevStateSnapshot>('/state')
+        if (alive) setSnapshot(next)
+      } catch {
+        // 目标还不能登记时先保持目录状态，启动动作会给出具体原因。
+      }
+    })()
+    return () => {
+      alive = false
+    }
+  }, [activePath, port])
 
   useEffect(() => {
     const text = query.trim()
@@ -258,31 +334,68 @@ export function DevWorkbenchPane({ port }: Props): ReactElement {
     }
   }, [query, root, port])
 
-  const project = useMemo<DevProject | null>(
+  const rootProject = useMemo<DevProject | null>(
     () => snapshot?.projects?.find((item) => samePath(item.path, root)) ?? null,
     [snapshot, root],
   )
-  const server = useMemo(
-    () => (project ? snapshot?.servers?.find((item) => item.id === project.id) ?? null : null),
-    [snapshot, project],
+  const activeProject = useMemo<DevProject | null>(
+    () => snapshot?.projects?.find((item) => samePath(item.path, activePath)) ?? null,
+    [snapshot, activePath],
   )
-  const git = project?.detected?.git
-  const targets = project?.targets ?? []
+  // 根目录可能只是一个容器（例如 D:\project），真正能启动的是它的子目录。
+  // 这里把根项目和 scan 找到的可运行子项目并成一组，避免“启动”只认根命令。
+  const targetOptions = useMemo<DevRunnable[]>(() => {
+    if (!root) return []
+    const list = collectRunnable(root, rootProject ?? undefined, scan)
+    if (activePath && !list.some((item) => samePath(item.path, activePath))) {
+      list.push({
+        path: activePath,
+        name: baseName(activePath),
+        devCommand: activeProject?.detected?.devCommand,
+        port: activeProject?.detected?.port,
+      })
+    }
+    return list
+  }, [root, rootProject, scan, activePath, activeProject])
+  const activeTarget = useMemo(
+    () => targetOptions.find((item) => samePath(item.path, activePath)) ?? null,
+    [targetOptions, activePath],
+  )
+  const server = useMemo(
+    () =>
+      (activeProject ? snapshot?.servers?.find((item) => item.id === activeProject.id) : null) ??
+      snapshot?.servers?.find((item) => samePath(item.path, activePath)) ??
+      null,
+    [snapshot, activeProject, activePath],
+  )
+  const git =
+    activeProject?.detected?.git ??
+    (activeTarget?.branch
+      ? { isRepo: true, branch: activeTarget.branch, remote: activeTarget.remote }
+      : undefined)
+  const targets = activeProject?.targets ?? []
   const running = server?.status === 'running'
   const starting = server?.status === 'starting' || server?.status === 'installing'
   const previewUrl =
-    server?.url || (project?.detected?.port ? `http://127.0.0.1:${project.detected.port}/` : '')
+    server?.url ||
+    (activeProject?.detected?.port
+      ? `http://127.0.0.1:${activeProject.detected.port}/`
+      : activeTarget?.port
+        ? `http://127.0.0.1:${activeTarget.port}/`
+        : '')
 
   const lastBuild = useMemo<DevJob | null>(() => {
-    if (!root) return null
+    if (!activePath) return null
     return (
-      snapshot?.jobs?.find((item) => item.kind === 'build' && samePath(item.path, root)) ?? null
+      snapshot?.jobs?.find(
+        (item) => item.kind === 'build' && samePath(item.path, activePath),
+      ) ?? null
     )
-  }, [snapshot, root])
+  }, [snapshot, activePath])
   const lastDeploy = useMemo<DevDeploy | null>(() => {
-    if (!root) return null
-    return snapshot?.deploys?.find((item) => samePath(item.path, root)) ?? null
-  }, [snapshot, root])
+    if (!activePath) return null
+    return snapshot?.deploys?.find((item) => samePath(item.path, activePath)) ?? null
+  }, [snapshot, activePath])
 
   useEffect(() => {
     if (!server?.id || !port) {
@@ -295,7 +408,9 @@ export function DevWorkbenchPane({ port }: Props): ReactElement {
         const result = await api().request<DevLogsResponse>(
           `/logs?id=${encodeURIComponent(server.id)}`,
         )
-        if (alive) setLogs(result.lines ?? [])
+        if (alive) {
+          setLogs((result.lines ?? []).map((line) => (typeof line === 'string' ? line : line.text)))
+        }
       } catch {
         // 日志是辅助信息，打不开就保持上一份，不打断预览。
       }
@@ -356,56 +471,59 @@ export function DevWorkbenchPane({ port }: Props): ReactElement {
   }
 
   const startServer = (): void => {
-    if (!root) return
-    void runAction('start', () => api().request('/server', 'POST', { action: 'start', path: root }), '已启动')
+    if (!activePath) return
+    void runAction('start', () => api().request('/server', 'POST', { action: 'start', path: activePath }), '已启动')
   }
 
   const stopServer = (): void => {
-    if (!project) return
-    void runAction('stop', () => api().request('/server', 'POST', { action: 'stop', id: project.id }), '已停止')
+    const id = activeProject?.id || server?.id
+    if (!id) return
+    void runAction('stop', () => api().request('/server', 'POST', { action: 'stop', id }), '已停止')
   }
 
   const testServer = (): void => {
-    if (!project) return
-    void runAction('test', () => api().request('/server', 'POST', { action: 'test', id: project.id }), '自检完成')
+    const id = activeProject?.id || server?.id
+    if (!id) return
+    void runAction('test', () => api().request('/server', 'POST', { action: 'test', id }), '自检完成')
   }
 
   const clearLogs = (): void => {
-    if (!project) return
-    void runAction('clear', () => api().request('/server', 'POST', { action: 'clear', id: project.id }), '日志已清空')
+    const id = activeProject?.id || server?.id
+    if (!id) return
+    void runAction('clear', () => api().request('/server', 'POST', { action: 'clear', id }), '日志已清空')
   }
 
   const buildProject = (): void => {
-    if (!root) return
-    void runAction('build', () => api().request('/build', 'POST', { path: root }), '已开始构建')
+    if (!activePath) return
+    void runAction('build', () => api().request('/build', 'POST', { path: activePath }), '已开始构建')
   }
 
   const deployProject = (target?: DevTarget): void => {
-    if (!root) return
+    if (!activePath) return
     void runAction(
       'deploy',
-      () => api().request('/deploy', 'POST', { path: root, target: target?.id ?? '', skipBuild }),
+      () => api().request('/deploy', 'POST', { path: activePath, target: target?.id ?? '', skipBuild }),
       '已开始部署',
     )
   }
 
   const pushGit = (): void => {
-    if (!root) return
-    void runAction('push', () => api().request('/git/action', 'POST', { path: root, action: 'push' }), '已推送')
+    if (!activePath) return
+    void runAction('push', () => api().request('/git/action', 'POST', { path: activePath, action: 'push' }), '已推送')
   }
 
   const pullGit = (): void => {
-    if (!root) return
-    void runAction('pull', () => api().request('/git/action', 'POST', { path: root, action: 'pull' }), '已拉取')
+    if (!activePath) return
+    void runAction('pull', () => api().request('/git/action', 'POST', { path: activePath, action: 'pull' }), '已拉取')
   }
 
   const commitGit = (): void => {
-    if (!root) return
+    if (!activePath) return
     setBusy('commit')
     setNotice(null)
     void (async () => {
       try {
-        const result = await api().gitCommit(root, commitMessage)
+        const result = await api().gitCommit(activePath, commitMessage)
         setNotice({
           tone: result.ok ? 'ok' : 'error',
           text: result.ok ? firstLine(result.output) || '已提交' : result.output || '提交失败',
@@ -423,10 +541,10 @@ export function DevWorkbenchPane({ port }: Props): ReactElement {
   }
 
   const saveRemote = (): void => {
-    if (!root) return
+    if (!activePath) return
     void runAction(
       'remote',
-      () => api().request('/git', 'POST', { path: root, remote: remoteValue }),
+      () => api().request('/git', 'POST', { path: activePath, remote: remoteValue }),
       '远端已保存',
     ).then((ok) => {
       if (ok) setRemoteOpen(false)
@@ -444,6 +562,8 @@ export function DevWorkbenchPane({ port }: Props): ReactElement {
 
   const workspaceOptions = useMemo<DevWorkspace[]>(() => {
     const list = [...workspaces]
+    // 当前 root 可能只是刚打开、还没出现在 /workspaces 里的目录；
+    // 必须补进下拉，否则 select 会显示成列表第一项，和实际 root 不一致。
     if (root && !list.some((item) => samePath(item.path, root))) {
       list.unshift({ id: 'current', path: root, title: baseName(root) })
     }
@@ -531,11 +651,12 @@ export function DevWorkbenchPane({ port }: Props): ReactElement {
             </div>
           </section>
 
-          <section className="dev-section dev-publish">
-            <div className="dev-section-head">
-              <span>发布</span>
-              <span className="dev-sub">{project ? baseName(project.path) : ''}</span>
-            </div>
+          {publishHost ? createPortal(
+            <section className="dev-section dev-publish">
+              <div className="dev-section-head">
+                <span>发布</span>
+                <span className="dev-sub">{activePath ? baseName(activePath) : ''}</span>
+              </div>
 
             {git?.isRepo ? (
               <div className="dev-git">
@@ -632,7 +753,9 @@ export function DevWorkbenchPane({ port }: Props): ReactElement {
                 </div>
               ) : null}
             </div>
-          </section>
+          </section>,
+          publishHost,
+        ) : null}
         </aside>
 
         <section className="dev-main">
@@ -653,6 +776,22 @@ export function DevWorkbenchPane({ port }: Props): ReactElement {
                 日志
               </button>
             </div>
+            {targetOptions.length > 1 ? (
+              <select
+                className="dev-target-select"
+                value={activePath ?? ''}
+                onChange={(event) => {
+                  setActivePath(event.target.value || null)
+                  setView('preview')
+                }}
+              >
+                {targetOptions.map((item) => (
+                  <option key={`${item.path}:${item.devCommand ?? ''}`} value={item.path}>
+                    {relativeLabel(item.path, root)}
+                  </option>
+                ))}
+              </select>
+            ) : null}
             <div className="dev-actions">
               {running ? (
                 <button type="button" onClick={stopServer} disabled={Boolean(busy)}>
@@ -663,7 +802,7 @@ export function DevWorkbenchPane({ port }: Props): ReactElement {
                   type="button"
                   className="primary"
                   onClick={startServer}
-                  disabled={!project || Boolean(busy) || starting}
+                  disabled={!activePath || Boolean(busy) || starting}
                 >
                   启动
                 </button>
@@ -691,7 +830,7 @@ export function DevWorkbenchPane({ port }: Props): ReactElement {
             <span className={`dev-dot ${server?.status ?? 'stopped'}`} />
             <span>{serverLabel(server?.status)}</span>
             <span className="dev-muted">
-              {server?.command || project?.detected?.devCommand || '未探测到启动命令'}
+              {activeTarget?.devCommand || server?.command || '未探测到启动命令'}
             </span>
             <span className="dev-spacer" />
             <span className="dev-muted">{previewUrl}</span>

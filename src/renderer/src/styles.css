@@ -143,10 +143,43 @@ button.primary:hover:not(:disabled) {
   flex: 1;
 }
 
-.pane-chat {
-  position: relative;
+.pane-right {
   display: flex;
   flex: 0 0 auto;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  border-left: 1px solid #e3e7e4;
+  background: #ffffff;
+}
+
+.publish-slot {
+  flex: 0 0 auto;
+  max-height: 260px;
+  min-height: 0;
+  overflow: hidden;
+  border-bottom: 1px solid #e3e7e4;
+}
+
+.publish-slot .dev-publish {
+  display: flex;
+  flex-direction: column;
+  height: auto;
+  max-height: 260px;
+  overflow: auto;
+  border-top: 0;
+  background: #ffffff;
+}
+
+.publish-slot .dev-section-head {
+  flex: 0 0 32px;
+  height: 32px;
+}
+
+.chat-slot {
+  position: relative;
+  display: flex;
+  flex: 1;
   min-width: 0;
   min-height: 0;
 }
@@ -333,7 +366,8 @@ body.dragging * {
   text-transform: uppercase;
 }
 
-.dev-select {
+.dev-select,
+.dev-target-select {
   height: 24px;
   min-width: 120px;
   max-width: 220px;
@@ -344,6 +378,11 @@ body.dragging * {
   color: #2a332e;
   font: inherit;
   font-size: 11px;
+}
+
+.dev-target-select {
+  flex: 0 0 auto;
+  max-width: 180px;
 }
 
 .dev-head button {

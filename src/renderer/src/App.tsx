@@ -81,6 +81,7 @@ export function App(): ReactElement {
   const [chatPage, setChatPage] = useState<'idle' | 'loading' | 'ready' | 'failed'>('idle')
   const [chatError, setChatError] = useState<string | null>(null)
   const [chatWidth, setChatWidth] = useState(420)
+  const [publishHost, setPublishHost] = useState<HTMLDivElement | null>(null)
   const [dragging, setDragging] = useState(false)
   const chatRef = useRef<WebviewElement | null>(null)
   const dividerRef = useRef<HTMLDivElement | null>(null)
@@ -250,7 +251,7 @@ export function App(): ReactElement {
         {url ? (
           <div className={`workspace ${dragging ? 'is-dragging' : ''}`}>
             <section className="pane pane-dev">
-              <DevWorkbenchPane port={state?.port ?? null} />
+              <DevWorkbenchPane port={state?.port ?? null} publishHost={publishHost} />
             </section>
             <div
               ref={dividerRef}
@@ -262,27 +263,30 @@ export function App(): ReactElement {
               onLostPointerCapture={finishDrag}
               onDoubleClick={() => setChatWidth(clampChatWidth(420))}
             />
-            <div ref={chatPaneRef} className="pane-chat" style={{ width: chatWidth }}>
-              <Pane
-                label="DSH"
-                url={url}
-                partition="persist:person-workbench-dsh"
-                className="pane-chat-inner"
-                onReady={chatReady}
-                onFail={chatFail}
-                register={registerChat}
-              />
-              {chatPage === 'failed' ? (
-                <div className="overlay">
-                  <div className="card">
-                    <div className="card-title">DSH 页面加载失败</div>
-                    <div className="error">{chatError}</div>
-                    <button type="button" className="primary" onClick={reload}>
-                      重载页面
-                    </button>
+            <div ref={chatPaneRef} className="pane-right" style={{ width: chatWidth }}>
+              <div className="publish-slot" ref={setPublishHost} />
+              <div className="chat-slot">
+                <Pane
+                  label="DSH"
+                  url={url}
+                  partition="persist:person-workbench-dsh"
+                  className="pane-chat-inner"
+                  onReady={chatReady}
+                  onFail={chatFail}
+                  register={registerChat}
+                />
+                {chatPage === 'failed' ? (
+                  <div className="overlay">
+                    <div className="card">
+                      <div className="card-title">DSH 页面加载失败</div>
+                      <div className="error">{chatError}</div>
+                      <button type="button" className="primary" onClick={reload}>
+                        重载页面
+                      </button>
+                    </div>
                   </div>
-                </div>
-              ) : null}
+                ) : null}
+              </div>
             </div>
           </div>
         ) : null}
