@@ -24,9 +24,12 @@ const ROOT_KEY = 'person-workbench.dev-root'
 const ACTIVE_KEY = 'person-workbench.dev-active'
 const HISTORY_KEY = 'person-workbench.dev-history'
 const TABS_KEY = 'person-workbench.dev-tabs'
+const PREVIEW_MODE_KEY = 'person-workbench.dev-preview-modes'
 const MAX_OPEN_TABS = 8
 // v2 起映射对应“workspace 会话”；旧版 cwd-only 会话打不开，直接忽略旧键。
 const SESSION_KEY = 'person-workbench.dev-sessions.v2'
+
+type PreviewMode = 'web' | 'h5'
 
 function api() {
   return window.personWorkbench.devWorkbench
@@ -72,6 +75,21 @@ function readOpenTabs(): string[] {
     return list.slice(-MAX_OPEN_TABS)
   } catch {
     return []
+  }
+}
+
+function readPreviewModes(): Record<string, PreviewMode> {
+  try {
+    const raw = localStorage.getItem(PREVIEW_MODE_KEY)
+    const parsed: unknown = raw ? JSON.parse(raw) : {}
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {}
+    const modes: Record<string, PreviewMode> = {}
+    for (const [key, value] of Object.entries(parsed)) {
+      if (value === 'h5' || value === 'web') modes[key] = value
+    }
+    return modes
+  } catch {
+    return {}
   }
 }
 
@@ -224,6 +242,8 @@ export function DevWorkbenchPane({ port, publishHost, onOpenSession }: Props): R
   const [scan, setScan] = useState<DevScanResponse | null>(null)
   const [activePath, setActivePath] = useState<string | null>(null)
   const [openPaths, setOpenPaths] = useState<string[]>(readOpenTabs)
+  // 每个应用记住自己的预览宽度：H5 项目下次切回来仍是手机宽度。
+  const [previewModes, setPreviewModes] = useState<Record<string, PreviewMode>>(readPreviewModes)
   const [tree, setTree] = useState<DevTreeEntry[] | null>(null)
   const [treeError, setTreeError] = useState<string | null>(null)
   const [expanded, setExpanded] = useState<Record<string, boolean>>({})
@@ -262,6 +282,14 @@ export function DevWorkbenchPane({ port, publishHost, onOpenSession }: Props): R
       // 标签只是视图状态，localStorage 写失败不影响本次使用。
     }
   }, [openPaths])
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(PREVIEW_MODE_KEY, JSON.stringify(previewModes))
+    } catch {
+      // 预览宽度只是视图偏好，写失败回退到 Web 即可。
+    }
+  }, [previewModes])
 
   // 别的入口（例如插件面板）启动的服务也要出现在 tab 里，否则用户
   // 只能看到当前 activePath 的应用，跑着的服务会被藏起来。
@@ -551,13 +579,43 @@ export function DevWorkbenchPane({ port, publishHost, onOpenSession }: Props): R
   // 给 iframe 一个跟“这次运行”绑定的 key：切 tab / 重启服务时 React 会换掉
   // 整个 iframe，旧页面立即消失；否则浏览器会一直显示上一个项目的画面，
   // 直到新地址响应，用户会以为串台了。
+  const previewMode: PreviewMode = activePath
+    ? previewModes[sessionKey(activePath)] ?? 'web'
+    : 'web'
+  const setPreviewMode = useCallback(
+    (mode: PreviewMode): void => {
+      if (!activePath) return
+      setPreviewModes((current) => ({ ...current, [sessionKey(activePath)]: mode }))
+    },
+    [activePath],
+  )
   const [frameEpoch, setFrameEpoch] = useState(0)
   const [frameState, setFrameState] = useState<{ key: string; status: 'loading' | 'ready' | 'error' }>({
     key: '',
     status: 'loading',
   })
-  const frameKey = `${activePath ?? ''}|${previewUrl}|${server?.startedAt ?? ''}|${frameEpoch}`
+  const frameKey = `${activePath ?? ''}|${previewUrl}|${server?.startedAt ?? ''}|${previewMode}|${frameEpoch}`
   const frameStatus = frameState.key === frameKey ? frameState.status : 'loading'
+  // H5 的手机框要先完成一帧布局，再把 iframe 塞进去；否则 iframe 可能以
+  // 0x0 的初始视口执行页面脚本，移动端项目会算出错误的窗口尺寸。
+  // 用定时器而不是 rAF：窗口被遮住时 rAF 会暂停，预览会一直卡在加载态。
+  const [armedKey, setArmedKey] = useState('')
+  useEffect(() => {
+    const timer = window.setTimeout(() => setArmedKey(frameKey), 30)
+    return () => window.clearTimeout(timer)
+  }, [frameKey])
+  const frameArmed = armedKey === frameKey
+  const frameRef = useRef<HTMLIFrameElement | null>(null)
+
+  // 不把 src 直接写在 iframe 的 JSX 上：React 会在插入 DOM 前就设置 src，
+  // Chromium 可能以 0x0 视口开始导航，页面脚本读到的 innerWidth 就是 0。
+  // 先把空 iframe 挂进已经布局好的手机框，再由 effect 设置 src。
+  useEffect(() => {
+    if (!frameArmed) return
+    const frame = frameRef.current
+    if (!frame || !previewUrl) return
+    if (frame.getAttribute('src') !== previewUrl) frame.setAttribute('src', previewUrl)
+  }, [frameArmed, previewUrl])
 
   const lastBuild = useMemo<DevJob | null>(() => {
     if (!activePath) return null
@@ -817,6 +875,21 @@ export function DevWorkbenchPane({ port, publishHost, onOpenSession }: Props): R
     />
   )
 
+  const previewFrame = (
+    <iframe
+      key={frameKey}
+      ref={frameRef}
+      className="dev-frame"
+      title="运行预览"
+      onLoad={() => {
+        const frame = frameRef.current
+        if (!frame || !previewUrl || frame.getAttribute('src') !== previewUrl) return
+        setFrameState({ key: frameKey, status: 'ready' })
+      }}
+      onError={() => setFrameState({ key: frameKey, status: 'error' })}
+    />
+  )
+
   return (
     <div className="dev-pane">
       <div className="dev-head">
@@ -1010,6 +1083,24 @@ export function DevWorkbenchPane({ port, publishHost, onOpenSession }: Props): R
                 日志
               </button>
             </div>
+            <div className="dev-view-mode" title="预览宽度">
+              <button
+                type="button"
+                className={previewMode === 'web' ? 'is-active' : ''}
+                onClick={() => setPreviewMode('web')}
+                disabled={!activePath}
+              >
+                Web
+              </button>
+              <button
+                type="button"
+                className={previewMode === 'h5' ? 'is-active' : ''}
+                onClick={() => setPreviewMode('h5')}
+                disabled={!activePath}
+              >
+                H5
+              </button>
+            </div>
             <div className="dev-actions">
               {running ? (
                 <button type="button" onClick={stopServer} disabled={Boolean(busy)}>
@@ -1105,19 +1196,16 @@ export function DevWorkbenchPane({ port, publishHost, onOpenSession }: Props): R
             <span className="dev-muted">{previewUrl}</span>
           </div>
 
-          <div className="dev-preview-body">
+          <div className={`dev-preview-body${previewMode === 'h5' ? ' is-h5' : ''}`}>
             {view === 'preview' ? (
               running && previewUrl ? (
                 <>
-                  <iframe
-                    key={frameKey}
-                    className="dev-frame"
-                    src={previewUrl}
-                    title="运行预览"
-                    onLoad={() => setFrameState({ key: frameKey, status: 'ready' })}
-                    onError={() => setFrameState({ key: frameKey, status: 'error' })}
-                  />
-                  {frameStatus === 'loading' ? (
+                  {previewMode === 'h5' ? (
+                    <div className="dev-h5-frame">{frameArmed ? previewFrame : null}</div>
+                  ) : frameArmed ? (
+                    previewFrame
+                  ) : null}
+                  {!frameArmed || frameStatus === 'loading' ? (
                     <div className="dev-frame-loading">
                       <span className="spinner" />
                       <span>正在加载预览…</span>

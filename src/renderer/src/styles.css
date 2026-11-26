@@ -812,6 +812,38 @@ body.dragging-v * {
   opacity: 0.55;
 }
 
+/* Web / H5 只切当前实例的预览宽度，不改变项目或服务。 */
+.dev-view-mode {
+  display: flex;
+  flex: 0 0 auto;
+  overflow: hidden;
+  border: 1px solid #dde3df;
+  border-radius: 5px;
+}
+
+.dev-view-mode button {
+  height: 24px;
+  padding: 0 8px;
+  border: 0;
+  background: #fff;
+  color: #68756e;
+  font-size: 10px;
+}
+
+.dev-view-mode button + button {
+  border-left: 1px solid #e7ebe8;
+}
+
+.dev-view-mode button.is-active {
+  background: #eef5ef;
+  color: #2f5d50;
+  font-weight: 600;
+}
+
+.dev-view-mode button:disabled {
+  opacity: 0.5;
+}
+
 .dev-preview-head .dev-actions {
   flex-wrap: wrap;
   justify-content: flex-end;
@@ -867,6 +899,35 @@ body.dragging-v * {
   flex: 1;
   min-height: 0;
   background: #ffffff;
+}
+
+/* H5 预览：给 iframe 一个手机宽度，uni-app / 移动端页面才会走窄屏布局。 */
+.dev-preview-body.is-h5 {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 14px;
+  overflow: auto;
+  background: #edf1ee;
+}
+
+.dev-h5-frame {
+  position: relative;
+  flex: 0 0 auto;
+  width: 390px;
+  height: 844px;
+  max-width: 100%;
+  max-height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  border: 6px solid #1f2321;
+  border-radius: 22px;
+  background: #ffffff;
+  box-shadow: 0 10px 30px rgba(15, 23, 18, 0.16);
+}
+
+.dev-h5-frame .dev-frame {
+  border-radius: 15px;
 }
 
 .dev-frame {
