@@ -25,13 +25,19 @@
 - 2026-11-26 预览 Web/H5 切换：工具条「预览/日志」后加 Web/H5 分段按钮，每个运行实例按 `sessionKey(path)` 记住模式（`localStorage['person-workbench.dev-preview-modes']`）；H5 用 390×844 手机框，iframe 视口 378×832。H5 的 iframe 不能带 src 挂载：React 会在插入 DOM 前设置 src，Chromium 可能以 0×0 视口开始导航，移动端脚本读到的 `innerWidth` 就是 0；现在先渲染空 iframe 完成布局，再由 effect 设置 src，并只有 src 匹配时才把 onLoad 当 ready。
 - 2026-11-26 左栏 → 右侧聊天联动：选中目录后调用插件新增的 `POST /session`，自动登记/复用该目录的 DSH workspace 并建会话；路径 → sessionId 存在 `localStorage['person-workbench.dev-sessions.v2']`。右栏通过壳事件 `person-workbench:open-session` + 插件 client 的 `uiWorkspace.openSession(sessionId)` 打开会话，不刷新页面；webview 重载/DSH 重启后会自动重开上次会话。
 - 2026-11-26 修聊天工作区错跟运行目标：左栏选中 `D:\yurun`，预览目标自动落到可运行子目录 `app-main` 时，右侧 DSH 会话却建在 `app-main`。原因是 session effect 用了 `activePath`；现在改用 `root`，运行目标只影响启动/构建/发布。已重新 typecheck/build 验证。
-- 2026-11-26 插件随仓库：`plugins/dsh-dev-workbench` 内置 v0.35.1（Host + client + locale + 测试，545 KB）；`link:dev-workbench` 与 `doctor` 默认改指仓库内副本，已把现有 profile 从仓库外路径切到仓库内并重启验证。插件 `node --check`、`test/find.mjs`、`test/smoke.mjs` 全过。
+- 2026-11-26 插件随仓库：`plugins/dsh-dev-workbench` 内置 v0.35.2（Host + client + locale + 测试，545 KB）；`link:dev-workbench` 与 `doctor` 默认改指仓库内副本，已把现有 profile 从仓库外路径切到仓库内并重启验证。插件 `node --check`、`test/find.mjs`、`test/smoke.mjs` 全过。
 - 2026-11-26 交付审计与安装验证：
   - webview 只允许本次引擎端口；`window.open` 只把 `http(s)` 交给系统浏览器；Host 代理拒绝 `..`、编码穿越和反斜杠；DSH Node 探测覆盖标准安装路径/本机 DSH Desktop/Unix 路径。
   - 新增 `scripts/doctor.mjs`：检查 Node、Electron、DSH 包、运行时 Node、插件源码、profile 依赖/bundle/junction、遗留引擎记录。
   - 干净副本 `D:\project\.tmp\pw-install-check-20261126`：`npm ci` 747 包、40s；`npm run check` 全过；`npm start` 生产模式加载 `file://.../out/renderer/index.html` + `http://127.0.0.1:3180/`；左栏渲染、插件 `/workspaces` 正常、右侧恢复上次会话。验证后已停止并删除副本。
   - `npm ci` 的 `EBADENGINE` 是 DSH 要求 Node >=24.9、构建 Node 为 22 的警告；运行时用 Node 24，`doctor` 通过。
   - `npm audit --omit=dev`：75 个生产依赖漏洞（74 moderate、1 high，`undici` 为 DSH 传递依赖），不能用 `npm audit fix --force`，需升级 DSH。
+- 2026-11-26 P1 环境管理 MVP：
+  - 数据目录由用户选择；工作台创建 `cache\m2\repository` 和 `toolchains`，不写全局 `.m2`。
+  - 工具链检测 JDK/Maven/Node/Git；默认环境自动回填空槽；项目可跟随默认或覆盖 JDK/Maven/仓库。
+  - 启动/测试/构建/部署经 Host API 注入 `JAVA_HOME`、`MAVEN_HOME`、`NODE_HOME`、`MAVEN_OPTS=-Dmaven.repo.local=...`、前置工具链 PATH；插件 0.35.2 只接受允许列表里的变量。
+  - 真实 Spring Boot 3.3.2 / Java 17 验证：`/server start` 后 Maven 依赖写入数据目录（约 50.4 MB/1089 文件），3060 启动成功；`C:\Users\<user>\.m2\repository` 时间戳未变；`/env` 返回注入的 JAVA_HOME/Maven/MAVEN_OPTS。
+  - 限制：P1 只检测和选择，不自动下载；`mvnw` 只参与检测展示；项目环境绑定到命名环境的数据模型已留，但 UI 目前只暴露默认环境 + 项目覆盖。
 
 ## 运行
 
@@ -52,8 +58,8 @@ Node 24.9+ 默认自动找 DSH Desktop 自带运行时；其他机器设置 `PER
 ## 已验证
 
 - `npm run typecheck` 通过。
-- `npm test`（8 个用例：4 个 URL 解析 + 4 个路由安全）通过。
-- `npm run build` 通过（main 16.99 kB、preload 0.89 kB、renderer 261.96 kB）；`npm run check` 全过。
+- `npm test`（16 个用例：4 个 URL 解析 + 4 个路由安全 + 8 个环境解析/项目检测）通过。
+- `npm run build` 通过（main 40.66 kB、preload 1.85 kB、renderer 291.02 kB）；`npm run check` 全过。
 - 真实启动 1440×900：左侧原生工作台渲染，右侧一个 DSH webview；工作区/文件树/发布/预览链路可用。截图 `.shots/native-left-final.png`。
 - 真实工作区切换：默认 `default-workspace`；切到 `D:\project\person-workbench` 后目录树、Git 分支、探测到的启动命令（`npm run dev`）和预览地址都出现。
 - 宿主 API 代理：`/workspaces`、`/context`、`/tree`、`/state`、`/workspace` 均经 IPC 实际返回；工作区自动登记成功。
@@ -71,8 +77,14 @@ Node 24.9+ 默认自动找 DSH Desktop 自带运行时；其他机器设置 `PER
 - 2026-11-26 运行实例 tab 验证：临时 `app-a`/`app-b` 同时启动为两个 tab，iframe 分别 3011/3012，日志不串；停止 `app-a` 后 tab 保留、最后日志仍显示，关闭后切到 `app-b`；`+ 新应用` 能启动 `app-a` 并成为当前 tab。测试项目/服务/工作区记录已清理。截图 `.shots/tabs-final-active.png`、`.shots/tabs-final-stopped.png`。
 - 2026-11-26 切换实例防串台验证：A（3031）立即响应、B（3032）延迟 2.5s；点 B 后 100ms 内 DOM 只剩一个 iframe（src=3032），`.dev-frame-loading` 显示“正在加载预览…”，3s 后覆盖层消失，旧 A 的 iframe 已不在 DOM。截图 `.shots/frame-switch-loading.png`、`.shots/frame-switch-ready.png`。
 - 2026-11-26 Web/H5 验证：临时 H5 页 3041 输出 `innerWidth x innerHeight`；H5 模式手机框 390×844、iframe 378×832，iframe 内文本为 `378 x 832`（不是 0×0），整页重载后首次挂载同样正确；切回 Web 后 iframe 恢复铺满。截图 `.shots/h5-src-after-layout.png`、`.shots/h5-fresh-final.png`；测试 app/工作区/tab 已清理，water_service 已恢复 Web。
-- 插件侧验证：`node --check index.js lib/client.js`、`test/find.mjs`、`test/smoke.mjs` 全过；插件版本 0.35.1。
-- 交付审计：`npm run check` 全过（main 16.99 kB、preload 0.89 kB、renderer 261.96 kB，8 个测试）；`npm run doctor` 在现项目和干净副本均通过；干净副本 `npm ci` → `npm start` 生产模式启动成功，左栏与插件 API 正常。
+- 插件侧验证：`node --check index.js lib/client.js`、`test/find.mjs`、`test/smoke.mjs` 全过；插件版本 0.35.2。
+- 环境管理验证（2026-11-26）：
+  - 默认工具链检测到 JDK 17.0.19、Maven 3.9.16、Node 22.23.2、Git 2.54；默认环境空槽会自动回填。
+  - 临时 Maven 项目检测为 Spring Boot 3.3.2 / Java 17；未设数据目录时 `blocking` 阻止启动；设 `D:\project\.tmp\pw-env-data` 后仓库解析到 `cache\m2\repository`。
+  - 临时 Node 应用经 `/server` 启动，日志回显 `MAVEN_OPTS=-Dmaven.repo.local=D:/project/.tmp/pw-env-data/cache/m2/repository`，PATH 头部为 JDK/Maven/Node 的 `bin`，证明 Host 注入生效。
+  - 临时 Spring Boot 项目（端口 3060）通过左栏启动；Maven 依赖 50.4 MB/1089 文件写入数据目录，`C:\Users\yehuiwang\.m2\repository` 时间戳未变；`/env` 返回注入的 `javaHome`/`mavenHome`/`mavenOpts`，`Tomcat started on port 3060`、`Started EnvBootApplication`。
+  - 环境弹窗截图 `.shots/env-dialog.png`、`.shots/env-dialog-spring.png`；测试项目、数据目录和 Host workspace 已清理，`environment.json.dataRoot` 已复位为 null。
+- 交付审计：`npm run check` 全过（本轮环境改动后 main 40.66 kB、preload 1.85 kB、renderer 291.02 kB，16 个测试）；`npm run doctor` 在现项目和干净副本均通过；干净副本 `npm ci` → `npm start` 生产模式启动成功，左栏与插件 API 正常。
 - 安全修复：webview 只允许本次引擎端口；`window.open` 只放行 `http(s)`；Host 代理拒绝 `..`/编码穿越/反斜杠；DSH Node 探测覆盖标准路径和 Unix。
 
 ## 已知限制
@@ -82,6 +94,8 @@ Node 24.9+ 默认自动找 DSH Desktop 自带运行时；其他机器设置 `PER
 - 聊天联动是单向的：左栏选目录会切右侧会话；在右侧手动新建/切换会话不会反推左栏，需要手动在顶部下拉/打开文件夹。
 - `npm audit --omit=dev` 的生产依赖漏洞来自 DSH 传递依赖（含 `undici` high）；升级 DSH 才能消除，未做 `npm audit fix --force`。
 - `npm install` 可能出现 `EBADENGINE`（DSH 要求 Node >=24.9、构建 Node 为 22）；只要 `doctor` 找到运行时 Node 24 即可。
+- 环境管理 P1 只检测/选择/注入，不下载安装工具链；`mvnw` 目前只展示，启动命令仍是插件的 `mvn` 探测结果。
+- 默认环境/项目覆盖 UI 目前只暴露 JDK/Maven/仓库；Node/Git 只检测并注入，不做 per-project 选择。
 - 工作区根目录若是容器（例如 `D:\project`），本身没有启动命令，必须先用中间预览的 `+ 新应用` 选可运行子目录（或从已运行实例自动补 tab）。
 - 文件双击用系统默认程序打开，不支持内置编辑/宿主文件页签。
 - Git 提交由壳直接执行，提交说明需手填；没有复用插件原来的 AI 生成提交说明。
@@ -94,6 +108,8 @@ Node 24.9+ 默认自动找 DSH Desktop 自带运行时；其他机器设置 `PER
 
 ## 下一步
 
-1. 场景 JSON + 顶栏页签。
-2. 发布目标的新增/编辑表单。
-3. 接 worker 的任务/审批/产物入口。
+1. P2 工具链安装：JDK/Maven 下载、校验、解压到数据目录；mvnw 自动切换。
+2. 环境绑定到命名环境的前端入口（数据模型已留）。
+3. 场景 JSON + 顶栏页签。
+4. 发布目标的新增/编辑表单。
+5. 接 worker 的任务/审批/产物入口。

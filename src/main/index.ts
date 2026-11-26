@@ -2,6 +2,7 @@ import { app, BrowserWindow, ipcMain, shell } from 'electron'
 import { join } from 'node:path'
 import { DshEngine } from './dsh-engine'
 import { registerDevWorkbenchIpc } from './dev-workbench'
+import { EnvironmentService, registerEnvironmentIpc } from './environment'
 import type { DshState } from '../shared/types'
 
 const isDev = !app.isPackaged
@@ -32,6 +33,8 @@ if (!gotLock) {
       () => engine?.state().port ?? null,
       () => mainWindow,
     )
+    // 环境配置独立于 DSH 端口：即使引擎没起来，用户也能先选数据目录/工具链。
+    registerEnvironmentIpc(new EnvironmentService(app.getPath('userData')), () => mainWindow)
 
     await createWindow()
     void engine.start()

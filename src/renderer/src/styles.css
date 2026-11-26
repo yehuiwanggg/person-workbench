@@ -1032,3 +1032,207 @@ body.dragging-v * {
 }
 
 
+
+/* 环境设置：与左栏同一套浅色控件，不引入新的视觉体系。 */
+.dev-env {
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid #cfd8d1;
+  border-radius: 4px;
+  background: #fff;
+  color: #3f4a44;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.dev-env.is-warn {
+  border-color: #e6b8b3;
+  color: #b42318;
+}
+
+.env-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgba(20, 28, 24, 0.28);
+}
+
+.env-panel {
+  display: flex;
+  flex-direction: column;
+  width: min(620px, calc(100vw - 40px));
+  max-height: min(760px, calc(100vh - 40px));
+  overflow: hidden;
+  border: 1px solid #d8ded9;
+  border-radius: 8px;
+  background: #ffffff;
+  box-shadow: 0 24px 64px rgba(15, 23, 19, 0.2);
+}
+
+.env-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex: 0 0 42px;
+  height: 42px;
+  padding: 0 12px;
+  border-bottom: 1px solid #edf0ee;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.env-head button {
+  height: 24px;
+  padding: 0 9px;
+  border: 1px solid #cfd8d1;
+  border-radius: 4px;
+  background: #fff;
+  color: #3f4a44;
+  font-size: 11px;
+}
+
+.env-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  overflow: auto;
+}
+
+.env-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  border: 1px solid #edf0ee;
+  border-radius: 6px;
+}
+
+.env-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 24px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.env-section-head .dev-actions {
+  gap: 4px;
+}
+
+.env-section-head button,
+.env-row button {
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid #cfd8d1;
+  border-radius: 4px;
+  background: #fff;
+  color: #3f4a44;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.env-section-head button.primary {
+  border-color: #2f5d50;
+  background: #2f5d50;
+  color: #fff;
+}
+
+.env-section-head button.primary:disabled {
+  opacity: 0.5;
+}
+
+.env-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 26px;
+}
+
+.env-row label {
+  flex: 0 0 56px;
+  color: #66736c;
+  font-size: 11px;
+}
+
+.env-row select,
+.env-row input {
+  flex: 1;
+  min-width: 0;
+  height: 26px;
+  padding: 0 6px;
+  border: 1px solid #cfd8d1;
+  border-radius: 4px;
+  background: #fff;
+  color: #1f2321;
+  font-size: 11px;
+}
+
+.env-path {
+  overflow: hidden;
+  color: #66736c;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 10px;
+  line-height: 1.5;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.env-check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #3f4a44;
+  font-size: 11px;
+}
+
+.env-kv {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-height: 18px;
+  font-size: 11px;
+}
+
+.env-kv span {
+  flex: 0 0 74px;
+  color: #66736c;
+}
+
+.env-kv b {
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.env-warn {
+  padding: 5px 7px;
+  border: 1px solid #f0d5b8;
+  border-radius: 4px;
+  background: #fff8ef;
+  color: #8a4b12;
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.env-details {
+  padding: 8px 10px;
+  border: 1px solid #edf0ee;
+  border-radius: 6px;
+  font-size: 11px;
+}
+
+.env-details summary {
+  cursor: pointer;
+  color: #3f4a44;
+}
+
+.env-details .env-kv {
+  margin-top: 6px;
+}

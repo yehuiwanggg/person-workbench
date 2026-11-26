@@ -6,4 +6,7 @@
 - 壳保持薄：窗口、引擎生命周期、后续场景/控制台；不在壳里重写聊天。
 - 左栏选中目录通过插件 `/session` 自动登记 workspace 并复用映射；右栏由插件 client 的 `uiWorkspace.openSession` 切换，不要改回 localStorage+reload。
 - 改 `src/renderer` 走 Vite HMR；改 `src/main`/`src/preload` 由 electron-vite 重启；DSH 引擎/插件宿主改动需重启 DSH。
-- 交付前跑 `npm run check`，并真实启动确认 DSH 页面加载。
+- 环境解析放 `src/shared/environment.ts` 的纯函数；不要改 `process.env` 全局环境，也不要写用户全局 `.m2/settings.xml`。运行/构建/测试/部署通过 Host `/server`、`/build`、`/deploy` 的 `env` 字段注入，插件只接受允许列表里的变量。
+- 工具链、仓库、项目覆盖都在环境设置里显式选择；Maven 项目没有独立仓库时阻止启动，不能静默落到 C 盘默认 `.m2`。
+- P1 只做检测/选择/注入，不自动下载工具链；`mvnw` 目前只展示，不替换启动命令。
+- 交付前跑 `npm run check`、插件 `node --check`/`find`/`smoke`、`npm run doctor`，并真实启动确认 DSH 页面加载。

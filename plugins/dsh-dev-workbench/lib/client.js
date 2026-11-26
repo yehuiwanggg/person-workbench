@@ -26,7 +26,7 @@ window.__ModuleLoader__.load({
 		const VIEW_ID = "dev-workbench";
 		const TAB_KIND = "dev-workbench";
 		// 设置块里显示的版本号：改完客户端靠它确认浏览器拿到的是新 bundle 还是缓存。
-		const VERSION = "0.35.1";
+		const VERSION = "0.35.2";
 		const NS = "dsh-dev-workbench";
 		const MODES = { NORMAL: "normal", DEV: "dev" };
 

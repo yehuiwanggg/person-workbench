@@ -1,4 +1,5 @@
 import type { DevWorkbenchApi } from './dev-workbench'
+import type { EnvironmentApi } from './environment'
 
 export type DshStatus = 'starting' | 'running' | 'error' | 'stopped'
 
@@ -17,4 +18,5 @@ export interface PersonWorkbenchApi {
   restartDsh: () => Promise<DshState>
   onDshState: (callback: (state: DshState) => void) => () => void
   devWorkbench: DevWorkbenchApi
+  environment: EnvironmentApi
 }

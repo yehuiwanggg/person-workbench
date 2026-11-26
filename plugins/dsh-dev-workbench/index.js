@@ -202,6 +202,34 @@ function str(value, fallback = '') {
   return typeof value === 'string' ? value : fallback
 }
 
+/**
+ * 壳层可以给启动/构建注入项目环境，但只接受工作台自己会生成的那几项。
+ * 这不是“信任边界”问题（渲染层本来就可信），而是防止一次误传把
+ * NODE_OPTIONS 之类能执行代码的变量带进所有子进程。
+ */
+const INJECTABLE_ENV = new Set([
+  'JAVA_HOME',
+  'MAVEN_HOME',
+  'MAVEN_OPTS',
+  'MAVEN_ARGS',
+  'GRADLE_USER_HOME',
+  'NODE_HOME',
+  'PATH',
+])
+
+function sanitizeEnv(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {}
+  const result = {}
+  for (const [key, raw] of Object.entries(value)) {
+    if (!INJECTABLE_ENV.has(key)) continue
+    // PATH 天生比其它变量长（Windows 上限 32767），不能套用 8K 的正文上限。
+    const limit = key === 'PATH' ? 32767 : 8192
+    if (typeof raw !== 'string' || raw.length > limit || /[\0\r\n]/.test(raw)) continue
+    result[key] = raw
+  }
+  return result
+}
+
 function num(value, fallback = 0) {
   const parsed = Number(value)
   return Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : fallback
@@ -1542,7 +1570,7 @@ class Workbench {
     return extra
   }
 
-  async startServer(id) {
+  async startServer(id, extraEnv = {}) {
     const project = this.project(id)
     if (!project) throw new Error('项目不存在')
     const existing = this.servers.get(id)
@@ -1598,7 +1626,7 @@ class Workbench {
       handle = subprocess.spawn({
         argv,
         cwd: project.path,
-        env: { ...process.env, ...this.envOf(project) },
+        env: { ...process.env, ...this.envOf(project), ...extraEnv },
         // wsl 的启动命令是从 stdin 喂给 bash 的（见 argvOf），所以这里要带上 input。
         stdio: { stdin: spec.input ? { data: spec.input } : 'ignore', stdout: 'pipe', stderr: 'pipe' },
         graceMs: GRACE_MS,
@@ -2277,7 +2305,7 @@ class Workbench {
    * 测试不常驻，所以不进 servers 表（那会让「运行与预览」多出一个其实是跑完就退的页签）。
    * 这里同步等着出结果，把输出写进活动流：测试要么几十秒，要么本来就该让人等着看结论。
    */
-  async test(id) {
+  async test(id, extraEnv = {}) {
     const project = this.project(id)
     if (!project) throw new Error('项目不存在')
     const resolved = await this.resolveProject(project)
@@ -2285,7 +2313,9 @@ class Workbench {
     if (!command) throw new Error('这个文件夹里没找到测试命令，可以在运行配置里填一条')
     this.pushActivity({ kind: 'note', projectId: id, title: `运行测试：${project.name}`, detail: command })
     const spec = await this.argvOf(command, resolved.shell, project.path)
-    const result = await this.runCommand(spec.argv, project.path, 'test', spec.input)
+    const result = await this.runCommand(spec.argv, project.path, 'test', spec.input, {
+      env: extraEnv,
+    })
     this.pushActivity({
       kind: result.ok ? 'note' : 'error',
       projectId: id,
@@ -2320,7 +2350,7 @@ class Workbench {
    * 各步用 `&&` 串成一条命令：只有一个进程，中途失败自然截断，
    * 日志顺序和真实执行顺序一致，也不会在插件重载后留下孤儿。
    */
-  async performBuild(project, resolved) {
+  async performBuild(project, resolved, extraEnv = {}) {
     const steps = await this.buildPlan(project, resolved)
     if (!steps.length) {
       throw new Error('这个文件夹里没有构建步骤：既不缺依赖，也没有识别到构建命令')
@@ -2328,7 +2358,9 @@ class Workbench {
     const chain = steps.map((step) => `echo [workbench] ${step.phase} && ${step.command}`).join(' && ')
     const spec = await this.argvOf(chain, resolved.shell, project.path)
     const startedAt = Date.now()
-    const result = await this.runCommand(spec.argv, project.path, 'build', spec.input)
+    const result = await this.runCommand(spec.argv, project.path, 'build', spec.input, {
+      env: extraEnv,
+    })
     const artifacts = await artifactSummary(project.path).catch(() => [])
     // 只有成功的构建才有值得回滚的产物；存快照失败不影响构建本身
     let snapshot = null
@@ -2350,7 +2382,7 @@ class Workbench {
    *
    * 构建动辄几十秒到几分钟，HTTP 必须马上回；结果靠 SSE 的 `jobs` 消息推给界面。
    */
-  async build(id) {
+  async build(id, extraEnv = {}) {
     const project = this.project(id)
     if (!project) throw new Error('项目不存在')
     const resolved = await this.resolveProject(project)
@@ -2378,7 +2410,7 @@ class Workbench {
 
     void (async () => {
       try {
-        const result = await this.performBuild(project, resolved)
+        const result = await this.performBuild(project, resolved, extraEnv)
         job.command = result.command
         job.phases = result.phases
         job.exitCode = result.code
@@ -2429,7 +2461,7 @@ class Workbench {
    * 这里必须串行——部署的输入就是构建产物，构建失败还去部署只会把半成品推出去，
    * 出问题更难查。所以失败时立即停下，并把构建日志留在记录里。
    */
-  async deploy(id, target, options) {
+  async deploy(id, target, options, extraEnv = {}) {
     const project = this.project(id)
     if (!project) throw new Error('项目不存在')
     const resolved = await this.resolveProject(project)
@@ -2463,7 +2495,7 @@ class Workbench {
         if (steps.length) {
           record.phase = 'build'
           this.broadcast({ type: 'deploys', deploys: this.deploys })
-          const built = await this.performBuild(project, resolved)
+          const built = await this.performBuild(project, resolved, extraEnv)
           record.output = clip(built.output, 6000)
           if (!built.ok) {
             record.status = 'failure'
@@ -3815,7 +3847,7 @@ async function handleRequest(req, res, wb, ctx) {
         const wanted = str(body.id)
         const project = wanted ? wb.project(wanted) : await wb.ensureProject(str(body.path))
         if (!project) return sendError(res, 400, '项目不存在')
-        const job = await wb.build(project.id)
+        const job = await wb.build(project.id, sanitizeEnv(body.env))
         return sendJson(res, 202, { ok: true, job })
       }
       case '/deploy': {
@@ -3824,7 +3856,12 @@ async function handleRequest(req, res, wb, ctx) {
         const project = wanted ? wb.project(wanted) : await wb.ensureProject(str(body.path))
         if (!project) return sendError(res, 400, '项目不存在')
         const target = str(body.target) || 'ssh-deploy'
-        const record = await wb.deploy(project.id, target, { skipBuild: body.skipBuild === true })
+        const record = await wb.deploy(
+          project.id,
+          target,
+          { skipBuild: body.skipBuild === true },
+          sanitizeEnv(body.env),
+        )
         return sendJson(res, 202, { ok: true, deploy: record })
       }
       case '/snapshots': {
@@ -3900,12 +3937,22 @@ async function handleRequest(req, res, wb, ctx) {
         const wanted = str(body.path).trim()
         const resolvedProject = wanted ? await wb.ensureProject(wanted) : null
         const id = resolvedProject ? resolvedProject.id : str(body.id)
-        if (body.action === 'start') return sendJson(res, 200, { ok: true, server: await wb.startServer(id) })
+        if (body.action === 'start') {
+          return sendJson(res, 200, {
+            ok: true,
+            server: await wb.startServer(id, sanitizeEnv(body.env)),
+          })
+        }
         if (body.action === 'stop') {
           await wb.stopServer(id)
           return sendJson(res, 200, { ok: true, server: wb.serverState(id) })
         }
-        if (body.action === 'test') return sendJson(res, 200, { ok: true, result: await wb.test(id) })
+        if (body.action === 'test') {
+          return sendJson(res, 200, {
+            ok: true,
+            result: await wb.test(id, sanitizeEnv(body.env)),
+          })
+        }
         if (body.action === 'clear') return sendJson(res, 200, { ok: true, cleared: await wb.clearLogs(id) })
         return sendError(res, 400, '未知的服务操作')
       }

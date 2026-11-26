@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { ReactElement, ReactNode } from 'react'
+import { EnvironmentDialog } from './EnvironmentDialog'
+import { environmentLabel } from '../../shared/environment'
+import type { EnvironmentState } from '../../shared/environment'
 import type {
   DevDeploy,
   DevFindItem,
@@ -35,14 +38,23 @@ function api() {
   return window.personWorkbench.devWorkbench
 }
 
+function pathKey(value: string): string {
+  // 统一分隔符再比较：localStorage / 复制粘贴可能带双反斜杠或正斜杠，
+  // 直接按字符串比会生成两个同名 tab。
+  return value
+    .trim()
+    .replace(/[\\/]+/g, '\\')
+    .replace(/\\+$/, '')
+    .toLowerCase()
+}
+
 function samePath(left?: string | null, right?: string | null): boolean {
   if (!left || !right) return false
-  const clean = (value: string): string => value.replace(/[\\/]+$/, '').toLowerCase()
-  return clean(left) === clean(right)
+  return pathKey(left) === pathKey(right)
 }
 
 function sessionKey(path: string): string {
-  return path.replace(/[\\/]+$/, '').toLowerCase()
+  return pathKey(path)
 }
 
 function readSessionMap(): Record<string, string> {
@@ -239,6 +251,8 @@ export function DevWorkbenchPane({ port, publishHost, onOpenSession }: Props): R
   })
   const [workspaces, setWorkspaces] = useState<DevWorkspace[]>([])
   const [snapshot, setSnapshot] = useState<DevStateSnapshot | null>(null)
+  const [environment, setEnvironment] = useState<EnvironmentState | null>(null)
+  const [envOpen, setEnvOpen] = useState(false)
   const [scan, setScan] = useState<DevScanResponse | null>(null)
   const [activePath, setActivePath] = useState<string | null>(null)
   const [openPaths, setOpenPaths] = useState<string[]>(readOpenTabs)
@@ -450,6 +464,29 @@ export function DevWorkbenchPane({ port, publishHost, onOpenSession }: Props): R
       alive = false
     }
   }, [activePath, port])
+
+  const loadEnvironment = useCallback(
+    async (path: string | null, force = false): Promise<EnvironmentState | null> => {
+      if (!path) {
+        setEnvironment(null)
+        return null
+      }
+      try {
+        const next = await window.personWorkbench.environment.getState(path, force)
+        setEnvironment(next)
+        return next
+      } catch {
+        // 环境服务不可用时仍允许运行（回退到系统环境），不阻塞工作台。
+        setEnvironment(null)
+        return null
+      }
+    },
+    [],
+  )
+
+  useEffect(() => {
+    void loadEnvironment(activePath ?? root)
+  }, [activePath, root, loadEnvironment])
 
   // 左栏选中的工作区根目录才对应右侧聊天；预览目标（activePath）只是启动/构建的作用对象，
   // 不能因为它自动选到某个子目录就把聊天工作区也切过去。
@@ -719,14 +756,34 @@ export function DevWorkbenchPane({ port, publishHost, onOpenSession }: Props): R
     [activePath, openPaths],
   )
 
+  const envFor = useCallback(
+    async (path: string): Promise<Record<string, string>> => {
+      // 每次启动都重新解析，避免用户刚改完环境还拿旧变量。
+      const next = await loadEnvironment(path, true)
+      if (next?.resolved?.blocking) {
+        setEnvOpen(true)
+        throw new Error(next.resolved.blocking)
+      }
+      return next?.resolved?.vars ?? {}
+    },
+    [loadEnvironment],
+  )
+
   const startTarget = useCallback(
     (path: string): void => {
       setActivePath(path)
       setView('preview')
       addTab(path)
-      void runAction('start', () => api().request('/server', 'POST', { action: 'start', path }), '已启动')
+      void runAction(
+        'start',
+        async () => {
+          const env = await envFor(path)
+          return api().request('/server', 'POST', { action: 'start', path, env })
+        },
+        '已启动',
+      )
     },
-    [addTab, runAction],
+    [addTab, envFor, runAction],
   )
 
   const openFile = useCallback(async (path: string): Promise<void> => {
@@ -755,8 +812,15 @@ export function DevWorkbenchPane({ port, publishHost, onOpenSession }: Props): R
 
   const testServer = (): void => {
     const id = activeProject?.id || server?.id
-    if (!id) return
-    void runAction('test', () => api().request('/server', 'POST', { action: 'test', id }), '自检完成')
+    if (!id || !activePath) return
+    void runAction(
+      'test',
+      async () => {
+        const env = await envFor(activePath)
+        return api().request('/server', 'POST', { action: 'test', id, env })
+      },
+      '自检完成',
+    )
   }
 
   const clearLogs = (): void => {
@@ -772,14 +836,29 @@ export function DevWorkbenchPane({ port, publishHost, onOpenSession }: Props): R
 
   const buildProject = (): void => {
     if (!activePath) return
-    void runAction('build', () => api().request('/build', 'POST', { path: activePath }), '已开始构建')
+    void runAction(
+      'build',
+      async () => {
+        const env = await envFor(activePath)
+        return api().request('/build', 'POST', { path: activePath, env })
+      },
+      '已开始构建',
+    )
   }
 
   const deployProject = (target?: DevTarget): void => {
     if (!activePath) return
     void runAction(
       'deploy',
-      () => api().request('/deploy', 'POST', { path: activePath, target: target?.id ?? '', skipBuild }),
+      async () => {
+        const env = await envFor(activePath)
+        return api().request('/deploy', 'POST', {
+          path: activePath,
+          target: target?.id ?? '',
+          skipBuild,
+          env,
+        })
+      },
       '已开始部署',
     )
   }
@@ -912,6 +991,14 @@ export function DevWorkbenchPane({ port, publishHost, onOpenSession }: Props): R
         </button>
         <button type="button" onClick={() => setReloadKey((value) => value + 1)} disabled={!root}>
           刷新
+        </button>
+        <button
+          type="button"
+          className={`dev-env${environment?.resolved?.blocking || environment?.resolved?.warnings.length ? ' is-warn' : ''}`}
+          onClick={() => setEnvOpen(true)}
+          title={environmentLabel(environment?.resolved ?? null)}
+        >
+          环境{environment?.resolved?.blocking ? ' !' : ''}
         </button>
       </div>
 
@@ -1238,6 +1325,16 @@ export function DevWorkbenchPane({ port, publishHost, onOpenSession }: Props): R
           ) : null}
         </section>
       </div>
+
+      {envOpen ? (
+        <EnvironmentDialog
+          projectPath={activePath ?? root}
+          onClose={() => setEnvOpen(false)}
+          onChanged={() => {
+            void loadEnvironment(activePath ?? root, true)
+          }}
+        />
+      ) : null}
 
       {notice ? (
         <div className={`dev-toast ${notice.tone}`} onDoubleClick={() => setNotice(null)}>
