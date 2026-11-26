@@ -20,6 +20,7 @@
 - 2026-11-26 进一步修复「选了 project 后，再打开工作区下拉 project 消失」：下拉原来只收当前 root + `/workspaces`；`D:\project` 是项目，不是 DSH workspace，切走一次就不在名单里。现在额外维护最近打开目录（localStorage `person-workbench.dev-history`，最多 8 个），下拉来源改为「当前目录 + 最近目录 + DSH 工作区」，不再把全部已登记项目塞进下拉，避免已删除项目残留。
 - 2026-11-26 右侧改成上下可拖：发布卡与 DSH 之间加纵向分隔条，默认各占 50%（发布 408px / DSH 403px，分隔条 5px），拖动用 pointer capture + 全窗遮罩 + rAF，双击复位 50%；发布卡不再是固定 260px 上限。
 - 2026-11-26 日志保留：服务退出后不再清空 `logs`，预览页在服务未运行时显示最后一份日志；切目标时才清空，避免串日志。
+- 2026-11-26 左栏 → 右侧聊天联动：选中目录后调用插件新增的 `POST /session`，自动登记/复用该目录的 DSH workspace 并建会话；路径 → sessionId 存在 `localStorage['person-workbench.dev-sessions.v2']`。右栏通过壳事件 `person-workbench:open-session` + 插件 client 的 `uiWorkspace.openSession(sessionId)` 打开会话，不刷新页面；webview 重载/DSH 重启后会自动重开上次会话。
 
 ## 运行
 
@@ -42,7 +43,7 @@ Node 24.9+ 默认自动找 DSH Desktop 自带运行时；其他机器设置 `PER
 
 - `npm run typecheck` 通过。
 - `npm test`（4 个 URL 解析用例）通过。
-- `npm run build` 通过（main 15.84 kB、preload 0.89 kB、renderer 258.64 kB）。
+- `npm run build` 通过（main 15.84 kB、preload 0.89 kB、renderer 261.96 kB）；`npm run check` 全过。
 - 真实启动 1440×900：左侧原生工作台渲染，右侧一个 DSH webview；工作区/文件树/发布/预览链路可用。截图 `.shots/native-left-final.png`。
 - 真实工作区切换：默认 `default-workspace`；切到 `D:\project\person-workbench` 后目录树、Git 分支、探测到的启动命令（`npm run dev`）和预览地址都出现。
 - 宿主 API 代理：`/workspaces`、`/context`、`/tree`、`/state`、`/workspace` 均经 IPC 实际返回；工作区自动登记成功。
@@ -55,11 +56,13 @@ Node 24.9+ 默认自动找 DSH Desktop 自带运行时；其他机器设置 `PER
 - 2026-11-26 工作区下拉回归：localStorage 里 root 带尾斜杠 `D:\project\` 时重载，select 仍显示并选中 `project`；恢复 `D:\project` 后同样正常。CDP 探针 `.shots/probe-root-slash.mjs`。
 - 2026-11-26 最近目录回归：强制重载后下拉为 `project` / `default-workspace`；切到 `default-workspace` 后下拉仍保留 `project`，再切回 `project` 目录树恢复，value 精确匹配。CDP 探针 `.shots/probe-switch.mjs`；页面截图 `.shots/native-layout-latest.png`。之前窗口显示旧行为是 HMR 没替换已挂载组件，重载后新代码生效。
 - 2026-11-26 右栏纵向分割验证：默认比例 0.5（发布 408px、聊天 403px、分隔条 5px）；真实鼠标从分隔条向下拖 100px 后比例 0.592，双击 / synthetic dblclick 复位 0.5；截图 `.shots/vsplit-final.png`。日志页能读到 `water_service` 的完整 Spring Boot 输出（`[INFO] Scanning for projects...` 等）。
+- 2026-11-26 聊天联动验证：`D:\project\person-workbench` 与 `D:\project\tradeBeacon\frontend` 各建一个 workspace 会话；切换目标后右侧标题分别变为 `person-workbench` / `frontend`，`dsh.sessions.current` 同步；切回 `person-workbench` 复用原 session，不新建。右侧 webview 单独重载、DSH 引擎重启后都恢复到上次会话。探针 `.shots/probe-link-state.mjs`、`.shots/probe-shell-sessions.mjs`、`.shots/probe-reload-webview.mjs`、`.shots/probe-restart.mjs`。
+- 插件侧验证：`node --check index.js lib/client.js`、`test/find.mjs`、`test/smoke.mjs` 全过；插件版本 0.35.1。
 
 ## 已知限制
 
 - 右侧首次使用需要登录；登录态独立，不与桌面版 DSH 共用。
-- 左侧工作区暂不跟随右侧聊天会话切换；需要手动在顶部下拉/打开文件夹。
+- 联动是单向的：左栏选目录会切右侧会话；在右侧手动新建/切换会话不会反推左栏，需要手动在顶部下拉/打开文件夹。
 - 工作区根目录若是容器（例如 `D:\project`），本身没有启动命令，必须先在预览工具条的目标下拉里选可运行子目录。
 - 文件双击用系统默认程序打开，不支持内置编辑/宿主文件页签。
 - Git 提交由壳直接执行，提交说明需手填；没有复用插件原来的 AI 生成提交说明。
@@ -72,7 +75,6 @@ Node 24.9+ 默认自动找 DSH Desktop 自带运行时；其他机器设置 `PER
 
 ## 下一步
 
-1. 左侧工作区与右侧 DSH 会话/工作区联动。
-2. 场景 JSON + 顶栏页签。
-3. 发布目标的新增/编辑表单。
-4. 接 worker 的任务/审批/产物入口。
+1. 场景 JSON + 顶栏页签。
+2. 发布目标的新增/编辑表单。
+3. 接 worker 的任务/审批/产物入口。

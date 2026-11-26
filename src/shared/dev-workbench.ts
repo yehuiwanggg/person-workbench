@@ -189,6 +189,13 @@ export interface DevLogsResponse {
   status?: string
 }
 
+export interface DevSessionCreateResponse {
+  ok: boolean
+  sessionId: string
+  workspaceId?: string
+  cwd?: string
+}
+
 export interface DevGitResult {
   ok: boolean
   output: string

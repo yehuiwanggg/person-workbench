@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { ReactElement, ReactNode } from 'react'
 import type {
@@ -10,6 +10,7 @@ import type {
   DevProject,
   DevRunnable,
   DevScanResponse,
+  DevSessionCreateResponse,
   DevStateSnapshot,
   DevTarget,
   DevTreeEntry,
@@ -22,6 +23,8 @@ import type {
 const ROOT_KEY = 'person-workbench.dev-root'
 const ACTIVE_KEY = 'person-workbench.dev-active'
 const HISTORY_KEY = 'person-workbench.dev-history'
+// v2 起映射对应“workspace 会话”；旧版 cwd-only 会话打不开，直接忽略旧键。
+const SESSION_KEY = 'person-workbench.dev-sessions.v2'
 
 function api() {
   return window.personWorkbench.devWorkbench
@@ -31,6 +34,26 @@ function samePath(left?: string | null, right?: string | null): boolean {
   if (!left || !right) return false
   const clean = (value: string): string => value.replace(/[\\/]+$/, '').toLowerCase()
   return clean(left) === clean(right)
+}
+
+function sessionKey(path: string): string {
+  return path.replace(/[\\/]+$/, '').toLowerCase()
+}
+
+function readSessionMap(): Record<string, string> {
+  try {
+    const raw = localStorage.getItem(SESSION_KEY)
+    if (!raw) return {}
+    const parsed: unknown = JSON.parse(raw)
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {}
+    const map: Record<string, string> = {}
+    for (const [key, value] of Object.entries(parsed)) {
+      if (typeof value === 'string' && value) map[key] = value
+    }
+    return map
+  } catch {
+    return {}
+  }
 }
 
 function baseName(path: string): string {
@@ -159,9 +182,10 @@ function TreeRow(props: TreeRowProps): ReactElement {
 interface Props {
   port: number | null
   publishHost: HTMLElement | null
+  onOpenSession: (sessionId: string) => void
 }
 
-export function DevWorkbenchPane({ port, publishHost }: Props): ReactElement {
+export function DevWorkbenchPane({ port, publishHost, onOpenSession }: Props): ReactElement {
   const [root, setRoot] = useState<string | null>(null)
   const [recentRoots, setRecentRoots] = useState<string[]>(() => {
     try {
@@ -193,6 +217,17 @@ export function DevWorkbenchPane({ port, publishHost }: Props): ReactElement {
   const [commitMessage, setCommitMessage] = useState('chore: update')
   const [remoteOpen, setRemoteOpen] = useState(false)
   const [remoteValue, setRemoteValue] = useState('')
+
+  // 路径 → DSH sessionId。只做“这个目录上次聊过哪条会话”的本地记忆；
+  // 不写 DSH 的 workspace，避免用户还要在 DSH 里手动同步建项目。
+  const initialSessionMap = useMemo(readSessionMap, [])
+  const sessionMapRef = useRef<Record<string, string>>(initialSessionMap)
+  const onOpenSessionRef = useRef(onOpenSession)
+  const linkingRef = useRef<string | null>(null)
+
+  useEffect(() => {
+    onOpenSessionRef.current = onOpenSession
+  }, [onOpenSession])
 
   useEffect(() => {
     if (!port) {
@@ -323,6 +358,49 @@ export function DevWorkbenchPane({ port, publishHost }: Props): ReactElement {
     })()
     return () => {
       alive = false
+    }
+  }, [activePath, port])
+
+  // 选中的目录要成为右侧聊天的工作目录：首次选中时用 cwd 建一个会话，
+  // 之后同一目录复用；会话 ID 只存本地，不建 workspace。
+  useEffect(() => {
+    if (!activePath || !port) return
+    const key = sessionKey(activePath)
+    const existing = sessionMapRef.current[key]
+    if (existing) {
+      onOpenSessionRef.current(existing)
+      return
+    }
+    if (linkingRef.current === key) return
+    linkingRef.current = key
+    let alive = true
+    // 目录树加载后 activePath 会先落一次；等 300ms 再建，避免连续切换时建出一串空会话。
+    const timer = window.setTimeout(() => {
+      void (async () => {
+        try {
+          const created = await api().request<DevSessionCreateResponse>('/session', 'POST', {
+            path: activePath,
+          })
+          if (!alive || !created?.sessionId) return
+          const next = { ...sessionMapRef.current, [key]: created.sessionId }
+          sessionMapRef.current = next
+          try {
+            localStorage.setItem(SESSION_KEY, JSON.stringify(next))
+          } catch {
+            // localStorage 写满时只丢映射，不阻断这次聊天。
+          }
+          onOpenSessionRef.current(created.sessionId)
+        } catch (error) {
+          if (alive) setNotice({ tone: 'error', text: `聊天关联失败：${errorText(error)}` })
+        } finally {
+          if (linkingRef.current === key) linkingRef.current = null
+        }
+      })()
+    }, 300)
+    return () => {
+      alive = false
+      window.clearTimeout(timer)
+      if (linkingRef.current === key) linkingRef.current = null
     }
   }, [activePath, port])
 

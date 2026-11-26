@@ -110,6 +110,8 @@ export function App(): ReactElement {
     latest: number
   } | null>(null)
   const vRafRef = useRef<number | null>(null)
+  const pendingSessionRef = useRef<string | null>(null)
+  const lastSessionRef = useRef<string | null>(null)
 
   useEffect(() => {
     let alive = true
@@ -266,13 +268,39 @@ export function App(): ReactElement {
     }
   }, [])
 
+  // 左栏选中目录后，把对应 DSH 会话交给官方客户端打开。这里不 reload，
+// 而是给 dev-workbench 插件派发事件；插件在页面内调 uiWorkspace.openSession。
+  // 同时写一份全局值，插件晚于事件加载时还能补开一次。
+  const sendOpenSession = useCallback((sessionId: string): void => {
+    lastSessionRef.current = sessionId
+    const encoded = JSON.stringify(sessionId)
+    const code = `window.__personWorkbenchLastSession=${encoded};window.dispatchEvent(new CustomEvent('person-workbench:open-session',{detail:{sessionId:${encoded}}}));`
+    const webview = chatRef.current
+    if (!webview?.executeJavaScript) {
+      pendingSessionRef.current = sessionId
+      return
+    }
+    let attempts = 0
+    const send = (): void => {
+      attempts += 1
+      void webview.executeJavaScript?.(code).catch(() => {
+        // webview 正在切换页面时 executeJavaScript 会失败；稍后再试。
+      })
+      if (attempts < 3) window.setTimeout(send, 500)
+    }
+    send()
+  }, [])
+
   const registerChat = useCallback((element: WebviewElement | null): void => {
     chatRef.current = element
   }, [])
 
   const chatReady = useCallback((): void => {
     setChatPage('ready')
-  }, [])
+    const sessionId = pendingSessionRef.current ?? lastSessionRef.current
+    pendingSessionRef.current = null
+    if (sessionId) window.setTimeout(() => sendOpenSession(sessionId), 500)
+  }, [sendOpenSession])
 
   const chatFail = useCallback((message: string): void => {
     setChatPage('failed')
@@ -331,7 +359,11 @@ export function App(): ReactElement {
         {url ? (
           <div className={`workspace ${dragging ? 'is-dragging' : ''}`}>
             <section className="pane pane-dev">
-              <DevWorkbenchPane port={state?.port ?? null} publishHost={publishHost} />
+              <DevWorkbenchPane
+                port={state?.port ?? null}
+                publishHost={publishHost}
+                onOpenSession={sendOpenSession}
+              />
             </section>
             <div
               ref={dividerRef}
