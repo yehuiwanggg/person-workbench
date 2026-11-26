@@ -20,7 +20,7 @@
 - 2026-11-26 进一步修复「选了 project 后，再打开工作区下拉 project 消失」：下拉原来只收当前 root + `/workspaces`；`D:\project` 是项目，不是 DSH workspace，切走一次就不在名单里。现在额外维护最近打开目录（localStorage `person-workbench.dev-history`，最多 8 个），下拉来源改为「当前目录 + 最近目录 + DSH 工作区」，不再把全部已登记项目塞进下拉，避免已删除项目残留。
 - 2026-11-26 右侧改成上下可拖：发布卡与 DSH 之间加纵向分隔条，默认各占 50%（发布 408px / DSH 403px，分隔条 5px），拖动用 pointer capture + 全窗遮罩 + rAF，双击复位 50%；发布卡不再是固定 260px 上限。
 - 2026-11-26 日志保留：服务退出后不再清空 `logs`，预览页在服务未运行时显示最后一份日志；切目标时才清空，避免串日志。
-- 2026-11-26 运行实例 tab：中间预览顶部改成运行实例 tab，每个 tab 对应一个应用运行（状态点/名称/停止/关闭），`+ 新应用` 列出当前 root 未打开的可运行子目录；停止后 tab 和最后日志保留，运行中需先停止再关闭；tab 列表存 `localStorage['person-workbench.dev-tabs']`，刷新后恢复；日志按 `sessionKey(path)` 分开，停止返回空数组时不覆盖已有日志，error/exited 仍会补读报错日志。
+- 2026-11-26 运行实例 tab：中间预览顶部改成运行实例 tab，每个 tab 对应一个应用运行（状态点/名称/停止/关闭），`+ 新应用` 列出当前 root 未打开的可运行子目录，选中只打开 tab、不自动启动，需再点「启动」；停止后 tab 和最后日志保留，运行中需先停止再关闭；tab 列表存 `localStorage['person-workbench.dev-tabs']`，刷新后恢复；日志按 `sessionKey(path)` 分开，停止返回空数组时不覆盖已有日志，error/exited 仍会补读报错日志。
 - 2026-11-26 修切换实例时短暂露出上一个项目：iframe 现在用 `activePath + previewUrl + server.startedAt` 作为 key，切 tab/重启服务时 React 直接卸载旧 iframe；新 iframe 加载期间盖一层“正在加载预览…”（失败可重试），不再等新地址响应完才消失。验证：A 立即响应、B 延迟 2.5s；点 B 后 DOM 只剩一个 iframe 且 src=3032，覆盖层显示加载中，2.5s 后消失。截图 `.shots/frame-switch-loading.png`。
 - 2026-11-26 预览 Web/H5 切换：工具条「预览/日志」后加 Web/H5 分段按钮，每个运行实例按 `sessionKey(path)` 记住模式（`localStorage['person-workbench.dev-preview-modes']`）；H5 用 390×844 手机框，iframe 视口 378×832。H5 的 iframe 不能带 src 挂载：React 会在插入 DOM 前设置 src，Chromium 可能以 0×0 视口开始导航，移动端脚本读到的 `innerWidth` 就是 0；现在先渲染空 iframe 完成布局，再由 effect 设置 src，并只有 src 匹配时才把 onLoad 当 ready。
 - 2026-11-26 左栏 → 右侧聊天联动：选中目录后调用插件新增的 `POST /session`，自动登记/复用该目录的 DSH workspace 并建会话；路径 → sessionId 存在 `localStorage['person-workbench.dev-sessions.v2']`。右栏通过壳事件 `person-workbench:open-session` + 插件 client 的 `uiWorkspace.openSession(sessionId)` 打开会话，不刷新页面；webview 重载/DSH 重启后会自动重开上次会话。
@@ -59,7 +59,7 @@ Node 24.9+ 默认自动找 DSH Desktop 自带运行时；其他机器设置 `PER
 
 - `npm run typecheck` 通过。
 - `npm test`（16 个用例：4 个 URL 解析 + 4 个路由安全 + 8 个环境解析/项目检测）通过。
-- `npm run build` 通过（main 40.66 kB、preload 1.85 kB、renderer 291.02 kB）；`npm run check` 全过。
+- `npm run build` 通过（main 40.66 kB、preload 1.85 kB、renderer 291.18 kB）；`npm run check` 全过。
 - 真实启动 1440×900：左侧原生工作台渲染，右侧一个 DSH webview；工作区/文件树/发布/预览链路可用。截图 `.shots/native-left-final.png`。
 - 真实工作区切换：默认 `default-workspace`；切到 `D:\project\person-workbench` 后目录树、Git 分支、探测到的启动命令（`npm run dev`）和预览地址都出现。
 - 宿主 API 代理：`/workspaces`、`/context`、`/tree`、`/state`、`/workspace` 均经 IPC 实际返回；工作区自动登记成功。
@@ -74,7 +74,7 @@ Node 24.9+ 默认自动找 DSH Desktop 自带运行时；其他机器设置 `PER
 - 2026-11-26 右栏纵向分割验证：默认比例 0.5（发布 408px、聊天 403px、分隔条 5px）；真实鼠标从分隔条向下拖 100px 后比例 0.592，双击 / synthetic dblclick 复位 0.5；截图 `.shots/vsplit-final.png`。日志页能读到 `water_service` 的完整 Spring Boot 输出（`[INFO] Scanning for projects...` 等）。
 - 2026-11-26 限制右栏最大宽度：按「左侧 300px 文件栏 + 中间 600px 预览 + 分隔条」给 `clampChatWidth` 算上限，避免把预览工具条挤到按钮换行叠字；工具条改为可换行、自适应高度，窄窗口最多换行，不会压到状态行。CDP 在 1264px 宽下实测中间 601px、工具条 35px 高、按钮单行、与状态行无重叠。
 - 2026-11-26 聊天联动验证：`D:\project\person-workbench` 与 `D:\project\tradeBeacon\frontend` 各建一个 workspace 会话；切换目标后右侧标题分别变为 `person-workbench` / `frontend`，`dsh.sessions.current` 同步；切回 `person-workbench` 复用原 session，不新建。右侧 webview 单独重载、DSH 引擎重启后都恢复到上次会话。探针 `.shots/probe-link-state.mjs`、`.shots/probe-shell-sessions.mjs`、`.shots/probe-reload-webview.mjs`、`.shots/probe-restart.mjs`。
-- 2026-11-26 运行实例 tab 验证：临时 `app-a`/`app-b` 同时启动为两个 tab，iframe 分别 3011/3012，日志不串；停止 `app-a` 后 tab 保留、最后日志仍显示，关闭后切到 `app-b`；`+ 新应用` 能启动 `app-a` 并成为当前 tab。测试项目/服务/工作区记录已清理。截图 `.shots/tabs-final-active.png`、`.shots/tabs-final-stopped.png`。
+- 2026-11-26 运行实例 tab 验证：临时 `app-a`/`app-b` 同时启动为两个 tab，iframe 分别 3011/3012，日志不串；停止 `app-a` 后 tab 保留、最后日志仍显示，关闭后切到 `app-b`；`+ 新应用` 选择 `app-a` 只打开 tab、不自动启动，点「启动」后才起服务。测试项目/服务/工作区记录已清理。截图 `.shots/tabs-final-active.png`、`.shots/tabs-final-stopped.png`。
 - 2026-11-26 切换实例防串台验证：A（3031）立即响应、B（3032）延迟 2.5s；点 B 后 100ms 内 DOM 只剩一个 iframe（src=3032），`.dev-frame-loading` 显示“正在加载预览…”，3s 后覆盖层消失，旧 A 的 iframe 已不在 DOM。截图 `.shots/frame-switch-loading.png`、`.shots/frame-switch-ready.png`。
 - 2026-11-26 Web/H5 验证：临时 H5 页 3041 输出 `innerWidth x innerHeight`；H5 模式手机框 390×844、iframe 378×832，iframe 内文本为 `378 x 832`（不是 0×0），整页重载后首次挂载同样正确；切回 Web 后 iframe 恢复铺满。截图 `.shots/h5-src-after-layout.png`、`.shots/h5-fresh-final.png`；测试 app/工作区/tab 已清理，water_service 已恢复 Web。
 - 插件侧验证：`node --check index.js lib/client.js`、`test/find.mjs`、`test/smoke.mjs` 全过；插件版本 0.35.2。
@@ -84,7 +84,7 @@ Node 24.9+ 默认自动找 DSH Desktop 自带运行时；其他机器设置 `PER
   - 临时 Node 应用经 `/server` 启动，日志回显 `MAVEN_OPTS=-Dmaven.repo.local=D:/project/.tmp/pw-env-data/cache/m2/repository`，PATH 头部为 JDK/Maven/Node 的 `bin`，证明 Host 注入生效。
   - 临时 Spring Boot 项目（端口 3060）通过左栏启动；Maven 依赖 50.4 MB/1089 文件写入数据目录，`C:\Users\yehuiwang\.m2\repository` 时间戳未变；`/env` 返回注入的 `javaHome`/`mavenHome`/`mavenOpts`，`Tomcat started on port 3060`、`Started EnvBootApplication`。
   - 环境弹窗截图 `.shots/env-dialog.png`、`.shots/env-dialog-spring.png`；测试项目、数据目录和 Host workspace 已清理，`environment.json.dataRoot` 已复位为 null。
-- 交付审计：`npm run check` 全过（本轮环境改动后 main 40.66 kB、preload 1.85 kB、renderer 291.02 kB，16 个测试）；`npm run doctor` 在现项目和干净副本均通过；干净副本 `npm ci` → `npm start` 生产模式启动成功，左栏与插件 API 正常。
+- 交付审计：`npm run check` 全过（本轮环境改动后 main 40.66 kB、preload 1.85 kB、renderer 291.18 kB，16 个测试）；`npm run doctor` 在现项目和干净副本均通过；干净副本 `npm ci` → `npm start` 生产模式启动成功，左栏与插件 API 正常。
 - 安全修复：webview 只允许本次引擎端口；`window.open` 只放行 `http(s)`；Host 代理拒绝 `..`/编码穿越/反斜杠；DSH Node 探测覆盖标准路径和 Unix。
 
 ## 已知限制

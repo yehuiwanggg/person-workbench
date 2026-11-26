@@ -769,6 +769,16 @@ export function DevWorkbenchPane({ port, publishHost, onOpenSession }: Props): R
     [loadEnvironment],
   )
 
+  const openTarget = useCallback(
+    (path: string): void => {
+      // 选「新应用」只是把目标打开成 tab，启动要用户再点一次，避免误触直接拉服务。
+      setActivePath(path)
+      setView('preview')
+      addTab(path)
+    },
+    [addTab],
+  )
+
   const startTarget = useCallback(
     (path: string): void => {
       setActivePath(path)
@@ -1259,10 +1269,10 @@ export function DevWorkbenchPane({ port, publishHost, onOpenSession }: Props): R
               value=""
               onChange={(event) => {
                 const path = event.target.value
-                if (path) startTarget(path)
+                if (path) openTarget(path)
               }}
               disabled={!newTargets.length || Boolean(busy)}
-              title={newTargets.length ? '启动一个新应用' : '当前目录没有可启动的目标'}
+              title={newTargets.length ? '打开一个新应用' : '当前目录没有可启动的目标'}
             >
               <option value="">{newTargets.length ? '+ 新应用' : '无可启动目标'}</option>
               {newTargets.map((item) => (
