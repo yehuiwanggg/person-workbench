@@ -605,12 +605,11 @@ export function SshPanel({ active }: { active: boolean }): ReactElement {
 
       {session ? (
         <div className="ssh-body">
-          <div className="ssh-split">
-            <div className="ssh-files">
-              <div className="ssh-pane-head">
-                <span>文件</span>
-                <span className="ssh-path-hint">{path}</span>
-              </div>
+          <div className="ssh-toolbar">
+            <div className="ssh-pane-head">
+              <span>文件</span>
+              <span className="ssh-path-hint">{path}</span>
+            </div>
             <div className="ssh-pathbar">
               <button type="button" onClick={() => void loadDir(session.sessionId, parentPath(path))}>
                 ..
@@ -636,6 +635,9 @@ export function SshPanel({ active }: { active: boolean }): ReactElement {
               </button>
               <span className="ssh-muted">{loading ? '读取中…' : `${entries.length} 项`}</span>
             </div>
+          </div>
+          <div className="ssh-split">
+            <div className="ssh-files">
             {folderOpen ? (
               <div className="ssh-folder-form">
                 <input

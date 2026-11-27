@@ -1861,6 +1861,19 @@ body.dragging-side * {
   flex-direction: column;
 }
 
+/* 顶部工具条横跨两列：上传/新建在终端上方，终端从工具条下方开始。 */
+.ssh-toolbar {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  border-bottom: 1px solid #e3e7e4;
+  background: #fff;
+}
+
+.ssh-toolbar .ssh-pane-head {
+  border-bottom: 0;
+}
+
 /* 文件与终端并排：文件树在左、交互终端在右，窄窗口由外层布局回退。 */
 .ssh-split {
   display: grid;
