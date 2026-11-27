@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import type { ReactElement, ReactNode } from 'react'
+import type { PointerEvent as ReactPointerEvent, ReactElement, ReactNode } from 'react'
 import { EnvironmentDialog } from './EnvironmentDialog'
 import { SshPanel } from './SshPanel'
+import { DEFAULT_LAYOUT, MIN_DEV_SIDE_WIDTH } from '../../shared/layout'
 import { environmentLabel } from '../../shared/environment'
 import type { EnvironmentState } from '../../shared/environment'
 import type { HotReloadInspection, HotReloadStatus } from '../../shared/hot-reload'
@@ -239,9 +240,19 @@ interface Props {
   port: number | null
   publishHost: HTMLElement | null
   onOpenSession: (sessionId: string) => void
+  devSideWidth: number
+  maxDevSideWidth: number
+  onDevSideWidthChange: (width: number) => void
 }
 
-export function DevWorkbenchPane({ port, publishHost, onOpenSession }: Props): ReactElement {
+export function DevWorkbenchPane({
+  port,
+  publishHost,
+  onOpenSession,
+  devSideWidth,
+  maxDevSideWidth,
+  onDevSideWidthChange,
+}: Props): ReactElement {
   const [root, setRoot] = useState<string | null>(null)
   const [recentRoots, setRecentRoots] = useState<string[]>(() => {
     try {
@@ -296,6 +307,15 @@ export function DevWorkbenchPane({ port, publishHost, onOpenSession }: Props): R
     }
   })
   const [hotStatus, setHotStatus] = useState<HotReloadStatus | null>(null)
+  const [sideDragging, setSideDragging] = useState(false)
+  const sideSplitRef = useRef<HTMLDivElement | null>(null)
+  const sideDragRef = useRef<{
+    pointerId: number
+    startX: number
+    startWidth: number
+    latest: number
+  } | null>(null)
+  const sideRafRef = useRef<number | null>(null)
 
   // 路径 → DSH sessionId。只做“这个目录上次聊过哪条会话”的本地记忆；
   // 不写 DSH 的 workspace，避免用户还要在 DSH 里手动同步建项目。
@@ -1083,6 +1103,71 @@ export function DevWorkbenchPane({ port, publishHost, onOpenSession }: Props): R
     />
   )
 
+  const finishSideDrag = useCallback((): void => {
+    const drag = sideDragRef.current
+    if (!drag) return
+    sideDragRef.current = null
+    if (sideRafRef.current !== null) {
+      cancelAnimationFrame(sideRafRef.current)
+      sideRafRef.current = null
+    }
+    onDevSideWidthChange(drag.latest)
+    setSideDragging(false)
+    document.body.classList.remove('dragging-side')
+    const splitter = sideSplitRef.current
+    if (splitter?.hasPointerCapture(drag.pointerId)) {
+      splitter.releasePointerCapture(drag.pointerId)
+    }
+  }, [onDevSideWidthChange])
+
+  useEffect(() => {
+    const end = (): void => finishSideDrag()
+    window.addEventListener('pointerup', end)
+    window.addEventListener('pointercancel', end)
+    window.addEventListener('blur', end)
+    return () => {
+      window.removeEventListener('pointerup', end)
+      window.removeEventListener('pointercancel', end)
+      window.removeEventListener('blur', end)
+      document.body.classList.remove('dragging-side')
+    }
+  }, [finishSideDrag])
+
+  // 文件树宽度也允许拖；和左/右分栏一样用 pointer capture，避免鼠标
+  // 移动到预览 iframe 后事件被网页吃掉。
+  const startSideDrag = (event: ReactPointerEvent<HTMLDivElement>): void => {
+    if (event.button !== 0) return
+    event.preventDefault()
+    event.currentTarget.setPointerCapture(event.pointerId)
+    sideDragRef.current = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startWidth: devSideWidth,
+      latest: devSideWidth,
+    }
+    setSideDragging(true)
+    document.body.classList.add('dragging-side')
+  }
+
+  const moveSideDrag = (event: ReactPointerEvent<HTMLDivElement>): void => {
+    const drag = sideDragRef.current
+    if (!drag || drag.pointerId !== event.pointerId) return
+    if (event.buttons === 0) {
+      finishSideDrag()
+      return
+    }
+    drag.latest = Math.max(
+      MIN_DEV_SIDE_WIDTH,
+      Math.min(maxDevSideWidth, drag.startWidth + event.clientX - drag.startX),
+    )
+    if (sideRafRef.current !== null) return
+    sideRafRef.current = requestAnimationFrame(() => {
+      sideRafRef.current = null
+      const current = sideDragRef.current
+      if (current) onDevSideWidthChange(current.latest)
+    })
+  }
+
   return (
     <div className="dev-pane">
       <div className="dev-head">
@@ -1117,7 +1202,7 @@ export function DevWorkbenchPane({ port, publishHost, onOpenSession }: Props): R
       </div>
 
       <div className="dev-body">
-        <aside className="dev-side">
+        <aside className="dev-side" style={{ width: devSideWidth }}>
           <section className="dev-section dev-files">
             <div className="dev-section-head">
               <span>文件</span>
@@ -1290,6 +1375,17 @@ export function DevWorkbenchPane({ port, publishHost, onOpenSession }: Props): R
           publishHost,
         ) : null}
         </aside>
+
+        <div
+          ref={sideSplitRef}
+          className="dev-side-splitter"
+          onPointerDown={startSideDrag}
+          onPointerMove={moveSideDrag}
+          onPointerUp={finishSideDrag}
+          onPointerCancel={finishSideDrag}
+          onLostPointerCapture={finishSideDrag}
+          onDoubleClick={() => onDevSideWidthChange(Math.min(maxDevSideWidth, DEFAULT_LAYOUT.devSideWidth))}
+        />
 
         <section className="dev-main">
           <div className="dev-preview-head">
@@ -1474,6 +1570,15 @@ export function DevWorkbenchPane({ port, publishHost, onOpenSession }: Props): R
           ) : null}
         </section>
       </div>
+
+      {sideDragging ? (
+        <div
+          className="drag-shield"
+          onPointerMove={moveSideDrag}
+          onPointerUp={finishSideDrag}
+          onPointerCancel={finishSideDrag}
+        />
+      ) : null}
 
       {envOpen ? (
         <EnvironmentDialog

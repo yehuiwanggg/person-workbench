@@ -1,6 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { PointerEvent as ReactPointerEvent, ReactElement, RefObject } from 'react'
 import type { BootProgress } from '../../shared/boot'
+import {
+  clampChatWidth,
+  clampLayout,
+  clampPublishRatio,
+  DEFAULT_LAYOUT,
+  LAYOUT_STORAGE_KEY,
+  LAYOUT_VERSION,
+  maxDevSideWidth,
+  parseLayout,
+} from '../../shared/layout'
+import type { LayoutPreferences } from '../../shared/layout'
 import type { DshState } from '../../shared/types'
 import { DevWorkbenchPane } from './DevWorkbenchPane'
 import { LaunchScreen } from './LaunchScreen'
@@ -9,23 +20,14 @@ const isDev = import.meta.env.DEV
 const BOOT_MIN_MS = 1_800
 const BOOT_HOLD_MS = 600
 const BOOT_FADE_MS = 520
-const MIN_CHAT_WIDTH = 340
-const MIN_PUBLISH_RATIO = 0.12
-const MAX_PUBLISH_RATIO = 0.85
-// 左侧文件栏固定 300px；中间预览工具条需要约 600px 才不挤成一团。
-// 右栏宽度给中间留出这个下限，窗口太小时才退回 MIN_CHAT_WIDTH。
-const DEV_SIDE_WIDTH = 300
-const DEV_MAIN_MIN_WIDTH = 600
-const DIVIDER_WIDTH = 6
 
-function clampChatWidth(width: number): number {
-  const maxByCenter = window.innerWidth - DEV_SIDE_WIDTH - DEV_MAIN_MIN_WIDTH - DIVIDER_WIDTH
-  const max = Math.max(MIN_CHAT_WIDTH, Math.min(window.innerWidth * 0.6, maxByCenter))
-  return Math.max(MIN_CHAT_WIDTH, Math.min(max, width))
-}
-
-function clampPublishRatio(value: number): number {
-  return Math.max(MIN_PUBLISH_RATIO, Math.min(MAX_PUBLISH_RATIO, value))
+/** 布局只属于当前安装/当前用户；localStorage 写失败时静默回默认值。 */
+function readStoredLayout(): LayoutPreferences {
+  try {
+    return parseLayout(localStorage.getItem(LAYOUT_STORAGE_KEY))
+  } catch {
+    return DEFAULT_LAYOUT
+  }
 }
 
 type WebviewElement = HTMLElement & {
@@ -98,8 +100,13 @@ export function App(): ReactElement {
   const [state, setState] = useState<DshState | null>(null)
   const [chatPage, setChatPage] = useState<'idle' | 'loading' | 'ready' | 'failed'>('idle')
   const [chatError, setChatError] = useState<string | null>(null)
-  const [chatWidth, setChatWidth] = useState(420)
-  const [publishRatio, setPublishRatio] = useState(0.5)
+  // 布局偏好只在本机生效：每个安装/每个 Windows 用户各自一份。
+  // 读取时一次性收敛三项，避免分别 clamp 时三项互相挤压。
+  const [initialLayout] = useState<LayoutPreferences>(() => clampLayout(readStoredLayout(), window.innerWidth))
+  const [viewportWidth, setViewportWidth] = useState(() => window.innerWidth)
+  const [chatWidth, setChatWidth] = useState(initialLayout.chatWidth)
+  const [devSideWidth, setDevSideWidth] = useState(initialLayout.devSideWidth)
+  const [publishRatio, setPublishRatio] = useState(initialLayout.publishRatio)
   const [publishHost, setPublishHost] = useState<HTMLDivElement | null>(null)
   const [dragging, setDragging] = useState(false)
   const [vDragging, setVDragging] = useState(false)
@@ -136,6 +143,27 @@ export function App(): ReactElement {
   const vRafRef = useRef<number | null>(null)
   const pendingSessionRef = useRef<string | null>(null)
   const lastSessionRef = useRef<string | null>(null)
+
+  // 拖动时状态每帧都在变，写 localStorage 必须防抖；最后一次调整停手后
+  // 160ms 落盘，用户马上关窗也不会白调。
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      try {
+        localStorage.setItem(
+          LAYOUT_STORAGE_KEY,
+          JSON.stringify({
+            version: LAYOUT_VERSION,
+            chatWidth,
+            devSideWidth,
+            publishRatio,
+          }),
+        )
+      } catch {
+        // 布局只是个人偏好，写失败不影响本次使用。
+      }
+    }, 160)
+    return () => window.clearTimeout(timer)
+  }, [chatWidth, devSideWidth, publishRatio])
 
   useEffect(() => {
     let alive = true
@@ -207,7 +235,7 @@ export function App(): ReactElement {
       finishDrag()
       return
     }
-    drag.latest = clampChatWidth(drag.startWidth + drag.startX - event.clientX)
+    drag.latest = clampChatWidth(drag.startWidth + drag.startX - event.clientX, devSideWidth, viewportWidth)
     if (rafRef.current !== null) return
     rafRef.current = requestAnimationFrame(() => {
       rafRef.current = null
@@ -298,14 +326,21 @@ export function App(): ReactElement {
   }, [finishDrag, finishVDrag])
 
   useEffect(() => {
-    const onResize = (): void => setChatWidth((width) => clampChatWidth(width))
+    const onResize = (): void => {
+      const width = window.innerWidth
+      const next = clampLayout({ version: LAYOUT_VERSION, chatWidth, devSideWidth, publishRatio }, width)
+      setViewportWidth(width)
+      setChatWidth(next.chatWidth)
+      setDevSideWidth(next.devSideWidth)
+    }
     window.addEventListener('resize', onResize)
     return () => {
       window.removeEventListener('resize', onResize)
       document.body.classList.remove('dragging')
       document.body.classList.remove('dragging-v')
+      document.body.classList.remove('dragging-side')
     }
-  }, [])
+  }, [chatWidth, devSideWidth, publishRatio])
 
   // 左栏选中目录后，把对应 DSH 会话交给官方客户端打开。这里不 reload，
 // 而是给 dev-workbench 插件派发事件；插件在页面内调 uiWorkspace.openSession。
@@ -404,6 +439,7 @@ export function App(): ReactElement {
     }
   }, [chatPage])
 
+  const maxSide = maxDevSideWidth(viewportWidth, chatWidth)
   const running = state?.status === 'running'
   const starting = state?.status === 'starting'
   const statusText = starting
@@ -564,6 +600,9 @@ export function App(): ReactElement {
                 port={state?.port ?? null}
                 publishHost={publishHost}
                 onOpenSession={sendOpenSession}
+                devSideWidth={devSideWidth}
+                maxDevSideWidth={maxSide}
+                onDevSideWidthChange={setDevSideWidth}
               />
             </section>
             <div
@@ -574,7 +613,7 @@ export function App(): ReactElement {
               onPointerUp={endDrag}
               onPointerCancel={endDrag}
               onLostPointerCapture={finishDrag}
-              onDoubleClick={() => setChatWidth(clampChatWidth(420))}
+              onDoubleClick={() => setChatWidth(clampChatWidth(DEFAULT_LAYOUT.chatWidth, devSideWidth, viewportWidth))}
             />
             <div ref={chatPaneRef} className="pane-right" style={{ width: chatWidth }}>
               <div
@@ -590,7 +629,7 @@ export function App(): ReactElement {
                 onPointerUp={endVDrag}
                 onPointerCancel={endVDrag}
                 onLostPointerCapture={finishVDrag}
-                onDoubleClick={() => setPublishRatio(0.5)}
+                onDoubleClick={() => setPublishRatio(DEFAULT_LAYOUT.publishRatio)}
               />
               <div className="chat-slot">
                 <Pane

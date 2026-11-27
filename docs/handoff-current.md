@@ -11,6 +11,7 @@
   - 不包含过程、思考、子 agent、插件五页签或内置编辑器。
 - 左栏通过 `src/main/dev-workbench.ts` 的 IPC 代理访问 `dsh-dev-workbench` Host API，渲染层不接触 DSH 端口/token。
 - 中间分隔条保留：pointer capture + 全窗透明遮罩 + rAF 合并；默认右侧 420px，双击复位。
+- 2026-11-27 布局偏好持久化：左侧文件树/中间预览、中间/右栏、发布/DSH 三条分隔线都可拖；`person-workbench.layout.v1` 保存 `{chatWidth, devSideWidth, publishRatio}`，刷新/下次启动恢复。文件树宽度 220–420px，右栏仍默认 420px；窗口 resize 时按“中间至少约 600px”重新 clamp。双击任一分隔线复位该项，改动停手 160ms 后落盘。布局属于当前安装/当前 Windows 用户，不跟项目/会话绑定。
 - 右侧仍使用独立 partition；登录态在同一个独立 DSH profile。
 - 渲染层 Vite HMR；主进程/preload 由 electron-vite `--watch` 重建并重启 Electron。
 - 2026-11-26 改为亮色主题：壳与原生左栏白底/浅灰侧栏，右侧官方 DSH UI 保持原样；`color-scheme: light`、BrowserWindow 背景色同步，表单/滚动条跟随亮色。截图 `.shots/light-theme-final3.png`。
@@ -109,6 +110,7 @@ Node 24.9+ 默认自动找 DSH Desktop 自带运行时；其他机器设置 `PER
 - 2026-11-26 运行实例 tab 验证：临时 `app-a`/`app-b` 同时启动为两个 tab，iframe 分别 3011/3012，日志不串；停止 `app-a` 后 tab 保留、最后日志仍显示，关闭后切到 `app-b`；`+ 新应用` 选择 `app-a` 只打开 tab、不自动启动，点「启动」后才起服务。测试项目/服务/工作区记录已清理。截图 `.shots/tabs-final-active.png`、`.shots/tabs-final-stopped.png`。
 - 2026-11-26 切换实例防串台验证：A（3031）立即响应、B（3032）延迟 2.5s；点 B 后 100ms 内 DOM 只剩一个 iframe（src=3032），`.dev-frame-loading` 显示“正在加载预览…”，3s 后覆盖层消失，旧 A 的 iframe 已不在 DOM。截图 `.shots/frame-switch-loading.png`、`.shots/frame-switch-ready.png`。
 - 2026-11-26 Web/H5 验证：临时 H5 页 3041 输出 `innerWidth x innerHeight`；H5 模式手机框 390×844、iframe 378×832，iframe 内文本为 `378 x 832`（不是 0×0），整页重载后首次挂载同样正确；切回 Web 后 iframe 恢复铺满。截图 `.shots/h5-src-after-layout.png`、`.shots/h5-fresh-final.png`；测试 app/工作区/tab 已清理，water_service 已恢复 Web。
+- 2026-11-27 布局持久化验证：1424px 窗口下，文件树 300→380、右栏 420→434（中间保持 600）、发布/DSH 0.5→0.598；`localStorage` 同步为 `{"version":1,"chatWidth":434,"devSideWidth":380,"publishRatio":0.598...}`；整页 reload 后三项完全恢复。双击三条分隔线后回到 300/420/0.5 并写回默认值。截图 `.shots/layout-reset.png`、`.shots/layout-persisted.png`。
 - 插件侧验证：`node --check index.js lib/client.js`、`test/find.mjs`、`test/smoke.mjs` 全过；插件版本 0.35.2。
 - 环境管理验证（2026-11-26）：
   - 默认工具链检测到 JDK 17.0.19、Maven 3.9.16、Node 22.23.2、Git 2.54；默认环境空槽会自动回填。
@@ -138,7 +140,8 @@ Node 24.9+ 默认自动找 DSH Desktop 自带运行时；其他机器设置 `PER
 - 文件双击用系统默认程序打开，不支持内置编辑/宿主文件页签。
 - Git 提交由壳直接执行，提交说明需手填；没有复用插件原来的 AI 生成提交说明。
 - 发布目标读取插件已有配置；左栏暂不提供新增/编辑目标表单。
-- 发布/DSH 上下比例不持久化，重启回到默认 50/50；发布内容超出分到的高度时在卡内滚动。
+- 布局只保存在本机 localStorage，不跨机器/账号同步；清除应用数据（便携版 `data\` 或桌面版 userData）会恢复默认。多个 Windows 用户共用同一个便携目录的 `data\` 时，布局也会共用；默认便携分发是一人一份目录。
+- 发布内容超出分到的高度时在卡内滚动；布局比例保存的是比例值，不保存像素。
 - SSH/SFTP 目前只有文件浏览/上传/新建/删除、终端和服务器管理，没有端口转发、远程编辑、断点续传或自动部署；host key 采用首次信任（TOFU），服务器重装/换 key 后需要重新确认。
 - 右侧 DSH 的侧栏、标题栏、view tab 条和浮层展开按钮通过 DSH DOM 选择器隐藏；DSH 升级改了 DOM 就会恢复显示。工作台/轨迹在聊天区不再有入口，只能从左栏工作台进入；右侧也没有新建会话/历史会话入口。
 - 「DSH设置」靠 DSH 侧栏账号菜单和设置页驱动（不自动切 tab）；DSH 改菜单结构/文案后按钮可能点不到设置，需要适配。配置本身仍由 DSH 管理。

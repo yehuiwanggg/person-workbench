@@ -288,7 +288,9 @@ button.primary:hover:not(:disabled) {
 body.dragging,
 body.dragging *,
 body.dragging-v,
-body.dragging-v * {
+body.dragging-v *,
+body.dragging-side,
+body.dragging-side * {
   user-select: none !important;
 }
 
@@ -458,13 +460,35 @@ body.dragging-v * {
 
 .dev-side {
   display: flex;
-  flex: 0 0 300px;
+  flex: 0 0 auto;
   flex-direction: column;
+  width: 300px;
   min-width: 220px;
-  max-width: 340px;
+  max-width: 420px;
   min-height: 0;
   border-right: 1px solid #dfe4e0;
   background: #f7f9f7;
+}
+
+/* 文件树和预览之间的拖动条；命中区比视觉宽度大一点。 */
+.dev-side-splitter {
+  position: relative;
+  flex: 0 0 5px;
+  border-right: 1px solid #dfe4e0;
+  border-left: 1px solid #dfe4e0;
+  background: #f7f9f7;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.dev-side-splitter::after {
+  position: absolute;
+  inset: 0 -4px;
+  content: '';
+}
+
+.dev-side-splitter:hover {
+  background: #2f5d50;
 }
 
 .dev-section {

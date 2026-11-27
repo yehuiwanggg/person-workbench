@@ -89,7 +89,7 @@ npm start
 - 发布：读取插件已有的 Git 信息与部署目标；支持提交、推送、拉取、配置远端、构建、按目标部署。
 - 运行：工作区根目录本身不可启动时（例如 `D:\project`），用预览工具条的「+ 新应用」选可运行子目录；选中只打开该实例的 tab，不会自动启动，需要再点「启动」。每个运行实例一个 tab，可同时保留多个应用，停止后 tab 和最后日志都保留，运行中需先停止再关闭 tab。前端项目在内嵌 iframe 里预览，后端项目看日志；切换实例时旧 iframe 会立即卸载，新地址响应前显示“正在加载预览…”，不会露出上一个项目的画面。
 - 预览模式：前端项目可在「Web / H5」之间切换；H5 用 390×844 手机框（iframe 视口 378×832），每个运行实例记住自己的模式。H5 iframe 先挂空框、完成布局后再设置 `src`，避免移动端页面脚本在 0×0 视口下初始化。
-- 布局：左侧文件树 + 中间运行预览（顶部为实例 tab）；右侧上方发布卡、下方 DSH 聊天，两者默认各占 50% 且可上下拖；右栏宽度也可拖，但会保留中间预览的最小操作宽度。
+- 布局：左侧文件树 + 中间运行预览（顶部为实例 tab）；右侧上方发布卡、下方 DSH 聊天，两者默认各占 50%。三条分隔线都可拖：文件树/预览、预览/发布+DSH、发布/DSH；调整后的宽度和上下比例保存在本机 `localStorage['person-workbench.layout.v1']`，刷新或下次启动恢复；双击分隔线复位单项，窗口变小时自动收回，保证中间预览至少保留约 600px 操作宽度。布局属于当前安装/当前 Windows 用户，不跟项目或 DSH 会话绑定。
 - 不包含：过程面板、思考、子 agent、插件五页签、内置代码编辑器。
 
 ### 服务器（SSH/SFTP）
@@ -172,6 +172,7 @@ src/shared/dev-workbench.ts 宿主数据契约
 src/shared/environment.ts   环境模型与纯解析函数
 src/shared/hot-reload.ts    DevTools 检测、pom 修改、可监听文件过滤
 src/shared/ssh.ts           SSH/SFTP 数据契约
+src/shared/layout.ts        布局默认值、localStorage 解析与宽度 clamp
 src/renderer/src/EnvironmentDialog.tsx  环境设置弹窗
 src/renderer/src/SshPanel.tsx           服务器/文件/终端面板
 plugins/dsh-dev-workbench/ 随仓库的开发工作台插件（Host + client）
@@ -180,6 +181,7 @@ scripts/build-portable.mjs     生成免安装便携目录
 scripts/doctor.mjs             安装与运行时自检
 test/environment.test.ts      环境解析/项目检测用例
 test/hot-reload.test.ts       DevTools 检测/插入/文件过滤用例
+test/layout.test.ts           布局解析/宽度 clamp 用例
 ```
 
 ## 检查
