@@ -12,4 +12,5 @@
 - Java 热更新只走 Maven + Spring Boot DevTools；编译先写 `target/.hot-reload-classes`，成功后才同步到 `target/classes`，失败时绝不能把半成品 class 写进运行目录，否则会出现服务 running 但接口 404。
 - 不自己写 JVM agent，也不默认接 JRebel/HotswapAgent；热更新是 DevTools 热重启，应用状态会丢，结构变化需要完整重启。
 - SSH/SFTP 密码和私钥口令必须走 `safeStorage`，不得写日志/明文文件；首次连接必须让用户确认 host key，指纹变化拒绝；上传/部署是手动动作，不做自动部署。
+- 左栏 Git 的「提交/推送/拉取」是交给 DSH 的预填动作：按钮 `title="交给 DSH"`，点击只把含路径/分支/远端的提示词写进右侧 composer，不自动发送、不直接调用 `/git/action` 或 `gitCommit`；不要改回直接执行。
 - 交付前跑 `npm run check`、插件 `node --check`/`find`/`smoke`、`npm run doctor`，并真实启动确认 DSH 页面加载。

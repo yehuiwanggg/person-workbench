@@ -118,10 +118,6 @@ function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
-function firstLine(text: string): string {
-  return text.split(/\r?\n/).find((line) => line.trim())?.trim().slice(0, 240) ?? ''
-}
-
 function relativeLabel(path: string, root: string | null): string {
   if (!root || samePath(path, root)) return baseName(path)
   const normalized = root.replace(/[\\/]+$/, '')
@@ -240,6 +236,7 @@ interface Props {
   port: number | null
   publishHost: HTMLElement | null
   onOpenSession: (sessionId: string) => void
+  onAskDsh: (prompt: string) => void
   devSideWidth: number
   maxDevSideWidth: number
   onDevSideWidthChange: (width: number) => void
@@ -249,6 +246,7 @@ export function DevWorkbenchPane({
   port,
   publishHost,
   onOpenSession,
+  onAskDsh,
   devSideWidth,
   maxDevSideWidth,
   onDevSideWidthChange,
@@ -293,8 +291,6 @@ export function DevWorkbenchPane({
   const [view, setView] = useState<'preview' | 'logs'>('preview')
   const [logsByPath, setLogsByPath] = useState<Record<string, string[]>>({})
   const [skipBuild, setSkipBuild] = useState(false)
-  const [commitOpen, setCommitOpen] = useState(false)
-  const [commitMessage, setCommitMessage] = useState('chore: update')
   const [remoteOpen, setRemoteOpen] = useState(false)
   const [remoteValue, setRemoteValue] = useState('')
   const [publishTab, setPublishTab] = useState<'publish' | 'ssh'>('publish')
@@ -418,7 +414,6 @@ export function DevWorkbenchPane({
     setSelected(null)
     setResults(null)
     setQuery('')
-    setCommitOpen(false)
     setRemoteOpen(false)
     setNotice(null)
     setScan(null)
@@ -997,37 +992,23 @@ export function DevWorkbenchPane({
     )
   }
 
-  const pushGit = (): void => {
+  // Git 三个按钮不再直接执行：把动作、路径和分支交给右侧 DSH，由它先看
+  // status/diff 再决定怎么做。这样冲突、鉴权、无关改动都能在对话里处理，
+  // 也避免工作台在用户没看到改动范围时直接提交。
+  const askGit = (action: 'commit' | 'push' | 'pull'): void => {
     if (!activePath) return
-    void runAction('push', () => api().request('/git/action', 'POST', { path: activePath, action: 'push' }), '已推送')
-  }
-
-  const pullGit = (): void => {
-    if (!activePath) return
-    void runAction('pull', () => api().request('/git/action', 'POST', { path: activePath, action: 'pull' }), '已拉取')
-  }
-
-  const commitGit = (): void => {
-    if (!activePath) return
-    setBusy('commit')
-    setNotice(null)
-    void (async () => {
-      try {
-        const result = await api().gitCommit(activePath, commitMessage)
-        setNotice({
-          tone: result.ok ? 'ok' : 'error',
-          text: result.ok ? firstLine(result.output) || '已提交' : result.output || '提交失败',
-        })
-        if (result.ok) {
-          setCommitOpen(false)
-          await refreshState()
-        }
-      } catch (error) {
-        setNotice({ tone: 'error', text: errorText(error) })
-      } finally {
-        setBusy(null)
-      }
-    })()
+    // DSH 的 Lexical 输入框会折叠 execCommand 插入的换行；提示词保持一段，
+    // 用中文分号分隔关键信息，避免整段挤成没有停顿的长句。
+    const context = `项目：${activePath}；分支：${git?.branch || '当前分支'}；远端：${git?.remote || '未配置远端'}。`
+    const prompts: Record<'commit' | 'push' | 'pull', string> = {
+      commit:
+        '请处理一次 Git 提交：先运行 git status 和 git diff --stat，确认改动范围；只提交与当前任务相关的文件，生成简洁的中文提交说明后提交。不要提交无关改动。',
+      push:
+        '请处理一次 Git 推送：先确认当前分支、工作区和远端，然后推送当前分支。不要 force push；如果远端有分叉、鉴权失败或没有可推送内容，先说明原因，不要强推。',
+      pull:
+        '请处理一次 Git 更新：先运行 git status；拉取远端当前分支。如果本地有未提交改动、分叉或会冲突，先停下来说明冲突文件和方案，不要自动 merge/rebase 或覆盖我的改动。',
+    }
+    onAskDsh(context + prompts[action])
   }
 
   const saveRemote = (): void => {
@@ -1281,13 +1262,28 @@ export function DevWorkbenchPane({
                   </span>
                 </div>
                 <div className="dev-actions">
-                  <button type="button" onClick={() => setCommitOpen((value) => !value)} disabled={Boolean(busy)}>
+                  <button
+                    type="button"
+                    title="交给 DSH"
+                    onClick={() => askGit('commit')}
+                    disabled={Boolean(busy)}
+                  >
                     提交
                   </button>
-                  <button type="button" onClick={pushGit} disabled={!git.remote || Boolean(busy)}>
+                  <button
+                    type="button"
+                    title="交给 DSH"
+                    onClick={() => askGit('push')}
+                    disabled={Boolean(busy)}
+                  >
                     推送
                   </button>
-                  <button type="button" onClick={pullGit} disabled={!git.remote || Boolean(busy)}>
+                  <button
+                    type="button"
+                    title="交给 DSH"
+                    onClick={() => askGit('pull')}
+                    disabled={Boolean(busy)}
+                  >
                     拉取
                   </button>
                   <button
@@ -1301,19 +1297,6 @@ export function DevWorkbenchPane({
                     远端
                   </button>
                 </div>
-                {commitOpen ? (
-                  <div className="dev-form">
-                    <input
-                      value={commitMessage}
-                      onChange={(event) => setCommitMessage(event.target.value)}
-                      placeholder="提交说明"
-                      maxLength={200}
-                    />
-                    <button type="button" className="primary" onClick={commitGit} disabled={Boolean(busy)}>
-                      确认提交
-                    </button>
-                  </div>
-                ) : null}
                 {remoteOpen ? (
                   <div className="dev-form">
                     <input
