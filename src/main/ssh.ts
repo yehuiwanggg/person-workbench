@@ -11,6 +11,7 @@ import type {
   SshEntry,
   SshServer,
   SshServerInput,
+  SshTestResult,
   SshUploadProgress,
   SshUploadResult,
 } from '../shared/ssh'
@@ -162,6 +163,61 @@ export class SshService {
     }
     await this.persist(servers)
     return publicServer(record)
+  }
+
+  async testServer(input: SshServerInput): Promise<SshTestResult> {
+    const servers = await this.load()
+    const existing = input.id ? servers.find((item) => item.id === input.id) : undefined
+    const host = normalizedHost(input.host)
+    const username = normalizedUser(input.username)
+    const port = normalizedPort(input.port)
+    const authType = input.authType === 'key' ? 'key' : 'password'
+    const keyPath = (input.keyPath ?? '').trim()
+    if (authType === 'key') {
+      if (!keyPath || !isAbsolute(keyPath)) return { ok: false, code: 'AUTH', message: '私钥路径必须是绝对路径' }
+      const info = await stat(keyPath).catch(() => null)
+      if (!info || !info.isFile()) return { ok: false, code: 'AUTH', message: '找不到私钥文件' }
+    }
+    const saved = existing ? this.secretOf(existing) : {}
+    const password = input.password || saved.password || ''
+    const passphrase = input.passphrase || saved.passphrase || ''
+    if (authType === 'password' && !password) return { ok: false, code: 'AUTH', message: '还没有填写密码' }
+
+    // 测试连接不落盘、不复用已有会话；用一次性的 serverId，避免覆盖已保存服务器的连接映射。
+    // 只有主机和端口都没变时才沿用已保存指纹；换地址必须重新确认，不能借旧信任。
+    const fingerprint =
+      existing && existing.host === host && existing.port === port ? existing.fingerprint : ''
+    const record: StoredServer = {
+      id: `ssh-test-${randomUUID()}`,
+      name: normalizedName(input.name, username, host),
+      host,
+      port,
+      username,
+      authType,
+      keyPath: authType === 'key' ? keyPath : '',
+      hasPassword: Boolean(password),
+      hasPassphrase: Boolean(passphrase),
+      fingerprint,
+      lastConnectedAt: 0,
+    }
+    const result = await this.open(record, { password, passphrase }, false)
+    if (!result.ok) {
+      return {
+        ok: false,
+        code: result.code,
+        message: result.message,
+        fingerprint: result.fingerprint,
+      }
+    }
+    // 测试成功即关闭这次临时连接，不把测试会话留在会话列表里。
+    await this.disconnect(result.sessionId)
+    return {
+      ok: true,
+      message: result.banner ? `连接成功 · ${result.banner}` : '连接成功',
+      fingerprint: result.fingerprint,
+      home: result.home,
+      banner: result.banner,
+    }
   }
 
   async deleteServer(id: string): Promise<void> {

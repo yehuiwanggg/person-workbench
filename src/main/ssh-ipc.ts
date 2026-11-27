@@ -6,6 +6,7 @@ import type { SshServerInput } from '../shared/ssh'
 export function registerSshIpc(service: SshService, getWindow: () => BrowserWindow | null): void {
   ipcMain.handle('ssh:list-servers', () => service.listServers())
   ipcMain.handle('ssh:save-server', (_event, input: SshServerInput) => service.saveServer(input))
+  ipcMain.handle('ssh:test-server', (_event, input: SshServerInput) => service.testServer(input))
   ipcMain.handle('ssh:delete-server', (_event, id: string) => service.deleteServer(id))
   ipcMain.handle('ssh:reset-host-key', (_event, id: string) => service.resetHostKey(id))
   ipcMain.handle('ssh:connect', (_event, serverId: string, trustHostKey?: boolean) =>

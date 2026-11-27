@@ -16,7 +16,7 @@ const EMPTY_SERVER: SshServerInput = {
   host: '',
   port: 22,
   username: '',
-  authType: 'key',
+  authType: 'password',
   keyPath: '',
   password: '',
   passphrase: '',
@@ -152,6 +152,7 @@ export function SshPanel({ active }: { active: boolean }): ReactElement {
   const [form, setForm] = useState<SshServerInput | null>(null)
   const [editingId, setEditingId] = useState('')
   const [saving, setSaving] = useState(false)
+  const [testing, setTesting] = useState(false)
 
   const [view, setView] = useState<'files' | 'terminal'>('files')
   const [terminalMounted, setTerminalMounted] = useState(false)
@@ -329,6 +330,32 @@ export function SshPanel({ active }: { active: boolean }): ReactElement {
       setError(errorText(reason))
     } finally {
       setSaving(false)
+    }
+  }
+
+  const testConnection = async (): Promise<void> => {
+    if (!form) return
+    setTesting(true)
+    setError('')
+    setNotice('')
+    try {
+      const result = await ssh().testServer({
+        ...form,
+        id: editingId || undefined,
+        port: Number(form.port) || 22,
+      })
+      if (result.ok) {
+        setNotice(result.message)
+      } else if (result.code === 'HOST_KEY_UNKNOWN') {
+        // 未保存的新服务器没有可信指纹；测试连接不能替用户静默信任主机。
+        setError(`首次连接，需要保存后点“连接”确认服务器指纹${result.fingerprint ? `：${result.fingerprint}` : ''}`)
+      } else {
+        setError(result.message)
+      }
+    } catch (reason) {
+      setError(errorText(reason))
+    } finally {
+      setTesting(false)
     }
   }
 
@@ -530,8 +557,8 @@ export function SshPanel({ active }: { active: boolean }): ReactElement {
                   setForm({ ...form, authType: event.target.value === 'password' ? 'password' : 'key' })
                 }
               >
-                <option value="key">私钥</option>
                 <option value="password">密码</option>
+                <option value="key">私钥</option>
               </select>
             </label>
             {form.authType === 'key' ? (
@@ -573,10 +600,13 @@ export function SshPanel({ active }: { active: boolean }): ReactElement {
             )}
           </div>
           <div className="ssh-actions">
-            <button type="button" className="primary" onClick={() => void saveServer()} disabled={saving}>
+            <button type="button" onClick={() => void testConnection()} disabled={saving || testing}>
+              {testing ? '测试中…' : '测试连接'}
+            </button>
+            <button type="button" className="primary" onClick={() => void saveServer()} disabled={saving || testing}>
               {saving ? '保存中…' : '保存'}
             </button>
-            <button type="button" onClick={() => setForm(null)}>
+            <button type="button" onClick={() => setForm(null)} disabled={testing}>
               取消
             </button>
           </div>

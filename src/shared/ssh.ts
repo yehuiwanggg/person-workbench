@@ -52,6 +52,15 @@ export interface SshConnectFailure {
 
 export type SshConnectResult = SshConnectSuccess | SshConnectFailure
 
+export interface SshTestResult {
+  ok: boolean
+  message: string
+  code?: SshConnectErrorCode
+  fingerprint?: string
+  home?: string
+  banner?: string
+}
+
 export interface SshEntry {
   name: string
   path: string
@@ -83,6 +92,7 @@ export interface SshUploadResult {
 export interface SshApi {
   listServers: () => Promise<SshServer[]>
   saveServer: (input: SshServerInput) => Promise<SshServer>
+  testServer: (input: SshServerInput) => Promise<SshTestResult>
   deleteServer: (id: string) => Promise<void>
   resetHostKey: (id: string) => Promise<SshServer>
   pickKey: () => Promise<string | null>

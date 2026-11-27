@@ -11,7 +11,15 @@ import type {
   Toolchain,
   ToolchainKind,
 } from '../shared/environment'
-import type { SshConnectResult, SshEntry, SshServer, SshServerInput, SshUploadProgress, SshUploadResult } from '../shared/ssh'
+import type {
+  SshConnectResult,
+  SshEntry,
+  SshServer,
+  SshServerInput,
+  SshTestResult,
+  SshUploadProgress,
+  SshUploadResult,
+} from '../shared/ssh'
 import type { HotReloadAddResult, HotReloadInspection, HotReloadStatus } from '../shared/hot-reload'
 import type { SystemSnapshot } from '../shared/system'
 import type { NetworkApi } from '../shared/network'
@@ -102,6 +110,8 @@ const api: PersonWorkbenchApi = {
   ssh: {
     listServers: () => ipcRenderer.invoke('ssh:list-servers') as Promise<SshServer[]>,
     saveServer: (input: SshServerInput) => ipcRenderer.invoke('ssh:save-server', input) as Promise<SshServer>,
+    testServer: (input: SshServerInput) =>
+      ipcRenderer.invoke('ssh:test-server', input) as Promise<SshTestResult>,
     deleteServer: (id: string) => ipcRenderer.invoke('ssh:delete-server', id) as Promise<void>,
     resetHostKey: (id: string) => ipcRenderer.invoke('ssh:reset-host-key', id) as Promise<SshServer>,
     pickKey: () => ipcRenderer.invoke('ssh:pick-key') as Promise<string | null>,

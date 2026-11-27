@@ -50,7 +50,7 @@
 - 2026-11-26 SSH/SFTP 服务器面板（发布区「服务器」tab）：
   - 主进程 `ssh.ts` 管连接、SFTP、xterm shell、上传队列；`ssh-ipc.ts` 注册 IPC；密码/私钥口令用 Electron `safeStorage` 加密，`ssh-servers.json` 只存密文。
   - 首次连接必须确认 SHA256 host key，指纹保存；指纹变化拒绝；服务器栏「指纹」可清除旧指纹重新确认；编辑主机/端口会自动清指纹。`SshService.success()` 返回会话指纹，复用连接不丢。
-  - 面板支持服务器增删改、密码/私钥、文件浏览/上传/新建文件夹/删除/刷新、xterm 终端；上传是手动动作，无自动部署。
+  - 面板支持服务器增删改、密码/私钥、文件浏览/上传/新建文件夹/删除/刷新、xterm 终端；上传是手动动作，无自动部署。新建服务器默认密码认证；表单「测试连接」用当前输入/已保存凭据做一次不落盘的临时连接，已信任主机可验证凭据，首次主机提示先保存并连接确认指纹。
   - 真实链路验证：本地 mock SSH/SFTP（127.0.0.1:52493）经 UI 保存服务器 → 首次指纹确认 → 信任并连接 → 文件列出 `welcome.txt`/上传文件 → xterm 终端可交互；API 另验证 `listDir`/`upload`/`mkdir`/`rename`/`remove`/`startTerminal`。截图 `.shots/ssh-panel-connected.png`。
   - 测试 mock 与临时目录已清理，发布区切回「发布」。
 
