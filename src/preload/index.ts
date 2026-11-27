@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
+import type { BootProgress } from '../shared/boot'
 import type { DshState, PersonWorkbenchApi } from '../shared/types'
 import type { DevGitResult } from '../shared/dev-workbench'
 import type {
@@ -14,6 +15,16 @@ import type { SshConnectResult, SshEntry, SshServer, SshServerInput, SshUploadPr
 import type { HotReloadAddResult, HotReloadInspection, HotReloadStatus } from '../shared/hot-reload'
 
 const api: PersonWorkbenchApi = {
+  boot: {
+    getState: () => ipcRenderer.invoke('boot:get-state') as Promise<BootProgress>,
+    onProgress: (callback) => {
+      const listener = (_event: Electron.IpcRendererEvent, progress: BootProgress): void => {
+        callback(progress)
+      }
+      ipcRenderer.on('boot:progress', listener)
+      return () => ipcRenderer.removeListener('boot:progress', listener)
+    },
+  },
   getDshState: () => ipcRenderer.invoke('dsh:get-state') as Promise<DshState>,
   restartDsh: () => ipcRenderer.invoke('dsh:restart') as Promise<DshState>,
   onDshState: (callback) => {

@@ -1,9 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { PointerEvent as ReactPointerEvent, ReactElement, RefObject } from 'react'
+import type { BootProgress } from '../../shared/boot'
 import type { DshState } from '../../shared/types'
 import { DevWorkbenchPane } from './DevWorkbenchPane'
+import { LaunchScreen } from './LaunchScreen'
 
 const isDev = import.meta.env.DEV
+const BOOT_MIN_MS = 1_800
+const BOOT_HOLD_MS = 600
+const BOOT_FADE_MS = 520
 const MIN_CHAT_WIDTH = 340
 const MIN_PUBLISH_RATIO = 0.12
 const MAX_PUBLISH_RATIO = 0.85
@@ -98,6 +103,18 @@ export function App(): ReactElement {
   const [publishHost, setPublishHost] = useState<HTMLDivElement | null>(null)
   const [dragging, setDragging] = useState(false)
   const [vDragging, setVDragging] = useState(false)
+  const [boot, setBoot] = useState<BootProgress>({
+    phase: 'idle',
+    progress: 4,
+    label: '准备工作台',
+    detail: '正在创建窗口',
+    at: Date.now(),
+  })
+  const [uiProgress, setUiProgress] = useState(0)
+  const [splashVisible, setSplashVisible] = useState(true)
+  const [splashLeaving, setSplashLeaving] = useState(false)
+  const bootStartRef = useRef(Date.now())
+  const fadeTimerRef = useRef<number | null>(null)
   const chatRef = useRef<WebviewElement | null>(null)
   const dividerRef = useRef<HTMLDivElement | null>(null)
   const chatPaneRef = useRef<HTMLDivElement | null>(null)
@@ -132,12 +149,27 @@ export function App(): ReactElement {
     }
   }, [])
 
+  useEffect(() => {
+    let alive = true
+    void window.personWorkbench.boot.getState().then((next) => {
+      if (alive && next) setBoot((current) => (next.progress >= current.progress ? next : current))
+    })
+    const off = window.personWorkbench.boot.onProgress((next) => {
+      if (alive) setBoot(next)
+    })
+    return () => {
+      alive = false
+      off()
+    }
+  }, [])
+
   const url = state?.url ?? null
 
   useEffect(() => {
     if (!url) return
     setChatPage('loading')
     setChatError(null)
+    setUiProgress((value) => Math.max(value, 45))
   }, [url])
 
   const finishDrag = useCallback((): void => {
@@ -330,6 +362,7 @@ export function App(): ReactElement {
 
   const chatReady = useCallback((): void => {
     setChatPage('ready')
+    setUiProgress((value) => Math.max(value, 78))
     hideChatChrome()
     const sessionId = pendingSessionRef.current ?? lastSessionRef.current
     pendingSessionRef.current = null
@@ -340,6 +373,36 @@ export function App(): ReactElement {
     setChatPage('failed')
     setChatError(message)
   }, [])
+
+  // DSH 的 dom-ready 只代表页面壳加载完；插件状态接口能应答才算工作台真正可用。
+  // 探针失败时重试几次，仍失败也放行，避免插件坏掉把启动层永久卡住。
+  useEffect(() => {
+    if (chatPage !== 'ready') return
+    let alive = true
+    let attempts = 0
+    let timer: number | null = null
+    const probe = (): void => {
+      attempts += 1
+      void window.personWorkbench.devWorkbench
+        .request('/state')
+        .then(() => {
+          if (alive) setUiProgress(94)
+        })
+        .catch(() => {
+          if (!alive) return
+          if (attempts < 6) {
+            timer = window.setTimeout(probe, 350)
+          } else {
+            setUiProgress(94)
+          }
+        })
+    }
+    probe()
+    return () => {
+      alive = false
+      if (timer !== null) window.clearTimeout(timer)
+    }
+  }, [chatPage])
 
   const running = state?.status === 'running'
   const starting = state?.status === 'starting'
@@ -396,9 +459,76 @@ export function App(): ReactElement {
   }
 
   const restart = (): void => {
+    if (fadeTimerRef.current !== null) window.clearTimeout(fadeTimerRef.current)
+    fadeTimerRef.current = null
+    bootStartRef.current = Date.now()
+    setBoot({
+      phase: 'idle',
+      progress: 4,
+      label: '准备工作台',
+      detail: '正在重启本地引擎',
+      at: Date.now(),
+    })
+    setUiProgress(0)
+    setSplashVisible(true)
+    setSplashLeaving(false)
     setChatPage('loading')
     setChatError(null)
     void window.personWorkbench.restartDsh().then((next) => setState(next))
+  }
+
+  const bootError = state?.status === 'error' ? state.error : boot.error
+  const splashError = bootError ?? (chatPage === 'failed' ? chatError : null)
+  const bootReady = !splashError && state?.status === 'running' && chatPage === 'ready' && uiProgress >= 94
+  const rawBootProgress = Math.max(boot.progress, uiProgress)
+  const bootTarget = splashError ? Math.min(99, rawBootProgress) : bootReady ? 100 : Math.min(99, rawBootProgress)
+  const bootLabel = splashError
+    ? '启动失败'
+    : bootReady
+      ? '准备就绪'
+      : chatPage === 'ready' && uiProgress < 94
+        ? '载入工作台'
+        : boot.label
+  const bootDetail = splashError
+    ? splashError
+    : bootReady
+      ? '本地工作台已连接'
+      : chatPage === 'ready' && uiProgress < 94
+        ? 'DSH 页面已就绪，正在连接插件'
+        : boot.detail
+
+  // 完成态至少展示 1.8s，再停留 0.6s 后淡出；慢启动则等真实阶段，不人为拖长。
+  useEffect(() => {
+    if (!splashVisible) return
+    if (splashError) {
+      setSplashLeaving(false)
+      return
+    }
+    if (bootTarget < 100) return
+    const elapsed = Date.now() - bootStartRef.current
+    const delay = Math.max(0, BOOT_MIN_MS - elapsed) + BOOT_HOLD_MS
+    const timer = window.setTimeout(() => {
+      setSplashLeaving(true)
+      fadeTimerRef.current = window.setTimeout(() => {
+        setSplashVisible(false)
+        fadeTimerRef.current = null
+      }, BOOT_FADE_MS)
+    }, delay)
+    return () => {
+      window.clearTimeout(timer)
+      if (fadeTimerRef.current !== null) {
+        window.clearTimeout(fadeTimerRef.current)
+        fadeTimerRef.current = null
+      }
+    }
+  }, [bootTarget, splashError, splashVisible])
+
+  const retrySplash = (): void => {
+    if (state?.status === 'error') {
+      restart()
+      return
+    }
+    reload()
   }
 
   return (
@@ -525,6 +655,17 @@ export function App(): ReactElement {
           onPointerMove={moveVDrag}
           onPointerUp={endVDrag}
           onPointerCancel={endVDrag}
+        />
+      ) : null}
+      {splashVisible ? (
+        <LaunchScreen
+          progress={bootTarget}
+          label={bootLabel}
+          detail={bootDetail}
+          error={splashError}
+          leaving={splashLeaving}
+          port={state?.port ?? null}
+          onRetry={retrySplash}
         />
       ) : null}
     </div>

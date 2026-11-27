@@ -1,3 +1,4 @@
+import type { BootApi } from './boot'
 import type { DevWorkbenchApi } from './dev-workbench'
 import type { EnvironmentApi } from './environment'
 import type { HotReloadApi } from './hot-reload'
@@ -16,6 +17,7 @@ export interface DshState {
 }
 
 export interface PersonWorkbenchApi {
+  boot: BootApi
   getDshState: () => Promise<DshState>
   restartDsh: () => Promise<DshState>
   onDshState: (callback: (state: DshState) => void) => () => void

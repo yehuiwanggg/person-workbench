@@ -1,0 +1,833 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="dsh-design" content="web">
+  <title>启动界面 · Person Workbench</title>
+  <link rel="stylesheet" href="tokens.css">
+  <style>
+    * { box-sizing: border-box; }
+    html, body { width: 100%; height: 100%; margin: 0; }
+    body {
+      background: radial-gradient(ellipse 92% 82% at 50% 40%, #fbfcf8 0%, var(--bg) 62%, #e9ede5 100%);
+      color: var(--ink);
+      font-family: var(--font-sans);
+      overflow: hidden;
+      -webkit-font-smoothing: antialiased;
+    }
+    button { font: inherit; }
+
+    .stage {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      isolation: isolate;
+      opacity: 0;
+      transition: opacity 700ms var(--ease-out);
+    }
+    .stage.loaded { opacity: 1; }
+
+    .stage::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background-image:
+        linear-gradient(to right, rgba(35, 63, 48, 0.055) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(35, 63, 48, 0.055) 1px, transparent 1px);
+      background-size: 96px 96px;
+      background-position: center;
+      mask-image: radial-gradient(ellipse 62% 58% at 50% 46%, #000 10%, transparent 72%);
+      opacity: 0.68;
+      z-index: 0;
+    }
+
+    .stage::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: radial-gradient(ellipse 52% 46% at 50% 45%, rgba(47, 125, 95, 0.055), transparent 70%);
+      z-index: 0;
+      pointer-events: none;
+    }
+
+    #scene {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 1;
+    }
+
+    .vignette {
+      position: absolute;
+      inset: 0;
+      background:
+        radial-gradient(ellipse 72% 70% at 50% 44%, transparent 30%, rgba(244, 245, 240, 0.56) 76%, var(--bg) 100%),
+        linear-gradient(to bottom, rgba(244, 245, 240, 0.48), transparent 18%, transparent 82%, rgba(244, 245, 240, 0.56));
+      pointer-events: none;
+      z-index: 2;
+    }
+
+    .grain {
+      position: absolute;
+      inset: -20%;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.55'/%3E%3C/svg%3E");
+      background-size: 180px 180px;
+      opacity: 0.05;
+      mix-blend-mode: soft-light;
+      pointer-events: none;
+      z-index: 3;
+    }
+
+    .corner {
+      position: absolute;
+      width: 18px;
+      height: 18px;
+      border-color: var(--line);
+      border-style: solid;
+      z-index: 4;
+      pointer-events: none;
+    }
+    .corner.tl { top: 28px; left: 28px; border-width: 1px 0 0 1px; }
+    .corner.tr { top: 28px; right: 28px; border-width: 1px 1px 0 0; }
+    .corner.bl { bottom: 28px; left: 28px; border-width: 0 0 1px 1px; }
+    .corner.br { bottom: 28px; right: 28px; border-width: 0 1px 1px 0; }
+
+    .brand {
+      position: absolute;
+      top: 56px;
+      left: 64px;
+      display: flex;
+      align-items: center;
+      gap: var(--space-3);
+      z-index: 5;
+    }
+    .mark {
+      position: relative;
+      width: 26px;
+      height: 26px;
+      flex: 0 0 auto;
+    }
+    .mark span {
+      position: absolute;
+      width: 14px;
+      height: 14px;
+      border: 1px solid var(--jade);
+      border-radius: 1px;
+    }
+    .mark span:first-child { left: 0; top: 0; }
+    .mark span:last-child {
+      right: 0;
+      bottom: 0;
+      border-color: var(--copper);
+      background: rgba(189, 117, 64, 0.08);
+    }
+    .brand-name {
+      margin: 0;
+      font-family: var(--font-mono);
+      font-size: var(--fs-brand);
+      font-weight: 500;
+      letter-spacing: 0.28em;
+      line-height: 1.4;
+      color: var(--muted);
+      text-transform: uppercase;
+      white-space: nowrap;
+    }
+
+    .replay {
+      position: absolute;
+      top: 52px;
+      right: 64px;
+      z-index: 6;
+      padding: 6px 0;
+      border: 0;
+      border-bottom: 1px solid var(--line);
+      background: transparent;
+      color: var(--muted);
+      font-family: var(--font-mono);
+      font-size: 9px;
+      letter-spacing: 0.22em;
+      text-transform: uppercase;
+      cursor: pointer;
+      opacity: 0;
+      pointer-events: none;
+      transform: translateY(-3px);
+      transition: opacity 500ms var(--ease-out), transform 500ms var(--ease-out), color 180ms var(--ease-out);
+    }
+    .stage.ready .replay { opacity: 0.6; pointer-events: auto; transform: translateY(0); }
+    .replay:hover { color: var(--ink); border-color: var(--jade-dim); }
+    .replay:focus-visible { outline: 1px solid var(--jade); outline-offset: 4px; }
+
+    .boot {
+      position: absolute;
+      left: 64px;
+      bottom: 56px;
+      width: 348px;
+      z-index: 5;
+    }
+    .boot-top {
+      display: flex;
+      align-items: center;
+      gap: var(--space-3);
+      margin-bottom: var(--space-3);
+    }
+    .beacon {
+      width: 5px;
+      height: 5px;
+      border-radius: var(--radius-pill);
+      background: var(--jade);
+      box-shadow: 0 0 0 0 rgba(47, 125, 95, 0.35);
+      animation: breathe 2.4s var(--ease-out) infinite;
+      flex: 0 0 auto;
+    }
+    .phase {
+      font-size: var(--fs-phase);
+      font-weight: 500;
+      letter-spacing: 0.04em;
+      color: var(--ink);
+    }
+    .step {
+      margin-left: auto;
+      font-family: var(--font-mono);
+      font-size: var(--fs-meta);
+      letter-spacing: 0.14em;
+      color: var(--faint);
+      text-transform: uppercase;
+    }
+    .track {
+      position: relative;
+      height: 1px;
+      background: var(--line);
+      overflow: visible;
+    }
+    .track i {
+      display: block;
+      width: 0%;
+      height: 100%;
+      background: linear-gradient(90deg, rgba(47, 125, 95, 0.12), var(--jade));
+      box-shadow: 0 0 12px rgba(47, 125, 95, 0.18);
+      transition: width 120ms linear;
+    }
+    .track i::after {
+      content: "";
+      position: absolute;
+      top: -2px;
+      right: -1px;
+      width: 4px;
+      height: 5px;
+      background: var(--copper);
+      box-shadow: 0 0 10px rgba(189, 117, 64, 0.42);
+    }
+    .boot-meta {
+      display: flex;
+      justify-content: space-between;
+      margin-top: var(--space-3);
+      font-family: var(--font-mono);
+      font-size: var(--fs-meta);
+      letter-spacing: 0.14em;
+      color: var(--faint);
+      text-transform: uppercase;
+    }
+    .boot-meta #pct { color: var(--muted); }
+
+    .telemetry {
+      position: absolute;
+      right: 64px;
+      bottom: 56px;
+      width: 300px;
+      margin: 0;
+      padding: 0;
+      list-style: none;
+      z-index: 5;
+      font-family: var(--font-mono);
+      font-size: var(--fs-log);
+      line-height: 1.95;
+      text-align: right;
+    }
+    .telemetry li {
+      display: flex;
+      justify-content: flex-end;
+      gap: var(--space-3);
+      color: var(--faint);
+      opacity: 0;
+      transform: translateY(4px);
+      transition: opacity 520ms var(--ease-out), transform 520ms var(--ease-out);
+    }
+    .telemetry li.on { opacity: 1; transform: translateY(0); }
+    .telemetry .k::after {
+      content: "·";
+      margin-left: var(--space-2);
+      color: var(--faint);
+    }
+    .telemetry .v { color: var(--muted); }
+    .telemetry li:last-child .v { color: var(--jade); }
+
+    .stage.ready .beacon { background: var(--copper); box-shadow: 0 0 0 5px rgba(189, 117, 64, 0.10); }
+    .stage.ready .phase { color: var(--ink); }
+
+    @keyframes breathe {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(47, 125, 95, 0.28); opacity: 0.8; }
+      50% { box-shadow: 0 0 0 7px rgba(47, 125, 95, 0); opacity: 1; }
+    }
+
+    @media (max-width: 980px) {
+      .brand { top: 32px; left: 32px; }
+      .replay { top: 28px; right: 32px; }
+      .boot { left: 32px; bottom: 32px; width: 300px; }
+      .telemetry { display: none; }
+      .corner.tl { top: 16px; left: 16px; }
+      .corner.tr { top: 16px; right: 16px; }
+      .corner.bl { bottom: 16px; left: 16px; }
+      .corner.br { bottom: 16px; right: 16px; }
+    }
+
+    @media (max-width: 560px) {
+      .brand-name { letter-spacing: 0.18em; }
+      .boot { width: calc(100% - 64px); }
+      .phase { font-size: 13px; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .stage, .telemetry li, .replay { transition: none; }
+      .beacon { animation: none; }
+    }
+  </style>
+</head>
+<body>
+  <main class="stage" id="stage">
+    <div class="corner tl"></div>
+    <div class="corner tr"></div>
+    <div class="corner bl"></div>
+    <div class="corner br"></div>
+
+    <canvas id="scene" aria-hidden="true"></canvas>
+    <div class="vignette"></div>
+    <div class="grain"></div>
+
+    <header class="brand">
+      <div class="mark" aria-hidden="true"><span></span><span></span></div>
+      <p class="brand-name">Person Workbench</p>
+    </header>
+
+    <button class="replay" id="replay" type="button">重播</button>
+
+    <footer class="boot" aria-live="polite">
+      <div class="boot-top">
+        <span class="beacon" aria-hidden="true"></span>
+        <span class="phase" id="phase">启动本地引擎</span>
+        <span class="step" id="step">01 / 04</span>
+      </div>
+      <div class="track"><i id="bar"></i></div>
+      <div class="boot-meta">
+        <span id="detail">Local engine</span>
+        <span id="pct">00</span>
+      </div>
+    </footer>
+
+    <ol class="telemetry" id="telemetry" aria-label="启动状态">
+      <li data-at="0.45"><span class="k">dsh.engine</span><span class="v">127.0.0.1:3180</span></li>
+      <li data-at="1.65"><span class="k">workspace</span><span class="v">project</span></li>
+      <li data-at="2.95"><span class="k">toolchain</span><span class="v">jdk 17 · maven 3.9</span></li>
+      <li data-at="4.25"><span class="k">session</span><span class="v">ready</span></li>
+    </ol>
+  </main>
+
+  <script>
+    (() => {
+      const stage = document.getElementById('stage');
+      const canvas = document.getElementById('scene');
+      const ctx = canvas.getContext('2d');
+      const phase = document.getElementById('phase');
+      const step = document.getElementById('step');
+      const detail = document.getElementById('detail');
+      const pct = document.getElementById('pct');
+      const bar = document.getElementById('bar');
+      const replay = document.getElementById('replay');
+      const telemetry = [...document.querySelectorAll('#telemetry li')];
+
+      const COLORS = {
+        jade: '#2f7d5f',
+        copper: '#bd7540',
+        ink: '#18231d',
+        muted: '#5d6f63',
+        faint: '#8b9a8f',
+        line: 'rgba(35,63,48,0.16)',
+        lineSoft: 'rgba(35,63,48,0.08)',
+      };
+
+      const STAGES = [
+        { at: 0.05, phase: '启动本地引擎', step: '01 / 04', detail: 'Local engine' },
+        { at: 1.35, phase: '载入工作区', step: '02 / 04', detail: 'Workspace' },
+        { at: 2.65, phase: '校验工具链', step: '03 / 04', detail: 'Toolchain' },
+        { at: 4.00, phase: '连接会话', step: '04 / 04', detail: 'DSH session' },
+        { at: 5.10, phase: '准备就绪', step: 'Ready', detail: 'Session ready' },
+      ];
+
+      const DURATION = 6.5;
+      const BASE = { x1: -3.9, x2: 3.9, y1: -2.9, y2: 2.9 };
+      const PANELS = [
+        { id: 'files', x: -3.15, y: -1.70, w: 1.90, d: 0.12, h: 2.05, start: 0.95 },
+        { id: 'preview', x: -0.95, y: 0.15, w: 2.55, d: 0.12, h: 2.35, start: 1.55 },
+        { id: 'chat', x: 1.85, y: -1.15, w: 1.75, d: 0.12, h: 2.00, start: 2.10 },
+      ];
+
+      let W = 0, H = 0, DPR = 1, unit = 60, cx = 0, cy = 0;
+      let start = performance.now();
+      let lastStage = -2;
+      let lastLog = -1;
+      let reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+      const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
+      const smooth = (a, b, t) => {
+        const v = clamp((t - a) / (b - a));
+        return v * v * (3 - 2 * v);
+      };
+      const easeOut = (v) => 1 - Math.pow(1 - clamp(v), 3);
+      const lerp = (a, b, v) => a + (b - a) * v;
+
+      function resize() {
+        DPR = Math.min(window.devicePixelRatio || 1, 2);
+        W = window.innerWidth;
+        H = window.innerHeight;
+        canvas.width = Math.round(W * DPR);
+        canvas.height = Math.round(H * DPR);
+        ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+        unit = Math.min(W / 21, H / 13);
+        cx = W * 0.5;
+        cy = H * 0.49;
+      }
+
+      function iso(x, y, z = 0) {
+        return {
+          x: cx + (x - y) * 0.8660254 * unit,
+          y: cy + (x + y) * 0.5 * unit - z * unit,
+        };
+      }
+
+      function poly(points, fill, stroke, width = 1) {
+        if (!points.length) return;
+        ctx.beginPath();
+        ctx.moveTo(points[0].x, points[0].y);
+        for (let i = 1; i < points.length; i += 1) ctx.lineTo(points[i].x, points[i].y);
+        ctx.closePath();
+        if (fill) {
+          ctx.fillStyle = fill;
+          ctx.fill();
+        }
+        if (stroke) {
+          ctx.strokeStyle = stroke;
+          ctx.lineWidth = width;
+          ctx.stroke();
+        }
+      }
+
+      function line(a, b, stroke, width = 1, dash = null) {
+        ctx.beginPath();
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo(b.x, b.y);
+        ctx.strokeStyle = stroke;
+        ctx.lineWidth = width;
+        if (dash) ctx.setLineDash(dash);
+        ctx.stroke();
+        if (dash) ctx.setLineDash([]);
+      }
+
+      function panelPoint(p, u, v) {
+        return iso(p.x + u, p.y + p.d, v);
+      }
+
+      function panelTop(p) {
+        return iso(p.x + p.w / 2, p.y + p.d / 2, p.h);
+      }
+
+      function drawBase(t) {
+        const reveal = easeOut(clamp((t - 0.1) / 1.15));
+        if (reveal <= 0) return;
+        const fade = smooth(0.1, 0.9, t);
+        const inset = 0.12;
+        const outer = [
+          iso(BASE.x1, BASE.y1, 0),
+          iso(BASE.x2, BASE.y1, 0),
+          iso(BASE.x2, BASE.y2, 0),
+          iso(BASE.x1, BASE.y2, 0),
+        ];
+        const inner = [
+          iso(BASE.x1 + inset, BASE.y1 + inset, 0),
+          iso(BASE.x2 - inset, BASE.y1 + inset, 0),
+          iso(BASE.x2 - inset, BASE.y2 - inset, 0),
+          iso(BASE.x1 + inset, BASE.y2 - inset, 0),
+        ];
+
+        ctx.save();
+        ctx.globalAlpha = fade;
+
+        // 底板：只留一层很薄的暗面，让线框浮起来。
+        poly(outer, 'rgba(234,238,230,0.72)', `rgba(35,63,48,${0.24 * reveal})`, 1);
+        poly(inner, 'rgba(255,255,255,0.62)', null);
+
+        // 网格：向外扩散的细线。
+        ctx.save();
+        ctx.beginPath();
+        ctx.moveTo(inner[0].x, inner[0].y);
+        for (let i = 1; i < inner.length; i += 1) ctx.lineTo(inner[i].x, inner[i].y);
+        ctx.closePath();
+        ctx.clip();
+        for (let x = -3.6; x <= 3.6; x += 0.6) {
+          const a = iso(x, BASE.y1 + 0.22, 0);
+          const b = iso(x, BASE.y2 - 0.22, 0);
+          const m = lerp(0.5, 1, reveal);
+          line(
+            { x: lerp(a.x, b.x, 0.5 - 0.5 * m), y: lerp(a.y, b.y, 0.5 - 0.5 * m) },
+            { x: lerp(a.x, b.x, 0.5 + 0.5 * m), y: lerp(a.y, b.y, 0.5 + 0.5 * m) },
+            `rgba(35,63,48,${0.075 * reveal})`,
+            1,
+          );
+        }
+        for (let y = -2.6; y <= 2.6; y += 0.6) {
+          const a = iso(BASE.x1 + 0.22, y, 0);
+          const b = iso(BASE.x2 - 0.22, y, 0);
+          const m = lerp(0.5, 1, reveal);
+          line(
+            { x: lerp(a.x, b.x, 0.5 - 0.5 * m), y: lerp(a.y, b.y, 0.5 - 0.5 * m) },
+            { x: lerp(a.x, b.x, 0.5 + 0.5 * m), y: lerp(a.y, b.y, 0.5 + 0.5 * m) },
+            `rgba(35,63,48,${0.06 * reveal})`,
+            1,
+          );
+        }
+        ctx.restore();
+
+        // 角标：四个方向各一小段，强调“工作台”的边界。
+        const corners = [outer[0], outer[1], outer[2], outer[3]];
+        corners.forEach((corner, i) => {
+          const center = { x: cx, y: cy };
+          const dx = center.x - corner.x;
+          const dy = center.y - corner.y;
+          const len = 12;
+          const mag = Math.hypot(dx, dy) || 1;
+          const tx = corner.x + (dx / mag) * len;
+          const ty = corner.y + (dy / mag) * len;
+          line(corner, { x: tx, y: ty }, `rgba(47,125,95,${0.30 * reveal})`, 1);
+        });
+
+        // 扫描线：只在装配时经过底板。
+        const scan = smooth(2.35, 4.15, t);
+        if (scan > 0 && scan < 1) {
+          const sx = lerp(BASE.x1, BASE.x2, scan);
+          const a = iso(sx, BASE.y1 + 0.2, 0);
+          const b = iso(sx, BASE.y2 - 0.2, 0);
+          const grad = ctx.createLinearGradient(a.x, a.y, b.x, b.y);
+          grad.addColorStop(0, 'rgba(47,125,95,0)');
+          grad.addColorStop(0.5, 'rgba(47,125,95,0.34)');
+          grad.addColorStop(1, 'rgba(47,125,95,0)');
+          line(a, b, grad, 1);
+        }
+
+        ctx.restore();
+      }
+
+      function drawPanel(p, t) {
+        const raw = clamp((t - p.start) / 0.95);
+        if (raw <= 0) return;
+        const rise = easeOut(raw);
+        const h = p.h * rise;
+        const centerX = p.x + p.w / 2;
+        const scanX = lerp(BASE.x1, BASE.x2, smooth(2.35, 4.15, t));
+        const beam = Math.exp(-((centerX - scanX) ** 2) / 0.28) * (t > 2.2 && t < 4.3 ? 1 : 0);
+        const ready = smooth(4.8, 5.5, t);
+        const glow = clamp(beam * 0.65 + ready * 0.45, 0, 1);
+
+        const foot = [
+          iso(p.x, p.y, 0),
+          iso(p.x + p.w, p.y, 0),
+          iso(p.x + p.w, p.y + p.d, 0),
+          iso(p.x, p.y + p.d, 0),
+        ];
+        const front = [
+          iso(p.x, p.y + p.d, 0),
+          iso(p.x + p.w, p.y + p.d, 0),
+          iso(p.x + p.w, p.y + p.d, h),
+          iso(p.x, p.y + p.d, h),
+        ];
+        const right = [
+          iso(p.x + p.w, p.y, 0),
+          iso(p.x + p.w, p.y + p.d, 0),
+          iso(p.x + p.w, p.y + p.d, h),
+          iso(p.x + p.w, p.y, h),
+        ];
+        const top = [
+          iso(p.x, p.y, h),
+          iso(p.x + p.w, p.y, h),
+          iso(p.x + p.w, p.y + p.d, h),
+          iso(p.x, p.y + p.d, h),
+        ];
+
+        ctx.save();
+
+        // 投影：不模糊，靠低透明度拉开层次。
+        poly(foot, 'rgba(31,58,45,0.14)', null);
+
+        poly(right, 'rgba(255,255,255,0.74)', `rgba(35,63,48,${0.10 + glow * 0.12})`, 1);
+        poly(top, 'rgba(255,255,255,0.94)', `rgba(35,63,48,${0.12 + glow * 0.14})`, 1);
+
+        const topPt = front[3];
+        const bottomPt = front[0];
+        const grad = ctx.createLinearGradient(topPt.x, topPt.y, bottomPt.x, bottomPt.y);
+        grad.addColorStop(0, 'rgba(255,255,255,0.98)');
+        grad.addColorStop(1, 'rgba(247,249,244,0.98)');
+        poly(front, grad, `rgba(47,125,95,${0.23 + glow * 0.28})`, 1.1);
+
+        // 面板内部的“界面骨架”，只有升起到一定程度才出现。
+        const detailAlpha = smooth(0.58, 0.96, rise);
+        if (detailAlpha > 0.01) {
+          ctx.save();
+          ctx.beginPath();
+          ctx.moveTo(front[0].x, front[0].y);
+          for (let i = 1; i < front.length; i += 1) ctx.lineTo(front[i].x, front[i].y);
+          ctx.closePath();
+          ctx.clip();
+          ctx.globalAlpha = detailAlpha;
+          ctx.lineCap = 'round';
+
+          if (p.id === 'files') drawFilesDetail(p, h, glow);
+          if (p.id === 'preview') drawPreviewDetail(p, h, glow, t);
+          if (p.id === 'chat') drawChatDetail(p, h, glow, t);
+          ctx.restore();
+        }
+
+        // 顶部的一条高光，像刚装上去的金属边。
+        const a = panelPoint(p, p.w * 0.08, h);
+        const b = panelPoint(p, p.w * 0.92, h);
+        line(a, b, `rgba(189,117,64,${0.30 + glow * 0.24})`, 1);
+
+        ctx.restore();
+      }
+
+      function drawFilesDetail(p, h, glow) {
+        const u0 = p.w * 0.18;
+        const u1 = p.w * 0.84;
+        const rows = [0.70, 0.61, 0.52, 0.43, 0.34];
+        rows.forEach((v, i) => {
+          const y = h * v;
+          if (i === 1) {
+            poly([
+              panelPoint(p, u0 - 0.07, y + 0.055),
+              panelPoint(p, u1 + 0.02, y + 0.055),
+              panelPoint(p, u1 + 0.02, y - 0.055),
+              panelPoint(p, u0 - 0.07, y - 0.055),
+            ], 'rgba(47,125,95,0.075)', null);
+          }
+          const dot = panelPoint(p, u0, y);
+          ctx.beginPath();
+          ctx.arc(dot.x, dot.y, 1.5, 0, Math.PI * 2);
+          ctx.fillStyle = i === 1 ? 'rgba(47,125,95,0.65)' : 'rgba(35,63,48,0.28)';
+          ctx.fill();
+          const a = panelPoint(p, u0 + 0.14, y);
+          const b = panelPoint(p, u1 - (i % 2) * p.w * 0.10, y);
+          line(a, b, i === 1 ? 'rgba(47,125,95,0.40)' : 'rgba(35,63,48,0.18)', 1);
+        });
+      }
+
+      function drawPreviewDetail(p, h, glow, t) {
+        const a = panelPoint(p, p.w * 0.16, h * 0.82);
+        const b = panelPoint(p, p.w * 0.84, h * 0.82);
+        const c = panelPoint(p, p.w * 0.84, h * 0.26);
+        const d = panelPoint(p, p.w * 0.16, h * 0.26);
+        poly([a, b, c, d], 'rgba(237,241,234,0.78)', 'rgba(35,63,48,0.16)', 1);
+
+        const cx0 = panelPoint(p, p.w * 0.50, h * 0.56);
+        const r = Math.min(unit * 0.18, 12);
+        ctx.beginPath();
+        ctx.moveTo(cx0.x - r * 0.45, cx0.y - r * 0.7);
+        ctx.lineTo(cx0.x + r * 0.8, cx0.y);
+        ctx.lineTo(cx0.x - r * 0.45, cx0.y + r * 0.7);
+        ctx.closePath();
+        ctx.fillStyle = `rgba(47,125,95,${0.62 + glow * 0.16})`;
+        ctx.fill();
+
+        const p0 = panelPoint(p, p.w * 0.18, h * 0.18);
+        const p1 = panelPoint(p, p.w * 0.70, h * 0.18);
+        line(p0, p1, 'rgba(35,63,48,0.12)', 2);
+        const progress = 0.72 + Math.sin(t * 1.1) * 0.06;
+        const pe = panelPoint(p, p.w * (0.18 + 0.52 * progress), h * 0.18);
+        line(p0, pe, `rgba(47,125,95,${0.64 + glow * 0.16})`, 2);
+      }
+
+      function roundRectPath(points, r) {
+        // points: 四个角的屏幕坐标；这里用中心矩形近似，不做精确圆角。
+        const [a, b, c, d] = points;
+        ctx.beginPath();
+        ctx.moveTo(lerp(a.x, d.x, 0.5), a.y);
+        ctx.lineTo(lerp(b.x, c.x, 0.5), b.y);
+        ctx.quadraticCurveTo(b.x, b.y, lerp(b.x, c.x, 0.5), lerp(b.y, c.y, 0.5));
+        ctx.lineTo(lerp(c.x, d.x, 0.5), c.y);
+        ctx.quadraticCurveTo(c.x, c.y, lerp(a.x, d.x, 0.5), lerp(a.y, d.y, 0.5));
+        ctx.lineTo(lerp(a.x, d.x, 0.5), a.y);
+        ctx.closePath();
+      }
+
+      function bubble(p, u0, u1, v0, v1, right = false) {
+        const a = panelPoint(p, u0, v1);
+        const b = panelPoint(p, u1, v1);
+        const c = panelPoint(p, u1, v0);
+        const d = panelPoint(p, u0, v0);
+        poly([a, b, c, d], right ? 'rgba(47,125,95,0.07)' : 'rgba(35,63,48,0.045)', 'rgba(35,63,48,0.14)', 1);
+      }
+
+      function drawChatDetail(p, h, glow, t) {
+        bubble(p, p.w * 0.16, p.w * 0.74, h * 0.64, h * 0.72);
+        bubble(p, p.w * 0.34, p.w * 0.84, h * 0.49, h * 0.57, true);
+        bubble(p, p.w * 0.16, p.w * 0.64, h * 0.34, h * 0.42);
+        const input = [
+          panelPoint(p, p.w * 0.16, h * 0.19),
+          panelPoint(p, p.w * 0.84, h * 0.19),
+          panelPoint(p, p.w * 0.84, h * 0.12),
+          panelPoint(p, p.w * 0.16, h * 0.12),
+        ];
+        poly(input, 'rgba(255,255,255,0.72)', 'rgba(35,63,48,0.16)', 1);
+        const dot = panelPoint(p, p.w * 0.78, h * 0.155);
+        ctx.beginPath();
+        ctx.arc(dot.x, dot.y, 1.6, 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(189,117,64,${0.55 + glow * 0.25})`;
+        ctx.fill();
+      }
+
+      function drawWires(t) {
+        const show = smooth(2.9, 3.9, t);
+        if (show <= 0) return;
+        const file = PANELS[0];
+        const preview = PANELS[1];
+        const chat = PANELS[2];
+        const points = [
+          [panelTop(file), panelTop(preview)],
+          [panelTop(preview), panelTop(chat)],
+        ];
+        ctx.save();
+        points.forEach(([a, b], i) => {
+          const midX = (a.x + b.x) / 2;
+          const midY = Math.min(a.y, b.y) - 36 - i * 8;
+          ctx.beginPath();
+          ctx.moveTo(a.x, a.y);
+          ctx.quadraticCurveTo(midX, midY, b.x, b.y);
+          ctx.strokeStyle = `rgba(47,125,95,${0.32 * show})`;
+          ctx.lineWidth = 1;
+          ctx.setLineDash([2, 6]);
+          ctx.lineDashOffset = -t * 30;
+          ctx.stroke();
+
+          const q = (t * 0.22 + i * 0.33) % 1;
+          const x = (1 - q) * (1 - q) * a.x + 2 * (1 - q) * q * midX + q * q * b.x;
+          const y = (1 - q) * (1 - q) * a.y + 2 * (1 - q) * q * midY + q * q * b.y;
+          ctx.shadowColor = 'rgba(47,125,95,0.5)';
+          ctx.shadowBlur = 8;
+          ctx.beginPath();
+          ctx.arc(x, y, 2.1, 0, Math.PI * 2);
+          ctx.fillStyle = `rgba(47,125,95,${0.78 * show})`;
+          ctx.fill();
+          ctx.shadowBlur = 0;
+        });
+        ctx.restore();
+      }
+
+      function drawRings(t) {
+        const ready = smooth(4.1, 4.9, t);
+        if (ready <= 0) return;
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        for (let i = 0; i < 3; i += 1) {
+          const q = ((t - 4.1) / 2.4 + i / 3) % 1;
+          const r = 1.4 + q * 4.2;
+          ctx.beginPath();
+          for (let k = 0; k <= 72; k += 1) {
+            const a = (k / 72) * Math.PI * 2;
+            const p = iso(Math.cos(a) * r, Math.sin(a) * r * 0.72, 0);
+            if (k === 0) ctx.moveTo(p.x, p.y);
+            else ctx.lineTo(p.x, p.y);
+          }
+          ctx.strokeStyle = `rgba(47,125,95,${0.16 * (1 - q) * ready})`;
+          ctx.lineWidth = 1;
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      function render(t) {
+        ctx.clearRect(0, 0, W, H);
+        drawBase(t);
+        const order = [...PANELS].sort((a, b) => (a.x + a.y) - (b.x + b.y));
+        order.forEach((p) => drawPanel(p, t));
+        drawWires(t);
+        drawRings(t);
+      }
+
+      function updateDom(t) {
+        let index = 0;
+        for (let i = 0; i < STAGES.length; i += 1) if (t >= STAGES[i].at) index = i;
+        if (index !== lastStage) {
+          lastStage = index;
+          const s = STAGES[index];
+          phase.textContent = s.phase;
+          step.textContent = s.step;
+          detail.textContent = s.detail;
+          stage.classList.toggle('ready', index === STAGES.length - 1);
+        }
+        // 进度按真实启动节奏线性推进；不用 easeOut，避免“校验工具链”阶段就冲到 95%。
+        const progress = Math.round(clamp(t / 5.10) * 100);
+        bar.style.width = `${progress}%`;
+        pct.textContent = String(progress).padStart(2, '0');
+
+        let logIndex = -1;
+        telemetry.forEach((li, i) => {
+          if (t >= Number(li.dataset.at)) logIndex = i;
+          li.classList.toggle('on', t >= Number(li.dataset.at));
+        });
+        lastLog = logIndex;
+      }
+
+      function frame(now) {
+        const t = Math.max(0, (now - start) / 1000);
+        const shown = Math.min(t, DURATION);
+        render(shown);
+        updateDom(shown);
+        if (t < DURATION + 0.2) requestAnimationFrame(frame);
+      }
+
+      function reset() {
+        start = performance.now();
+        lastStage = -2;
+        lastLog = -1;
+        stage.classList.remove('ready');
+        telemetry.forEach((li) => li.classList.remove('on'));
+        if (reduced) {
+          render(DURATION);
+          updateDom(DURATION);
+          stage.classList.add('ready');
+          return;
+        }
+        requestAnimationFrame(frame);
+      }
+
+      replay.addEventListener('click', reset);
+      window.addEventListener('keydown', (e) => {
+        if (e.key === 'r' || e.key === 'R') reset();
+      });
+      window.addEventListener('resize', () => {
+        resize();
+        if (reduced) render(DURATION);
+      });
+
+      resize();
+      requestAnimationFrame(() => stage.classList.add('loaded'));
+
+      if (reduced) {
+        render(DURATION);
+        updateDom(DURATION);
+        stage.classList.add('ready');
+      } else {
+        requestAnimationFrame(frame);
+      }
+    })();
+  </script>
+</body>
+</html>

@@ -1,5 +1,6 @@
 import { app, BrowserWindow, ipcMain, shell } from 'electron'
 import { join } from 'node:path'
+import { BootTracker } from './boot'
 import { DshEngine } from './dsh-engine'
 import { registerDevWorkbenchIpc } from './dev-workbench'
 import { EnvironmentService, registerEnvironmentIpc } from './environment'
@@ -13,6 +14,7 @@ import type { HotReloadStatus } from '../shared/hot-reload'
 const isDev = !app.isPackaged
 let mainWindow: BrowserWindow | null = null
 let engine: DshEngine | null = null
+let boot: BootTracker | null = null
 let sshService: SshService | null = null
 let hotReloadService: HotReloadService | null = null
 
@@ -33,9 +35,18 @@ if (!gotLock) {
   })
 
   app.whenReady().then(async () => {
-    engine = new DshEngine(broadcast)
+    boot = new BootTracker((progress) => {
+      if (!mainWindow || mainWindow.isDestroyed()) return
+      mainWindow.webContents.send('boot:progress', progress)
+    })
+    ipcMain.handle('boot:get-state', () => boot?.get() ?? null)
     ipcMain.handle('dsh:get-state', () => engine?.state() ?? null)
-    ipcMain.handle('dsh:restart', () => engine?.restart() ?? null)
+    ipcMain.handle('dsh:restart', () => {
+      // 重启时启动层要重新走一遍真实阶段，不能沿用上一次的 100%。
+      boot?.reset()
+      return engine?.restart() ?? null
+    })
+    engine = new DshEngine(broadcast, (event) => boot?.update(event))
     registerDevWorkbenchIpc(
       () => engine?.state().port ?? null,
       () => mainWindow,
@@ -55,6 +66,12 @@ if (!gotLock) {
     registerSshIpc(sshService, () => mainWindow)
 
     await createWindow()
+    boot?.update({
+      phase: 'idle',
+      progress: 10,
+      label: '准备工作台',
+      detail: '窗口已就绪，正在连接本地引擎',
+    })
     void engine.start()
 
     app.on('activate', () => {

@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { createServer } from 'node:net'
 import { join } from 'node:path'
 import { parseDshUrl } from '../shared/dsh-url'
+import type { BootEvent } from '../shared/boot'
 import type { DshState, DshStatus } from '../shared/types'
 
 const DEFAULT_PORT = 3180
@@ -30,9 +31,11 @@ export class DshEngine {
   private readonly dshHome: string
   private readonly recordPath: string
   private readonly onState: (state: DshState) => void
+  private readonly onBoot: (event: BootEvent) => void
 
-  constructor(onState: (state: DshState) => void) {
+  constructor(onState: (state: DshState) => void, onBoot: (event: BootEvent) => void = () => {}) {
     this.onState = onState
+    this.onBoot = onBoot
     this.dshHome = process.env.PERSON_WORKBENCH_DSH_HOME || join(app.getPath('userData'), 'dsh')
     this.recordPath = join(app.getPath('userData'), 'dsh-engine.json')
   }
@@ -98,6 +101,12 @@ export class DshEngine {
     this.reused = false
     this.reusedPid = null
 
+    this.onBoot({
+      phase: 'engine-spawn',
+      progress: 8,
+      label: '检查本地引擎',
+      detail: '正在查找可复用的 DSH 进程',
+    })
     if (await this.tryReuse()) return this.state()
 
     this.setStatus('starting')
@@ -114,6 +123,12 @@ export class DshEngine {
       })
       this.child = child
       this.port = port
+      this.onBoot({
+        phase: 'engine-spawn',
+        progress: 18,
+        label: '启动本地引擎',
+        detail: `引擎进程已拉起，等待端口 ${port}`,
+      })
 
       const url = await waitForUrl(child)
 
@@ -124,11 +139,24 @@ export class DshEngine {
       }
 
       this.url = url
+      this.onBoot({
+        phase: 'engine-url',
+        progress: 45,
+        label: '连接本地引擎',
+        detail: '已拿到本次启动令牌',
+      })
       if (child.pid) this.writeRecord({ pid: child.pid, port, url })
       child.on('error', (error) => {
         if (this.child !== child) return
         this.error = error.message
         this.setStatus('error')
+        this.onBoot({
+          phase: 'error',
+          progress: 18,
+          label: '引擎启动失败',
+          detail: error.message,
+          error: error.message,
+        })
       })
       child.once('exit', (code) => {
         if (this.child !== child) return
@@ -137,14 +165,34 @@ export class DshEngine {
         this.port = null
         this.error = `DSH 引擎退出（code ${code ?? 'null'}）`
         this.setStatus('error')
+        this.onBoot({
+          phase: 'error',
+          progress: 18,
+          label: '引擎已退出',
+          detail: this.error,
+          error: this.error,
+        })
       })
       this.setStatus('running')
+      this.onBoot({
+        phase: 'engine-ready',
+        progress: 60,
+        label: '引擎已就绪',
+        detail: '正在加载 DSH 界面',
+      })
       return this.state()
     } catch (error) {
       if (this.stopping) return this.state()
       this.error = error instanceof Error ? error.message : String(error)
       this.clearRecord()
       this.setStatus('error')
+      this.onBoot({
+        phase: 'error',
+        progress: 8,
+        label: '引擎启动失败',
+        detail: this.error,
+        error: this.error,
+      })
       return this.state()
     }
   }
@@ -164,6 +212,12 @@ export class DshEngine {
       this.nodePath = null
       this.error = null
       this.setStatus('running')
+      this.onBoot({
+        phase: 'engine-ready',
+        progress: 60,
+        label: '连接本地引擎',
+        detail: '已复用上次启动的 DSH',
+      })
       return true
     } catch {
       return false

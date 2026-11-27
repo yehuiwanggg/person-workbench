@@ -1,0 +1,36 @@
+:root {
+  /* Person Workbench launch screen — paper light, jade signal, copper tick. */
+  --bg: #f4f5f0;
+  --bg-soft: #ecefe7;
+  --surface: #ffffff;
+  --ink: #18231d;
+  --muted: #4f6256;
+  --faint: #78887c;
+  --line: rgba(35, 63, 48, 0.18);
+  --line-soft: rgba(35, 63, 48, 0.08);
+  --jade: #2f7d5f;
+  --jade-dim: rgba(47, 125, 95, 0.28);
+  --copper: #bd7540;
+
+  --font-sans: "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Microsoft YaHei", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", "Cascadia Code", "SFMono-Regular", Consolas, monospace;
+
+  --fs-brand: 10px;
+  --fs-phase: 14px;
+  --fs-meta: 9px;
+  --fs-log: 10px;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-12: 48px;
+  --space-16: 64px;
+
+  --radius-sm: 2px;
+  --radius-pill: 999px;
+
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
