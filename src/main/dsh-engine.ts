@@ -289,6 +289,7 @@ function resolveDshNode(): string {
   const candidates = [
     process.env.PERSON_WORKBENCH_DSH_NODE,
     process.env.DSH_NODE,
+    process.resourcesPath ? join(process.resourcesPath, 'node', process.platform === 'win32' ? 'node.exe' : 'node') : null,
     process.env.ProgramFiles ? join(process.env.ProgramFiles, 'nodejs', 'node.exe') : null,
     process.env.LOCALAPPDATA ? join(process.env.LOCALAPPDATA, 'Programs', 'nodejs', 'node.exe') : null,
     // 本机 DSH Desktop 自带的 Node；换机器时由上面的环境变量/标准安装路径兜底。

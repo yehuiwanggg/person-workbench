@@ -1,5 +1,6 @@
 import { app, BrowserWindow, ipcMain, shell } from 'electron'
-import { join } from 'node:path'
+import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import { BootTracker } from './boot'
 import { DshEngine } from './dsh-engine'
 import { registerDevWorkbenchIpc } from './dev-workbench'
@@ -12,8 +13,77 @@ import type { DshState } from '../shared/types'
 import type { HotReloadStatus } from '../shared/hot-reload'
 
 const isDev = !app.isPackaged
+const exeDir = dirname(app.getPath('exe'))
+// 便携版把 data 放在 exe 同级，升级/搬目录都不会碰用户 AppData。
+const portableMode = existsSync(join(exeDir, 'portable.flag'))
+const portableData = join(exeDir, 'data')
+if (portableMode) {
+  mkdirSync(portableData, { recursive: true })
+  app.setPath('userData', portableData)
+  app.setPath('sessionData', join(portableData, 'session'))
+}
 let mainWindow: BrowserWindow | null = null
 let engine: DshEngine | null = null
+
+/**
+ * 便携版首次启动时准备一个干净 DSH profile。
+ *
+ * 普通开发版靠 link:dev-workbench 把插件 junction 进 profile；便携包没有仓库外路径，
+ * 所以这里直接复制插件，并补齐 bundle 声明。已存在的 profile 只做合并，不覆盖会话/登录。
+ */
+function preparePortableProfile(): void {
+  if (!portableMode) return
+  const dshHome = process.env.PERSON_WORKBENCH_DSH_HOME || join(portableData, 'dsh')
+  const profile = join(dshHome, 'profiles', 'web')
+  const pluginSource = join(app.getAppPath(), 'plugins', 'dsh-dev-workbench')
+  const pluginTarget = join(profile, 'node_modules', 'dsh-dev-workbench')
+  mkdirSync(profile, { recursive: true })
+
+  if (!existsSync(join(profile, 'cordis.yml'))) {
+    writeFileSync(
+      join(profile, 'cordis.yml'),
+      '# dsh profile root — an empty entry list. The tree is composed as patches.\n[]\n',
+      'utf8',
+    )
+  }
+  const patchFile = join(profile, 'cordis.patch.yml')
+  if (!existsSync(patchFile) || readFileSync(patchFile, 'utf8').trim() === '') {
+    writeFileSync(patchFile, '[]\n', 'utf8')
+  }
+  if (!existsSync(join(profile, 'pnpm-workspace.yaml'))) {
+    writeFileSync(
+      join(profile, 'pnpm-workspace.yaml'),
+      'packages:\n  - .\n\nnodeLinker: hoisted\nautoInstallPeers: false\n',
+      'utf8',
+    )
+  }
+
+  if (existsSync(pluginSource)) {
+    cpSync(pluginSource, pluginTarget, { recursive: true, force: true })
+  }
+
+  let packageJson: Record<string, unknown> = {}
+  const profilePackage = join(profile, 'package.json')
+  if (existsSync(profilePackage)) {
+    try {
+      packageJson = JSON.parse(readFileSync(profilePackage, 'utf8')) as Record<string, unknown>
+    } catch {
+      packageJson = {}
+    }
+  }
+  const dependencies = { ...(packageJson.dependencies as Record<string, string> | undefined) }
+  dependencies['dsh-dev-workbench'] = '0.35.2'
+  const dsh = (packageJson.dsh as { profile?: { bundles?: string[] } } | undefined) ?? {}
+  const bundles = new Set(dsh.profile?.bundles ?? [])
+  bundles.add('@deepseek-ai/dsh-base')
+  bundles.add('@deepseek-ai/dsh-web-app')
+  bundles.add('dsh-dev-workbench')
+  packageJson.name = packageJson.name ?? 'dsh-profile-web'
+  packageJson.private = true
+  packageJson.dependencies = dependencies
+  packageJson.dsh = { ...dsh, profile: { ...dsh.profile, bundles: [...bundles] } }
+  writeFileSync(profilePackage, `${JSON.stringify(packageJson, null, 2)}\n`, 'utf8')
+}
 let boot: BootTracker | null = null
 let sshService: SshService | null = null
 let hotReloadService: HotReloadService | null = null
@@ -35,6 +105,7 @@ if (!gotLock) {
   })
 
   app.whenReady().then(async () => {
+    preparePortableProfile()
     boot = new BootTracker((progress) => {
       if (!mainWindow || mainWindow.isDestroyed()) return
       mainWindow.webContents.send('boot:progress', progress)

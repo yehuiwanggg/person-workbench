@@ -22,7 +22,7 @@ npm run doctor
 npm run dev
 ```
 
-日常启动不用开命令行：双击根目录的 `启动.vbs`，它会隐藏窗口执行 `npm start`（构建后启动生产形态），输出写到 `launch.log`。需要看启动日志时用 `启动.cmd`。首次仍要先完成上面的 `npm install`、`link:dev-workbench` 和右侧 DSH 登录。
+源码方式日常启动不用开命令行：双击根目录的 `启动.vbs`，它会隐藏窗口执行 `npm start`（构建后启动生产形态），输出写到 `launch.log`。需要看启动日志时用 `启动.cmd`。首次仍要先完成上面的 `npm install`、`link:dev-workbench` 和右侧 DSH 登录。免安装分发见下面的「便携版」。
 
 右侧 DSH 首次启动需要登录一次，登录态在独立 profile：
 
@@ -35,6 +35,24 @@ npm run dev
 右侧 DSH 只保留对话：壳在 `dom-ready` 后注入 CSS，隐藏原生侧栏、会话标题栏、「对话 / 工作台 / 轨迹」view tab 条，以及侧栏收起后左上角残留的浮层「打开侧边栏」按钮，聊天流和输入框保留。工作台入口在左栏；这是对官方 DOM 的轻量裁剪，DSH 升级后若选择器失效，这些导航会恢复显示，不影响聊天功能。
 
 顶栏「DSH设置」按钮打开 DSH 原生设置（默认落在账号与余额页，可切通用设置、模型、内置插件、Agent 预设），供应商、API Key 和模型列表都由 DSH 自己管理，壳不另存一份。这个入口依赖 DSH 侧栏账号菜单和设置页的 DOM/文案，升级后可能需要适配。
+
+## 便携版（免安装）
+
+```powershell
+npm install
+npm run portable
+```
+
+产物在 `dist\person-workbench-portable\`，把整个目录压缩或复制到目标 Windows x64 机器即可，不需要目标机器装 Node、npm 或 DSH：
+
+- 双击 `启动.vbs`（隐藏控制台）或 `启动.cmd`（保留控制台，便于看错误）。
+- 启动器会清掉 `ELECTRON_RUN_AS_NODE`，避免 Electron 被当成 Node 运行。
+- 首次启动会在 exe 同级创建 `data\`：`data\session` 是 Chromium 会话，`data\dsh` 是 DSH profile。整个目录移动/升级时数据一起走。
+- 首次仍需要在右侧 DSH 登录一次；插件已经从 `resources\app\plugins\dsh-dev-workbench` 自动复制并登记进 `data\dsh\profiles\web`，不需要再跑 `link:dev-workbench`。
+- 便携包内置 Node 24 和 DSH 生产依赖，构建机需要提前 `npm install`；运行目标机器不联网安装依赖。
+- 目录约 1.6 GB（Electron + DSH 运行时 + 依赖），没有安装器、没有代码签名、没有自动更新。升级时用新产物覆盖程序文件，保留 `data\` 即可。
+
+便携版判定只看 exe 同级的 `portable.flag`；源码方式（`npm run dev` / `npm start`）不受影响，仍使用 `%APPDATA%\Person Workbench`。
 
 ## 启动画面
 
@@ -113,7 +131,7 @@ P1 范围是 Windows 本机、只检测和选择，不做工具链下载/解压/
 
 ## 已知限制
 
-- 本地单机应用，没有安装包；主进程信任渲染层传入的路径（`openPath`/`gitCommit`），只适合本机可信代码。
+- 本地单机应用；有便携目录但没有安装器、代码签名和自动更新。主进程信任渲染层传入的路径（`openPath`/`gitCommit`），只适合本机可信代码。
 - 环境管理 P1 不做工具链下载/安装；`mvnw` 目前只展示，不会自动替换启动命令。
 - 除 JDK/Maven 外，Node/Git 只做检测并注入 `NODE_HOME`/前置 PATH，不提供 per-project 选择界面。
 - Java 热更新只覆盖 Maven + Spring Boot + DevTools，是热重启而非 JVM 类替换；Gradle、JRebel、HotswapAgent、DCEVM 未接。
@@ -158,6 +176,7 @@ src/renderer/src/EnvironmentDialog.tsx  环境设置弹窗
 src/renderer/src/SshPanel.tsx           服务器/文件/终端面板
 plugins/dsh-dev-workbench/ 随仓库的开发工作台插件（Host + client）
 scripts/link-dev-workbench.mjs  把插件链进独立 DSH profile
+scripts/build-portable.mjs     生成免安装便携目录
 scripts/doctor.mjs             安装与运行时自检
 test/environment.test.ts      环境解析/项目检测用例
 test/hot-reload.test.ts       DevTools 检测/插入/文件过滤用例

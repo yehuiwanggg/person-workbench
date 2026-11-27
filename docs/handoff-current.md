@@ -54,6 +54,21 @@
   - 真实测试：临时 Spring Boot 3.3.2 / Java 17 项目（端口 3061）改 Controller `v4 → v5` 自动生效；故意写 `missingVariable` 时 UI 显示编译失败，`/version` 仍返回 `v4`（不再 404），修正后恢复 `v5`。
   - 测试增 `test/hot-reload.test.ts`（7 项）；`npm run check` 全过（23 个测试，build main 74.35 kB / preload 5.04 kB / renderer 746.64 kB）。
 
+- 2026-11-27 真实启动画面：
+  - `src/shared/boot.ts` 定义阶段；`src/main/boot.ts` 用 BootTracker 保证进度单调，失败保留当前值。
+  - `DshEngine` 在检查复用/拉起引擎/拿到 token/就绪/失败时发 8/18/45/60 事件；`App.tsx` 把 DSH 页面 dom-ready 记为 78、插件 Host API 可用记为 94、完成 100。
+  - `LaunchScreen.tsx` 按真实进度驱动等距工作台 Canvas；完成态最少展示 1.8s、停留 0.6s、淡出 0.52s；失败停住可重试。
+  - 真实重启从 4%→18%（引擎约 5s）→60%→78%→100%；截图 `.shots/boot/restart-001/053/071.png`。
+  - 应用启动本身不下载依赖；`dependencies` 阶段已去掉，Maven 依赖属于项目运行阶段。
+
+- 2026-11-27 根目录启动器与便携版：
+  - `启动.vbs` / `启动.cmd` 免开命令行启动源码生产形态（先 `npm start` 构建）；首次仍要 `npm install`、首次 dev 建 profile、`link:dev-workbench`、DSH 登录。
+  - `npm run portable` 生成 `dist\person-workbench-portable`：Electron dist + `resources\app`（out、插件、精简生产依赖）+ `resources\node\node.exe` + `portable.flag` + 启动器；目标机器不需要 Node/npm/DSH。
+  - 便携模式把 `userData` 指到 exe 同级 `data`，首次创建 `data\dsh\profiles\web` 并复制/登记插件；`resolveDshNode` 优先使用 `resources\node`。
+  - 启动器清 `ELECTRON_RUN_AS_NODE`，否则 Electron 会按 Node 运行并静默退出。
+  - 实机验证：干净启动窗口 `Person Workbench`，DSH 3180 连接，左栏插件/Host API 正常，`data\dsh\profiles\web\package.json` 含 `dsh-dev-workbench` bundle，`/dsh-dev-workbench/state` 200；截图 `.shots/portable-live.png`。
+  - 已知：便携目录约 1.6 GB，未签名、无自动更新/安装器；升级覆盖程序文件、保留 `data`。
+
 ## 运行
 
 首次安装：
@@ -78,6 +93,8 @@ Node 24.9+ 默认自动找 DSH Desktop 自带运行时；其他机器设置 `PER
 - 真实启动 1440×900：左侧原生工作台渲染，右侧一个 DSH webview；工作区/文件树/发布/预览链路可用。截图 `.shots/native-left-final.png`。
 - 真实工作区切换：默认 `default-workspace`；切到 `D:\project\person-workbench` 后目录树、Git 分支、探测到的启动命令（`npm run dev`）和预览地址都出现。
 - 宿主 API 代理：`/workspaces`、`/context`、`/tree`、`/state`、`/workspace` 均经 IPC 实际返回；工作区自动登记成功。
+- 真实启动画面：干净重启阶段 4→18→60→78→100，窗口覆盖层、最短展示/淡出正常；截图 `.shots/boot/restart-001/053/071.png`。
+- 便携版：`npm run portable` 成功；`dist\person-workbench-portable\Person Workbench.exe` 在干净 data 下落盘 `data\dsh`、启动 3180、插件 Host API 200；截图 `.shots/portable-live.png`。测试时直接启动 exe 需先清空 `ELECTRON_RUN_AS_NODE`（`启动.vbs`/`启动.cmd` 已处理）。
 - 运行/预览：临时 Node 项目经左栏「启动」拉起，状态变为「运行中」，内嵌 iframe 显示页面；`/stop` 后 3000 端口关闭。截图 `.shots/native-run-running2.png`；临时项目与工作区记录已清理。
 - `gitCommit` IPC 在临时仓库实测成功：`test commit from ipc`，提交后 `git log` 可查；测试目录已清理。
 - 左栏不再有第二个 DSH webview，DOM 中只有右侧一个 `webview`。

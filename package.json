@@ -17,6 +17,7 @@
     "test": "tsx --test test/dsh-url.test.ts test/dev-workbench-route.test.ts test/environment.test.ts test/hot-reload.test.ts",
     "link:dev-workbench": "node scripts/link-dev-workbench.mjs",
     "doctor": "node scripts/doctor.mjs",
+    "portable": "node scripts/build-portable.mjs",
     "check": "npm run typecheck && npm run test && npm run build"
   },
   "dependencies": {
