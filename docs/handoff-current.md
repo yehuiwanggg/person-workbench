@@ -94,6 +94,7 @@ Node 24.9+ 默认自动找 DSH Desktop 自带运行时；其他机器设置 `PER
 - 安全修复：webview 只允许本次引擎端口；`window.open` 只放行 `http(s)`；Host 代理拒绝 `..`/编码穿越/反斜杠；DSH Node 探测覆盖标准路径和 Unix。
 - 2026-11-26 SSH/SFTP 面板验证：UI 服务器表单保存、首次指纹确认、信任连接、文件列表、xterm 终端均通过；API 上传/新建/重命名/删除通过；`npm run check` 16 项全过，插件未改动。
 - 2026-11-27 右侧 DSH 只保留对话：webview `dom-ready` 后注入 CSS，隐藏 `[data-conversation-tabs]` 及其父级、`[data-slot="sidebar"]` 及其父级、`header[data-window-drag="true"]`、左侧宽度手柄，并把 frame 网格改为 `0 minmax(0,1fr) 0`。CDP 实测侧栏/标题栏/ tab 条均 `display:none`，frame 为 `0px 419px 0px`，composer 380×98，聊天正文正常；截图 `.shots/chat-only.png`。左栏工作台不受影响。
+- 2026-11-27 再隐藏侧栏收起后的浮层「打开侧边栏」按钮：`[data-sidebar-opener="true"]` 不在被隐藏的 sidebar slot 内，单独加 CSS。重载后 CDP 实测按钮 rect `0×0`，聊天仍正常；截图 `.shots/chat-only-no-opener.png`。
 - 2026-11-27 顶栏「DSH设置」：按钮在「重载」旁；点击后通过 webview `executeJavaScript` 打开 DSH 原生账号菜单 → 设置，默认显示账号与余额页，可切通用设置/模型/内置插件/Agent 预设。真实点击后设置弹窗正常打开，截图 `.shots/dsh-settings.png`、模型页 `.shots/model-settings.png`；关闭后回到只留对话。供应商和密钥都由 DSH 管理，壳不落盘。
 
 ## 已知限制
@@ -111,7 +112,7 @@ Node 24.9+ 默认自动找 DSH Desktop 自带运行时；其他机器设置 `PER
 - 发布目标读取插件已有配置；左栏暂不提供新增/编辑目标表单。
 - 发布/DSH 上下比例不持久化，重启回到默认 50/50；发布内容超出分到的高度时在卡内滚动。
 - SSH/SFTP 目前只有文件浏览/上传/新建/删除、终端和服务器管理，没有端口转发、远程编辑、断点续传或自动部署；host key 采用首次信任（TOFU），服务器重装/换 key 后需要重新确认。
-- 右侧 DSH 的侧栏、标题栏和 view tab 条通过 DSH DOM 选择器隐藏；DSH 升级改了 DOM 就会恢复显示。工作台/轨迹在聊天区不再有入口，只能从左栏工作台进入；右侧也没有新建会话/历史会话入口。
+- 右侧 DSH 的侧栏、标题栏、view tab 条和浮层展开按钮通过 DSH DOM 选择器隐藏；DSH 升级改了 DOM 就会恢复显示。工作台/轨迹在聊天区不再有入口，只能从左栏工作台进入；右侧也没有新建会话/历史会话入口。
 - 「DSH设置」靠 DSH 侧栏账号菜单和设置页驱动（不自动切 tab）；DSH 改菜单结构/文案后按钮可能点不到设置，需要适配。配置本身仍由 DSH 管理。
 - iframe 预览受目标站点 `X-Frame-Options/CSP` 限制；前端 dev server 通常可用，后端项目看日志。
 - 主进程热重启会重启 DSH 引擎（几秒），不会丢登录态。

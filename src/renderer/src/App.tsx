@@ -315,6 +315,7 @@ export function App(): ReactElement {
       [data-slot="sidebar"] { display: none !important; }
       div:has(> [data-slot="sidebar"]) { display: none !important; }
       [data-side="sidebar"], [data-width-handle="left"] { display: none !important; }
+      [data-sidebar-opener="true"] { display: none !important; }
       header[data-window-drag="true"] { display: none !important; }
       [data-rightbar-collapsed] { grid-template-columns: 0 minmax(0, 1fr) 0 !important; }
     `
