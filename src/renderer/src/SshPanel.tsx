@@ -154,8 +154,6 @@ export function SshPanel({ active }: { active: boolean }): ReactElement {
   const [saving, setSaving] = useState(false)
   const [testing, setTesting] = useState(false)
 
-  const [view, setView] = useState<'files' | 'terminal'>('files')
-  const [terminalMounted, setTerminalMounted] = useState(false)
   const [path, setPath] = useState('')
   const [pathDraft, setPathDraft] = useState('')
   const [entries, setEntries] = useState<SshEntry[]>([])
@@ -219,9 +217,7 @@ export function SshPanel({ active }: { active: boolean }): ReactElement {
     setEntries([])
     setPath('')
     setPathDraft('')
-    setTerminalMounted(false)
     setUploads([])
-    setView('files')
   }
 
   const disconnect = useCallback(async (): Promise<void> => {
@@ -260,7 +256,6 @@ export function SshPanel({ active }: { active: boolean }): ReactElement {
       setSession(result)
       setPath(result.home)
       setPathDraft(result.home)
-      setView('files')
       setNotice(`已连接 ${result.server.name}`)
       void loadDir(result.sessionId, result.home)
     } catch (reason) {
@@ -432,11 +427,6 @@ export function SshPanel({ active }: { active: boolean }): ReactElement {
     } catch (reason) {
       setError(errorText(reason))
     }
-  }
-
-  const changeView = (next: 'files' | 'terminal'): void => {
-    setView(next)
-    if (next === 'terminal') setTerminalMounted(true)
   }
 
   return (
@@ -615,25 +605,12 @@ export function SshPanel({ active }: { active: boolean }): ReactElement {
 
       {session ? (
         <div className="ssh-body">
-          <div className="ssh-tabs">
-            <button
-              type="button"
-              className={view === 'files' ? 'is-active' : ''}
-              onClick={() => changeView('files')}
-            >
-              文件
-            </button>
-            <button
-              type="button"
-              className={view === 'terminal' ? 'is-active' : ''}
-              onClick={() => changeView('terminal')}
-            >
-              终端
-            </button>
-            <span className="ssh-path-hint">{path}</span>
-          </div>
-
-          <div className={`ssh-files${view === 'files' ? '' : ' is-hidden'}`}>
+          <div className="ssh-split">
+            <div className="ssh-files">
+              <div className="ssh-pane-head">
+                <span>文件</span>
+                <span className="ssh-path-hint">{path}</span>
+              </div>
             <div className="ssh-pathbar">
               <button type="button" onClick={() => void loadDir(session.sessionId, parentPath(path))}>
                 ..
@@ -717,11 +694,14 @@ export function SshPanel({ active }: { active: boolean }): ReactElement {
             ) : null}
           </div>
 
-          {terminalMounted ? (
-            <div className={`ssh-terminal-pane${view === 'terminal' ? '' : ' is-hidden'}`}>
-              <SshTerminal sessionId={session.sessionId} visible={active && view === 'terminal'} />
+          <div className="ssh-terminal-pane">
+              <div className="ssh-pane-head">
+                <span>终端</span>
+                <span className="ssh-muted">{session.server.name}</span>
+              </div>
+              <SshTerminal sessionId={session.sessionId} visible={active} />
             </div>
-          ) : null}
+          </div>
         </div>
       ) : null}
     </div>

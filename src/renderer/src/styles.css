@@ -1861,6 +1861,48 @@ body.dragging-side * {
   flex-direction: column;
 }
 
+/* 文件与终端并排：文件树在左、交互终端在右，窄窗口由外层布局回退。 */
+.ssh-split {
+  display: grid;
+  flex: 1;
+  min-height: 0;
+  grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr);
+}
+
+.ssh-pane-head {
+  display: flex;
+  flex: 0 0 26px;
+  min-width: 0;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px;
+  border-bottom: 1px solid #e3e7e4;
+  color: #66736c;
+  font-size: 10px;
+}
+
+.ssh-pane-head .ssh-muted {
+  min-width: 0;
+  margin-left: auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ssh-split .ssh-files,
+.ssh-split .ssh-terminal-pane {
+  min-width: 0;
+}
+
+.ssh-split .ssh-file-actions {
+  flex-wrap: wrap;
+}
+
+/* 并排时列宽有限，时间列优先级最低；保留文件名和大小。 */
+.ssh-split .ssh-file-meta:last-of-type {
+  display: none;
+}
+
 .ssh-tabs {
   display: flex;
   flex: 0 0 28px;
@@ -2034,6 +2076,7 @@ body.dragging-side * {
   flex: 1;
   min-height: 120px;
   flex-direction: column;
+  border-left: 1px solid #e3e7e4;
   background: #111614;
 }
 

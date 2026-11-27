@@ -144,6 +144,7 @@ Node 24.9+ 默认自动找 DSH Desktop 自带运行时；其他机器设置 `PER
 - 2026-11-27 顶栏「DSH设置」：按钮在「重载」旁；点击后通过 webview `executeJavaScript` 打开 DSH 原生账号菜单 → 设置，默认显示账号与余额页，可切通用设置/模型/内置插件/Agent 预设。真实点击后设置弹窗正常打开，截图 `.shots/dsh-settings.png`、模型页 `.shots/model-settings.png`；关闭后回到只留对话。供应商和密钥都由 DSH 管理，壳不落盘。
 - 2026-11-27 启动画面接真实进度：主进程 `BootTracker` 聚合窗口/引擎/URL/DSH 页面/插件阶段，`boot:get-state` + `boot:progress` 推给渲染层；`LaunchScreen.tsx` 用 Canvas 画等距工作台，按真实 progress 重绘，等待阶段有巡检光/呼吸，完成态至少 1.8s + 0.6s 停留 + 0.52s 淡出，失败停住可重试。实测阶段 4% → 18%（引擎等待约 5s）→ 60% → 78% → 100%，总耗时约 9.6s；修复 60% 标签为「引擎已就绪」，并给 18% 等待阶段加 30fps 巡检光。应用启动不下载依赖（npm/postinstall 在启动前，Maven 依赖在项目运行时）。`npm run check` 全过（23 测试，build main 76.65 kB / preload 5.38 kB / renderer 768.04 kB）；真机截图 `.shots/boot/restart-001.png`（18%）、`.shots/boot/restart-053.png`（60%，标签「引擎已就绪」）、`.shots/boot/restart-071.png`（100%）。
 - 2026-11-27 根目录启动器：新增 `启动.vbs`（隐藏命令行，执行 `npm start`，日志 `launch.log`）与 `启动.cmd`（保留控制台，失败可看）。实测双击 VBS 后 Electron 窗口 `Person Workbench` 起来，DSH 引擎监听 3180；不需要手动开终端。仍依赖本机 Node/`node_modules`，不是安装包。
+- 2026-11-27 服务器区改为文件/终端左右并排：`SshPanel.tsx` 去掉「文件/终端」tab 和 `view` 状态，连接后左文件树、右 xterm 同时挂载；连接/断开由 session 生命周期驱动，`SshTerminal` 的 ResizeObserver/FitAddon 负责重新 fit。`styles.css` 用 `.ssh-split` 52/48 grid，窄列隐藏时间列，左右各自 `min-width:0`。真机 mock（127.0.0.1:50978）连接后 `.ssh-split` 生效，左文件区 204×313、右终端 189×313，`.xterm` 存在且显示 `mock shell ready`；截图 `.shots/ssh-split.png`。`npm run check` 全过（46 tests，build renderer 865.04 kB / CSS 51.06 kB）。
 - 2026-11-27 文件树写操作：新增 `src/shared/file-ops.ts`、`src/main/file-path.ts`、`src/main/files.ts`、`test/file-ops.test.ts`；文件/文件夹右键与标题栏 `⋯` 支持新建文件/文件夹、重命名、移到回收站、在资源管理器显示、复制路径。名称校验拒绝空、`.`/`..`、路径分隔符、Windows 保留名、`.git`、尾随点/空格；根内路径用 realpath 校验，根目录不能重命名/删除；删除走 `shell.trashItem`。真机临时目录验证：新建 `hello.txt`、`docs`、`docs/inside.txt`、重命名 `hello2.txt`、复制路径（剪贴板为完整路径）、删除到回收站；根菜单不显示重命名/删除，越界/根删除/保留名都被拒。`npm run check` 全过（46 tests，build main 90.84 kB / preload 6.16 kB / renderer 864.60 kB / CSS 50.27 kB）；测试目录与临时 workspace 已清理，应用已重启到 `D:\project`。
 
 ## 已知限制
@@ -162,7 +163,7 @@ Node 24.9+ 默认自动找 DSH Desktop 自带运行时；其他机器设置 `PER
 - 发布目标读取插件已有配置；左栏暂不提供新增/编辑目标表单。
 - 布局只保存在本机 localStorage，不跨机器/账号同步；清除应用数据（便携版 `data\` 或桌面版 userData）会恢复默认。多个 Windows 用户共用同一个便携目录的 `data\` 时，布局也会共用；默认便携分发是一人一份目录。
 - 发布内容超出分到的高度时在卡内滚动；布局比例保存的是比例值，不保存像素。
-- SSH/SFTP 目前只有文件浏览/上传/新建/删除、终端和服务器管理，没有端口转发、远程编辑、断点续传或自动部署；host key 采用首次信任（TOFU），服务器重装/换 key 后需要重新确认。
+- SSH/SFTP 目前只有文件浏览/上传/新建/删除、终端和服务器管理，没有端口转发、远程编辑、断点续传或自动部署；文件与终端始终并排，右栏 420px 时两侧各约 200px，需要更宽终端时拖宽右栏；host key 采用首次信任（TOFU），服务器重装/换 key 后需要重新确认。
 - 右侧 DSH 的侧栏、标题栏、view tab 条和浮层展开按钮通过 DSH DOM 选择器隐藏；DSH 升级改了 DOM 就会恢复显示。工作台/轨迹在聊天区不再有入口，只能从左栏工作台进入；右侧也没有新建会话/历史会话入口。
 - 顶部系统状态只做监控，不做磁盘清理/进程列表；Windows 磁盘枚举依赖 PowerShell，卷标不显示（避免控制台编码乱码），失败时只显示当前盘。
 - 「DSH设置」靠 DSH 侧栏账号菜单和设置页驱动（不自动切 tab）；DSH 改菜单结构/文案后按钮可能点不到设置，需要适配。配置本身仍由 DSH 管理。
