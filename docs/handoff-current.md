@@ -93,6 +93,7 @@ Node 24.9+ 默认自动找 DSH Desktop 自带运行时；其他机器设置 `PER
 - 交付审计：`npm run check` 全过（本轮环境改动后 main 39.40 kB、preload 1.69 kB、renderer 288.63 kB，16 个测试）；`npm run doctor` 在现项目和干净副本均通过；干净副本 `npm ci` → `npm start` 生产模式启动成功，左栏与插件 API 正常。
 - 安全修复：webview 只允许本次引擎端口；`window.open` 只放行 `http(s)`；Host 代理拒绝 `..`/编码穿越/反斜杠；DSH Node 探测覆盖标准路径和 Unix。
 - 2026-11-26 SSH/SFTP 面板验证：UI 服务器表单保存、首次指纹确认、信任连接、文件列表、xterm 终端均通过；API 上传/新建/重命名/删除通过；`npm run check` 16 项全过，插件未改动。
+- 2026-11-27 隐藏 DSH view tab 条：右侧 webview `dom-ready` 后注入 `[data-conversation-tabs]{display:none}` 和父级 `:has()` 规则，整条「对话 / 工作台 / 轨迹」行收起；CDP 实测 tabs 与父级 `.wSkVaW_tabs` 均为 `display:none`，composer 仍为 380×98，聊天正文正常。左栏工作台不受影响；这是对官方 DOM 的轻量裁剪，升级后选择器失效会恢复显示。
 
 ## 已知限制
 
@@ -109,6 +110,7 @@ Node 24.9+ 默认自动找 DSH Desktop 自带运行时；其他机器设置 `PER
 - 发布目标读取插件已有配置；左栏暂不提供新增/编辑目标表单。
 - 发布/DSH 上下比例不持久化，重启回到默认 50/50；发布内容超出分到的高度时在卡内滚动。
 - SSH/SFTP 目前只有文件浏览/上传/新建/删除、终端和服务器管理，没有端口转发、远程编辑、断点续传或自动部署；host key 采用首次信任（TOFU），服务器重装/换 key 后需要重新确认。
+- 右侧 DSH 的 view tab 条通过 DSH DOM 选择器隐藏；DSH 升级改了 DOM 就会恢复显示。工作台/轨迹在聊天区不再有入口，只能从左栏工作台进入。
 - iframe 预览受目标站点 `X-Frame-Options/CSP` 限制；前端 dev server 通常可用，后端项目看日志。
 - 主进程热重启会重启 DSH 引擎（几秒），不会丢登录态。
 - 未做安装包；`@deepseek-ai/dsh` 若打进 asar，spawn 需要 asarUnpack，当前只覆盖开发运行。

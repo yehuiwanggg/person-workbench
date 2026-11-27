@@ -28,6 +28,7 @@ type WebviewElement = HTMLElement & {
   reload?: () => void
   openDevTools?: () => void
   executeJavaScript?: (code: string) => Promise<unknown>
+  insertCSS?: (css: string) => Promise<string>
 }
 
 interface WebviewFailEvent extends Event {
@@ -301,12 +302,32 @@ export function App(): ReactElement {
     chatRef.current = element
   }, [])
 
+  // DSH 对话区顶部有「对话 / 工作台 / 轨迹」view tab 条。工作台入口已经
+  // 在左侧原生栏，右栏不需要这排切换；只通过 insertCSS 隐藏 DOM，不改
+  // 官方 UI 代码。选择器用 data 属性，DSH 升级后失效时最多恢复显示。
+  const hideConversationTabs = useCallback((): void => {
+    const webview = chatRef.current
+    if (!webview?.insertCSS) return
+    const css = `
+      [data-conversation-tabs] { display: none !important; }
+      div:has(> [data-conversation-tabs]) { display: none !important; }
+    `
+    const insert = (): void => {
+      void webview.insertCSS?.(css).catch(() => {
+        // 页面正在重载时 insertCSS 会失败，下次 dom-ready 会再插。
+      })
+    }
+    insert()
+    window.setTimeout(insert, 300)
+  }, [])
+
   const chatReady = useCallback((): void => {
     setChatPage('ready')
+    hideConversationTabs()
     const sessionId = pendingSessionRef.current ?? lastSessionRef.current
     pendingSessionRef.current = null
     if (sessionId) window.setTimeout(() => sendOpenSession(sessionId), 500)
-  }, [sendOpenSession])
+  }, [hideConversationTabs, sendOpenSession])
 
   const chatFail = useCallback((message: string): void => {
     setChatPage('failed')

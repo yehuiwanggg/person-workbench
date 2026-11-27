@@ -30,6 +30,8 @@ npm run dev
 
 左侧原生工作台通过主进程 IPC 调 `dsh-dev-workbench` 插件的 Host API，不再加载第二个 DSH webview。
 
+右侧 DSH 对话区顶部原生的「对话 / 工作台 / 轨迹」view tab 条由壳在 `dom-ready` 后注入 CSS 隐藏，聊天和输入框保留。工作台入口在左栏；这是对官方 DOM 的轻量裁剪，DSH 升级后若选择器失效，tab 条会恢复显示，不影响功能。
+
 构建并预览生产产物：
 
 ```powershell
