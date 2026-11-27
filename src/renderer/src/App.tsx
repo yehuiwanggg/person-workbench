@@ -360,6 +360,46 @@ export function App(): ReactElement {
     chatRef.current?.openDevTools?.()
   }
 
+  // 打开 DSH 原生设置里的「模型」页。模型供应商/API Key 由 DSH 自己管理，
+  // 壳只负责把用户送到原生入口，不另存一份配置；菜单和标签都是 DSH DOM，
+  // 升级后若文案/结构变化，按钮可能失效，但不影响聊天。
+  const openModelSettings = (): void => {
+    const webview = chatRef.current
+    if (!webview?.executeJavaScript) return
+    const code = `(() => {
+      const click = (el) => { if (el) el.click() };
+      const dialog = [...document.querySelectorAll('[role="dialog"]')].find((el) => (el.innerText || '').includes('通用设置'));
+      const clickModelTab = () => {
+        const scope = dialog || document;
+        const tab = [...scope.querySelectorAll('button, [role="tab"], a')].find((el) => (el.innerText || '').trim() === '模型');
+        if (tab) tab.click();
+      };
+      if (dialog) { clickModelTab(); return 'focused'; }
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      const account = () => document.querySelector('button[aria-label="账号菜单"]');
+      const openDrawer = () => {
+        const button = account();
+        if (button && button.getBoundingClientRect().width > 0) return;
+        click(document.querySelector('button[aria-label="打开侧边栏"]'));
+      };
+      setTimeout(() => {
+        openDrawer();
+        setTimeout(() => {
+          click(account());
+          setTimeout(() => {
+            const item = [...document.querySelectorAll('button, [role="menuitem"]')].find((el) => (el.innerText || '').trim().startsWith('设置'));
+            click(item);
+            setTimeout(clickModelTab, 700);
+          }, 600);
+        }, 600);
+      }, 100);
+      return 'opening';
+    })()`
+    void webview.executeJavaScript(code).catch(() => {
+      // 页面尚未 ready 时 executeJavaScript 会失败；用户可稍后再点。
+    })
+  }
+
   const restart = (): void => {
     setChatPage('loading')
     setChatError(null)
@@ -379,6 +419,9 @@ export function App(): ReactElement {
         <div className="spacer" />
         <button type="button" onClick={reload} disabled={!running}>
           重载
+        </button>
+        <button type="button" onClick={openModelSettings} disabled={!running}>
+          模型配置
         </button>
         <button type="button" onClick={openDevTools} disabled={!running}>
           DevTools
