@@ -1,6 +1,7 @@
 import type { BootApi } from './boot'
 import type { DevWorkbenchApi } from './dev-workbench'
 import type { EnvironmentApi } from './environment'
+import type { FileTreeApi } from './file-ops'
 import type { HotReloadApi } from './hot-reload'
 import type { NetworkApi } from './network'
 import type { SshApi } from './ssh'
@@ -28,6 +29,7 @@ export interface PersonWorkbenchApi {
   restartDsh: () => Promise<DshState>
   onDshState: (callback: (state: DshState) => void) => () => void
   devWorkbench: DevWorkbenchApi
+  files: FileTreeApi
   environment: EnvironmentApi
   hotReload: HotReloadApi
   system: SystemApi

@@ -85,7 +85,7 @@ npm start
 
 - 工作区：默认跟随 DSH 最近工作区；可下拉切换或打开任意文件夹。
 - 聊天关联：右侧聊天跟随左侧选中的工作区根目录；中间预览的运行实例（子目录）只影响启动/构建/发布，不会把聊天工作区切到子目录。选中目录后自动登记/复用该目录的 DSH workspace，并打开上次会话（路径 → sessionId 存在 localStorage）；不需要再在 DSH 里手动建工作区。左右会话切换由插件 client 的 `uiWorkspace.openSession` 完成，不刷新页面。
-- 文件：目录树按深度拉取、节点内递归展开；搜索按文件名命中；双击文件用系统默认程序打开。
+- 文件：目录树按深度拉取、节点内递归展开；搜索按文件名命中；双击文件用系统默认程序打开。右键文件/文件夹或标题栏 `⋯` 可新建文件/文件夹、重命名、移到回收站、在资源管理器显示、复制路径。操作按选中根目录的 realpath 校验，根目录本身不能重命名/删除，越界路径拒绝；删除走回收站，不是永久删除。
 - 发布：读取插件已有的 Git 信息与部署目标；提交/推送/拉取按钮把带路径、分支、远端的动作提示词放进右侧 DSH 输入框（悬停显示「交给 DSH」），由用户发送后由 DSH 处理；配置远端、构建、按目标部署仍由工作台直接执行。
 - 运行：工作区根目录本身不可启动时（例如 `D:\project`），用预览工具条的「+ 新应用」选可运行子目录；选中只打开该实例的 tab，不会自动启动，需要再点「启动」。每个运行实例一个 tab，可同时保留多个应用，停止后 tab 和最后日志都保留，运行中需先停止再关闭 tab。前端项目在内嵌 iframe 里预览，后端项目看日志；切换实例时旧 iframe 会立即卸载，新地址响应前显示“正在加载预览…”，不会露出上一个项目的画面。
 - 预览模式：前端项目可在「Web / H5」之间切换；每个运行实例记住自己的模式。H5 支持 iPhone 15 / iPhone SE / Pixel 8 / Galaxy S24 / iPad mini 预设，手机框按设备逻辑视口精确渲染（如 393×852），预览区放不下时只缩放显示层，iframe 内部视口不变；设备选择按实例存在 `localStorage['person-workbench.dev-h5-devices']`。
@@ -142,6 +142,7 @@ P1 范围是 Windows 本机、只检测和选择，不做工具链下载/解压/
 - Java 热更新只覆盖 Maven + Spring Boot + DevTools，是热重启而非 JVM 类替换；Gradle、JRebel、HotswapAgent、DCEVM 未接。
 - SSH/SFTP 只做手动上传和终端，不做端口转发、远程编辑、断点续传或自动部署；host key 采用首次信任（TOFU），更换服务器/重装后需要重新确认。
 - 聊天联动是单向的：左栏选目录会切右侧会话；右侧手动切换不会反推左栏。
+- 文件操作只支持单选：没有拖拽移动、批量选择、永久删除；运行中或已打开 tab 的目录不能删除，需先停止并关闭。
 - `npm audit --omit=dev` 的生产依赖漏洞来自 DSH 传递依赖（含 `undici` high）；升级 DSH 才能消除，未做 `npm audit fix --force`。
 - 系统状态只做监控，不做磁盘清理/进程列表；Windows 磁盘枚举依赖 PowerShell，卷标不显示（避免控制台编码乱码）。
 
@@ -168,6 +169,8 @@ P1 范围是 Windows 本机、只检测和选择，不做工具链下载/解压/
 src/main/index.ts          窗口、webview 安全策略、IPC
 src/main/dsh-engine.ts     拉起/重启 DSH，解析带 token 的地址
 src/main/dev-workbench.ts  Host API 代理、打开文件/文件夹、git 提交
+src/main/file-path.ts      文件操作名称校验与根目录边界
+src/main/files.ts          文件/文件夹新建、重命名、回收站、定位 IPC
 src/main/environment.ts    工具链检测、环境解析、环境设置 IPC
 src/main/hot-reload.ts     Spring Boot DevTools 监听/编译/class 同步
 src/main/ssh.ts            SSH 连接、SFTP、终端、凭据加密
@@ -181,6 +184,7 @@ src/shared/dev-workbench.ts 宿主数据契约
 src/shared/environment.ts   环境模型与纯解析函数
 src/shared/hot-reload.ts    DevTools 检测、pom 修改、可监听文件过滤
 src/shared/ssh.ts           SSH/SFTP 数据契约
+src/shared/file-ops.ts      文件树写操作 IPC 契约
 src/shared/layout.ts        布局默认值、localStorage 解析与宽度 clamp
 src/shared/system.ts        系统快照类型与占用计算
 src/shared/h5-devices.ts    H5 设备档案、手机地址转换
@@ -196,6 +200,7 @@ test/environment.test.ts      环境解析/项目检测用例
 test/hot-reload.test.ts       DevTools 检测/插入/文件过滤用例
 test/layout.test.ts           布局解析/宽度 clamp 用例
 test/system.test.ts           CPU 差值/占用计算用例
+test/file-ops.test.ts        名称校验、根目录边界、父目录计算用例
 ```
 
 ## 检查

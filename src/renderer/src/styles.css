@@ -753,6 +753,28 @@ body.dragging-side * {
   color: #7a8680;
 }
 
+.dev-files-more {
+  flex: 0 0 22px;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid #d8ded9;
+  border-radius: 5px;
+  background: #fff;
+  color: #5f6d65;
+  font: inherit;
+  font-size: 14px;
+  line-height: 1;
+}
+
+.dev-files-more:hover {
+  background: #f0f3f1;
+}
+
+.dev-files-more:disabled {
+  opacity: 0.4;
+}
+
 .dev-search:focus,
 .dev-select:focus,
 .dev-form input:focus {
@@ -2041,4 +2063,125 @@ body.dragging-side * {
   padding: 3px 0;
   color: #e5a69d;
   font-size: 10px;
+}
+
+.file-menu-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+}
+
+.file-menu {
+  position: fixed;
+  width: 190px;
+  padding: 4px;
+  border: 1px solid #d8ded9;
+  border-radius: 6px;
+  background: #ffffff;
+  box-shadow: 0 10px 30px rgba(20, 30, 24, 0.18);
+}
+
+.file-menu button {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: #2a332e;
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.file-menu button:hover {
+  background: #eef4f0;
+}
+
+.file-menu button.is-danger {
+  color: #b42318;
+}
+
+.file-menu button.is-danger:hover {
+  background: #fff1ef;
+}
+
+.file-menu-sep {
+  height: 1px;
+  margin: 4px 6px;
+  background: #edf0ee;
+}
+
+.file-dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgba(20, 28, 24, 0.28);
+}
+
+.file-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: min(340px, calc(100vw - 40px));
+  padding: 14px;
+  border: 1px solid #d8ded9;
+  border-radius: 8px;
+  background: #ffffff;
+  box-shadow: 0 24px 64px rgba(15, 23, 19, 0.2);
+}
+
+.file-dialog-title {
+  color: #1f2a24;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.file-dialog input {
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid #cfd8d1;
+  border-radius: 5px;
+  background: #fff;
+  color: #1f2a24;
+  font: inherit;
+  font-size: 12px;
+}
+
+.file-dialog input:focus {
+  outline: 1px solid #2f5d50;
+  outline-offset: -1px;
+}
+
+.file-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.file-dialog-actions button {
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid #cfd8d1;
+  border-radius: 4px;
+  background: #fff;
+  color: #3f4a44;
+  font: inherit;
+  font-size: 11px;
+}
+
+.file-dialog-actions button.primary {
+  border-color: #2f5d50;
+  background: #2f5d50;
+  color: #fff;
+}
+
+.file-dialog-actions button:disabled {
+  opacity: 0.5;
 }

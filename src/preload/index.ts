@@ -46,6 +46,18 @@ const api: PersonWorkbenchApi = {
     gitCommit: (path: string, message: string) =>
       ipcRenderer.invoke('devwb:gitCommit', { path, message }) as Promise<DevGitResult>,
   },
+  files: {
+    createFile: (root: string, parent: string, name: string) =>
+      ipcRenderer.invoke('files:create', { root, parent, name }) as Promise<string>,
+    createFolder: (root: string, parent: string, name: string) =>
+      ipcRenderer.invoke('files:mkdir', { root, parent, name }) as Promise<string>,
+    rename: (root: string, path: string, name: string) =>
+      ipcRenderer.invoke('files:rename', { root, path, name }) as Promise<string>,
+    trash: (root: string, path: string) =>
+      ipcRenderer.invoke('files:trash', { root, path }) as Promise<void>,
+    reveal: (root: string, path: string) =>
+      ipcRenderer.invoke('files:reveal', { root, path }) as Promise<void>,
+  },
   environment: {
     getState: (projectPath?: string | null, force?: boolean) =>
       ipcRenderer.invoke('env:get-state', projectPath ?? null, force === true) as Promise<EnvironmentState>,

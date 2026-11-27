@@ -1,7 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import * as QRCode from 'qrcode'
-import type { PointerEvent as ReactPointerEvent, ReactElement, ReactNode } from 'react'
+import type {
+  MouseEvent as ReactMouseEvent,
+  PointerEvent as ReactPointerEvent,
+  ReactElement,
+  ReactNode,
+} from 'react'
 import { EnvironmentDialog } from './EnvironmentDialog'
 import { SshPanel } from './SshPanel'
 import {
@@ -141,6 +146,38 @@ function baseName(path: string): string {
   return parts[parts.length - 1] || path
 }
 
+function parentPath(path: string): string {
+  const index = Math.max(path.lastIndexOf('\\'), path.lastIndexOf('/'))
+  return index > 0 ? path.slice(0, index) : path
+}
+
+function isPathUnder(path: string, base: string): boolean {
+  const child = pathKey(path)
+  const parent = pathKey(base)
+  return child === parent || child.startsWith(`${parent}\\`)
+}
+
+interface FileTarget {
+  path: string
+  name: string
+  dir: boolean
+}
+
+interface FileMenuState {
+  x: number
+  y: number
+  target: FileTarget | null
+}
+
+type FilePromptMode = 'file' | 'folder' | 'rename'
+
+interface FilePromptState {
+  mode: FilePromptMode
+  parent: string
+  path?: string
+  value: string
+}
+
 /** Toolchain 存的是安装目录；提示词里要的是能直接执行的 git.exe。 */
 function gitExecutable(path: string): string {
   const trimmed = path.replace(/[\\/]+$/, '')
@@ -225,10 +262,11 @@ interface TreeRowProps {
   onToggle: (path: string) => void
   onSelect: (path: string) => void
   onOpen: (path: string) => void
+  onMenu: (event: ReactMouseEvent<HTMLElement>, entry: DevTreeEntry) => void
 }
 
 function TreeRow(props: TreeRowProps): ReactElement {
-  const { entry, depth, expanded, selected, onToggle, onSelect, onOpen } = props
+  const { entry, depth, expanded, selected, onToggle, onSelect, onOpen, onMenu } = props
   const open = Boolean(expanded[entry.path])
   return (
     <div>
@@ -243,6 +281,11 @@ function TreeRow(props: TreeRowProps): ReactElement {
         }}
         onDoubleClick={() => {
           if (!entry.dir) onOpen(entry.path)
+        }}
+        onContextMenu={(event) => {
+          event.preventDefault()
+          event.stopPropagation()
+          onMenu(event, entry)
         }}
       >
         <span className="tree-caret">{entry.dir ? (open ? '▾' : '▸') : ''}</span>
@@ -260,6 +303,7 @@ function TreeRow(props: TreeRowProps): ReactElement {
               onToggle={onToggle}
               onSelect={onSelect}
               onOpen={onOpen}
+              onMenu={onMenu}
             />
           ))
         : null}
@@ -331,6 +375,9 @@ export function DevWorkbenchPane({
   const [treeError, setTreeError] = useState<string | null>(null)
   const [expanded, setExpanded] = useState<Record<string, boolean>>({})
   const [selected, setSelected] = useState<string | null>(null)
+  const [fileMenu, setFileMenu] = useState<FileMenuState | null>(null)
+  const [filePrompt, setFilePrompt] = useState<FilePromptState | null>(null)
+  const [fileBusy, setFileBusy] = useState(false)
   const [query, setQuery] = useState('')
   const [results, setResults] = useState<DevFindItem[] | null>(null)
   const [searching, setSearching] = useState(false)
@@ -945,6 +992,19 @@ export function DevWorkbenchPane({
     }
   }, [port])
 
+  const refreshTree = useCallback(async (): Promise<void> => {
+    if (!root || !port) return
+    try {
+      const result = await api().request<DevTreeResponse>(
+        `/tree?path=${encodeURIComponent(root)}&depth=3`,
+      )
+      setTree(result.tree.entries)
+      setTreeError(null)
+    } catch (error) {
+      setTreeError(errorText(error))
+    }
+  }, [root, port])
+
   const runAction = useCallback(
     async (key: string, task: () => Promise<unknown>, okText: string): Promise<boolean> => {
       setBusy(key)
@@ -1250,6 +1310,163 @@ export function DevWorkbenchPane({
     (item) => !openPaths.some((path) => samePath(path, item.path)),
   )
 
+  const openFileMenuAt = (x: number, y: number, target: FileTarget | null): void => {
+    if (!root) return
+    setFileMenu({
+      // 菜单是 fixed 定位；贴边右键时往回收，避免跑出窗口。
+      x: Math.max(8, Math.min(x, window.innerWidth - 198)),
+      y: Math.max(8, Math.min(y, window.innerHeight - 248)),
+      target,
+    })
+  }
+
+  const openFileMenu = (
+    event: ReactMouseEvent<HTMLElement>,
+    target: FileTarget | null,
+  ): void => {
+    openFileMenuAt(event.clientX, event.clientY, target)
+  }
+
+  const menuParent = (): string | null => {
+    if (!root) return null
+    if (!fileMenu?.target) return root
+    return fileMenu.target.dir ? fileMenu.target.path : parentPath(fileMenu.target.path)
+  }
+
+  const beginCreate = (mode: 'file' | 'folder'): void => {
+    const parent = menuParent()
+    if (!parent) return
+    setFileMenu(null)
+    setFilePrompt({ mode, parent, value: '' })
+  }
+
+  const beginRename = (): void => {
+    const target = fileMenu?.target
+    if (!target) return
+    setFileMenu(null)
+    setFilePrompt({
+      mode: 'rename',
+      parent: parentPath(target.path),
+      path: target.path,
+      value: target.name,
+    })
+  }
+
+  const copyFilePath = (path: string): void => {
+    setFileMenu(null)
+    void window.personWorkbench.clipboard
+      .writeText(path)
+      .then(() => setNotice({ tone: 'ok', text: '路径已复制' }))
+      .catch((error) => setNotice({ tone: 'error', text: errorText(error) }))
+  }
+
+  const revealFile = (path: string): void => {
+    setFileMenu(null)
+    if (!root) return
+    void window.personWorkbench.files
+      .reveal(root, path)
+      .catch((error) => setNotice({ tone: 'error', text: errorText(error) }))
+  }
+
+  const trashFile = (): void => {
+    const target = fileMenu?.target
+    if (!root || !target) return
+    setFileMenu(null)
+    // 正在运行或已在 tab 里的目录先不动：改名/删除会让运行目标瞬间失效。
+    if (
+      target.dir &&
+      ((activePath && isPathUnder(activePath, target.path)) ||
+        openPaths.some((path) => isPathUnder(path, target.path)))
+    ) {
+      setNotice({ tone: 'error', text: '这个目录正在运行或已打开，先停止并关闭后再删除' })
+      return
+    }
+    if (!window.confirm(`移到回收站？\n${target.path}`)) return
+    void window.personWorkbench.files
+      .trash(root, target.path)
+      .then(async () => {
+        if (selected && isPathUnder(selected, target.path)) setSelected(null)
+        await refreshTree()
+        setNotice({ tone: 'ok', text: '已移到回收站' })
+      })
+      .catch((error) => setNotice({ tone: 'error', text: errorText(error) }))
+  }
+
+  const submitFilePrompt = (event?: { preventDefault: () => void }): void => {
+    event?.preventDefault()
+    if (!root || !filePrompt || fileBusy) return
+    const name = filePrompt.value.trim()
+    if (!name) return
+    setFileBusy(true)
+    void (async () => {
+      try {
+        let nextPath: string
+        if (filePrompt.mode === 'file') {
+          nextPath = await window.personWorkbench.files.createFile(root, filePrompt.parent, name)
+        } else if (filePrompt.mode === 'folder') {
+          nextPath = await window.personWorkbench.files.createFolder(root, filePrompt.parent, name)
+        } else {
+          nextPath = await window.personWorkbench.files.rename(
+            root,
+            filePrompt.path ?? '',
+            name,
+          )
+        }
+        const source = filePrompt.path
+        setFilePrompt(null)
+        if (filePrompt.mode === 'folder') {
+          setExpanded((current) => ({ ...current, [filePrompt.parent]: true }))
+        }
+        if (source && filePrompt.mode === 'rename') {
+          setExpanded((current) => {
+            const next: Record<string, boolean> = {}
+            for (const [key, value] of Object.entries(current)) {
+              next[isPathUnder(key, source) ? nextPath + key.slice(source.length) : key] = value
+            }
+            return next
+          })
+          setSelected((current) =>
+            current && isPathUnder(current, source)
+              ? nextPath + current.slice(source.length)
+              : current,
+          )
+        } else {
+          setSelected(nextPath)
+        }
+        await refreshTree()
+        setNotice({
+          tone: 'ok',
+          text:
+            filePrompt.mode === 'rename'
+              ? '已重命名'
+              : filePrompt.mode === 'folder'
+                ? '文件夹已创建'
+                : '文件已创建',
+        })
+      } catch (error) {
+        setNotice({ tone: 'error', text: errorText(error) })
+      } finally {
+        setFileBusy(false)
+      }
+    })()
+  }
+
+  useEffect(() => {
+    if (!fileMenu) return
+    const close = (): void => setFileMenu(null)
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') close()
+    }
+    window.addEventListener('resize', close)
+    window.addEventListener('scroll', close, true)
+    window.addEventListener('keydown', onKey)
+    return () => {
+      window.removeEventListener('resize', close)
+      window.removeEventListener('scroll', close, true)
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [fileMenu])
+
   const renderTree = (entry: DevTreeEntry): ReactNode => (
     <TreeRow
       key={entry.path}
@@ -1260,6 +1477,9 @@ export function DevWorkbenchPane({
       onToggle={toggleDir}
       onSelect={setSelected}
       onOpen={(path) => void openFile(path)}
+      onMenu={(event, item) =>
+        openFileMenu(event, { path: item.path, name: item.name, dir: item.dir })
+      }
     />
   )
 
@@ -1394,8 +1614,27 @@ export function DevWorkbenchPane({
                 spellCheck={false}
                 disabled={!root}
               />
+              <button
+                type="button"
+                className="dev-files-more"
+                title="文件操作"
+                disabled={!root}
+                onClick={(event) => {
+                  const rect = event.currentTarget.getBoundingClientRect()
+                  openFileMenuAt(rect.right - 190, rect.bottom + 4, null)
+                }}
+              >
+                ⋯
+              </button>
             </div>
-            <div className="dev-tree">
+            <div
+              className="dev-tree"
+              onContextMenu={(event) => {
+                if ((event.target as HTMLElement).closest('.tree-row')) return
+                event.preventDefault()
+                openFileMenu(event, null)
+              }}
+            >
               {treeError ? <div className="dev-note error">{treeError}</div> : null}
               {!tree && !treeError ? <div className="dev-note">读取目录…</div> : null}
               {query.trim() ? (
@@ -1410,6 +1649,15 @@ export function DevWorkbenchPane({
                       title={item.path}
                       onClick={() => setSelected(item.path)}
                       onDoubleClick={() => void openFile(item.path)}
+                      onContextMenu={(event) => {
+                        event.preventDefault()
+                        event.stopPropagation()
+                        openFileMenu(event, {
+                          path: item.path,
+                          name: item.rel || item.name || baseName(item.path),
+                          dir: false,
+                        })
+                      }}
                     >
                       <span className="tree-name">{item.rel || item.name}</span>
                       <span className="tree-path">{item.path}</span>
@@ -1917,6 +2165,105 @@ export function DevWorkbenchPane({
             document.body,
           )
         : null}
+
+      {fileMenu ? createPortal(
+        <div className="file-menu-backdrop" onMouseDown={() => setFileMenu(null)}>
+          <div
+            className="file-menu"
+            style={{ left: fileMenu.x, top: fileMenu.y }}
+            role="menu"
+            onMouseDown={(event) => event.stopPropagation()}
+          >
+            <button type="button" role="menuitem" onClick={() => beginCreate('file')}>
+              新建文件
+            </button>
+            <button type="button" role="menuitem" onClick={() => beginCreate('folder')}>
+              新建文件夹
+            </button>
+            {fileMenu.target ? (
+              <>
+                <div className="file-menu-sep" />
+                <button type="button" role="menuitem" onClick={beginRename}>
+                  重命名
+                </button>
+                <button type="button" role="menuitem" className="is-danger" onClick={trashFile}>
+                  删除
+                </button>
+              </>
+            ) : null}
+            <div className="file-menu-sep" />
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => revealFile(fileMenu.target?.path ?? root ?? '')}
+            >
+              在资源管理器显示
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => copyFilePath(fileMenu.target?.path ?? root ?? '')}
+            >
+              复制路径
+            </button>
+            <div className="file-menu-sep" />
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setFileMenu(null)
+                void refreshTree()
+              }}
+            >
+              刷新
+            </button>
+          </div>
+        </div>,
+        document.body,
+      ) : null}
+
+      {filePrompt ? createPortal(
+        <div
+          className="file-dialog-backdrop"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) setFilePrompt(null)
+          }}
+        >
+          <form
+            className="file-dialog"
+            onSubmit={submitFilePrompt}
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') setFilePrompt(null)
+            }}
+          >
+            <div className="file-dialog-title">
+              {filePrompt.mode === 'file'
+                ? '新建文件'
+                : filePrompt.mode === 'folder'
+                  ? '新建文件夹'
+                  : '重命名'}
+            </div>
+            <input
+              autoFocus
+              value={filePrompt.value}
+              onChange={(event) => setFilePrompt({ ...filePrompt, value: event.target.value })}
+              placeholder="名称"
+              aria-label="名称"
+              spellCheck={false}
+              onFocus={(event) => event.currentTarget.select()}
+            />
+            <div className="file-dialog-actions">
+              <button type="button" onClick={() => setFilePrompt(null)}>
+                取消
+              </button>
+              <button type="submit" className="primary" disabled={!filePrompt.value.trim() || fileBusy}>
+                {fileBusy ? '处理中…' : '确定'}
+              </button>
+            </div>
+          </form>
+        </div>,
+        document.body,
+      ) : null}
 
       {envOpen ? (
         <EnvironmentDialog

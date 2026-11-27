@@ -14,4 +14,5 @@
 - SSH/SFTP 密码和私钥口令必须走 `safeStorage`，不得写日志/明文文件；首次连接必须让用户确认 host key，指纹变化拒绝；上传/部署是手动动作，不做自动部署。
 - 左栏 Git 的「提交/推送/拉取」是交给 DSH 的预填动作：按钮 `title="交给 DSH"`，点击先强制检测 Git，缺失时弹安装卡（交给 DSH 安装/自己安装/重新检测），有 Git 才把含路径/分支/远端/`git.exe` 绝对路径的提示词写进右侧 composer；不自动发送、不直接调用 `/git/action` 或 `gitCommit`，不要改回直接执行。
 - Git 不随应用打包；检测要兼容“装完 Git 但当前进程 PATH 未刷新”，至少查 `where git` 和常见 `Git\cmd\git.exe` 位置，不能只依赖 PATH。
+- 文件树写操作只走 `files:*` IPC：名称/父目录/目标必须经 realpath 边界校验；根目录不能重命名/删除；删除只用 `shell.trashItem`（回收站），不做永久删除；运行目标目录保护在渲染层先拦。
 - 交付前跑 `npm run check`、插件 `node --check`/`find`/`smoke`、`npm run doctor`，并真实启动确认 DSH 页面加载。
