@@ -5,6 +5,7 @@ import { EnvironmentDialog } from './EnvironmentDialog'
 import { SshPanel } from './SshPanel'
 import { environmentLabel } from '../../shared/environment'
 import type { EnvironmentState } from '../../shared/environment'
+import type { HotReloadInspection, HotReloadStatus } from '../../shared/hot-reload'
 import type {
   DevDeploy,
   DevFindItem,
@@ -29,6 +30,7 @@ const ACTIVE_KEY = 'person-workbench.dev-active'
 const HISTORY_KEY = 'person-workbench.dev-history'
 const TABS_KEY = 'person-workbench.dev-tabs'
 const PREVIEW_MODE_KEY = 'person-workbench.dev-preview-modes'
+const HOT_KEY = 'person-workbench.dev-hot-reload'
 const MAX_OPEN_TABS = 8
 // v2 起映射对应“workspace 会话”；旧版 cwd-only 会话打不开，直接忽略旧键。
 const SESSION_KEY = 'person-workbench.dev-sessions.v2'
@@ -255,7 +257,15 @@ export function DevWorkbenchPane({ port, publishHost, onOpenSession }: Props): R
   const [environment, setEnvironment] = useState<EnvironmentState | null>(null)
   const [envOpen, setEnvOpen] = useState(false)
   const [scan, setScan] = useState<DevScanResponse | null>(null)
-  const [activePath, setActivePath] = useState<string | null>(null)
+  const [activePath, setActivePath] = useState<string | null>(() => {
+    // 先恢复上次选中的运行目标；否则首帧 activePath=null 的 effect 会先清掉
+    // localStorage，随后 root 初始化只能退回第一个 tab，刷新后选中项会丢。
+    try {
+      return localStorage.getItem(ACTIVE_KEY)
+    } catch {
+      return null
+    }
+  })
   const [openPaths, setOpenPaths] = useState<string[]>(readOpenTabs)
   // 每个应用记住自己的预览宽度：H5 项目下次切回来仍是手机宽度。
   const [previewModes, setPreviewModes] = useState<Record<string, PreviewMode>>(readPreviewModes)
@@ -277,6 +287,15 @@ export function DevWorkbenchPane({ port, publishHost, onOpenSession }: Props): R
   const [remoteOpen, setRemoteOpen] = useState(false)
   const [remoteValue, setRemoteValue] = useState('')
   const [publishTab, setPublishTab] = useState<'publish' | 'ssh'>('publish')
+  const [hotInfo, setHotInfo] = useState<HotReloadInspection | null>(null)
+  const [hotEnabled, setHotEnabled] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(HOT_KEY) === '1'
+    } catch {
+      return false
+    }
+  })
+  const [hotStatus, setHotStatus] = useState<HotReloadStatus | null>(null)
 
   // 路径 → DSH sessionId。只做“这个目录上次聊过哪条会话”的本地记忆；
   // 不写 DSH 的 workspace，避免用户还要在 DSH 里手动同步建项目。
@@ -608,6 +627,59 @@ export function DevWorkbenchPane({ port, publishHost, onOpenSession }: Props): R
   const targets = activeProject?.targets ?? []
   const running = server?.status === 'running'
   const starting = server?.status === 'starting' || server?.status === 'installing'
+
+  useEffect(() => {
+    if (!activePath) {
+      setHotInfo(null)
+      setHotStatus(null)
+      return
+    }
+    let alive = true
+    void window.personWorkbench.hotReload
+      .inspect(activePath)
+      .then((info) => {
+        if (alive) setHotInfo(info)
+      })
+      .catch(() => {
+        if (alive) setHotInfo(null)
+      })
+    return () => {
+      alive = false
+    }
+  }, [activePath])
+
+  useEffect(() => {
+    return window.personWorkbench.hotReload.onStatus((status) => {
+      setHotStatus(status)
+    })
+  }, [])
+
+  // 热更新是“运行中才有意义”的旁路：服务起来后自动开监听，停止/切项目时关掉。
+  // 清理函数必须 stop，否则旧项目的 watcher 会在后台继续编译。
+  useEffect(() => {
+    if (!activePath || !running || !hotEnabled || !hotInfo?.supported || !hotInfo.devtools) return
+    let alive = true
+    void window.personWorkbench.hotReload.start(activePath).then((status) => {
+      if (alive) setHotStatus(status)
+    })
+    return () => {
+      alive = false
+      void window.personWorkbench.hotReload.stop(activePath)
+    }
+  }, [activePath, running, hotEnabled, hotInfo?.supported, hotInfo?.devtools])
+
+  const activeHotStatus =
+    hotStatus && activePath && samePath(hotStatus.path, activePath) ? hotStatus : null
+  const hotPhase = hotEnabled ? activeHotStatus?.phase ?? 'off' : 'off'
+  const hotTitle = !hotInfo
+    ? '正在检查项目'
+    : !hotInfo.supported
+      ? hotInfo.reason ?? '项目不支持热更新'
+      : !hotInfo.devtools
+        ? '项目缺少 spring-boot-devtools，点击添加'
+        : !running
+          ? '启动应用后监听源码变更'
+          : activeHotStatus?.message ?? '运行中监听源码变更'
   const previewUrl =
     server?.url ||
     (activeProject?.detected?.port
@@ -820,6 +892,36 @@ export function DevWorkbenchPane({ port, publishHost, onOpenSession }: Props): R
     const id = activeProject?.id || server?.id
     if (!id) return
     void runAction('stop', () => api().request('/server', 'POST', { action: 'stop', id }), '已停止')
+  }
+
+  const toggleHotReload = (): void => {
+    if (!activePath) return
+    if (!hotInfo || !hotInfo.supported) {
+      setNotice({ tone: 'error', text: hotInfo?.reason ?? '项目不支持热更新' })
+      return
+    }
+    if (hotEnabled) {
+      setHotEnabled(false)
+      localStorage.setItem(HOT_KEY, '0')
+      void window.personWorkbench.hotReload.stop(activePath)
+      setHotStatus(null)
+      return
+    }
+    if (!hotInfo.devtools) {
+      if (!window.confirm('项目还没有 spring-boot-devtools。现在添加到 pom.xml？添加后需要重启应用。')) return
+      void (async () => {
+        try {
+          const result = await window.personWorkbench.hotReload.addDevtools(activePath)
+          setHotInfo(result.inspection)
+          setNotice({ tone: 'ok', text: result.message })
+        } catch (error) {
+          setNotice({ tone: 'error', text: errorText(error) })
+        }
+      })()
+      return
+    }
+    setHotEnabled(true)
+    localStorage.setItem(HOT_KEY, '1')
   }
 
   const testServer = (): void => {
@@ -1225,6 +1327,16 @@ export function DevWorkbenchPane({ port, publishHost, onOpenSession }: Props): R
                 H5
               </button>
             </div>
+            <button
+              type="button"
+              className={`dev-hot${hotEnabled ? ' is-on' : ''} is-${hotPhase}`}
+              onClick={toggleHotReload}
+              disabled={!activePath || !hotInfo || !hotInfo.supported}
+              title={hotTitle}
+            >
+              <span className={`dev-hot-dot is-${hotPhase}`} />
+              热更新
+            </button>
             <div className="dev-actions">
               {running ? (
                 <button type="button" onClick={stopServer} disabled={Boolean(busy)}>

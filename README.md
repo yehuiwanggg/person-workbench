@@ -84,11 +84,24 @@ npm start
 
 P1 范围是 Windows 本机、只检测和选择，不做工具链下载/解压/卸载；Maven wrapper 目前只参与检测展示，启动命令仍由插件的项目探测结果决定（通常是 `mvn`）。
 
+## Java 热更新
+
+运行工具条上有「热更新」开关，当前只支持 Maven + Spring Boot：
+
+- 项目需要 `spring-boot-devtools`。检测不到时点开关会提示添加，左栏直接改 `pom.xml`，添加后需要重启一次应用。
+- 开关打开后监听 `src/main/java`、`src/main/resources`，保存后防抖 400ms，用项目 JDK/Maven/本地仓库执行 `mvn -q -DskipTests compile`（有 `mvnw` 用 wrapper）。
+- 编译输出先写 `target/.hot-reload-classes`，成功后才同步到 `target/classes`，由 DevTools 触发重启。编译失败不会把半成品 class 写进运行目录，旧进程继续服务，不再出现“服务 running 但接口 404”。
+- 状态在按钮上显示：监听中、编译中、编译成功、编译失败；失败时悬停可看最后几行错误。
+- 这是 DevTools 热重启，不是 JRebel 那种类替换：重启期间应用状态会丢，改方法签名/新增 Bean 等结构变化需要等完整重启；Gradle、HotswapAgent、DCEVM 暂不支持。
+
+真实验证：临时 Spring Boot 3.3.2 / Java 17 项目（端口 3061）改 Controller `v4 → v5` 自动生效；故意写编译错误时 `/version` 继续返回旧值，修正后恢复 `v5`。
+
 ## 已知限制
 
 - 本地单机应用，没有安装包；主进程信任渲染层传入的路径（`openPath`/`gitCommit`），只适合本机可信代码。
 - 环境管理 P1 不做工具链下载/安装；`mvnw` 目前只展示，不会自动替换启动命令。
 - 除 JDK/Maven 外，Node/Git 只做检测并注入 `NODE_HOME`/前置 PATH，不提供 per-project 选择界面。
+- Java 热更新只覆盖 Maven + Spring Boot + DevTools，是热重启而非 JVM 类替换；Gradle、JRebel、HotswapAgent、DCEVM 未接。
 - SSH/SFTP 只做手动上传和终端，不做端口转发、远程编辑、断点续传或自动部署；host key 采用首次信任（TOFU），更换服务器/重装后需要重新确认。
 - 聊天联动是单向的：左栏选目录会切右侧会话；右侧手动切换不会反推左栏。
 - `npm audit --omit=dev` 的生产依赖漏洞来自 DSH 传递依赖（含 `undici` high）；升级 DSH 才能消除，未做 `npm audit fix --force`。
@@ -117,12 +130,14 @@ src/main/index.ts          窗口、webview 安全策略、IPC
 src/main/dsh-engine.ts     拉起/重启 DSH，解析带 token 的地址
 src/main/dev-workbench.ts  Host API 代理、打开文件/文件夹、git 提交
 src/main/environment.ts    工具链检测、环境解析、环境设置 IPC
+src/main/hot-reload.ts     Spring Boot DevTools 监听/编译/class 同步
 src/main/ssh.ts            SSH 连接、SFTP、终端、凭据加密
 src/main/ssh-ipc.ts        SSH IPC 注册
 src/preload/index.ts       最小 contextBridge API
 src/renderer/              React 壳：左原生工作台 + 右 DSH webview
 src/shared/dev-workbench.ts 宿主数据契约
 src/shared/environment.ts   环境模型与纯解析函数
+src/shared/hot-reload.ts    DevTools 检测、pom 修改、可监听文件过滤
 src/shared/ssh.ts           SSH/SFTP 数据契约
 src/renderer/src/EnvironmentDialog.tsx  环境设置弹窗
 src/renderer/src/SshPanel.tsx           服务器/文件/终端面板
@@ -130,6 +145,7 @@ plugins/dsh-dev-workbench/ 随仓库的开发工作台插件（Host + client）
 scripts/link-dev-workbench.mjs  把插件链进独立 DSH profile
 scripts/doctor.mjs             安装与运行时自检
 test/environment.test.ts      环境解析/项目检测用例
+test/hot-reload.test.ts       DevTools 检测/插入/文件过滤用例
 ```
 
 ## 检查

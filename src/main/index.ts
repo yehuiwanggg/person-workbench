@@ -3,14 +3,18 @@ import { join } from 'node:path'
 import { DshEngine } from './dsh-engine'
 import { registerDevWorkbenchIpc } from './dev-workbench'
 import { EnvironmentService, registerEnvironmentIpc } from './environment'
+import { HotReloadService } from './hot-reload'
+import { registerHotReloadIpc } from './hot-reload-ipc'
 import { SshService } from './ssh'
 import { registerSshIpc } from './ssh-ipc'
 import type { DshState } from '../shared/types'
+import type { HotReloadStatus } from '../shared/hot-reload'
 
 const isDev = !app.isPackaged
 let mainWindow: BrowserWindow | null = null
 let engine: DshEngine | null = null
 let sshService: SshService | null = null
+let hotReloadService: HotReloadService | null = null
 
 app.setName('Person Workbench')
 
@@ -37,7 +41,13 @@ if (!gotLock) {
       () => mainWindow,
     )
     // 环境配置独立于 DSH 端口：即使引擎没起来，用户也能先选本地仓库/工具链。
-    registerEnvironmentIpc(new EnvironmentService(app.getPath('userData')), () => mainWindow)
+    const environmentService = new EnvironmentService(app.getPath('userData'))
+    registerEnvironmentIpc(environmentService, () => mainWindow)
+    hotReloadService = new HotReloadService(environmentService, (status: HotReloadStatus) => {
+      if (!mainWindow || mainWindow.isDestroyed()) return
+      mainWindow.webContents.send('hot:status', status)
+    })
+    registerHotReloadIpc(hotReloadService)
     sshService = new SshService(app.getPath('userData'), (channel, payload) => {
       if (!mainWindow || mainWindow.isDestroyed()) return
       mainWindow.webContents.send(channel, payload)
@@ -58,6 +68,7 @@ if (!gotLock) {
 
   app.on('before-quit', () => {
     engine?.stop(true)
+    hotReloadService?.dispose()
     sshService?.dispose()
   })
 
@@ -68,6 +79,7 @@ if (!gotLock) {
       return
     }
     engine?.stop(true)
+    hotReloadService?.dispose()
     app.exit(0)
   }
   process.on('SIGINT', shutdown)

@@ -878,6 +878,53 @@ body.dragging-v * {
   opacity: 0.5;
 }
 
+/* 热更新开关：状态点复用运行实例的颜色语义，避免再多一套颜色。 */
+.dev-hot {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex: 0 0 auto;
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid #dde3df;
+  border-radius: 5px;
+  background: #fff;
+  color: #68756e;
+  font-size: 10px;
+}
+
+.dev-hot.is-on {
+  border-color: #cfe0d5;
+  background: #eef5ef;
+  color: #2f5d50;
+}
+
+.dev-hot:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.dev-hot-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #9aa5a0;
+}
+
+.dev-hot-dot.is-watching,
+.dev-hot-dot.is-compiled {
+  background: #2f8a5f;
+}
+
+.dev-hot-dot.is-compiling,
+.dev-hot-dot.is-needs-devtools {
+  background: #b7791f;
+}
+
+.dev-hot-dot.is-error {
+  background: #c0392b;
+}
+
 .dev-preview-head .dev-actions {
   flex-wrap: wrap;
   justify-content: flex-end;

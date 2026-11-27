@@ -11,6 +11,7 @@ import type {
   ToolchainKind,
 } from '../shared/environment'
 import type { SshConnectResult, SshEntry, SshServer, SshServerInput, SshUploadProgress, SshUploadResult } from '../shared/ssh'
+import type { HotReloadAddResult, HotReloadInspection, HotReloadStatus } from '../shared/hot-reload'
 
 const api: PersonWorkbenchApi = {
   getDshState: () => ipcRenderer.invoke('dsh:get-state') as Promise<DshState>,
@@ -48,6 +49,21 @@ const api: PersonWorkbenchApi = {
     pickFolder: (title?: string) =>
       ipcRenderer.invoke('env:pick-folder', title ?? '选择目录') as Promise<string | null>,
     openPath: (path: string) => ipcRenderer.invoke('env:open-path', path) as Promise<void>,
+  },
+  hotReload: {
+    inspect: (path: string) =>
+      ipcRenderer.invoke('hot:inspect', path) as Promise<HotReloadInspection>,
+    start: (path: string) => ipcRenderer.invoke('hot:start', path) as Promise<HotReloadStatus>,
+    stop: (path: string) => ipcRenderer.invoke('hot:stop', path) as Promise<void>,
+    addDevtools: (path: string) =>
+      ipcRenderer.invoke('hot:add-devtools', path) as Promise<HotReloadAddResult>,
+    onStatus: (callback) => {
+      const listener = (_event: Electron.IpcRendererEvent, status: HotReloadStatus): void => {
+        callback(status)
+      }
+      ipcRenderer.on('hot:status', listener)
+      return () => ipcRenderer.removeListener('hot:status', listener)
+    },
   },
   ssh: {
     listServers: () => ipcRenderer.invoke('ssh:list-servers') as Promise<SshServer[]>,

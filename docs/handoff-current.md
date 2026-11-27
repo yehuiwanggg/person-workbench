@@ -45,6 +45,15 @@
   - 真实链路验证：本地 mock SSH/SFTP（127.0.0.1:52493）经 UI 保存服务器 → 首次指纹确认 → 信任并连接 → 文件列出 `welcome.txt`/上传文件 → xterm 终端可交互；API 另验证 `listDir`/`upload`/`mkdir`/`rename`/`remove`/`startTerminal`。截图 `.shots/ssh-panel-connected.png`。
   - 测试 mock 与临时目录已清理，发布区切回「发布」。
 
+- 2026-11-27 Java 热更新 Level 1（Maven + Spring Boot + DevTools）：
+  - 左栏工具条「热更新」开关；项目没有 `spring-boot-devtools` 时点开关弹确认，直接在 `pom.xml` 的 `</dependencies>` 前插入 runtime/optional 依赖，提示重启一次应用。
+  - `HotReloadService` 监听 `src/main/java`、`src/main/resources`，400ms 防抖，用项目 JDK/Maven/本地仓库执行 `mvn -q -DskipTests compile`；wrapper 优先。
+  - 编译输出先写 `target/.hot-reload-classes`，成功后才 `cp` 到 `target/classes`，由 DevTools 触发重启；编译失败时运行目录保持旧 class，旧进程继续服务。这修掉了首版直接编译到 `target/classes` 导致“服务 running 但接口 404”的问题。
+  - UI 状态：监听中 / 编译中 / 编译成功 / 编译失败；失败时 title 显示最后 8 行 Maven 错误；运行中且开关打开时自动 start，停止/切项目时 stop。
+  - 修复刷新后选中 tab 丢失：`activePath` 初始值从 `localStorage[ACTIVE_KEY]` 读，避免首帧 null effect 清掉 key。
+  - 真实测试：临时 Spring Boot 3.3.2 / Java 17 项目（端口 3061）改 Controller `v4 → v5` 自动生效；故意写 `missingVariable` 时 UI 显示编译失败，`/version` 仍返回 `v4`（不再 404），修正后恢复 `v5`。
+  - 测试增 `test/hot-reload.test.ts`（7 项）；`npm run check` 全过（23 个测试，build main 74.35 kB / preload 5.04 kB / renderer 746.64 kB）。
+
 ## 运行
 
 首次安装：
@@ -64,8 +73,8 @@ Node 24.9+ 默认自动找 DSH Desktop 自带运行时；其他机器设置 `PER
 ## 已验证
 
 - `npm run typecheck` 通过。
-- `npm test`（16 个用例：4 个 URL 解析 + 4 个路由安全 + 8 个环境解析/项目检测）通过。
-- `npm run build` 通过（main 61.00 kB、preload 4.48 kB、renderer 741.03 kB）；`npm run check` 全过。
+- `npm test`（23 个用例：4 个 URL 解析 + 4 个路由安全 + 8 个环境解析/项目检测 + 7 个热更新）通过。
+- `npm run build` 通过（main 74.35 kB、preload 5.04 kB、renderer 746.64 kB）；`npm run check` 全过。
 - 真实启动 1440×900：左侧原生工作台渲染，右侧一个 DSH webview；工作区/文件树/发布/预览链路可用。截图 `.shots/native-left-final.png`。
 - 真实工作区切换：默认 `default-workspace`；切到 `D:\project\person-workbench` 后目录树、Git 分支、探测到的启动命令（`npm run dev`）和预览地址都出现。
 - 宿主 API 代理：`/workspaces`、`/context`、`/tree`、`/state`、`/workspace` 均经 IPC 实际返回；工作区自动登记成功。

@@ -1,5 +1,6 @@
 import type { DevWorkbenchApi } from './dev-workbench'
 import type { EnvironmentApi } from './environment'
+import type { HotReloadApi } from './hot-reload'
 import type { SshApi } from './ssh'
 
 export type DshStatus = 'starting' | 'running' | 'error' | 'stopped'
@@ -20,5 +21,6 @@ export interface PersonWorkbenchApi {
   onDshState: (callback: (state: DshState) => void) => () => void
   devWorkbench: DevWorkbenchApi
   environment: EnvironmentApi
+  hotReload: HotReloadApi
   ssh: SshApi
 }
