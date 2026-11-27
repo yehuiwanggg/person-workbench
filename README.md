@@ -22,6 +22,8 @@ npm run doctor
 npm run dev
 ```
 
+日常启动不用开命令行：双击根目录的 `启动.vbs`，它会隐藏窗口执行 `npm start`（构建后启动生产形态），输出写到 `launch.log`。需要看启动日志时用 `启动.cmd`。首次仍要先完成上面的 `npm install`、`link:dev-workbench` 和右侧 DSH 登录。
+
 右侧 DSH 首次启动需要登录一次，登录态在独立 profile：
 
 ```

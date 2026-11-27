@@ -106,6 +106,7 @@ Node 24.9+ 默认自动找 DSH Desktop 自带运行时；其他机器设置 `PER
 - 2026-11-27 再隐藏侧栏收起后的浮层「打开侧边栏」按钮：`[data-sidebar-opener="true"]` 不在被隐藏的 sidebar slot 内，单独加 CSS。重载后 CDP 实测按钮 rect `0×0`，聊天仍正常；截图 `.shots/chat-only-no-opener.png`。
 - 2026-11-27 顶栏「DSH设置」：按钮在「重载」旁；点击后通过 webview `executeJavaScript` 打开 DSH 原生账号菜单 → 设置，默认显示账号与余额页，可切通用设置/模型/内置插件/Agent 预设。真实点击后设置弹窗正常打开，截图 `.shots/dsh-settings.png`、模型页 `.shots/model-settings.png`；关闭后回到只留对话。供应商和密钥都由 DSH 管理，壳不落盘。
 - 2026-11-27 启动画面接真实进度：主进程 `BootTracker` 聚合窗口/引擎/URL/DSH 页面/插件阶段，`boot:get-state` + `boot:progress` 推给渲染层；`LaunchScreen.tsx` 用 Canvas 画等距工作台，按真实 progress 重绘，等待阶段有巡检光/呼吸，完成态至少 1.8s + 0.6s 停留 + 0.52s 淡出，失败停住可重试。实测阶段 4% → 18%（引擎等待约 5s）→ 60% → 78% → 100%，总耗时约 9.6s；修复 60% 标签为「引擎已就绪」，并给 18% 等待阶段加 30fps 巡检光。应用启动不下载依赖（npm/postinstall 在启动前，Maven 依赖在项目运行时）。`npm run check` 全过（23 测试，build main 76.65 kB / preload 5.38 kB / renderer 768.04 kB）；真机截图 `.shots/boot/restart-001.png`（18%）、`.shots/boot/restart-053.png`（60%，标签「引擎已就绪」）、`.shots/boot/restart-071.png`（100%）。
+- 2026-11-27 根目录启动器：新增 `启动.vbs`（隐藏命令行，执行 `npm start`，日志 `launch.log`）与 `启动.cmd`（保留控制台，失败可看）。实测双击 VBS 后 Electron 窗口 `Person Workbench` 起来，DSH 引擎监听 3180；不需要手动开终端。仍依赖本机 Node/`node_modules`，不是安装包。
 
 ## 已知限制
 
