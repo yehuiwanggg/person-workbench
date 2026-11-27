@@ -5,7 +5,7 @@ import { EnvironmentDialog } from './EnvironmentDialog'
 import { SshPanel } from './SshPanel'
 import { DEFAULT_LAYOUT, MIN_DEV_SIDE_WIDTH } from '../../shared/layout'
 import { environmentLabel } from '../../shared/environment'
-import type { EnvironmentState } from '../../shared/environment'
+import type { EnvironmentState, Toolchain } from '../../shared/environment'
 import type { HotReloadInspection, HotReloadStatus } from '../../shared/hot-reload'
 import type {
   DevDeploy,
@@ -112,6 +112,14 @@ function readPreviewModes(): Record<string, PreviewMode> {
 function baseName(path: string): string {
   const parts = path.split(/[\\/]/).filter(Boolean)
   return parts[parts.length - 1] || path
+}
+
+/** Toolchain 存的是安装目录；提示词里要的是能直接执行的 git.exe。 */
+function gitExecutable(path: string): string {
+  const trimmed = path.replace(/[\\/]+$/, '')
+  if (/git\.exe$/i.test(trimmed)) return trimmed
+  if (/[\\/](cmd|bin)$/i.test(trimmed)) return `${trimmed}\\git.exe`
+  return `${trimmed}\\bin\\git.exe`
 }
 
 function errorText(error: unknown): string {
@@ -265,6 +273,9 @@ export function DevWorkbenchPane({
   const [snapshot, setSnapshot] = useState<DevStateSnapshot | null>(null)
   const [environment, setEnvironment] = useState<EnvironmentState | null>(null)
   const [envOpen, setEnvOpen] = useState(false)
+  // Git 是提交/推送的硬前置；缺它时先给安装入口，不把必然失败的提示词灌进聊天。
+  const [gitMissing, setGitMissing] = useState<'commit' | 'push' | 'pull' | null>(null)
+  const [gitChecking, setGitChecking] = useState(false)
   const [scan, setScan] = useState<DevScanResponse | null>(null)
   const [activePath, setActivePath] = useState<string | null>(() => {
     // 先恢复上次选中的运行目标；否则首帧 activePath=null 的 effect 会先清掉
@@ -995,11 +1006,12 @@ export function DevWorkbenchPane({
   // Git 三个按钮不再直接执行：把动作、路径和分支交给右侧 DSH，由它先看
   // status/diff 再决定怎么做。这样冲突、鉴权、无关改动都能在对话里处理，
   // 也避免工作台在用户没看到改动范围时直接提交。
-  const askGit = (action: 'commit' | 'push' | 'pull'): void => {
+  const openGitPrompt = (action: 'commit' | 'push' | 'pull', gitTool: Toolchain): void => {
     if (!activePath) return
     // DSH 的 Lexical 输入框会折叠 execCommand 插入的换行；提示词保持一段，
     // 用中文分号分隔关键信息，避免整段挤成没有停顿的长句。
-    const context = `项目：${activePath}；分支：${git?.branch || '当前分支'}；远端：${git?.remote || '未配置远端'}。`
+    const gitExe = gitExecutable(gitTool.path)
+    const context = `项目：${activePath}；分支：${git?.branch || '当前分支'}；远端：${git?.remote || '未配置远端'}；Git：${gitExe}。`
     const prompts: Record<'commit' | 'push' | 'pull', string> = {
       commit:
         '请处理一次 Git 提交：先运行 git status 和 git diff --stat，确认改动范围；只提交与当前任务相关的文件，生成简洁的中文提交说明后提交。不要提交无关改动。',
@@ -1008,7 +1020,65 @@ export function DevWorkbenchPane({
       pull:
         '请处理一次 Git 更新：先运行 git status；拉取远端当前分支。如果本地有未提交改动、分叉或会冲突，先停下来说明冲突文件和方案，不要自动 merge/rebase 或覆盖我的改动。',
     }
-    onAskDsh(context + prompts[action])
+    // Git 装好后 Windows 不会刷新已经在跑的 DSH 进程 PATH；把绝对路径一起给 DSH，
+    // 它可以绕开旧 PATH 直接执行。
+    onAskDsh(`${context}如果 PATH 里找不到 git，请使用上面的绝对路径。${prompts[action]}`)
+  }
+
+  const askGit = async (action: 'commit' | 'push' | 'pull'): Promise<void> => {
+    if (!activePath) return
+    let next: EnvironmentState
+    try {
+      // force：安装 Git 后点重新检测要绕过 30 秒检测缓存。
+      next = await window.personWorkbench.environment.getState(activePath, true)
+      setEnvironment(next)
+    } catch (error) {
+      setNotice({ tone: 'error', text: `Git 检测失败：${errorText(error)}` })
+      return
+    }
+    const gitTool = next.toolchains.find((item) => item.kind === 'git')
+    if (!gitTool) {
+      setGitMissing(action)
+      return
+    }
+    openGitPrompt(action, gitTool)
+  }
+
+  const installGitWithDsh = (): void => {
+    const action = gitMissing
+    const label = action === 'push' ? '推送' : action === 'pull' ? '拉取' : '提交'
+    setGitMissing(null)
+    onAskDsh(
+      `当前电脑没有检测到 Git，无法执行 Git ${label}。请在 Windows 上安装 Git for Windows：优先运行 winget install --id Git.Git -e --source winget；如果 winget 不可用，从 https://git-scm.com/download/win 下载安装。安装后运行 git --version，并告诉我安装路径；不要执行提交或推送。安装完成后我需要在工作台里重新检测。`,
+    )
+  }
+
+  const openGitDownload = (): void => {
+    window.open('https://git-scm.com/download/win', '_blank', 'noopener,noreferrer')
+  }
+
+  const retryGit = async (): Promise<void> => {
+    if (!gitMissing || !activePath) return
+    setGitChecking(true)
+    try {
+      const next = await window.personWorkbench.environment.getState(activePath, true)
+      setEnvironment(next)
+      const gitTool = next.toolchains.find((item) => item.kind === 'git')
+      if (!gitTool) {
+        setNotice({
+          tone: 'error',
+          text: '仍未检测到 Git；如果刚安装，请重启工作台后再试',
+        })
+        return
+      }
+      const action = gitMissing
+      setGitMissing(null)
+      openGitPrompt(action, gitTool)
+    } catch (error) {
+      setNotice({ tone: 'error', text: `Git 检测失败：${errorText(error)}` })
+    } finally {
+      setGitChecking(false)
+    }
   }
 
   const saveRemote = (): void => {
@@ -1265,7 +1335,7 @@ export function DevWorkbenchPane({
                   <button
                     type="button"
                     title="交给 DSH"
-                    onClick={() => askGit('commit')}
+                    onClick={() => void askGit('commit')}
                     disabled={Boolean(busy)}
                   >
                     提交
@@ -1273,7 +1343,7 @@ export function DevWorkbenchPane({
                   <button
                     type="button"
                     title="交给 DSH"
-                    onClick={() => askGit('push')}
+                    onClick={() => void askGit('push')}
                     disabled={Boolean(busy)}
                   >
                     推送
@@ -1281,7 +1351,7 @@ export function DevWorkbenchPane({
                   <button
                     type="button"
                     title="交给 DSH"
-                    onClick={() => askGit('pull')}
+                    onClick={() => void askGit('pull')}
                     disabled={Boolean(busy)}
                   >
                     拉取
@@ -1561,6 +1631,41 @@ export function DevWorkbenchPane({
           onPointerUp={finishSideDrag}
           onPointerCancel={finishSideDrag}
         />
+      ) : null}
+
+      {gitMissing ? (
+        <div
+          className="env-overlay"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) setGitMissing(null)
+          }}
+        >
+          <section className="env-panel env-git-panel" role="dialog" aria-modal="true">
+            <div className="env-head">
+              <div>
+                <b>未检测到 Git</b>
+                <span>提交、推送、拉取需要 Git</span>
+              </div>
+              <button type="button" onClick={() => setGitMissing(null)}>
+                关闭
+              </button>
+            </div>
+            <div className="env-body">
+              <div className="env-actions">
+                <button type="button" className="primary" onClick={installGitWithDsh} disabled={gitChecking}>
+                  交给 DSH 安装
+                </button>
+                <button type="button" onClick={openGitDownload} disabled={gitChecking}>
+                  自己安装
+                </button>
+                <button type="button" onClick={() => void retryGit()} disabled={gitChecking}>
+                  {gitChecking ? '检测中…' : '重新检测'}
+                </button>
+              </div>
+              <div className="env-muted">安装后点「重新检测」；如果刚装完仍找不到，重启工作台。</div>
+            </div>
+          </section>
+        </div>
       ) : null}
 
       {envOpen ? (

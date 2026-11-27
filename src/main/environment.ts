@@ -86,6 +86,27 @@ async function exists(path: string): Promise<boolean> {
   return Boolean(await stat(path).catch(() => null))
 }
 
+/**
+ * Git 装完后 Windows 不会刷新已经运行的进程 PATH；只靠 where 会一直报没装。
+ * 这里兜底几个标准安装位置，让“安装 → 重新检测”不用重启整个工作台。
+ */
+async function findGitExecutable(): Promise<string | null> {
+  if (process.platform !== 'win32') return null
+  const candidates = [
+    process.env.ProgramFiles && join(process.env.ProgramFiles, 'Git', 'cmd', 'git.exe'),
+    process.env['ProgramFiles(x86)'] &&
+      join(process.env['ProgramFiles(x86)'], 'Git', 'cmd', 'git.exe'),
+    process.env.LOCALAPPDATA &&
+      join(process.env.LOCALAPPDATA, 'Programs', 'Git', 'cmd', 'git.exe'),
+    process.env.USERPROFILE &&
+      join(process.env.USERPROFILE, 'scoop', 'apps', 'git', 'current', 'cmd', 'git.exe'),
+  ].filter((item): item is string => Boolean(item))
+  for (const candidate of candidates) {
+    if (await exists(candidate)) return candidate
+  }
+  return null
+}
+
 function emptyInspection(): ProjectInspection {
   return {
     kind: 'unknown',
@@ -282,7 +303,7 @@ export class EnvironmentService {
     if (mvn) add(await detectMaven(mvn, 'system'))
     const node = await which('node')
     if (node) add(await detectSimple('node', node, 'system'))
-    const git = await which('git')
+    const git = (await which('git')) ?? (await findGitExecutable())
     if (git) add(await detectSimple('git', git, 'system'))
     for (const item of await scanJdks()) add(item)
     this.detection = { at: Date.now(), toolchains: found }

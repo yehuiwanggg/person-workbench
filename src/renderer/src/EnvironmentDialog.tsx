@@ -79,6 +79,7 @@ export function EnvironmentDialog({ projectPath, onClose, onChanged }: Props): R
 
   const jdks = useMemo(() => optionsOf(state?.toolchains ?? [], 'jdk'), [state])
   const mavens = useMemo(() => optionsOf(state?.toolchains ?? [], 'maven'), [state])
+  const gits = useMemo(() => optionsOf(state?.toolchains ?? [], 'git'), [state])
 
   const run = async (key: string, task: () => Promise<void>): Promise<void> => {
     setBusy(key)
@@ -200,6 +201,29 @@ export function EnvironmentDialog({ projectPath, onClose, onChanged }: Props): R
               </select>
               <button type="button" onClick={() => pickToolchain('maven')} disabled={Boolean(busy)}>
                 添加
+              </button>
+            </div>
+
+            <div className="env-row">
+              <label>Git</label>
+              {gits[0] ? (
+                <span className="env-value" title={gits[0].path}>
+                  {gits[0].version} · {gits[0].path}
+                </span>
+              ) : (
+                <span className="env-value is-missing">未检测到，提交/推送前会提示安装</span>
+              )}
+              <button
+                type="button"
+                onClick={() =>
+                  void run('git-detect', async () => {
+                    const next = await environmentApi().getState(projectPath, true)
+                    applyState(next)
+                  })
+                }
+                disabled={Boolean(busy)}
+              >
+                检测
               </button>
             </div>
 

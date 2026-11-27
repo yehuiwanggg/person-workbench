@@ -1405,6 +1405,38 @@ body.dragging-side * {
   overflow: auto;
 }
 
+.env-git-panel {
+  width: min(460px, calc(100vw - 40px));
+}
+
+.env-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.env-actions button {
+  height: 28px;
+  padding: 0 12px;
+  border: 1px solid #cfd8d1;
+  border-radius: 4px;
+  background: #fff;
+  color: #3f4a44;
+  font-size: 12px;
+}
+
+.env-actions button.primary {
+  border-color: #2f6f58;
+  background: #2f6f58;
+  color: #fff;
+}
+
+.env-muted {
+  color: #77837d;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
 .env-section {
   display: flex;
   flex-direction: column;
@@ -1460,6 +1492,20 @@ body.dragging-side * {
   flex: 0 0 56px;
   color: #66736c;
   font-size: 11px;
+}
+
+.env-row .env-value {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: #4f5c55;
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.env-row .env-value.is-missing {
+  color: #a35a2a;
 }
 
 .env-row select,
