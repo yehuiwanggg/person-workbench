@@ -21,6 +21,7 @@ import { spawn as spawnProcess } from 'node:child_process'
 import { connect } from 'node:net'
 import { request as httpRequest } from 'node:http'
 import { request as httpsRequest } from 'node:https'
+import { canClaimPort } from './lib/port-claim.js'
 
 /** 本插件占用的路由前缀；客户端与宿主共用同一份路径约定。 */
 const PREFIX = '/dsh-dev-workbench'
@@ -1586,6 +1587,12 @@ class Workbench {
       throw new Error('这个文件夹里没找到可用的启动命令，可以在「设置 › 高级」里手动填一条')
     }
 
+    // 启动前先看端口有没有被别的实例占着。旧实现只看「端口能连上」，
+    // 于是另一个地方已经跑着的项目会被误认成本次启动成功，先打开预览、
+    // 随后新进程才报 EADDRINUSE。这里记录基线，下面只接受「启动后新出现」的监听。
+    const wantedPort = resolved.port || 0
+    const portOpenBefore = wantedPort ? await probeAnyHost(wantedPort) : false
+
     const subprocess = this.ctx.get('subprocess')
     if (!subprocess || typeof subprocess.spawn !== 'function') {
       throw new Error('宿主没有提供 subprocess 服务，无法启动本地服务')
@@ -1645,6 +1652,10 @@ class Workbench {
       // 日志里的端口只作参考：堆栈、报错、依赖输出的 URL 里都可能出现别的端口号。
       // 记下本次启动认定的端口，认领时对不上就不采信（不然面板会显示一个没人监听的端口）。
       portHint: resolved.port || 0,
+      // 启动前该端口是否已被占用；已被占用时只能等旧监听消失后再接受，
+      // 不能把「别人正在跑」当成「本次启动成功」。
+      initialPortOpen: portOpenBefore,
+      portReleased: false,
       startedAt: Date.now(),
       pid: handle.pid || 0,
       logs: [],
@@ -1665,14 +1676,14 @@ class Workbench {
     // 这里按「能不能连上」判断：端口真的在收连接，才算起来了。
     {
       const entryRef = entry
-      const wanted = resolved.port || 0
+      const wanted = wantedPort
       const watch = async () => {
         if (!wanted) {
           // 没有候选端口（CLI、批处理）就只看进程自己：还活着就算 running。
           await new Promise((resolve) => {
             setTimeout(resolve, 3000)
           })
-          if (this.servers.get(id) === entryRef && entryRef.status === 'starting') {
+          if (this.servers.get(id) === entryRef && entryRef.handle && entryRef.status === 'starting') {
             entryRef.status = 'running'
             this.broadcast({ type: 'server', server: this.serverState(id) })
           }
@@ -1683,10 +1694,34 @@ class Workbench {
           // 常常和 package.json/vite 配置里写的不是同一个）。
           if (this.servers.get(id) !== entryRef || entryRef.status === 'exited' || entryRef.status === 'running') return
           const reachable = await probeAnyHost(wanted)
+          // 启动前端口已经被占用：在观察到它先释放之前，绝不把旧监听当成本次启动成功。
+          // 常见场景就是用户在别处已经启动了同一个项目；新进程随后会报 EADDRINUSE 退出。
+          if (portOpenBefore && !entryRef.portReleased) {
+            if (!reachable) {
+              entryRef.portReleased = true
+              continue
+            }
+            if (!entryRef.portWaitLogged) {
+              entryRef.portWaitLogged = true
+              this.appendLog(id, `\n[workbench] 端口 ${wanted} 在启动前已被占用，等待本次进程接管或退出\n`)
+            }
+            await new Promise((resolve) => {
+              setTimeout(resolve, 1500)
+            })
+            continue
+          }
           if (reachable) {
             // 端口能连上不代表是我们的进程：上一次残留的实例也在这个端口上。
             // handle 置空 / 状态已 exited 说明本次进程已经退出，不能再翻成运行中。
-            if (entryRef.handle === null || entryRef.status === 'exited') return
+            const claimable = canClaimPort({
+              initialPortOpen: entryRef.initialPortOpen,
+              portReleased: entryRef.portReleased,
+              portHint: entryRef.portHint,
+              port: wanted,
+              childAlive: Boolean(entryRef.handle),
+              status: entryRef.status,
+            })
+            if (!claimable) return
             // 另一个工作台服务已经占着这个端口时也不算数（两个 vite 都想要 5173：
             // 后起的那一个其实自动换到 5174，等它的日志横幅来认领）。
             const takenByOther = Array.from(this.servers.entries()).some(
@@ -1846,7 +1881,15 @@ class Workbench {
             (await probePort(port, 'localhost'))
           if (!reachable) return
           if (this.servers.get(id) !== entry) return
-          if (entry.handle === null || entry.status === 'exited') return
+          const claimable = canClaimPort({
+            initialPortOpen: entry.initialPortOpen,
+            portReleased: entry.portReleased,
+            portHint: entry.portHint,
+            port,
+            childAlive: entry.handle !== null,
+            status: entry.status,
+          })
+          if (!claimable) return
           // 别人已经在这个端口上跑着（两个 vite 都默认 5173），横幅可能来自依赖或旧输出，
           // 认领了就会把“端口就绪”和“服务是谁的”搞混。
           const ownedByOther = Array.from(this.servers.entries()).some(
@@ -1856,6 +1899,8 @@ class Workbench {
               (other.status === 'running' || other.status === 'starting' || other.status === 'installing'),
           )
           if (ownedByOther) return
+          // 启动前就存在的端口，不能因为日志里出现过就认领；必须等旧监听先释放。
+          // vite 自动换端口时会写一个新端口，不受这条影响（canClaimPort 已覆盖）。
           entry.port = port
           // 用横幅里的主机：dev server 只监听 ::1 时写 127.0.0.1 会连不上（vite 默认如此）。
           entry.url = `http://${host}:${port}/`
