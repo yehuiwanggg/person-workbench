@@ -1,8 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import * as QRCode from 'qrcode'
 import type { PointerEvent as ReactPointerEvent, ReactElement, ReactNode } from 'react'
 import { EnvironmentDialog } from './EnvironmentDialog'
 import { SshPanel } from './SshPanel'
+import {
+  DEFAULT_H5_DEVICE_ID,
+  H5_DEVICES,
+  findH5Device,
+  h5DeviceLabel,
+  isLoopbackUrl,
+  toPhoneUrl,
+} from '../../shared/h5-devices'
 import { DEFAULT_LAYOUT, MIN_DEV_SIDE_WIDTH } from '../../shared/layout'
 
 import type { EnvironmentState, Toolchain } from '../../shared/environment'
@@ -31,6 +40,7 @@ const ACTIVE_KEY = 'person-workbench.dev-active'
 const HISTORY_KEY = 'person-workbench.dev-history'
 const TABS_KEY = 'person-workbench.dev-tabs'
 const PREVIEW_MODE_KEY = 'person-workbench.dev-preview-modes'
+const DEVICE_KEY = 'person-workbench.dev-h5-devices'
 const HOT_KEY = 'person-workbench.dev-hot-reload'
 const MAX_OPEN_TABS = 8
 // v2 起映射对应“workspace 会话”；旧版 cwd-only 会话打不开，直接忽略旧键。
@@ -104,6 +114,23 @@ function readPreviewModes(): Record<string, PreviewMode> {
       if (value === 'h5' || value === 'web') modes[key] = value
     }
     return modes
+  } catch {
+    return {}
+  }
+}
+
+function readDeviceModes(): Record<string, string> {
+  try {
+    const raw = localStorage.getItem(DEVICE_KEY)
+    const parsed: unknown = raw ? JSON.parse(raw) : {}
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {}
+    const devices: Record<string, string> = {}
+    for (const [key, value] of Object.entries(parsed)) {
+      if (typeof value === 'string' && H5_DEVICES.some((device) => device.id === value)) {
+        devices[key] = value
+      }
+    }
+    return devices
   } catch {
     return {}
   }
@@ -289,6 +316,17 @@ export function DevWorkbenchPane({
   const [openPaths, setOpenPaths] = useState<string[]>(readOpenTabs)
   // 每个应用记住自己的预览宽度：H5 项目下次切回来仍是手机宽度。
   const [previewModes, setPreviewModes] = useState<Record<string, PreviewMode>>(readPreviewModes)
+  // 设备也按应用记：同一个项目下次切回 H5 还是上次选的机型。
+  const [deviceModes, setDeviceModes] = useState<Record<string, string>>(readDeviceModes)
+  const [safeAreaOn, setSafeAreaOn] = useState(false)
+  const [h5Scale, setH5Scale] = useState(1)
+  const [qrOpen, setQrOpen] = useState(false)
+  const [qrUrl, setQrUrl] = useState('')
+  const [qrImage, setQrImage] = useState('')
+  const [qrError, setQrError] = useState('')
+  const [qrBusy, setQrBusy] = useState(false)
+  const [qrCopied, setQrCopied] = useState(false)
+  const previewBodyRef = useRef<HTMLDivElement | null>(null)
   const [tree, setTree] = useState<DevTreeEntry[] | null>(null)
   const [treeError, setTreeError] = useState<string | null>(null)
   const [expanded, setExpanded] = useState<Record<string, boolean>>({})
@@ -352,6 +390,14 @@ export function DevWorkbenchPane({
       // 预览宽度只是视图偏好，写失败回退到 Web 即可。
     }
   }, [previewModes])
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(DEVICE_KEY, JSON.stringify(deviceModes))
+    } catch {
+      // 设备只是视图偏好，写失败回退到默认机型即可。
+    }
+  }, [deviceModes])
 
   // 别的入口（例如插件面板）启动的服务也要出现在 tab 里，否则用户
   // 只能看到当前 activePath 的应用，跑着的服务会被藏起来。
@@ -726,12 +772,22 @@ export function DevWorkbenchPane({
     },
     [activePath],
   )
+  const h5Device = findH5Device(
+    activePath ? deviceModes[sessionKey(activePath)] ?? DEFAULT_H5_DEVICE_ID : DEFAULT_H5_DEVICE_ID,
+  )
+  const setH5Device = useCallback(
+    (id: string): void => {
+      if (!activePath) return
+      setDeviceModes((current) => ({ ...current, [sessionKey(activePath)]: id }))
+    },
+    [activePath],
+  )
   const [frameEpoch, setFrameEpoch] = useState(0)
   const [frameState, setFrameState] = useState<{ key: string; status: 'loading' | 'ready' | 'error' }>({
     key: '',
     status: 'loading',
   })
-  const frameKey = `${activePath ?? ''}|${previewUrl}|${server?.startedAt ?? ''}|${previewMode}|${frameEpoch}`
+  const frameKey = `${activePath ?? ''}|${previewUrl}|${server?.startedAt ?? ''}|${previewMode}|${h5Device.id}|${frameEpoch}`
   const frameStatus = frameState.key === frameKey ? frameState.status : 'loading'
   // H5 的手机框要先完成一帧布局，再把 iframe 塞进去；否则 iframe 可能以
   // 0x0 的初始视口执行页面脚本，移动端项目会算出错误的窗口尺寸。
@@ -753,6 +809,74 @@ export function DevWorkbenchPane({
     if (!frame || !previewUrl) return
     if (frame.getAttribute('src') !== previewUrl) frame.setAttribute('src', previewUrl)
   }, [frameArmed, previewUrl])
+
+  // 缩放只作用于显示层：iframe 仍按设备逻辑宽高渲染，页面读到的视口
+  // 不会因为预览区变小而变成桌面宽度。
+  useEffect(() => {
+    if (previewMode !== 'h5' || view !== 'preview' || !running) {
+      setH5Scale(1)
+      return
+    }
+    const node = previewBodyRef.current
+    if (!node) return
+    const update = (): void => {
+      const availableWidth = Math.max(1, node.clientWidth - 28)
+      const availableHeight = Math.max(1, node.clientHeight - 28)
+      const next = Math.min(1, availableWidth / h5Device.width, availableHeight / h5Device.height)
+      setH5Scale(next > 0 ? next : 1)
+    }
+    update()
+    const observer = new ResizeObserver(update)
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [previewMode, view, running, h5Device.width, h5Device.height])
+
+  const qrLoopback = isLoopbackUrl(previewUrl)
+  const openPhoneAccess = useCallback(async (): Promise<void> => {
+    if (!previewUrl) return
+    setQrOpen(true)
+    setQrBusy(true)
+    setQrImage('')
+    setQrError('')
+    setQrCopied(false)
+    setQrUrl('')
+    try {
+      const lanAddress = await window.personWorkbench.network.lanAddress()
+      const phoneUrl = toPhoneUrl(previewUrl, lanAddress)
+      setQrUrl(phoneUrl)
+      const image = await QRCode.toDataURL(phoneUrl, {
+        width: 240,
+        margin: 1,
+        color: { dark: '#1f2d26', light: '#ffffff' },
+      })
+      setQrImage(image)
+    } catch (error) {
+      setQrError(error instanceof Error ? error.message : String(error))
+    } finally {
+      setQrBusy(false)
+    }
+  }, [previewUrl])
+
+  const copyQrUrl = useCallback(async (): Promise<void> => {
+    if (!qrUrl) return
+    try {
+      await window.personWorkbench.clipboard.writeText(qrUrl)
+      setQrCopied(true)
+      setQrError('')
+      window.setTimeout(() => setQrCopied(false), 1500)
+    } catch {
+      setQrError('复制失败，请手动选中地址')
+    }
+  }, [qrUrl])
+
+  useEffect(() => {
+    if (!qrOpen) return
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') setQrOpen(false)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [qrOpen])
 
   const lastBuild = useMemo<DevJob | null>(() => {
     if (!activePath) return null
@@ -1481,6 +1605,42 @@ export function DevWorkbenchPane({
                 H5
               </button>
             </div>
+            {previewMode === 'h5' ? (
+              <>
+                <select
+                  className="dev-device-select"
+                  value={h5Device.id}
+                  onChange={(event) => setH5Device(event.target.value)}
+                  title="H5 设备（逻辑视口；DPR 为档案信息）"
+                  aria-label="H5 设备"
+                  disabled={!activePath}
+                >
+                  {H5_DEVICES.map((device) => (
+                    <option key={device.id} value={device.id}>
+                      {h5DeviceLabel(device)}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  className={`dev-safe-toggle${safeAreaOn ? ' is-on' : ''}`}
+                  onClick={() => setSafeAreaOn((value) => !value)}
+                  disabled={!running}
+                  title="显示安全区参考线"
+                >
+                  安全区
+                </button>
+                <button
+                  type="button"
+                  className="dev-phone-access"
+                  onClick={() => void openPhoneAccess()}
+                  disabled={!running || !previewUrl}
+                  title="用手机扫码打开"
+                >
+                  手机访问
+                </button>
+              </>
+            ) : null}
             <button
               type="button"
               className={`dev-hot${hotEnabled ? ' is-on' : ''} is-${hotPhase}`}
@@ -1586,12 +1746,44 @@ export function DevWorkbenchPane({
             <span className="dev-muted">{previewUrl}</span>
           </div>
 
-          <div className={`dev-preview-body${previewMode === 'h5' ? ' is-h5' : ''}`}>
+          <div
+            ref={previewBodyRef}
+            className={`dev-preview-body${previewMode === 'h5' ? ' is-h5' : ''}`}
+          >
             {view === 'preview' ? (
               running && previewUrl ? (
                 <>
                   {previewMode === 'h5' ? (
-                    <div className="dev-h5-frame">{frameArmed ? previewFrame : null}</div>
+                    <div
+                      className="dev-h5-scale"
+                      style={{
+                        width: Math.round(h5Device.width * h5Scale),
+                        height: Math.round(h5Device.height * h5Scale),
+                      }}
+                    >
+                      <div
+                        className="dev-h5-frame"
+                        style={{
+                          width: h5Device.width,
+                          height: h5Device.height,
+                          transform: `scale(${h5Scale})`,
+                        }}
+                      >
+                        {frameArmed ? previewFrame : null}
+                        {safeAreaOn ? (
+                          <>
+                            <div
+                              className="dev-h5-safe dev-h5-safe-top"
+                              style={{ height: h5Device.safeArea.top }}
+                            />
+                            <div
+                              className="dev-h5-safe dev-h5-safe-bottom"
+                              style={{ height: h5Device.safeArea.bottom }}
+                            />
+                          </>
+                        ) : null}
+                      </div>
+                    </div>
                   ) : frameArmed ? (
                     previewFrame
                   ) : null}
@@ -1672,6 +1864,59 @@ export function DevWorkbenchPane({
           </section>
         </div>
       ) : null}
+
+      {qrOpen
+        ? createPortal(
+            <div
+              className="env-overlay qr-overlay"
+              onMouseDown={(event) => {
+                if (event.target === event.currentTarget) setQrOpen(false)
+              }}
+            >
+              <section className="env-panel qr-panel" role="dialog" aria-modal="true" aria-label="手机访问">
+                <div className="env-head">
+                  <div>
+                    <b>手机访问</b>
+                    <span>{h5DeviceLabel(h5Device)}</span>
+                  </div>
+                  <button type="button" onClick={() => setQrOpen(false)}>
+                    关闭
+                  </button>
+                </div>
+                <div className="env-body qr-body">
+                  <div className="qr-stage">
+                    {qrBusy ? (
+                      <span className="spinner" />
+                    ) : qrImage ? (
+                      <img className="qr-image" src={qrImage} alt="手机访问二维码" />
+                    ) : (
+                      <div className="qr-error">{qrError || '二维码生成失败'}</div>
+                    )}
+                  </div>
+                  <input
+                    className="qr-url"
+                    readOnly
+                    value={qrUrl || previewUrl}
+                    onFocus={(event) => event.currentTarget.select()}
+                    aria-label="手机访问地址"
+                  />
+                  <div className="env-actions">
+                    <button type="button" onClick={() => void copyQrUrl()} disabled={!qrUrl}>
+                      {qrCopied ? '已复制' : '复制地址'}
+                    </button>
+                  </div>
+                  {qrError && qrImage ? <div className="env-muted qr-copy-error">{qrError}</div> : null}
+                  {qrLoopback ? (
+                    <div className="env-muted">
+                      手机打不开时，启动命令需要加 --host 0.0.0.0，让开发服务器监听局域网。
+                    </div>
+                  ) : null}
+                </div>
+              </section>
+            </div>,
+            document.body,
+          )
+        : null}
 
       {envOpen ? (
         <EnvironmentDialog

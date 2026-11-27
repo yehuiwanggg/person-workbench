@@ -2,6 +2,7 @@ import type { BootApi } from './boot'
 import type { DevWorkbenchApi } from './dev-workbench'
 import type { EnvironmentApi } from './environment'
 import type { HotReloadApi } from './hot-reload'
+import type { NetworkApi } from './network'
 import type { SshApi } from './ssh'
 import type { SystemApi } from './system'
 
@@ -17,6 +18,10 @@ export interface DshState {
   reused: boolean
 }
 
+export interface ClipboardApi {
+  writeText: (text: string) => Promise<void>
+}
+
 export interface PersonWorkbenchApi {
   boot: BootApi
   getDshState: () => Promise<DshState>
@@ -26,5 +31,7 @@ export interface PersonWorkbenchApi {
   environment: EnvironmentApi
   hotReload: HotReloadApi
   system: SystemApi
+  network: NetworkApi
+  clipboard: ClipboardApi
   ssh: SshApi
 }

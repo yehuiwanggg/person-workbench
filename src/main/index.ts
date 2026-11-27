@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, shell } from 'electron'
+import { app, BrowserWindow, clipboard, ipcMain, shell } from 'electron'
 import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { BootTracker } from './boot'
@@ -7,6 +7,7 @@ import { registerDevWorkbenchIpc } from './dev-workbench'
 import { EnvironmentService, registerEnvironmentIpc } from './environment'
 import { HotReloadService } from './hot-reload'
 import { registerHotReloadIpc } from './hot-reload-ipc'
+import { registerNetworkIpc } from './network'
 import { SshService } from './ssh'
 import { registerSshIpc } from './ssh-ipc'
 import { SystemService } from './system'
@@ -138,6 +139,13 @@ if (!gotLock) {
     })
     registerSshIpc(sshService, () => mainWindow)
     registerSystemIpc(new SystemService())
+    registerNetworkIpc()
+    // 手机访问地址需要在点击后复制；走主进程剪贴板，避免 file:// 页面
+    // 因窗口未聚焦时 navigator.clipboard 被浏览器拒绝。
+    ipcMain.handle('clipboard:write', (_event, text: unknown) => {
+      if (typeof text !== 'string' || !text || text.length > 10_000) return
+      clipboard.writeText(text)
+    })
 
     await createWindow()
     boot?.update({

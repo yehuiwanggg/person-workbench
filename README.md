@@ -88,7 +88,8 @@ npm start
 - 文件：目录树按深度拉取、节点内递归展开；搜索按文件名命中；双击文件用系统默认程序打开。
 - 发布：读取插件已有的 Git 信息与部署目标；提交/推送/拉取按钮把带路径、分支、远端的动作提示词放进右侧 DSH 输入框（悬停显示「交给 DSH」），由用户发送后由 DSH 处理；配置远端、构建、按目标部署仍由工作台直接执行。
 - 运行：工作区根目录本身不可启动时（例如 `D:\project`），用预览工具条的「+ 新应用」选可运行子目录；选中只打开该实例的 tab，不会自动启动，需要再点「启动」。每个运行实例一个 tab，可同时保留多个应用，停止后 tab 和最后日志都保留，运行中需先停止再关闭 tab。前端项目在内嵌 iframe 里预览，后端项目看日志；切换实例时旧 iframe 会立即卸载，新地址响应前显示“正在加载预览…”，不会露出上一个项目的画面。
-- 预览模式：前端项目可在「Web / H5」之间切换；H5 用 390×844 手机框（iframe 视口 378×832），每个运行实例记住自己的模式。H5 iframe 先挂空框、完成布局后再设置 `src`，避免移动端页面脚本在 0×0 视口下初始化。
+- 预览模式：前端项目可在「Web / H5」之间切换；每个运行实例记住自己的模式。H5 支持 iPhone 15 / iPhone SE / Pixel 8 / Galaxy S24 / iPad mini 预设，手机框按设备逻辑视口精确渲染（如 393×852），预览区放不下时只缩放显示层，iframe 内部视口不变；设备选择按实例存在 `localStorage['person-workbench.dev-h5-devices']`。
+- H5 的「安全区」按钮叠加刘海/底部指示条参考线；「手机访问」用主进程选出的局域网 IPv4 生成二维码和地址，可复制。预览地址是 `127.0.0.1/localhost` 时会提示启动命令需要加 `--host 0.0.0.0`。DPR 是设备档案信息，iframe 无法改写 `window.devicePixelRatio`，安全区也只是参考线，不是真实 `env(safe-area-inset-*)`。
 - 布局：左侧文件树 + 中间运行预览（顶部为实例 tab）；右侧上方发布卡、下方 DSH 聊天，两者默认各占 50%。三条分隔线都可拖：文件树/预览、预览/发布+DSH、发布/DSH；调整后的宽度和上下比例保存在本机 `localStorage['person-workbench.layout.v1']`，刷新或下次启动恢复；双击分隔线复位单项，窗口变小时自动收回，保证中间预览至少保留约 600px 操作宽度。布局属于当前安装/当前 Windows 用户，不跟项目或 DSH 会话绑定。
 - 不包含：过程面板、思考、子 agent、插件五页签、内置代码编辑器。
 
@@ -173,6 +174,7 @@ src/main/ssh.ts            SSH 连接、SFTP、终端、凭据加密
 src/main/ssh-ipc.ts        SSH IPC 注册
 src/main/system.ts         CPU/内存/磁盘快照
 src/main/system-ipc.ts     系统状态 IPC 注册
+src/main/network.ts        局域网 IPv4 检测
 src/preload/index.ts       最小 contextBridge API
 src/renderer/              React 壳：左原生工作台 + 右 DSH webview
 src/shared/dev-workbench.ts 宿主数据契约
@@ -181,6 +183,8 @@ src/shared/hot-reload.ts    DevTools 检测、pom 修改、可监听文件过滤
 src/shared/ssh.ts           SSH/SFTP 数据契约
 src/shared/layout.ts        布局默认值、localStorage 解析与宽度 clamp
 src/shared/system.ts        系统快照类型与占用计算
+src/shared/h5-devices.ts    H5 设备档案、手机地址转换
+src/shared/network.ts       局域网地址选择
 src/renderer/src/EnvironmentDialog.tsx  环境设置弹窗
 src/renderer/src/SshPanel.tsx           服务器/文件/终端面板
 src/renderer/src/SystemBadge.tsx        顶栏系统状态与详情弹窗

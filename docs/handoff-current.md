@@ -24,6 +24,14 @@
 - 2026-11-26 运行实例 tab：中间预览顶部改成运行实例 tab，每个 tab 对应一个应用运行（状态点/名称/停止/关闭），`+ 新应用` 列出当前 root 未打开的可运行子目录，选中只打开 tab、不自动启动，需再点「启动」；停止后 tab 和最后日志保留，运行中需先停止再关闭；tab 列表存 `localStorage['person-workbench.dev-tabs']`，刷新后恢复；日志按 `sessionKey(path)` 分开，停止返回空数组时不覆盖已有日志，error/exited 仍会补读报错日志。
 - 2026-11-26 修切换实例时短暂露出上一个项目：iframe 现在用 `activePath + previewUrl + server.startedAt` 作为 key，切 tab/重启服务时 React 直接卸载旧 iframe；新 iframe 加载期间盖一层“正在加载预览…”（失败可重试），不再等新地址响应完才消失。验证：A 立即响应、B 延迟 2.5s；点 B 后 DOM 只剩一个 iframe 且 src=3032，覆盖层显示加载中，2.5s 后消失。截图 `.shots/frame-switch-loading.png`。
 - 2026-11-26 预览 Web/H5 切换：工具条「预览/日志」后加 Web/H5 分段按钮，每个运行实例按 `sessionKey(path)` 记住模式（`localStorage['person-workbench.dev-preview-modes']`）；H5 用 390×844 手机框，iframe 视口 378×832。H5 的 iframe 不能带 src 挂载：React 会在插入 DOM 前设置 src，Chromium 可能以 0×0 视口开始导航，移动端脚本读到的 `innerWidth` 就是 0；现在先渲染空 iframe 完成布局，再由 effect 设置 src，并只有 src 匹配时才把 onLoad 当 ready。
+- 2026-11-27 H5 手机预览深化：
+  - 设备预设 iPhone 15（393×852 DPR3）、iPhone SE（375×667 DPR2）、Pixel 8（412×915 DPR2.625）、Galaxy S24（360×780 DPR3）、iPad mini（744×1133 DPR2），设备选择按实例存 `localStorage['person-workbench.dev-h5-devices']`。
+  - 手机框宽度/高度用设备逻辑 CSS 视口，iframe 内部尺寸不变；`.dev-h5-scale` 仅用 ResizeObserver 缩放显示层，小窗口不会把移动页面拉成桌面视口。边框改为 box-shadow，避免吃掉 iframe 视口。
+  - 「安全区」按设备 top/bottom 画指针穿透的参考线；「手机访问」由主进程 `network:lan` 选 IPv4 私网地址，`qrcode` 生成二维码，地址可复制（走主进程剪贴板，避免 file:// 页面未聚焦时 `navigator.clipboard` 被拒）。
+  - 预览地址是 127/localhost 时提示 dev server 需 `--host 0.0.0.0`；`toPhoneUrl` 只替换 loopback host，保留端口/路径。
+  - 验证：iPhone 15 iframe 393×852、Pixel 8 412×915、iPad mini 744×1133；安全区 top/bottom 分别为 24/16（Pixel）；二维码 URL `http://192.168.0.111:3100/`，复制按钮显示「已复制」。截图 `.shots/h5-iphone15.png`、`.shots/h5-pixel8-safe.png`、`.shots/h5-qr.png`。
+  - 测试新增 `test/h5-devices.test.ts`、`test/network.test.ts`；DPR 仅作为设备档案展示，iframe 无法真正改写 `window.devicePixelRatio`；安全区只是参考线，不改变页面的 `env(safe-area-inset-*)`。
+
 - 2026-11-26 左栏 → 右侧聊天联动：选中目录后调用插件新增的 `POST /session`，自动登记/复用该目录的 DSH workspace 并建会话；路径 → sessionId 存在 `localStorage['person-workbench.dev-sessions.v2']`。右栏通过壳事件 `person-workbench:open-session` + 插件 client 的 `uiWorkspace.openSession(sessionId)` 打开会话，不刷新页面；webview 重载/DSH 重启后会自动重开上次会话。
 - 2026-11-26 修聊天工作区错跟运行目标：左栏选中 `D:\yurun`，预览目标自动落到可运行子目录 `app-main` 时，右侧 DSH 会话却建在 `app-main`。原因是 session effect 用了 `activePath`；现在改用 `root`，运行目标只影响启动/构建/发布。已重新 typecheck/build 验证。
 - 2026-11-26 插件随仓库：`plugins/dsh-dev-workbench` 内置 v0.35.2（Host + client + locale + 测试，545 KB）；`link:dev-workbench` 与 `doctor` 默认改指仓库内副本，已把现有 profile 从仓库外路径切到仓库内并重启验证。插件 `node --check`、`test/find.mjs`、`test/smoke.mjs` 全过。
@@ -158,6 +166,7 @@ Node 24.9+ 默认自动找 DSH Desktop 自带运行时；其他机器设置 `PER
 - 顶部系统状态只做监控，不做磁盘清理/进程列表；Windows 磁盘枚举依赖 PowerShell，卷标不显示（避免控制台编码乱码），失败时只显示当前盘。
 - 「DSH设置」靠 DSH 侧栏账号菜单和设置页驱动（不自动切 tab）；DSH 改菜单结构/文案后按钮可能点不到设置，需要适配。配置本身仍由 DSH 管理。
 - iframe 预览受目标站点 `X-Frame-Options/CSP` 限制；前端 dev server 通常可用，后端项目看日志。
+- H5 的 DPR 是设备档案信息，不是真实 `devicePixelRatio` 模拟；安全区是参考线，不会改变页面的 `env(safe-area-inset-*)`。手机访问要求项目 dev server 监听局域网（如 Vite `--host 0.0.0.0`），否则二维码地址仍打不开。
 - 主进程热重启会重启 DSH 引擎（几秒），不会丢登录态。
 - 未做安装包；`@deepseek-ai/dsh` 若打进 asar，spawn 需要 asarUnpack，当前只覆盖开发运行。
 - 还没有场景标签、worker 控制室、审批/产物面板。

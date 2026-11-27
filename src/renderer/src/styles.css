@@ -1214,23 +1214,87 @@ body.dragging-side * {
   background: #edf1ee;
 }
 
-.dev-h5-frame {
+.dev-h5-scale {
   position: relative;
   flex: 0 0 auto;
-  width: 390px;
-  height: 844px;
-  max-width: 100%;
-  max-height: 100%;
-  min-height: 0;
+}
+
+/* 边框用 box-shadow，不占 iframe 的视口；缩放只作用于外框，
+   iframe 内部仍是 393×852 这类设备逻辑尺寸。 */
+.dev-h5-frame {
+  position: absolute;
+  top: 0;
+  left: 0;
   overflow: hidden;
-  border: 6px solid #1f2321;
   border-radius: 22px;
   background: #ffffff;
-  box-shadow: 0 10px 30px rgba(15, 23, 18, 0.16);
+  box-shadow:
+    0 0 0 1px rgba(31, 35, 33, 0.22),
+    0 18px 46px rgba(15, 23, 18, 0.18);
+  transform-origin: top left;
 }
 
 .dev-h5-frame .dev-frame {
   border-radius: 15px;
+}
+
+.dev-h5-safe {
+  position: absolute;
+  left: 0;
+  right: 0;
+  z-index: 3;
+  pointer-events: none;
+  border-color: rgba(189, 117, 64, 0.62);
+  border-style: dashed;
+}
+
+.dev-h5-safe-top {
+  top: 0;
+  border-bottom-width: 1px;
+  background: linear-gradient(to bottom, rgba(189, 117, 64, 0.12), rgba(189, 117, 64, 0.02));
+}
+
+.dev-h5-safe-bottom {
+  bottom: 0;
+  border-top-width: 1px;
+  background: linear-gradient(to top, rgba(189, 117, 64, 0.12), rgba(189, 117, 64, 0.02));
+}
+
+.dev-device-select {
+  flex: 0 1 236px;
+  min-width: 150px;
+  max-width: 236px;
+  height: 24px;
+  padding: 0 6px;
+  border: 1px solid #dde3df;
+  border-radius: 5px;
+  background: #fff;
+  color: #48564f;
+  font-size: 10px;
+}
+
+.dev-safe-toggle,
+.dev-phone-access {
+  flex: 0 0 auto;
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid #dde3df;
+  border-radius: 5px;
+  background: #fff;
+  color: #68756e;
+  font-size: 10px;
+}
+
+.dev-safe-toggle.is-on {
+  border-color: #cfe0d5;
+  background: #eef5ef;
+  color: #2f5d50;
+}
+
+.dev-safe-toggle:disabled,
+.dev-phone-access:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 .dev-frame {
@@ -1407,6 +1471,53 @@ body.dragging-side * {
 
 .env-git-panel {
   width: min(460px, calc(100vw - 40px));
+}
+
+.qr-panel {
+  width: min(360px, calc(100vw - 40px));
+}
+
+.qr-body {
+  align-items: center;
+}
+
+.qr-stage {
+  display: grid;
+  place-items: center;
+  width: 240px;
+  height: 240px;
+  border: 1px solid #e7ebe8;
+  border-radius: 8px;
+  background: #fff;
+}
+
+.qr-image {
+  width: 232px;
+  height: 232px;
+  display: block;
+}
+
+.qr-error {
+  padding: 0 14px;
+  color: #b42318;
+  font-size: 11px;
+  line-height: 1.5;
+  text-align: center;
+}
+
+.qr-copy-error {
+  color: #b42318;
+}
+
+.qr-url {
+  width: 100%;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid #d8ded9;
+  border-radius: 4px;
+  background: #f8faf8;
+  color: #334039;
+  font-size: 11px;
 }
 
 .env-actions {
