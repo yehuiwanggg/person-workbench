@@ -120,6 +120,7 @@ Node 24.9+ 默认自动找 DSH Desktop 自带运行时；其他机器设置 `PER
 - 2026-11-27 布局持久化验证：1424px 窗口下，文件树 300→380、右栏 420→434（中间保持 600）、发布/DSH 0.5→0.598；`localStorage` 同步为 `{"version":1,"chatWidth":434,"devSideWidth":380,"publishRatio":0.598...}`；整页 reload 后三项完全恢复。双击三条分隔线后回到 300/420/0.5 并写回默认值。截图 `.shots/layout-reset.png`、`.shots/layout-persisted.png`。
 - 2026-11-27 Git 三个按钮交给 DSH：`提交/推送/拉取` 的 `title` 均为「交给 DSH」，点击不再直接调用 `/git/action` 或 `gitCommit`，而是把含项目路径/分支/远端的安全提示词追加到右侧 Lexical 输入框；只预填、不自动发送。composer 换行会被 Lexical 折叠，提示词用中文分号保持一段；有草稿时以「；」追加，不覆盖。真实点击提交/推送验证 composer 文本和 input 未发送；测试草稿已清空。`npm run check` 33 测试全过（renderer 783.92 kB）。
 - 2026-11-27 Git 缺失检测：点击提交/推送/拉取先用 `environment.getState(path, true)` 强制检测；没有 Git 时弹「未检测到 Git」，提供「交给 DSH 安装 / 自己安装 / 重新检测」，不预填 Git 动作。检测到后提示词带 `git.exe` 绝对路径，兼容安装后 DSH 进程 PATH 未刷新。`findGitExecutable()` 兜底常见 Git 安装位置，不依赖 `where` 的新 PATH。环境弹窗默认环境区增加 Git 版本/路径行和「检测」按钮。已验证有 Git 时提示词路径为 `D:\Git\cmd\git.exe`、强制缺失态弹窗、重新检测后关闭弹窗并预填提交提示词；最终恢复正常态无弹窗。
+- 2026-11-27 顶栏/左栏按钮 hover 说明：重载「重新加载右侧 DSH 页面，不重启引擎」；DSH设置「打开 DSH 原生设置：账号、模型、插件」；DevTools「打开右侧 DSH 页面的开发者工具」；重启 DSH「重启本地 DSH 引擎；登录状态和会话文件保留」；打开文件夹「选择一个本地文件夹作为工作区」；刷新「重新读取目录树、Git 信息和运行状态」；环境「环境设置：检测/配置 JDK、Maven、本地仓库和 Git」。CDP 验证 7 个按钮 `title` 均存在。
 - 插件侧验证：`node --check index.js lib/client.js`、`test/find.mjs`、`test/smoke.mjs` 全过；插件版本 0.35.2。
 - 环境管理验证（2026-11-26）：
   - 默认工具链检测到 JDK 17.0.19、Maven 3.9.16、Node 22.23.2、Git 2.54；默认环境空槽会自动回填。

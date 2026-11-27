@@ -4,7 +4,7 @@ import type { PointerEvent as ReactPointerEvent, ReactElement, ReactNode } from 
 import { EnvironmentDialog } from './EnvironmentDialog'
 import { SshPanel } from './SshPanel'
 import { DEFAULT_LAYOUT, MIN_DEV_SIDE_WIDTH } from '../../shared/layout'
-import { environmentLabel } from '../../shared/environment'
+
 import type { EnvironmentState, Toolchain } from '../../shared/environment'
 import type { HotReloadInspection, HotReloadStatus } from '../../shared/hot-reload'
 import type {
@@ -1236,17 +1236,22 @@ export function DevWorkbenchPane({
             </option>
           ))}
         </select>
-        <button type="button" onClick={pickFolder} disabled={!port}>
+        <button type="button" onClick={pickFolder} disabled={!port} title="选择一个本地文件夹作为工作区">
           打开文件夹
         </button>
-        <button type="button" onClick={() => setReloadKey((value) => value + 1)} disabled={!root}>
+        <button
+          type="button"
+          onClick={() => setReloadKey((value) => value + 1)}
+          disabled={!root}
+          title="重新读取目录树、Git 信息和运行状态"
+        >
           刷新
         </button>
         <button
           type="button"
           className={`dev-env${environment?.resolved?.blocking || environment?.resolved?.warnings.length ? ' is-warn' : ''}`}
           onClick={() => setEnvOpen(true)}
-          title={environmentLabel(environment?.resolved ?? null)}
+          title="环境设置：检测/配置 JDK、Maven、本地仓库和 Git"
         >
           环境{environment?.resolved?.blocking ? ' !' : ''}
         </button>

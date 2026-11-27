@@ -638,16 +638,16 @@ export function App(): ReactElement {
         </div>
         <SystemBadge />
         <div className="spacer" />
-        <button type="button" onClick={reload} disabled={!running}>
+        <button type="button" onClick={reload} disabled={!running} title="重新加载右侧 DSH 页面，不重启引擎">
           重载
         </button>
-        <button type="button" onClick={openDshSettings} disabled={!running}>
+        <button type="button" onClick={openDshSettings} disabled={!running} title="打开 DSH 原生设置：账号、模型、插件">
           DSH设置
         </button>
-        <button type="button" onClick={openDevTools} disabled={!running}>
+        <button type="button" onClick={openDevTools} disabled={!running} title="打开右侧 DSH 页面的开发者工具">
           DevTools
         </button>
-        <button type="button" onClick={restart} disabled={starting}>
+        <button type="button" onClick={restart} disabled={starting} title="重启本地 DSH 引擎；登录状态和会话文件保留">
           重启 DSH
         </button>
       </header>
