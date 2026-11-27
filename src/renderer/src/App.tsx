@@ -302,15 +302,21 @@ export function App(): ReactElement {
     chatRef.current = element
   }, [])
 
-  // DSH 对话区顶部有「对话 / 工作台 / 轨迹」view tab 条。工作台入口已经
-  // 在左侧原生栏，右栏不需要这排切换；只通过 insertCSS 隐藏 DOM，不改
-  // 官方 UI 代码。选择器用 data 属性，DSH 升级后失效时最多恢复显示。
-  const hideConversationTabs = useCallback((): void => {
+  // 右栏只保留对话：隐藏 DSH 顶部 view tab 条、会话标题栏和左侧栏。
+  // 工作台入口已经在左侧原生栏，这些 DSH 导航在右栏是重复的；只通过
+  // insertCSS 隐藏 DOM，不改官方 UI 代码。选择器优先用 data 属性和结构，
+  // DSH 升级后失效时最多恢复显示，不影响聊天本身。
+  const hideChatChrome = useCallback((): void => {
     const webview = chatRef.current
     if (!webview?.insertCSS) return
     const css = `
       [data-conversation-tabs] { display: none !important; }
       div:has(> [data-conversation-tabs]) { display: none !important; }
+      [data-slot="sidebar"] { display: none !important; }
+      div:has(> [data-slot="sidebar"]) { display: none !important; }
+      [data-side="sidebar"], [data-width-handle="left"] { display: none !important; }
+      header[data-window-drag="true"] { display: none !important; }
+      [data-rightbar-collapsed] { grid-template-columns: 0 minmax(0, 1fr) 0 !important; }
     `
     const insert = (): void => {
       void webview.insertCSS?.(css).catch(() => {
@@ -323,11 +329,11 @@ export function App(): ReactElement {
 
   const chatReady = useCallback((): void => {
     setChatPage('ready')
-    hideConversationTabs()
+    hideChatChrome()
     const sessionId = pendingSessionRef.current ?? lastSessionRef.current
     pendingSessionRef.current = null
     if (sessionId) window.setTimeout(() => sendOpenSession(sessionId), 500)
-  }, [hideConversationTabs, sendOpenSession])
+  }, [hideChatChrome, sendOpenSession])
 
   const chatFail = useCallback((message: string): void => {
     setChatPage('failed')
