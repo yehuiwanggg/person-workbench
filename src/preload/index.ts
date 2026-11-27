@@ -13,6 +13,7 @@ import type {
 } from '../shared/environment'
 import type { SshConnectResult, SshEntry, SshServer, SshServerInput, SshUploadProgress, SshUploadResult } from '../shared/ssh'
 import type { HotReloadAddResult, HotReloadInspection, HotReloadStatus } from '../shared/hot-reload'
+import type { SystemSnapshot } from '../shared/system'
 
 const api: PersonWorkbenchApi = {
   boot: {
@@ -75,6 +76,9 @@ const api: PersonWorkbenchApi = {
       ipcRenderer.on('hot:status', listener)
       return () => ipcRenderer.removeListener('hot:status', listener)
     },
+  },
+  system: {
+    snapshot: () => ipcRenderer.invoke('system:snapshot') as Promise<SystemSnapshot>,
   },
   ssh: {
     listServers: () => ipcRenderer.invoke('ssh:list-servers') as Promise<SshServer[]>,

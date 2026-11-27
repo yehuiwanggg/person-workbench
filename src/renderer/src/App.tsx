@@ -15,6 +15,7 @@ import type { LayoutPreferences } from '../../shared/layout'
 import type { DshState } from '../../shared/types'
 import { DevWorkbenchPane } from './DevWorkbenchPane'
 import { LaunchScreen } from './LaunchScreen'
+import { SystemBadge } from './SystemBadge'
 
 const isDev = import.meta.env.DEV
 const BOOT_MIN_MS = 1_800
@@ -577,6 +578,7 @@ export function App(): ReactElement {
           {state?.reused ? <span className="tag">复用</span> : null}
           {isDev ? <span className="tag">DEV</span> : null}
         </div>
+        <SystemBadge />
         <div className="spacer" />
         <button type="button" onClick={reload} disabled={!running}>
           重载

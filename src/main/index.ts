@@ -9,6 +9,8 @@ import { HotReloadService } from './hot-reload'
 import { registerHotReloadIpc } from './hot-reload-ipc'
 import { SshService } from './ssh'
 import { registerSshIpc } from './ssh-ipc'
+import { SystemService } from './system'
+import { registerSystemIpc } from './system-ipc'
 import type { DshState } from '../shared/types'
 import type { HotReloadStatus } from '../shared/hot-reload'
 
@@ -135,6 +137,7 @@ if (!gotLock) {
       mainWindow.webContents.send(channel, payload)
     })
     registerSshIpc(sshService, () => mainWindow)
+    registerSystemIpc(new SystemService())
 
     await createWindow()
     boot?.update({

@@ -1,6 +1,6 @@
 # person-workbench handoff
 
-## 当前状态（2026-11-26）
+## 当前状态（2026-11-27）
 
 - 新建项目 `D:\project\person-workbench`。
 - Electron 主进程拉起 `@deepseek-ai/dsh@0.2.2-rc.5`，解析 stdout 里的带 token 地址；右侧 `<webview>` 加载官方 DSH Web UI，保留原生聊天/登录/会话。
@@ -61,6 +61,13 @@
   - `LaunchScreen.tsx` 按真实进度驱动等距工作台 Canvas；完成态最少展示 1.8s、停留 0.6s、淡出 0.52s；失败停住可重试。
   - 真实重启从 4%→18%（引擎约 5s）→60%→78%→100%；截图 `.shots/boot/restart-001/053/071.png`。
   - 应用启动本身不下载依赖；`dependencies` 阶段已去掉，Maven 依赖属于项目运行阶段。
+
+- 2026-11-27 顶部系统状态：
+  - `src/main/system.ts` 采样 CPU（两次 `os.cpus()` 差值）、内存、磁盘、开机时长；`system-ipc.ts` 暴露 `system:snapshot`。
+  - Windows 磁盘用 PowerShell `Get-CimInstance Win32_LogicalDisk`（30 秒缓存、8 秒超时），失败退回 `statfs` 当前盘；不读取进程命令行/用户名。
+  - 顶栏 `SystemBadge.tsx` 每 3 秒轮询（页面隐藏暂停），显示 CPU/内存/最满磁盘；点击打开 CPU 每核、内存、各盘容量/进度、开机时长；点外部/Escape 关闭。
+  - 实测 16 核 i5-14450HX、15.7 GB、C:/D: 磁盘，弹窗截图 `.shots/system-popover.png`；PowerShell 卷标在控制台编码下会乱码，UI 只显示盘符。
+  - 本步不做磁盘清理/进程列表。
 
 - 2026-11-27 根目录启动器与便携版：
   - `启动.vbs` / `启动.cmd` 免开命令行启动源码生产形态（先 `npm start` 构建）；首次仍要 `npm install`、首次 dev 建 profile、`link:dev-workbench`、DSH 登录。
@@ -144,6 +151,7 @@ Node 24.9+ 默认自动找 DSH Desktop 自带运行时；其他机器设置 `PER
 - 发布内容超出分到的高度时在卡内滚动；布局比例保存的是比例值，不保存像素。
 - SSH/SFTP 目前只有文件浏览/上传/新建/删除、终端和服务器管理，没有端口转发、远程编辑、断点续传或自动部署；host key 采用首次信任（TOFU），服务器重装/换 key 后需要重新确认。
 - 右侧 DSH 的侧栏、标题栏、view tab 条和浮层展开按钮通过 DSH DOM 选择器隐藏；DSH 升级改了 DOM 就会恢复显示。工作台/轨迹在聊天区不再有入口，只能从左栏工作台进入；右侧也没有新建会话/历史会话入口。
+- 顶部系统状态只做监控，不做磁盘清理/进程列表；Windows 磁盘枚举依赖 PowerShell，卷标不显示（避免控制台编码乱码），失败时只显示当前盘。
 - 「DSH设置」靠 DSH 侧栏账号菜单和设置页驱动（不自动切 tab）；DSH 改菜单结构/文案后按钮可能点不到设置，需要适配。配置本身仍由 DSH 管理。
 - iframe 预览受目标站点 `X-Frame-Options/CSP` 限制；前端 dev server 通常可用，后端项目看日志。
 - 主进程热重启会重启 DSH 引擎（几秒），不会丢登录态。

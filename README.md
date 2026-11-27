@@ -104,6 +104,10 @@ npm start
 
 提交由主进程直接执行 `git add -A && git commit -m <说明>`，提交说明由左栏输入；推送/拉取仍走插件后端，以便复用 Windows git 凭据。
 
+## 系统状态
+
+顶栏中间显示 `CPU · 内存 · 最满磁盘` 的占用；点击打开详情：CPU 每核、内存、各磁盘可用/总量、开机时长。每 3 秒刷新，窗口隐藏时暂停；磁盘枚举用 PowerShell 并缓存 30 秒，失败时退回当前盘。只做监控，不做磁盘清理或进程列表。
+
 ## 环境管理
 
 左栏顶部的「环境」打开环境设置，P1 负责“检测 + 选择 + 注入”，不自动下载：
@@ -138,6 +142,7 @@ P1 范围是 Windows 本机、只检测和选择，不做工具链下载/解压/
 - SSH/SFTP 只做手动上传和终端，不做端口转发、远程编辑、断点续传或自动部署；host key 采用首次信任（TOFU），更换服务器/重装后需要重新确认。
 - 聊天联动是单向的：左栏选目录会切右侧会话；右侧手动切换不会反推左栏。
 - `npm audit --omit=dev` 的生产依赖漏洞来自 DSH 传递依赖（含 `undici` high）；升级 DSH 才能消除，未做 `npm audit fix --force`。
+- 系统状态只做监控，不做磁盘清理/进程列表；Windows 磁盘枚举依赖 PowerShell，卷标不显示（避免控制台编码乱码）。
 
 ## 热更新
 
@@ -166,6 +171,8 @@ src/main/environment.ts    工具链检测、环境解析、环境设置 IPC
 src/main/hot-reload.ts     Spring Boot DevTools 监听/编译/class 同步
 src/main/ssh.ts            SSH 连接、SFTP、终端、凭据加密
 src/main/ssh-ipc.ts        SSH IPC 注册
+src/main/system.ts         CPU/内存/磁盘快照
+src/main/system-ipc.ts     系统状态 IPC 注册
 src/preload/index.ts       最小 contextBridge API
 src/renderer/              React 壳：左原生工作台 + 右 DSH webview
 src/shared/dev-workbench.ts 宿主数据契约
@@ -173,8 +180,10 @@ src/shared/environment.ts   环境模型与纯解析函数
 src/shared/hot-reload.ts    DevTools 检测、pom 修改、可监听文件过滤
 src/shared/ssh.ts           SSH/SFTP 数据契约
 src/shared/layout.ts        布局默认值、localStorage 解析与宽度 clamp
+src/shared/system.ts        系统快照类型与占用计算
 src/renderer/src/EnvironmentDialog.tsx  环境设置弹窗
 src/renderer/src/SshPanel.tsx           服务器/文件/终端面板
+src/renderer/src/SystemBadge.tsx        顶栏系统状态与详情弹窗
 plugins/dsh-dev-workbench/ 随仓库的开发工作台插件（Host + client）
 scripts/link-dev-workbench.mjs  把插件链进独立 DSH profile
 scripts/build-portable.mjs     生成免安装便携目录
@@ -182,6 +191,7 @@ scripts/doctor.mjs             安装与运行时自检
 test/environment.test.ts      环境解析/项目检测用例
 test/hot-reload.test.ts       DevTools 检测/插入/文件过滤用例
 test/layout.test.ts           布局解析/宽度 clamp 用例
+test/system.test.ts           CPU 差值/占用计算用例
 ```
 
 ## 检查
