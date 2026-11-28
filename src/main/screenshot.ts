@@ -62,7 +62,10 @@ export class ScreenshotService {
   private readonly payloads = new Map<number, ShotOverlayPayload>()
   private readonly loadTimers = new Map<number, NodeJS.Timeout>()
   private readonly ready = new Set<number>()
+  private readonly revealed = new Set<number>()
+  private readonly revealTimers = new Map<number, NodeJS.Timeout>()
   private active = false
+  private uiReady = false
   private focusDisplayId: string | null = null
   private refocusMain = false
   private warmPromise: Promise<void> | null = null
@@ -70,12 +73,28 @@ export class ScreenshotService {
   private ensureChain: Promise<void> = Promise.resolve()
   private displaysKey = ''
   private disposing = false
+  private toast: BrowserWindow | null = null
+  private toastHideTimer: NodeJS.Timeout | null = null
 
   constructor(private readonly options: ScreenshotServiceOptions) {}
 
-  /** 应用启动后预热覆盖层和第一帧缓存；失败不打扰用户，下一次截图会走冷启动。 */
+  /**
+   * 等启动画面真正退出后再预热。
+   *
+   * 之前窗口一创建就抓帧，缓存到的是启动画面；用户第一次截图会先看到
+   * 这帧深色启动页，再被新帧替换，表现就是“黑一下”。这里把“界面已就绪”
+   * 作为预热前提，宁可第一次慢一点，也不拿启动画面当截图底图。
+   */
+  markUiReady(): void {
+    if (this.uiReady || this.disposing) return
+    this.uiReady = true
+    this.prewarm()
+  }
+
+  /** 预热覆盖层和第一帧缓存；失败不打扰用户，下一次截图会走冷启动。 */
   prewarm(): void {
-    if (this.active || this.warmPromise || this.disposing) return
+    // 启动画面/过渡页阶段不抓缓存，避免把深色页面缓存成第一张截图。
+    if (!this.uiReady || this.active || this.warmPromise || this.disposing) return
     const token = this.warmToken
     this.warmPromise = this.warmUp(token)
       .catch(() => undefined)
@@ -86,6 +105,8 @@ export class ScreenshotService {
 
   async start(): Promise<ShotActionReply> {
     if (this.active) return { ok: false, error: '截图已在进行中' }
+    // 上一次“已复制”提示还没消失时用户又开始截图，先收掉，避免盖在选区上。
+    this.destroyToast()
     this.active = true
     // 预热可能还在抓帧；新一次截图以自己抓到的帧为准，旧预热帧不能覆盖。
     this.warmToken += 1
@@ -165,6 +186,7 @@ export class ScreenshotService {
     if (result.canceled || !result.filePath) {
       if (!win.isDestroyed()) {
         // 取消保存后把焦点还给覆盖层，否则用户要再点一下才能继续画/复制。
+        win.setOpacity(1)
         win.show()
         win.focus()
       }
@@ -177,6 +199,7 @@ export class ScreenshotService {
       return { ok: true, path: result.filePath }
     } catch (error) {
       if (!win.isDestroyed()) {
+        win.setOpacity(1)
         win.show()
         win.focus()
       }
@@ -188,11 +211,120 @@ export class ScreenshotService {
     this.finish(true)
   }
 
+  /**
+   * 微信式复制提示：截图窗先关闭，再由主进程单独弹一个不抢焦点、可点击穿透的
+   * 小窗。不能把提示放在截图覆盖层里再延时关闭，那样用户会先看到提示再回到桌面，
+   * 和微信“截完立刻消失、屏幕中间提示一下”的节奏不一致。
+   */
+  notifyCopied(): void {
+    if (this.disposing) return
+    this.destroyToast()
+
+    const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint())
+    const width = 248
+    const height = 68
+    const win = new BrowserWindow({
+      width,
+      height,
+      x: Math.round(display.workArea.x + (display.workArea.width - width) / 2),
+      y: Math.round(display.workArea.y + (display.workArea.height - height) / 2),
+      frame: false,
+      transparent: true,
+      backgroundColor: '#00000000',
+      resizable: false,
+      movable: false,
+      minimizable: false,
+      maximizable: false,
+      closable: false,
+      focusable: false,
+      skipTaskbar: true,
+      alwaysOnTop: true,
+      show: false,
+      hasShadow: false,
+      webPreferences: {
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: true,
+      },
+    })
+    this.toast = win
+    win.setMenuBarVisibility(false)
+    win.setAlwaysOnTop(true, 'screen-saver')
+    win.setIgnoreMouseEvents(true)
+    // 后续预热的截图不能把提示小窗拍进去。
+    win.setContentProtection(true)
+    win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+    win.webContents.on('will-navigate', (event) => event.preventDefault())
+    win.on('closed', () => {
+      if (this.toast === win) this.toast = null
+    })
+    win.once('ready-to-show', () => {
+      if (win.isDestroyed() || this.toast !== win) return
+      win.showInactive()
+      this.toastHideTimer = setTimeout(() => {
+        this.toastHideTimer = null
+        if (!win.isDestroyed()) win.destroy()
+      }, 1400)
+    })
+
+    const html = `<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+<style>
+  html, body { width: 100%; height: 100%; margin: 0; background: transparent; overflow: hidden; }
+  body { display: flex; align-items: center; justify-content: center; padding: 8px; box-sizing: border-box; }
+  .toast {
+    width: 100%; height: 52px; display: flex; align-items: center; justify-content: center; gap: 8px;
+    border: 1px solid rgba(31, 35, 33, 0.12); border-radius: 14px;
+    background: rgba(255, 255, 255, 0.98); box-shadow: 0 10px 26px rgba(0, 0, 0, 0.18);
+    color: #1f2321; font: 600 14px/1 "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+    letter-spacing: 0.2px; animation: toast-in 150ms cubic-bezier(.2, .8, .2, 1);
+    -webkit-app-region: drag; user-select: none;
+  }
+  .check {
+    width: 20px; height: 20px; border-radius: 50%; background: #2f9e63;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .check svg { width: 12px; height: 12px; display: block; }
+  @keyframes toast-in { from { opacity: 0; transform: translateY(4px) scale(.97); } to { opacity: 1; transform: none; } }
+</style>
+</head>
+<body>
+  <div class="toast">
+    <span class="check"><svg viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M2.2 6.2 4.8 8.8 9.8 3.4" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+    <span>已添加到剪贴板</span>
+  </div>
+</body>
+</html>`
+    void win.loadURL(`data:text/html;charset=UTF-8,${encodeURIComponent(html)}`).catch(() => {
+      if (!win.isDestroyed()) win.destroy()
+    })
+  }
+
+  private destroyToast(): void {
+    if (this.toastHideTimer) {
+      clearTimeout(this.toastHideTimer)
+      this.toastHideTimer = null
+    }
+    const win = this.toast
+    this.toast = null
+    if (win && !win.isDestroyed()) {
+      win.removeAllListeners('closed')
+      win.destroy()
+    }
+  }
+
   dispose(): void {
     this.active = false
     this.disposing = true
+    this.destroyToast()
     for (const timer of this.loadTimers.values()) clearTimeout(timer)
     this.loadTimers.clear()
+    for (const timer of this.revealTimers.values()) clearTimeout(timer)
+    this.revealTimers.clear()
+    this.revealed.clear()
     for (const win of this.overlays.values()) {
       if (win.isDestroyed()) continue
       win.removeAllListeners('closed')
@@ -352,13 +484,36 @@ export class ScreenshotService {
   }
 
   private showOverlay(win: BrowserWindow, payload: ShotOverlayPayload): void {
-    if (payload.displayId === this.focusDisplayId) {
+    const focus = payload.displayId === this.focusDisplayId
+    const webContentsId = win.webContents.id
+    // 已显示或已完成淡入的窗口只补焦点，不能因为第二次 shot:show 再压到 1%。
+    if (win.isVisible() || this.revealed.has(webContentsId)) {
+      if (focus) win.focus()
+      return
+    }
+
+    const pending = this.revealTimers.get(webContentsId)
+    if (pending) clearTimeout(pending)
+
+    // 隐藏窗口第一次 show 时，Windows 可能先呈现一帧黑色背景，即使页面在
+    // 隐藏状态下已经画好。先以 1% 不透明度显示，等窗口完成一次合成后再
+    // 恢复，避免这帧黑色露出；用户看到的是桌面，不是黑屏。
+    win.setOpacity(0.01)
+    if (focus) {
       win.show()
       win.focus()
     } else {
       // 非鼠标所在屏幕不能抢焦点，否则正在主屏上画选区会被打断。
       win.showInactive()
     }
+    const timer = setTimeout(() => {
+      this.revealTimers.delete(webContentsId)
+      if (!win.isDestroyed()) {
+        win.setOpacity(1)
+        this.revealed.add(webContentsId)
+      }
+    }, 48)
+    this.revealTimers.set(webContentsId, timer)
   }
 
   /**
@@ -477,6 +632,7 @@ export class ScreenshotService {
       this.loadTimers.delete(webContentsId)
       this.payloads.delete(webContentsId)
       this.ready.delete(webContentsId)
+      this.revealed.delete(webContentsId)
       if (this.overlays.get(displayId) === win) this.overlays.delete(displayId)
       // 用户用 Alt+F4 关掉任意一块屏的覆盖层，就视为退出整个截图。
       if (this.active && !this.disposing) this.finish(true)
@@ -497,6 +653,9 @@ export class ScreenshotService {
   private destroyOverlays(): void {
     for (const timer of this.loadTimers.values()) clearTimeout(timer)
     this.loadTimers.clear()
+    for (const timer of this.revealTimers.values()) clearTimeout(timer)
+    this.revealTimers.clear()
+    this.revealed.clear()
     for (const win of this.overlays.values()) {
       if (win.isDestroyed()) continue
       win.removeAllListeners('closed')
@@ -538,11 +697,16 @@ export class ScreenshotService {
 
     for (const timer of this.loadTimers.values()) clearTimeout(timer)
     this.loadTimers.clear()
+    for (const timer of this.revealTimers.values()) clearTimeout(timer)
+    this.revealTimers.clear()
+    this.revealed.clear()
 
     // 不销毁覆盖层：下次按快捷键可以直接显示同一批窗口和缓存帧。
     // 但选区/标注必须清掉，否则下一次截图会带着上一次的画框。
     for (const win of this.overlays.values()) {
       if (win.isDestroyed()) continue
+      // 清掉淡入状态，下一次显示必须重新走“低不透明度 -> 完成合成 -> 恢复”。
+      win.setOpacity(1)
       win.hide()
       if (!win.webContents.isDestroyed()) win.webContents.send('shot:reset')
     }
@@ -558,6 +722,8 @@ export class ScreenshotService {
 
 export function registerScreenshotIpc(service: ScreenshotService): void {
   ipcMain.handle('shot:start', () => service.start())
+  // 渲染层在启动画面完全退出后通知一次，之后才允许抓缓存帧。
+  ipcMain.handle('shot:prewarm', () => service.markUiReady())
   ipcMain.handle('shot:ready', (event) => service.overlayPayload(event.sender))
   ipcMain.handle('shot:show', (event) => {
     service.show(event.sender)
@@ -565,4 +731,5 @@ export function registerScreenshotIpc(service: ScreenshotService): void {
   ipcMain.handle('shot:copy', (event, dataUrl: string) => service.copy(event.sender, dataUrl))
   ipcMain.handle('shot:save', (event, dataUrl: string) => service.save(event.sender, dataUrl))
   ipcMain.handle('shot:close', () => service.close())
+  ipcMain.handle('shot:notify-copied', () => service.notifyCopied())
 }

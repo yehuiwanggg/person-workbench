@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import * as QRCode from 'qrcode'
+import hljs from 'highlight.js/lib/common'
+import powershell from 'highlight.js/lib/languages/powershell'
+import dos from 'highlight.js/lib/languages/dos'
+import dockerfile from 'highlight.js/lib/languages/dockerfile'
+import groovy from 'highlight.js/lib/languages/groovy'
 import type {
   MouseEvent as ReactMouseEvent,
   PointerEvent as ReactPointerEvent,
@@ -22,6 +27,7 @@ import { DEFAULT_LAYOUT, MIN_DEV_SIDE_WIDTH } from '../../shared/layout'
 
 import type { EnvironmentState } from '../../shared/environment'
 import type { HotReloadInspection, HotReloadStatus } from '../../shared/hot-reload'
+import { syntaxLanguageFor } from '../../shared/file-preview'
 import type { FilePreviewResult } from '../../shared/file-preview'
 import type {
   DevDeploy,
@@ -41,6 +47,20 @@ import type {
   DevWorkspacesResponse,
   DevContextResponse,
 } from '../../shared/dev-workbench'
+
+// common 包已包含大部分前端/后端语言，这里补常见但不在 common 里的几种。
+hljs.registerLanguage('powershell', powershell)
+hljs.registerLanguage('dos', dos)
+hljs.registerLanguage('dockerfile', dockerfile)
+hljs.registerLanguage('groovy', groovy)
+
+function escapeCodeHtml(value: string): string {
+  return value.replace(
+    /[&<>"']/g,
+    (char) =>
+      ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char] ?? char,
+  )
+}
 
 const ROOT_KEY = 'person-workbench.dev-root'
 const ACTIVE_KEY = 'person-workbench.dev-active'
@@ -381,6 +401,12 @@ export function DevWorkbenchPane({
   const [filePreviewLoading, setFilePreviewLoading] = useState(false)
   const [filePreviewError, setFilePreviewError] = useState<string | null>(null)
   const filePreviewSeqRef = useRef(0)
+  const [fileEditing, setFileEditing] = useState(false)
+  const [fileDraft, setFileDraft] = useState('')
+  const [fileSaving, setFileSaving] = useState(false)
+  const [fileSaveError, setFileSaveError] = useState<string | null>(null)
+  const fileDirty =
+    fileEditing && filePreview?.kind === 'text' && fileDraft !== (filePreview.text ?? '')
   const [fileMenu, setFileMenu] = useState<FileMenuState | null>(null)
   const [filePrompt, setFilePrompt] = useState<FilePromptState | null>(null)
   const [fileBusy, setFileBusy] = useState(false)
@@ -1101,13 +1127,22 @@ export function DevWorkbenchPane({
     [addTab, envFor, runAction],
   )
 
+  const discardFileEdit = useCallback((): boolean => {
+    if (!fileEditing || !fileDirty) return true
+    return window.confirm('文件有未保存的修改，确定放弃吗？')
+  }, [fileDirty, fileEditing])
+
   const previewFile = useCallback(
     async (path: string): Promise<void> => {
+      if (!discardFileEdit()) return
       setSelected(path)
       setPreviewTab('file')
       setFilePreviewPath(path)
       setFilePreview(null)
       setFilePreviewError(null)
+      setFileEditing(false)
+      setFileDraft('')
+      setFileSaveError(null)
       setFilePreviewLoading(true)
       const seq = ++filePreviewSeqRef.current
       if (!root) {
@@ -1127,17 +1162,21 @@ export function DevWorkbenchPane({
         if (seq === filePreviewSeqRef.current) setFilePreviewLoading(false)
       }
     },
-    [root],
+    [discardFileEdit, root],
   )
 
   const closeFilePreview = useCallback((): void => {
+    if (!discardFileEdit()) return
     filePreviewSeqRef.current += 1
     setPreviewTab('app')
     setFilePreviewPath(null)
     setFilePreview(null)
     setFilePreviewError(null)
+    setFileEditing(false)
+    setFileDraft('')
+    setFileSaveError(null)
     setFilePreviewLoading(false)
-  }, [])
+  }, [discardFileEdit])
 
   const openExternalFile = useCallback(async (path: string): Promise<void> => {
     try {
@@ -1147,6 +1186,88 @@ export function DevWorkbenchPane({
     }
   }, [])
 
+  const startFileEditing = useCallback((): void => {
+    if (!filePreview || filePreview.kind !== 'text' || !filePreview.editable) return
+    setFileDraft(filePreview.text ?? '')
+    setFileEditing(true)
+    setFileSaveError(null)
+  }, [filePreview])
+
+  const cancelFileEditing = useCallback((): void => {
+    if (fileSaving) return
+    if (!discardFileEdit()) return
+    setFileEditing(false)
+    setFileDraft('')
+    setFileSaveError(null)
+  }, [discardFileEdit, fileSaving])
+
+  const saveFileEdits = useCallback(async (): Promise<void> => {
+    if (!fileEditing || !root || !filePreviewPath || !filePreview || filePreview.kind !== 'text' || fileSaving) {
+      return
+    }
+    if (!fileDirty) return
+    const expectedVersion = filePreview.version
+    if (!expectedVersion) {
+      setFileSaveError('缺少文件版本，请重新打开文件')
+      return
+    }
+
+    // 保存期间把 textarea 设为只读，确保下面提交的就是用户按下保存时的内容。
+    const draft = fileDraft
+    const path = filePreviewPath
+    setFileSaving(true)
+    setFileSaveError(null)
+    try {
+      let result = await window.personWorkbench.files.writeFile(root, path, draft, expectedVersion, false)
+      if (result.conflict) {
+        // 磁盘版本已经变了：必须让用户确认覆盖，不能静默丢掉别人的修改。
+        const overwrite = window.confirm('文件已在磁盘上修改。继续保存会覆盖磁盘上的版本，是否继续？')
+        if (!overwrite) {
+          setFileSaveError('文件已在磁盘上修改，未保存')
+          return
+        }
+        result = await window.personWorkbench.files.writeFile(
+          root,
+          path,
+          draft,
+          result.currentVersion ?? expectedVersion,
+          true,
+        )
+      }
+      if (!result.ok || !result.version) {
+        setFileSaveError(result.conflict ? '文件仍在被修改，未保存' : '保存失败')
+        return
+      }
+      setFilePreview((current) =>
+        current
+          ? {
+              ...current,
+              text: draft,
+              size: result.size ?? current.size,
+              version: result.version,
+            }
+          : current,
+      )
+      setFileDraft(draft)
+    } catch (error) {
+      setFileSaveError(errorText(error))
+    } finally {
+      setFileSaving(false)
+    }
+  }, [fileDirty, fileDraft, fileEditing, filePreview, filePreviewPath, fileSaving, root])
+
+  useEffect(() => {
+    if (!fileEditing || previewTab !== 'file') return
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
+        event.preventDefault()
+        void saveFileEdits()
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [fileEditing, previewTab, saveFileEdits])
+
   useEffect(() => {
     // 根目录变了，旧预览可能已经不在工作区内；直接回到应用预览，避免读到越界路径。
     filePreviewSeqRef.current += 1
@@ -1154,6 +1275,9 @@ export function DevWorkbenchPane({
     setFilePreviewPath(null)
     setFilePreview(null)
     setFilePreviewError(null)
+    setFileEditing(false)
+    setFileDraft('')
+    setFileSaveError(null)
     setFilePreviewLoading(false)
   }, [root])
 
@@ -1259,6 +1383,8 @@ export function DevWorkbenchPane({
     void api()
       .pickFolder()
       .then((picked) => {
+        // 切工作区会清空预览；有未保存草稿时先让用户确认，不能静默丢修改。
+        if (picked && !samePath(picked, root) && !discardFileEdit()) return
         if (picked) setRoot(picked)
       })
       .catch((error) => setNotice({ tone: 'error', text: errorText(error) }))
@@ -1462,6 +1588,22 @@ export function DevWorkbenchPane({
     />
   )
 
+  // 一次高亮整份文件，再和左侧行号一起渲染；按行高亮会打断跨行的注释/字符串。
+  const fileCode = useMemo(() => {
+    if (filePreview?.kind !== 'text') return null
+    const source = (filePreview.text ?? '').split('\n').slice(0, 4000).join('\n')
+    const language = syntaxLanguageFor(filePreview.name)
+    let html: string
+    try {
+      html = language
+        ? hljs.highlight(source, { language, ignoreIllegals: true }).value
+        : escapeCodeHtml(source)
+    } catch {
+      html = escapeCodeHtml(source)
+    }
+    return { html, lines: source.split('\n').length }
+  }, [filePreview])
+
   const previewFrame = (
     <iframe
       key={frameKey}
@@ -1549,7 +1691,12 @@ export function DevWorkbenchPane({
         <select
           className="dev-select"
           value={root ?? ''}
-          onChange={(event) => setRoot(event.target.value || null)}
+          onChange={(event) => {
+            const next = event.target.value || null
+            // 切工作区会清空预览；有未保存草稿时先让用户确认，不能静默丢修改。
+            if (!samePath(next, root) && !discardFileEdit()) return
+            setRoot(next)
+          }}
           disabled={!workspaceOptions.length}
         >
           <option value="">选择工作区</option>
@@ -1758,6 +1905,12 @@ export function DevWorkbenchPane({
                   onClick={() => setPreviewTab('file')}
                 >
                   {filePreview?.name ?? baseName(filePreviewPath)}
+                  {fileDirty ? (
+                    <span className="dev-file-dirty" title="有未保存的修改">
+                      {' '}
+                      ●
+                    </span>
+                  ) : null}
                 </button>
                 <button
                   type="button"
@@ -2031,7 +2184,28 @@ export function DevWorkbenchPane({
                   {filePreviewPath ? relativeLabel(filePreviewPath, root) : ''}
                 </span>
                 {filePreview ? <span className="dev-muted">{fileSizeLabel(filePreview.size)}</span> : null}
+                {fileDirty ? <span className="dev-file-dirty">未保存</span> : null}
                 <span className="dev-spacer" />
+                {filePreview?.kind === 'text' && filePreview.editable ? (
+                  fileEditing ? (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => void saveFileEdits()}
+                        disabled={fileSaving || !fileDirty}
+                      >
+                        {fileSaving ? '保存中…' : '保存'}
+                      </button>
+                      <button type="button" onClick={cancelFileEditing} disabled={fileSaving}>
+                        退出编辑
+                      </button>
+                    </>
+                  ) : (
+                    <button type="button" onClick={startFileEditing}>
+                      编辑
+                    </button>
+                  )
+                ) : null}
                 <button
                   type="button"
                   onClick={() => {
@@ -2041,6 +2215,11 @@ export function DevWorkbenchPane({
                 >
                   用默认程序打开
                 </button>
+                {fileSaveError ? (
+                  <span className="dev-file-save-error" role="alert">
+                    {fileSaveError}
+                  </span>
+                ) : null}
               </div>
               <div className="dev-file-body">
                 {filePreviewLoading ? (
@@ -2060,14 +2239,34 @@ export function DevWorkbenchPane({
                       重试
                     </button>
                   </div>
-                ) : filePreview?.kind === 'text' ? (
+                ) : filePreview?.kind === 'text' && fileEditing ? (
+                  <div className="dev-file-editor">
+                    <textarea
+                      value={fileDraft}
+                      onChange={(event) => {
+                        setFileDraft(event.target.value)
+                        setFileSaveError(null)
+                      }}
+                      readOnly={fileSaving}
+                      spellCheck={false}
+                      autoFocus
+                      wrap="off"
+                      aria-label={`编辑 ${filePreview.name}`}
+                    />
+                  </div>
+                ) : filePreview?.kind === 'text' && fileCode ? (
                   <div className="dev-file-code">
-                    {filePreview.text?.split('\n').slice(0, 4000).map((line, index) => (
-                      <div className="dev-code-line" key={index}>
-                        <span className="dev-code-no">{index + 1}</span>
-                        <span className="dev-code-text">{line || ' '}</span>
-                      </div>
-                    ))}
+                    <div className="dev-code-gutter" aria-hidden="true">
+                      {Array.from({ length: fileCode.lines }, (_, index) => (
+                        <span key={index}>{index + 1}</span>
+                      ))}
+                    </div>
+                    <pre className="dev-code-highlight">
+                      <code
+                        // highlight.js 会先转义源码，再生成受控的 span 标记。
+                        dangerouslySetInnerHTML={{ __html: fileCode.html }}
+                      />
+                    </pre>
                   </div>
                 ) : filePreview?.kind === 'image' ? (
                   <div className="dev-file-image">
@@ -2086,7 +2285,7 @@ export function DevWorkbenchPane({
                     </button>
                   </div>
                 ) : null}
-                {filePreview?.kind === 'text' && (filePreview.text?.split('\n').length ?? 0) > 4000 ? (
+                {!fileEditing && filePreview?.kind === 'text' && (filePreview.text?.split('\n').length ?? 0) > 4000 ? (
                   <div className="dev-file-note">文件较长，仅显示前 4000 行。</div>
                 ) : null}
               </div>

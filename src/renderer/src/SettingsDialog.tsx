@@ -11,13 +11,6 @@ import {
   type SettingsState,
   type ShortcutAction,
 } from '../../shared/settings'
-import {
-  DEFAULT_HINDSIGHT_API_URL,
-  DEFAULT_HINDSIGHT_BANK,
-  DEFAULT_HINDSIGHT_DAEMON_API_URL,
-  type HindsightServerMode,
-  type HindsightSettingsView,
-} from '../../shared/hindsight'
 
 interface SettingsDialogProps {
   open: boolean
@@ -37,14 +30,6 @@ export function SettingsDialog({ open, state, onState, onClose }: SettingsDialog
   const [recording, setRecording] = useState<ShortcutAction | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [hindsight, setHindsight] = useState<HindsightSettingsView | null>(null)
-  const [hindsightApiUrl, setHindsightApiUrl] = useState(DEFAULT_HINDSIGHT_API_URL)
-  const [hindsightBankId, setHindsightBankId] = useState(DEFAULT_HINDSIGHT_BANK)
-  const [hindsightServerMode, setHindsightServerMode] = useState<HindsightServerMode>('cloud')
-  const [hindsightToken, setHindsightToken] = useState('')
-  const [hindsightBusy, setHindsightBusy] = useState(false)
-  const [hindsightError, setHindsightError] = useState<string | null>(null)
-  const [hindsightNotice, setHindsightNotice] = useState<string | null>(null)
   const [notifications, setNotifications] = useState<NotificationSettings>(DEFAULT_NOTIFICATION_SETTINGS)
   const [notificationVolume, setNotificationVolume] = useState(
     Math.round(DEFAULT_NOTIFICATION_SETTINGS.volume * 100),
@@ -73,29 +58,6 @@ export function SettingsDialog({ open, state, onState, onClose }: SettingsDialog
     setNotifications(state.notifications)
     setNotificationVolume(Math.round(state.notifications.volume * 100))
   }, [open, state])
-
-  useEffect(() => {
-    if (!open) return
-    let alive = true
-    setHindsightError(null)
-    setHindsightNotice(null)
-    void window.personWorkbench.hindsight
-      .getSettings()
-      .then((next) => {
-        if (!alive) return
-        setHindsight(next)
-        setHindsightApiUrl(next.apiUrl)
-        setHindsightBankId(next.bankId)
-        setHindsightServerMode(next.serverMode)
-        setHindsightToken('')
-      })
-      .catch((caught) => {
-        if (alive) setHindsightError(errorText(caught))
-      })
-    return () => {
-      alive = false
-    }
-  }, [open])
 
   useEffect(() => {
     if (!open) return
@@ -226,38 +188,6 @@ export function SettingsDialog({ open, state, onState, onClose }: SettingsDialog
     }
   }
 
-  const saveHindsight = async (): Promise<void> => {
-    if (hindsightBusy) return
-    setHindsightBusy(true)
-    setHindsightError(null)
-    setHindsightNotice(null)
-    try {
-      const next = await window.personWorkbench.hindsight.saveSettings({
-        apiUrl: hindsightApiUrl,
-        bankId: hindsightBankId,
-        serverMode: hindsightServerMode,
-        ...(hindsightToken.trim() ? { token: hindsightToken } : {}),
-      })
-      setHindsight(next)
-      setHindsightApiUrl(next.apiUrl)
-      setHindsightBankId(next.bankId)
-      setHindsightServerMode(next.serverMode)
-      setHindsightToken('')
-      const overview = await window.personWorkbench.hindsight.overview(true)
-      setHindsightNotice(
-        overview.status === 'ready'
-          ? '已连接'
-          : overview.status === 'unconfigured'
-            ? '已保存，尚未配置 Token'
-            : '已保存，连接失败',
-      )
-    } catch (caught) {
-      setHindsightError(errorText(caught))
-    } finally {
-      setHindsightBusy(false)
-    }
-  }
-
   if (!open) return null
 
   return (
@@ -349,7 +279,7 @@ export function SettingsDialog({ open, state, onState, onClose }: SettingsDialog
               />
               <span>任务完成时播放</span>
             </label>
-            <label className="hindsight-field notification-preset">
+            <label className="notification-field notification-preset">
               <span>提示音</span>
               <select
                 value={notifications.preset}
@@ -368,7 +298,7 @@ export function SettingsDialog({ open, state, onState, onClose }: SettingsDialog
                 ))}
               </select>
             </label>
-            <label className="hindsight-field notification-volume">
+            <label className="notification-field notification-volume">
               <span>音量 {notificationVolume}%</span>
               <input
                 type="range"
@@ -400,74 +330,12 @@ export function SettingsDialog({ open, state, onState, onClose }: SettingsDialog
           </div>
           {notificationError ? <div className="settings-error">{notificationError}</div> : null}
 
-          <div className="settings-section-title settings-section-gap">Hindsight</div>
-          <div className="hindsight-settings">
-            <label className="hindsight-field">
-              <span>API 地址</span>
-              <input
-                value={hindsightApiUrl}
-                onChange={(event) => setHindsightApiUrl(event.target.value)}
-                placeholder="https://api.hindsight.vectorize.io"
-                spellCheck={false}
-                disabled={hindsightServerMode === 'daemon'}
-                title={hindsightServerMode === 'daemon' ? '本机 daemon 地址由 apiPort 决定（默认 9077）' : undefined}
-              />
-            </label>
-            <label className="hindsight-field">
-              <span>记忆库</span>
-              <input
-                value={hindsightBankId}
-                onChange={(event) => setHindsightBankId(event.target.value)}
-                placeholder={DEFAULT_HINDSIGHT_BANK}
-                spellCheck={false}
-              />
-            </label>
-            <label className="hindsight-field">
-              <span>服务模式</span>
-              <select
-                value={hindsightServerMode}
-                onChange={(event) => {
-                  const mode = event.target.value as HindsightServerMode
-                  setHindsightServerMode(mode)
-                  // daemon 的地址由 Hindsight 插件按 apiPort 解析，界面跟随切到本机地址，
-                  // 避免保存后仍显示 Cloud 地址、实际却连 127.0.0.1 的错位。
-                  if (mode === 'daemon') {
-                    setHindsightApiUrl(DEFAULT_HINDSIGHT_DAEMON_API_URL)
-                  } else if (
-                    hindsightApiUrl.replace(/\/+$/, '') === DEFAULT_HINDSIGHT_DAEMON_API_URL
-                  ) {
-                    setHindsightApiUrl(DEFAULT_HINDSIGHT_API_URL)
-                  }
-                }}
-              >
-                <option value="cloud">Cloud</option>
-                <option value="self-hosted">自建服务</option>
-                <option value="daemon">本机 daemon</option>
-              </select>
-            </label>
-            <label className="hindsight-field">
-              <span>API Token</span>
-              <input
-                type="password"
-                value={hindsightToken}
-                onChange={(event) => setHindsightToken(event.target.value)}
-                placeholder={hindsight?.tokenPresent ? '已配置，留空保持不变' : '未配置'}
-                autoComplete="off"
-                spellCheck={false}
-              />
-            </label>
-          </div>
-          {hindsightError ? <div className="settings-error">{hindsightError}</div> : null}
-
           {error ? <div className="settings-error">{error}</div> : null}
 
           <footer className="settings-footer">
             <span className="settings-state">
-              {notificationNotice ?? hindsightNotice ?? (state ? '' : '正在读取设置…')}
+              {notificationNotice ?? (state ? '' : '正在读取设置…')}
             </span>
-            <button type="button" onClick={() => void saveHindsight()} disabled={hindsightBusy}>
-              {hindsightBusy ? '保存中…' : '保存 Hindsight'}
-            </button>
             <button type="button" onClick={() => void reset()} disabled={busy || recording !== null}>
               恢复默认
             </button>

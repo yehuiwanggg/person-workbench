@@ -50,6 +50,8 @@ test('能力清单 id 唯一、所属区域合法', () => {
   }
   assert.ok(ids.has('dev.workspace'))
   assert.ok(ids.has('memory.overview'))
+  assert.ok(ids.has('memory.project'))
+  assert.equal(ids.has('memory.hindsight'), false)
   assert.ok(ids.has('shell.screenshot'))
 })
 

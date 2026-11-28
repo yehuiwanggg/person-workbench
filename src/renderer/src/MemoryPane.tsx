@@ -1,28 +1,30 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { ReactElement } from 'react'
 import {
   workbenchLabel,
   type AppCapability,
   type MemoryOverview,
-  type MemoryProgress,
-  type MemoryRule,
+  type ProjectMemoryItem,
+  type ProjectMemoryKind,
   type WorkbenchArea,
 } from '../../shared/workbench'
-import {
-  hindsightStatusLabel,
-  type HindsightOverview,
-  type HindsightPageContent,
-  type HindsightPageSummary,
-} from '../../shared/hindsight'
 
-type MemoryTab = 'rules' | 'progress'
+type MemoryTab = 'all' | ProjectMemoryKind
 
 interface MemoryPaneProps {
-  onOpenSettings?: () => void
+  projectRoot: string | null
 }
 
 const AREA_ORDER: WorkbenchArea[] = ['dev', 'design', 'memory', 'shell']
 const ACTIVITY_PAGE = 40
+const KIND_ORDER: ProjectMemoryKind[] = ['rule', 'decision', 'progress', 'note']
+const KIND_LABEL: Record<ProjectMemoryKind, string> = {
+  rule: '规则',
+  decision: '决策',
+  progress: '进度',
+  note: '笔记',
+}
+const TAB_ORDER: MemoryTab[] = ['all', 'rule', 'decision', 'progress', 'note']
 
 function errorText(error: unknown): string {
   const text = error instanceof Error ? error.message : String(error)
@@ -47,39 +49,38 @@ function statusText(capability: AppCapability): string {
   return capability.status === 'ready' ? '可用' : '规划中'
 }
 
-export function MemoryPane({ onOpenSettings }: MemoryPaneProps): ReactElement {
+function sameProject(left: string | null | undefined, right: string | null | undefined): boolean {
+  return (left ?? '').toLowerCase() === (right ?? '').toLowerCase()
+}
+
+function projectLabel(root: string | null): string {
+  if (!root) return '未打开项目'
+  return root.split(/[\\/]/).filter(Boolean).pop() ?? root
+}
+
+export function MemoryPane({ projectRoot }: MemoryPaneProps): ReactElement {
   const [overview, setOverview] = useState<MemoryOverview | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [query, setQuery] = useState('')
-  const [tab, setTab] = useState<MemoryTab>('rules')
+  const [tab, setTab] = useState<MemoryTab>('all')
   const [activityLimit, setActivityLimit] = useState(ACTIVITY_PAGE)
-  const [hindsight, setHindsight] = useState<HindsightOverview | null>(null)
-  const [hindsightLoading, setHindsightLoading] = useState(true)
-  const [hindsightError, setHindsightError] = useState<string | null>(null)
-  const [hindsightQuery, setHindsightQuery] = useState('')
-  const [hindsightResults, setHindsightResults] = useState<HindsightPageSummary[] | null>(null)
-  const [hindsightSearching, setHindsightSearching] = useState(false)
-  const [hindsightPage, setHindsightPage] = useState<HindsightPageContent | null>(null)
-  const [hindsightPageLoading, setHindsightPageLoading] = useState(false)
-  const hindsightReaderRef = useRef<HTMLElement>(null)
+  const [newKind, setNewKind] = useState<ProjectMemoryKind>('note')
+  const [newTopic, setNewTopic] = useState('')
+  const [newText, setNewText] = useState('')
+  const [adding, setAdding] = useState(false)
+  const [editingId, setEditingId] = useState<string | null>(null)
+  const [editKind, setEditKind] = useState<ProjectMemoryKind>('note')
+  const [editTopic, setEditTopic] = useState('')
+  const [editText, setEditText] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [mutationError, setMutationError] = useState<string | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
 
-  const refreshHindsight = (force = false): void => {
-    setHindsightLoading(true)
-    setHindsightError(null)
-    void window.personWorkbench.hindsight
-      .overview(force)
-      .then((next) => setHindsight(next))
-      .catch((reason) => {
-        setHindsightError(errorText(reason))
-      })
-      .finally(() => setHindsightLoading(false))
-  }
-
-  const refresh = (): void => {
+  const load = useCallback((): void => {
     setLoading(true)
     void window.personWorkbench.memory
-      .overview()
+      .overview(projectRoot)
       .then((next) => {
         setOverview(next)
         setError(null)
@@ -88,13 +89,18 @@ export function MemoryPane({ onOpenSettings }: MemoryPaneProps): ReactElement {
         setError(errorText(reason))
       })
       .finally(() => setLoading(false))
-    refreshHindsight(true)
-  }
+  }, [projectRoot])
 
   useEffect(() => {
     let alive = true
+    setLoading(true)
+    setEditingId(null)
+    setMutationError(null)
+    setNotice(null)
+    setTab('all')
+    setQuery('')
     void window.personWorkbench.memory
-      .overview()
+      .overview(projectRoot)
       .then((next) => {
         if (!alive) return
         setOverview(next)
@@ -107,7 +113,8 @@ export function MemoryPane({ onOpenSettings }: MemoryPaneProps): ReactElement {
         if (alive) setLoading(false)
       })
     const off = window.personWorkbench.memory.onChanged((next) => {
-      if (!alive) return
+      // record 广播时不带项目上下文，不能让它把当前项目的列表清空。
+      if (!alive || !sameProject(next.project.root, projectRoot)) return
       setOverview(next)
       setError(null)
     })
@@ -115,84 +122,108 @@ export function MemoryPane({ onOpenSettings }: MemoryPaneProps): ReactElement {
       alive = false
       off()
     }
-  }, [])
+  }, [projectRoot])
 
-  useEffect(() => {
-    let alive = true
-    void window.personWorkbench.hindsight
-      .overview()
+  const showMutation = (reason: unknown): void => {
+    setMutationError(errorText(reason))
+    setNotice(null)
+  }
+
+  const applyOverview = (next: MemoryOverview, message: string): void => {
+    setOverview(next)
+    setMutationError(null)
+    setNotice(message)
+  }
+
+  const addItem = (): void => {
+    if (!projectRoot || adding || !newText.trim()) return
+    setAdding(true)
+    setMutationError(null)
+    setNotice(null)
+    void window.personWorkbench.memory
+      .addProjectItem({
+        root: projectRoot,
+        kind: newKind,
+        text: newText,
+        topic: newTopic.trim() || null,
+      })
       .then((next) => {
-        if (!alive) return
-        setHindsight(next)
-        setHindsightError(null)
+        applyOverview(next, '已添加')
+        setNewText('')
+        setNewTopic('')
       })
-      .catch((reason) => {
-        if (alive) setHindsightError(errorText(reason))
-      })
-      .finally(() => {
-        if (alive) setHindsightLoading(false)
-      })
-    const off = window.personWorkbench.hindsight.onChanged((next) => {
-      if (alive) setHindsight(next)
-    })
-    return () => {
-      alive = false
-      off()
-    }
-  }, [])
-
-  const runHindsightSearch = (): void => {
-    const needle = hindsightQuery.trim()
-    if (!needle) {
-      setHindsightResults(null)
-      return
-    }
-    setHindsightSearching(true)
-    setHindsightError(null)
-    void window.personWorkbench.hindsight
-      .search(needle)
-      .then((next) => setHindsightResults(next))
-      .catch((reason) => {
-        setHindsightError(errorText(reason))
-      })
-      .finally(() => setHindsightSearching(false))
+      .catch(showMutation)
+      .finally(() => setAdding(false))
   }
 
-  const openHindsightPage = (id: string): void => {
-    setHindsightPageLoading(true)
-    setHindsightError(null)
-    void window.personWorkbench.hindsight
-      .readPage(id)
-      .then((next) => setHindsightPage(next))
-      .catch((reason) => {
-        setHindsightError(errorText(reason))
-      })
-      .finally(() => setHindsightPageLoading(false))
+  const beginEdit = (item: ProjectMemoryItem): void => {
+    setEditingId(item.id)
+    setEditKind(item.kind)
+    setEditTopic(item.topic ?? '')
+    setEditText(item.text)
+    setMutationError(null)
+    setNotice(null)
   }
 
-  useEffect(() => {
-    if (!hindsightPage) return
-    // 页面正文在列表下方，读完自动滚到可见位置，否则点击后看起来像没反应。
-    hindsightReaderRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
-  }, [hindsightPage])
+  const cancelEdit = (): void => {
+    setEditingId(null)
+    setEditText('')
+    setEditTopic('')
+    setMutationError(null)
+  }
+
+  const saveEdit = (): void => {
+    if (!projectRoot || !editingId || saving || !editText.trim()) return
+    setSaving(true)
+    setMutationError(null)
+    setNotice(null)
+    void window.personWorkbench.memory
+      .updateProjectItem({
+        root: projectRoot,
+        id: editingId,
+        kind: editKind,
+        text: editText,
+        topic: editTopic.trim() || null,
+      })
+      .then((next) => {
+        applyOverview(next, '已保存')
+        setEditingId(null)
+      })
+      .catch(showMutation)
+      .finally(() => setSaving(false))
+  }
+
+  const removeItem = (item: ProjectMemoryItem): void => {
+    if (!projectRoot || saving) return
+    if (!window.confirm('删除这条记忆？')) return
+    setSaving(true)
+    setMutationError(null)
+    setNotice(null)
+    void window.personWorkbench.memory
+      .deleteProjectItem(projectRoot, item.id)
+      .then((next) => {
+        applyOverview(next, '已删除')
+        if (editingId === item.id) setEditingId(null)
+      })
+      .catch(showMutation)
+      .finally(() => setSaving(false))
+  }
 
   const needle = query.trim().toLowerCase()
-  const rules = useMemo<MemoryRule[]>(() => {
-    const source = overview?.longTerm.rules ?? []
+  const project = overview?.project
+  const items = project?.items ?? []
+  const filteredItems = useMemo<ProjectMemoryItem[]>(() => {
+    const source = items.filter(item => tab === 'all' || item.kind === tab)
     if (!needle) return source
-    return source.filter(item => `${item.id} ${item.topic ?? ''} ${item.text}`.toLowerCase().includes(needle))
-  }, [needle, overview])
-  const progress = useMemo<MemoryProgress[]>(() => {
-    const source = overview?.longTerm.progress ?? []
-    if (!needle) return source
-    return source.filter(item => `${item.id} ${item.text}`.toLowerCase().includes(needle))
-  }, [needle, overview])
+    return source.filter(item => {
+      const haystack = `${item.text} ${item.topic ?? ''} ${KIND_LABEL[item.kind]}`.toLowerCase()
+      return haystack.includes(needle)
+    })
+  }, [items, needle, tab])
 
   const capabilities = overview?.capabilities ?? []
   const activity = overview?.activity ?? []
-  const longTermCount = (overview?.longTerm.rules.length ?? 0) + (overview?.longTerm.progress.length ?? 0)
   const visibleActivity = activity.slice(0, activityLimit)
-  const hindsightPages = hindsightResults ?? hindsight?.pages ?? []
 
   return (
     <section className="pane pane-memory">
@@ -200,10 +231,10 @@ export function MemoryPane({ onOpenSettings }: MemoryPaneProps): ReactElement {
         <div>
           <h1 className="memory-title">记忆</h1>
           <div className="memory-stats">
-            能力 {capabilities.length} · 活动 {activity.length} · 长期记忆 {longTermCount}
+            能力 {capabilities.length} · 活动 {activity.length} · 项目记忆 {items.length}
           </div>
         </div>
-        <button type="button" className="memory-refresh" onClick={refresh} disabled={loading} title="重新读取本地记忆">
+        <button type="button" className="memory-refresh" onClick={load} disabled={loading} title="重新读取项目记忆">
           {loading ? '读取中' : '刷新'}
         </button>
       </header>
@@ -212,9 +243,178 @@ export function MemoryPane({ onOpenSettings }: MemoryPaneProps): ReactElement {
         {error ? (
           <div className="memory-error" role="alert">
             <span>{error}</span>
-            <button type="button" onClick={refresh}>重试</button>
+            <button type="button" onClick={load}>重试</button>
           </div>
         ) : null}
+
+        <section className="memory-section">
+          <div className="memory-section-head">
+            <h2 className="memory-section-title">项目记忆</h2>
+            <span
+              className={`memory-source ${project?.available ? '' : 'is-off'}`}
+              title={projectRoot ?? undefined}
+            >
+              {projectRoot ? `${projectLabel(projectRoot)}${project?.available ? '' : ' · 不可用'}` : '未打开项目'}
+            </span>
+          </div>
+
+          {!projectRoot ? (
+            <div className="memory-empty">打开开发工作台的项目后，记忆会按项目保存</div>
+          ) : (
+            <>
+              <div className="project-memory-form">
+                <div className="project-memory-form-row">
+                  <select
+                    className="project-memory-select"
+                    value={newKind}
+                    onChange={event => setNewKind(event.target.value as ProjectMemoryKind)}
+                    aria-label="记忆类型"
+                  >
+                    {KIND_ORDER.map(kind => (
+                      <option key={kind} value={kind}>{KIND_LABEL[kind]}</option>
+                    ))}
+                  </select>
+                  <input
+                    className="project-memory-topic"
+                    value={newTopic}
+                    onChange={event => setNewTopic(event.target.value)}
+                    maxLength={40}
+                    placeholder="主题（可选）"
+                    aria-label="记忆主题"
+                  />
+                </div>
+                <textarea
+                  className="project-memory-input"
+                  value={newText}
+                  onChange={event => setNewText(event.target.value)}
+                  maxLength={8000}
+                  rows={3}
+                  placeholder="记录规则、决策、进度或笔记"
+                  aria-label="记忆内容"
+                />
+                <div className="project-memory-actions">
+                  <button
+                    type="button"
+                    className="memory-action is-primary"
+                    onClick={addItem}
+                    disabled={adding || !newText.trim()}
+                  >
+                    {adding ? '添加中…' : '添加'}
+                  </button>
+                  {notice ? <span className="memory-notice" role="status">{notice}</span> : null}
+                  {mutationError ? <span className="memory-notice is-error" role="alert">{mutationError}</span> : null}
+                </div>
+              </div>
+
+              <div className="memory-controls project-memory-controls">
+                <div className="memory-tabs" role="tablist" aria-label="项目记忆分类">
+                  {TAB_ORDER.map(kind => (
+                    <button
+                      key={kind}
+                      type="button"
+                      role="tab"
+                      aria-selected={tab === kind}
+                      className={tab === kind ? 'is-active' : ''}
+                      onClick={() => setTab(kind)}
+                    >
+                      {kind === 'all' ? '全部' : KIND_LABEL[kind]}
+                      {' '}
+                      {kind === 'all' ? items.length : items.filter(item => item.kind === kind).length}
+                    </button>
+                  ))}
+                </div>
+                <input
+                  className="memory-search"
+                  value={query}
+                  onChange={event => setQuery(event.target.value)}
+                  placeholder="搜索记忆"
+                  aria-label="搜索项目记忆"
+                />
+              </div>
+
+              {project?.error ? <div className="long-term-note is-error" role="alert">{project.error}</div> : null}
+              <div className="project-memory-list">
+                {filteredItems.map(item => (
+                  <article className={`project-memory-row kind-${item.kind}`} key={item.id}>
+                    <div className="project-memory-head">
+                      <span className={`project-memory-kind kind-${item.kind}`}>{KIND_LABEL[item.kind]}</span>
+                      {item.topic ? <span className="project-memory-topic-label">{item.topic}</span> : null}
+                      <time className="project-memory-time" dateTime={item.updatedAt}>
+                        {dateText(item.updatedAt || item.createdAt)}
+                      </time>
+                      {editingId !== item.id ? (
+                        <div className="project-memory-row-actions">
+                          <button type="button" className="memory-action" onClick={() => beginEdit(item)}>编辑</button>
+                          <button
+                            type="button"
+                            className="memory-action is-danger"
+                            onClick={() => removeItem(item)}
+                            disabled={saving}
+                          >
+                            删除
+                          </button>
+                        </div>
+                      ) : null}
+                    </div>
+
+                    {editingId === item.id ? (
+                      <div className="project-memory-edit">
+                        <div className="project-memory-form-row">
+                          <select
+                            className="project-memory-select"
+                            value={editKind}
+                            onChange={event => setEditKind(event.target.value as ProjectMemoryKind)}
+                            aria-label="记忆类型"
+                          >
+                            {KIND_ORDER.map(kind => (
+                              <option key={kind} value={kind}>{KIND_LABEL[kind]}</option>
+                            ))}
+                          </select>
+                          <input
+                            className="project-memory-topic"
+                            value={editTopic}
+                            onChange={event => setEditTopic(event.target.value)}
+                            maxLength={40}
+                            placeholder="主题（可选）"
+                            aria-label="记忆主题"
+                          />
+                        </div>
+                        <textarea
+                          className="project-memory-input"
+                          value={editText}
+                          onChange={event => setEditText(event.target.value)}
+                          maxLength={8000}
+                          rows={4}
+                          aria-label="记忆内容"
+                        />
+                        <div className="project-memory-actions">
+                          <button
+                            type="button"
+                            className="memory-action is-primary"
+                            onClick={saveEdit}
+                            disabled={saving || !editText.trim()}
+                          >
+                            {saving ? '保存中…' : '保存'}
+                          </button>
+                          <button type="button" className="memory-action" onClick={cancelEdit} disabled={saving}>
+                            取消
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="project-memory-text">{item.text}</div>
+                    )}
+                  </article>
+                ))}
+                {!filteredItems.length && !loading ? (
+                  <div className="memory-empty">
+                    {items.length ? '没有匹配的记忆' : '还没有项目记忆'}
+                  </div>
+                ) : null}
+              </div>
+            </>
+          )}
+        </section>
 
         <section className="memory-section">
           <div className="memory-section-head">
@@ -254,98 +454,6 @@ export function MemoryPane({ onOpenSettings }: MemoryPaneProps): ReactElement {
 
         <section className="memory-section">
           <div className="memory-section-head">
-            <h2 className="memory-section-title">Hindsight</h2>
-            <span className={`memory-source ${hindsight?.status === 'ready' ? '' : 'is-off'}`}>
-              {hindsightLoading
-                ? '读取中'
-                : hindsightStatusLabel(hindsight?.status ?? 'unconfigured')}
-              {hindsight?.status === 'ready' ? ` · ${hindsight.pages.length}` : ''}
-            </span>
-          </div>
-          <div className="memory-controls hindsight-controls">
-            <input
-              className="memory-search"
-              value={hindsightQuery}
-              onChange={(event) => {
-                const value = event.target.value
-                setHindsightQuery(value)
-                if (!value.trim()) setHindsightResults(null)
-              }}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter') runHindsightSearch()
-              }}
-              placeholder="搜索 Hindsight 页面"
-              aria-label="搜索 Hindsight 页面"
-            />
-            <button
-              type="button"
-              className="memory-action"
-              onClick={runHindsightSearch}
-              disabled={hindsightSearching}
-            >
-              {hindsightSearching ? '搜索中' : '搜索'}
-            </button>
-            {onOpenSettings ? (
-              <button type="button" className="memory-action" onClick={onOpenSettings}>
-                设置
-              </button>
-            ) : null}
-          </div>
-
-          {hindsightError ? (
-            <div className="long-term-note is-error" role="alert">{hindsightError}</div>
-          ) : null}
-          {!hindsightError && hindsight && hindsight.status !== 'ready' && !hindsightLoading ? (
-            <div className="long-term-note">
-              {hindsight.error ?? 'Hindsight 尚未配置'}
-            </div>
-          ) : null}
-
-          {hindsight?.status === 'ready' ? (
-            <div className="hindsight-pages">
-              {hindsightPages.map(item => (
-                <button
-                  type="button"
-                  className="hindsight-page"
-                  key={item.id}
-                  onClick={() => openHindsightPage(item.id)}
-                >
-                  <span className="hindsight-page-name">{item.name}</span>
-                  {item.folder || item.description ? (
-                    <span className="hindsight-page-meta">
-                      {[item.folder, item.description].filter(Boolean).join(' · ')}
-                    </span>
-                  ) : null}
-                </button>
-              ))}
-              {!hindsightPages.length && !hindsightLoading ? (
-                <div className="memory-empty">
-                  {hindsightResults ? '没有匹配的页面' : 'Hindsight 里还没有页面'}
-                </div>
-              ) : null}
-            </div>
-          ) : null}
-
-          {hindsightPageLoading ? <div className="long-term-note">读取页面中…</div> : null}
-          {hindsightPage ? (
-            <article className="hindsight-reader" ref={hindsightReaderRef}>
-              <div className="hindsight-reader-head">
-                <strong>{hindsightPage.name}</strong>
-                <button
-                  type="button"
-                  className="memory-action"
-                  onClick={() => setHindsightPage(null)}
-                >
-                  关闭
-                </button>
-              </div>
-              <pre className="hindsight-body">{hindsightPage.body || '（页面没有正文）'}</pre>
-            </article>
-          ) : null}
-        </section>
-
-        <section className="memory-section">
-          <div className="memory-section-head">
             <h2 className="memory-section-title">最近活动</h2>
             <span className="memory-count">{activity.length}</span>
           </div>
@@ -373,81 +481,6 @@ export function MemoryPane({ onOpenSettings }: MemoryPaneProps): ReactElement {
               </button>
             ) : null}
           </div>
-        </section>
-
-        <section className="memory-section">
-          <div className="memory-section-head">
-            <h2 className="memory-section-title">长期记忆</h2>
-            <span className={`memory-source ${overview?.longTerm.available ? '' : 'is-off'}`}>
-              {overview?.longTerm.available ? `${overview.longTerm.source} · ${dateText(overview.longTerm.updatedAt)}` : '未连接'}
-            </span>
-          </div>
-          <div className="memory-controls">
-            <div className="memory-tabs" role="tablist" aria-label="长期记忆分类">
-              <button
-                type="button"
-                role="tab"
-                aria-selected={tab === 'rules'}
-                className={tab === 'rules' ? 'is-active' : ''}
-                onClick={() => setTab('rules')}
-              >
-                规则 {overview?.longTerm.rules.length ?? 0}
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={tab === 'progress'}
-                className={tab === 'progress' ? 'is-active' : ''}
-                onClick={() => setTab('progress')}
-              >
-                进度 {overview?.longTerm.progress.length ?? 0}
-              </button>
-            </div>
-            <input
-              className="memory-search"
-              value={query}
-              onChange={event => setQuery(event.target.value)}
-              placeholder="搜索记忆"
-              aria-label="搜索长期记忆"
-            />
-          </div>
-
-          {tab === 'rules' ? (
-            <div className="long-term-list">
-              {rules.map(item => (
-                <article className="long-term-row" key={item.id}>
-                  <div className="long-term-head">
-                    <span className="long-term-id">{item.id}</span>
-                    {item.topic ? <span className="long-term-topic">{item.topic}</span> : null}
-                    <time className="long-term-time" dateTime={item.updatedAt ?? undefined}>
-                      {dateText(item.updatedAt ?? item.createdAt)}
-                    </time>
-                  </div>
-                  <div className="long-term-text">{item.text}</div>
-                </article>
-              ))}
-              {!rules.length && !loading ? <div className="memory-empty">没有匹配的规则</div> : null}
-            </div>
-          ) : (
-            <div className="long-term-list">
-              {progress.map(item => (
-                <article className="long-term-row" key={item.id}>
-                  <div className="long-term-head">
-                    <span className="long-term-id">{item.id}</span>
-                    <time className="long-term-time" dateTime={item.at || undefined}>{dateText(item.at)}</time>
-                  </div>
-                  <div className="long-term-text">{item.text}</div>
-                </article>
-              ))}
-              {!progress.length && !loading ? <div className="memory-empty">没有匹配的进度</div> : null}
-            </div>
-          )}
-
-          {!overview?.longTerm.available && !loading ? (
-            <div className="long-term-note">
-              {overview?.longTerm.error ?? 'memory-keeper 记忆文件不可用'}
-            </div>
-          ) : null}
         </section>
       </div>
     </section>

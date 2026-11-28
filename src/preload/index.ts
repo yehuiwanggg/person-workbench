@@ -20,19 +20,12 @@ import type {
   SshUploadResult,
 } from '../shared/ssh'
 import type { HotReloadAddResult, HotReloadInspection, HotReloadStatus } from '../shared/hot-reload'
-import type { FilePreviewResult } from '../shared/file-preview'
+import type { FilePreviewResult, FileWriteResult } from '../shared/file-preview'
 import type { SystemSnapshot } from '../shared/system'
 import type { NetworkApi } from '../shared/network'
 import type { NotificationSettings, SettingsState } from '../shared/settings'
-import type {
-  HindsightOverview,
-  HindsightPageContent,
-  HindsightPageSummary,
-  HindsightSettingsInput,
-  HindsightSettingsView,
-} from '../shared/hindsight'
 import type { ShotActionReply, ShotOverlayPayload } from '../shared/screenshot'
-import type { ActivityInput, MemoryOverview } from '../shared/workbench'
+import type { ActivityInput, MemoryOverview, ProjectMemoryInput, ProjectMemoryUpdateInput } from '../shared/workbench'
 
 const api: PersonWorkbenchApi = {
   boot: {
@@ -75,6 +68,8 @@ const api: PersonWorkbenchApi = {
       ipcRenderer.invoke('files:reveal', { root, path }) as Promise<void>,
     readFile: (root: string, path: string) =>
       ipcRenderer.invoke('files:read', { root, path }) as Promise<FilePreviewResult>,
+    writeFile: (root: string, path: string, text: string, expectedVersion: string, force = false) =>
+      ipcRenderer.invoke('files:write', { root, path, text, expectedVersion, force }) as Promise<FileWriteResult>,
   },
   environment: {
     getState: (projectPath?: string | null, force?: boolean) =>
@@ -141,12 +136,14 @@ const api: PersonWorkbenchApi = {
     },
   },
   screenshot: {
+    prewarm: () => ipcRenderer.invoke('shot:prewarm') as Promise<void>,
     start: () => ipcRenderer.invoke('shot:start') as Promise<ShotActionReply>,
     getOverlay: () => ipcRenderer.invoke('shot:ready') as Promise<ShotOverlayPayload | null>,
     show: () => ipcRenderer.invoke('shot:show') as Promise<void>,
     copy: (dataUrl: string) => ipcRenderer.invoke('shot:copy', dataUrl) as Promise<ShotActionReply>,
     save: (dataUrl: string) => ipcRenderer.invoke('shot:save', dataUrl) as Promise<ShotActionReply>,
     close: () => ipcRenderer.invoke('shot:close') as Promise<void>,
+    notifyCopied: () => ipcRenderer.invoke('shot:notify-copied') as Promise<void>,
     onUpdated: (callback) => {
       const listener = (_event: Electron.IpcRendererEvent, payload: ShotOverlayPayload): void => {
         callback(payload)
@@ -165,7 +162,14 @@ const api: PersonWorkbenchApi = {
       ipcRenderer.invoke('workbench:ensure-workspace', id) as Promise<string>,
   },
   memory: {
-    overview: () => ipcRenderer.invoke('memory:overview') as Promise<MemoryOverview>,
+    overview: (root: string | null) =>
+      ipcRenderer.invoke('memory:overview', root) as Promise<MemoryOverview>,
+    addProjectItem: (input: ProjectMemoryInput) =>
+      ipcRenderer.invoke('memory:project:add', input) as Promise<MemoryOverview>,
+    updateProjectItem: (input: ProjectMemoryUpdateInput) =>
+      ipcRenderer.invoke('memory:project:update', input) as Promise<MemoryOverview>,
+    deleteProjectItem: (root: string, id: string) =>
+      ipcRenderer.invoke('memory:project:delete', root, id) as Promise<MemoryOverview>,
     record: (input: ActivityInput) => ipcRenderer.invoke('memory:record', input) as Promise<void>,
     onChanged: (callback) => {
       const listener = (_event: Electron.IpcRendererEvent, overview: MemoryOverview): void => {
@@ -173,24 +177,6 @@ const api: PersonWorkbenchApi = {
       }
       ipcRenderer.on('memory:changed', listener)
       return () => ipcRenderer.removeListener('memory:changed', listener)
-    },
-  },
-  hindsight: {
-    overview: (force = false) =>
-      ipcRenderer.invoke('hindsight:overview', force) as Promise<HindsightOverview>,
-    readPage: (id: string) =>
-      ipcRenderer.invoke('hindsight:read-page', id) as Promise<HindsightPageContent>,
-    search: (query: string) =>
-      ipcRenderer.invoke('hindsight:search', query) as Promise<HindsightPageSummary[]>,
-    getSettings: () => ipcRenderer.invoke('hindsight:get-settings') as Promise<HindsightSettingsView>,
-    saveSettings: (input: HindsightSettingsInput) =>
-      ipcRenderer.invoke('hindsight:save-settings', input) as Promise<HindsightSettingsView>,
-    onChanged: (callback) => {
-      const listener = (_event: Electron.IpcRendererEvent, overview: HindsightOverview): void => {
-        callback(overview)
-      }
-      ipcRenderer.on('hindsight:changed', listener)
-      return () => ipcRenderer.removeListener('hindsight:changed', listener)
     },
   },
   ssh: {

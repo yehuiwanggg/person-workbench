@@ -18,7 +18,6 @@ import { registerSshIpc } from './ssh-ipc'
 import { SystemService } from './system'
 import { registerSystemIpc } from './system-ipc'
 import { registerWorkbenchIpc, WorkbenchMemoryService } from './workbench'
-import { HindsightService, registerHindsightIpc } from './hindsight'
 import type { DshState } from '../shared/types'
 import type { HotReloadStatus } from '../shared/hot-reload'
 import { matchesAccelerator, DEFAULT_NOTIFICATION_SETTINGS } from '../shared/settings'
@@ -31,6 +30,7 @@ const portableData = join(exeDir, 'data')
 let mainWindow: BrowserWindow | null = null
 let engine: DshEngine | null = null
 let secondInstancePending = false
+let windowPromise: Promise<void> | null = null
 let screenshotPrewarmTimer: NodeJS.Timeout | null = null
 let notificationService: NotificationSoundService | null = null
 let taskWatcher: TaskNotificationWatcher | null = null
@@ -125,6 +125,17 @@ if (!gotLock) {
     // 否则第二次点击会静默退出、用户以为没反应。
     if (!mainWindow || mainWindow.isDestroyed()) {
       secondInstancePending = true
+      // 老实例可能已经关掉主窗，却因为隐藏的截图覆盖窗还活着而占着单实例锁；
+      // 这时必须真的重建窗口，不能只记 pending 等一个永远不会到来的 createWindow。
+      if (app.isReady()) {
+        void ensureMainWindow()
+          .then(() => {
+            if (!secondInstancePending) return
+            secondInstancePending = false
+            focusMainWindow()
+          })
+          .catch(() => undefined)
+      }
       return
     }
     focusMainWindow()
@@ -169,11 +180,6 @@ if (!gotLock) {
     // 都由这里统一管理，渲染层只经 IPC 读，不直接碰用户目录。
     workbenchService = new WorkbenchMemoryService(app.getPath('userData'))
     registerWorkbenchIpc(workbenchService)
-
-    // Hindsight 的连接配置来自 ~/.hindsight/coding-agent.json；应用只读页面，
-    // 会话记忆的抽取/写入由 DSH 里的 Hindsight 插件负责，避免双写。
-    const hindsightService = new HindsightService()
-    registerHindsightIpc(hindsightService)
 
     screenshotService = new ScreenshotService({
       isDev,
@@ -227,7 +233,7 @@ if (!gotLock) {
       clipboard.writeText(text)
     })
 
-    await createWindow()
+    await ensureMainWindow()
     if (secondInstancePending) {
       secondInstancePending = false
       focusMainWindow()
@@ -238,17 +244,13 @@ if (!gotLock) {
       label: '准备工作台',
       detail: '窗口已就绪，正在连接本地引擎',
     })
-    screenshotService.prewarm()
-    void engine.start().finally(() => {
-      // 引擎和启动画面都走完后，再刷新一次预热帧；启动瞬间抓到的是
-      // splash/空白页，不能拿它当用户第一次截图的底图。
-      setTimeout(() => {
-        if (screenshotService) screenshotService.prewarm()
-      }, 2_000)
-    })
+    // 截图缓存由渲染层在启动画面退出后通过 shot:prewarm 通知；
+    // 这里不能在窗口刚创建时抓帧，否则首次截图会拿启动页当底图。
+    void engine.start()
 
     app.on('activate', () => {
-      if (BrowserWindow.getAllWindows().length === 0) void createWindow()
+      // 隐藏的截图覆盖窗也会算在 getAllWindows() 里，不能再用它判断主窗是否存在。
+      if (!mainWindow || mainWindow.isDestroyed()) void ensureMainWindow()
     })
   })
 
@@ -295,9 +297,23 @@ function broadcast(state: DshState): void {
 
 function focusMainWindow(): void {
   if (!mainWindow || mainWindow.isDestroyed()) return
-  if (mainWindow.isMinimized()) mainWindow.restore()
+  // 无条件 restore：Windows 下被 ShowWindow(SW_MINIMIZE) 收起的窗口，
+  // Electron 的 isMinimized() 偶尔仍报 false，只 show() 不会恢复。
+  mainWindow.restore()
   mainWindow.show()
+  mainWindow.moveTop()
   mainWindow.focus()
+}
+
+/** 同一时间只建一个主窗；second-instance 和 activate 都可能触发重建。 */
+function ensureMainWindow(): Promise<void> {
+  if (mainWindow && !mainWindow.isDestroyed()) return Promise.resolve()
+  if (!windowPromise) {
+    windowPromise = createWindow().finally(() => {
+      windowPromise = null
+    })
+  }
+  return windowPromise
 }
 
 /**
@@ -354,6 +370,16 @@ async function createWindow(): Promise<void> {
 
   mainWindow.once('ready-to-show', () => {
     mainWindow?.show()
+  })
+
+  mainWindow.on('closed', () => {
+    mainWindow = null
+    // 截图覆盖窗是隐藏窗，不会触发 window-all-closed；不显式清理的话，
+    // 关掉主窗后进程还占着单实例锁，下次双击启动器会静默无反应。
+    if (process.platform !== 'darwin') {
+      screenshotService?.dispose()
+      app.quit()
+    }
   })
 
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {

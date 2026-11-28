@@ -2,7 +2,6 @@ import type { BootApi } from './boot'
 import type { DevWorkbenchApi } from './dev-workbench'
 import type { EnvironmentApi } from './environment'
 import type { FileTreeApi } from './file-ops'
-import type { HindsightApi } from './hindsight'
 import type { HotReloadApi } from './hot-reload'
 import type { NetworkApi } from './network'
 import type { ScreenshotApi } from './screenshot'
@@ -54,6 +53,5 @@ export interface PersonWorkbenchApi {
   screenshot: ScreenshotApi
   workbench: WorkbenchApi
   memory: MemoryApi
-  hindsight: HindsightApi
   ssh: SshApi
 }

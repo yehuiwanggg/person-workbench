@@ -1,15 +1,23 @@
 import { ipcMain, shell } from 'electron'
-import { lstat, mkdir, readFile as readFileBytes, realpath, rename, writeFile } from 'node:fs/promises'
+import { randomUUID } from 'node:crypto'
+import { lstat, mkdir, readFile as readFileBytes, realpath, rename, unlink, writeFile } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path'
-import type { FilePreviewResult } from '../shared/file-preview'
+import type { FilePreviewResult, FileWriteResult } from '../shared/file-preview'
 import { imageMimeFor, MAX_TEXT_PREVIEW_BYTES, previewKindFor } from '../shared/file-preview'
 import { isPathInside, validateEntryName } from './file-path'
+import { decodeTextFile, encodeTextFile, textBufferVersion } from './text-file'
 
 interface EntryInput {
   root?: unknown
   parent?: unknown
   path?: unknown
   name?: unknown
+}
+
+interface WriteInput extends EntryInput {
+  text?: unknown
+  expectedVersion?: unknown
+  force?: unknown
 }
 
 async function rootOf(value: unknown): Promise<string> {
@@ -64,8 +72,10 @@ async function createEntry(value: unknown, directory: boolean): Promise<string> 
   return target
 }
 
-async function assertNotGit(path: string): Promise<void> {
-  if (basename(path).toLowerCase() === '.git') throw new Error('不能修改 .git 目录')
+/** 路径中任意一段是 .git 都拒绝，避免从子文件绕过目录检查。 */
+function assertNotGitPath(root: string, target: string): void {
+  const parts = relative(root, target).split(sep)
+  if (parts.some((part) => part.toLowerCase() === '.git')) throw new Error('不能修改 .git 目录')
 }
 
 async function renameEntry(value: unknown): Promise<string> {
@@ -73,7 +83,7 @@ async function renameEntry(value: unknown): Promise<string> {
   const root = await rootOf(input.root)
   const source = await existingInside(root, input.path)
   if (source === root) throw new Error('不能重命名工作区根目录')
-  await assertNotGit(source)
+  assertNotGitPath(root, source)
   const name = validateEntryName(input.name)
   const target = join(dirname(source), name)
   if (!isPathInside(root, target)) throw new Error('目标不在当前工作区内')
@@ -88,7 +98,7 @@ async function trashEntry(value: unknown): Promise<void> {
   const root = await rootOf(input.root)
   const target = await existingInside(root, input.path)
   if (target === root) throw new Error('不能删除工作区根目录')
-  await assertNotGit(target)
+  assertNotGitPath(root, target)
   // 删除进回收站而不是 rm：文件树是通用入口，误点不能不可恢复。
   await shell.trashItem(target)
 }
@@ -108,10 +118,7 @@ async function readPreview(value: unknown): Promise<FilePreviewResult> {
   const input = inputOf(value)
   const root = await rootOf(input.root)
   const target = await existingInside(root, input.path)
-  const relativePath = relative(root, target)
-  if (relativePath.split(sep).some((part) => part.toLowerCase() === '.git')) {
-    throw new Error('不能预览 .git 目录里的文件')
-  }
+  assertNotGitPath(root, target)
   const info = await lstat(target)
   if (!info.isFile()) throw new Error('只能预览文件')
   const name = basename(target)
@@ -141,16 +148,69 @@ async function readPreview(value: unknown): Promise<FilePreviewResult> {
   if (bytes.includes(0)) {
     return { ...base, kind: 'binary', reason: '文件包含二进制内容' }
   }
-  const text = new TextDecoder('utf-8', { fatal: false })
-    .decode(bytes)
-    .replace(/\r\n/g, '\n')
-    .replace(/\r/g, '\n')
+  const decoded = decodeTextFile(bytes)
   const clipped = bytes.byteLength > MAX_TEXT_PREVIEW_BYTES
   return {
     ...base,
     kind: 'text',
-    text: clipped ? text.slice(0, MAX_TEXT_PREVIEW_BYTES) : text,
+    text: clipped ? decoded.text.slice(0, MAX_TEXT_PREVIEW_BYTES) : decoded.text,
+    version: textBufferVersion(bytes),
+    lineEnding: decoded.lineEnding,
+    bom: decoded.bom,
+    editable: decoded.editable,
     ...(clipped ? { reason: '文件较大，仅显示前 512 KB' } : {}),
+  }
+}
+
+/**
+ * 保存文本文件。expectedVersion 是打开时看到的字节 hash：
+ * 磁盘被其他程序改过就先冲突返回，不能在用户不知情时覆盖。
+ * 写入走同目录临时文件 + rename，避免写到一半留下半截文件。
+ */
+async function writePreview(value: unknown): Promise<FileWriteResult> {
+  const input = inputOf(value) as WriteInput
+  const root = await rootOf(input.root)
+  const target = await existingInside(root, input.path)
+  if (target === root) throw new Error('不能把工作区根目录当文件保存')
+  assertNotGitPath(root, target)
+
+  const info = await lstat(target)
+  if (!info.isFile()) throw new Error('只能保存普通文件')
+  if (typeof input.text !== 'string') throw new Error('文件内容无效')
+  if (input.text.length > MAX_TEXT_PREVIEW_BYTES) throw new Error('文件超过编辑大小限制')
+
+  const expectedVersion = typeof input.expectedVersion === 'string' ? input.expectedVersion.trim().toLowerCase() : ''
+  if (!/^[0-9a-f]{64}$/.test(expectedVersion)) throw new Error('文件版本无效')
+
+  const bytes = await readFileBytes(target)
+  if (bytes.byteLength > MAX_TEXT_PREVIEW_BYTES) throw new Error('文件超过编辑大小限制')
+  const decoded = decodeTextFile(bytes)
+  if (!decoded.editable) throw new Error('文件不是有效 UTF-8，只能查看')
+
+  const currentVersion = textBufferVersion(bytes)
+  if (input.force !== true && currentVersion !== expectedVersion) {
+    return { ok: false, conflict: true, currentVersion }
+  }
+
+  const encoded = encodeTextFile(input.text, { lineEnding: decoded.lineEnding, bom: decoded.bom })
+  if (encoded.byteLength > MAX_TEXT_PREVIEW_BYTES) throw new Error('保存后文件超过编辑大小限制')
+
+  const temp = join(dirname(target), `.${basename(target)}.${randomUUID()}.tmp`)
+  try {
+    await writeFile(temp, encoded, { mode: info.mode & 0o777 })
+    await rename(temp, target)
+  } catch (error) {
+    await unlink(temp).catch(() => undefined)
+    throw error
+  }
+
+  return {
+    ok: true,
+    path: target,
+    size: encoded.byteLength,
+    version: textBufferVersion(encoded),
+    lineEnding: decoded.lineEnding,
+    bom: decoded.bom,
   }
 }
 
@@ -161,4 +221,5 @@ export function registerFilesIpc(): void {
   ipcMain.handle('files:trash', (_event, value: unknown) => trashEntry(value))
   ipcMain.handle('files:reveal', (_event, value: unknown) => revealEntry(value))
   ipcMain.handle('files:read', (_event, value: unknown) => readPreview(value))
+  ipcMain.handle('files:write', (_event, value: unknown) => writePreview(value))
 }

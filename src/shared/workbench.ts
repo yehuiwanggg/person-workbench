@@ -39,7 +39,7 @@ export const WORKBENCHES: readonly WorkbenchDefinition[] = [
     id: 'memory',
     label: '记忆',
     title: '记忆',
-    description: '能力清单、最近活动与长期记忆',
+    description: '能力清单、最近活动与项目记忆',
     status: 'ready',
   },
 ]
@@ -161,15 +161,15 @@ export const APP_CAPABILITIES: readonly AppCapability[] = [
   {
     id: 'memory.overview',
     workbench: 'memory',
-    title: '应用记忆总览',
-    detail: '能力清单、最近活动与长期记忆',
+    title: '记忆总览',
+    detail: '能力清单、最近活动与项目记忆',
     status: 'ready',
   },
   {
-    id: 'memory.hindsight',
+    id: 'memory.project',
     workbench: 'memory',
-    title: 'Hindsight 页面',
-    detail: '页面浏览、搜索与连接配置',
+    title: '本地项目记忆',
+    detail: '按项目保存规则、决策、进度与笔记',
     status: 'ready',
   },
   {
@@ -211,39 +211,57 @@ export interface ActivityInput {
   capabilityId?: string
 }
 
-export interface MemoryRule {
+export type ProjectMemoryKind = 'rule' | 'decision' | 'progress' | 'note'
+
+export interface ProjectMemoryItem {
   id: string
+  kind: ProjectMemoryKind
   text: string
   topic: string | null
-  createdAt: string | null
-  updatedAt: string | null
+  createdAt: string
+  updatedAt: string
 }
 
-export interface MemoryProgress {
-  id: string
-  text: string
-  at: string
-  updatedAt: string | null
-}
-
-export interface LongTermMemory {
-  source: string
+/**
+ * 项目记忆以工作区根目录为边界。root 为空表示当前没有打开项目，
+ * 此时页面只展示能力和活动，不读取、也不创建任何记忆文件。
+ */
+export interface ProjectMemory {
+  root: string | null
+  name: string | null
   available: boolean
   updatedAt: string | null
-  rules: MemoryRule[]
-  progress: MemoryProgress[]
+  items: ProjectMemoryItem[]
   error?: string
+}
+
+export interface ProjectMemoryInput {
+  root: string
+  kind: ProjectMemoryKind
+  text: string
+  topic?: string | null
+}
+
+export interface ProjectMemoryUpdateInput {
+  root: string
+  id: string
+  kind?: ProjectMemoryKind
+  text?: string
+  topic?: string | null
 }
 
 export interface MemoryOverview {
   generatedAt: string
   capabilities: AppCapability[]
   activity: ActivityEntry[]
-  longTerm: LongTermMemory
+  project: ProjectMemory
 }
 
 export interface MemoryApi {
-  overview: () => Promise<MemoryOverview>
+  overview: (root: string | null) => Promise<MemoryOverview>
+  addProjectItem: (input: ProjectMemoryInput) => Promise<MemoryOverview>
+  updateProjectItem: (input: ProjectMemoryUpdateInput) => Promise<MemoryOverview>
+  deleteProjectItem: (root: string, id: string) => Promise<MemoryOverview>
   record: (input: ActivityInput) => Promise<void>
   onChanged: (callback: (overview: MemoryOverview) => void) => () => void
 }

@@ -180,6 +180,7 @@ export function App(): ReactElement {
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [shellNotice, setShellNotice] = useState<string | null>(null)
   const [activeWorkbench, setActiveWorkbench] = useState<WorkbenchId>(readActiveWorkbench)
+  const [devRoot, setDevRoot] = useState<string | null>(null)
   const [workbenchSwitching, setWorkbenchSwitching] = useState(false)
   const workbenchSessionsRef = useRef<WorkbenchSessions>(readWorkbenchSessions())
   const workbenchSeqRef = useRef(0)
@@ -533,6 +534,8 @@ export function App(): ReactElement {
   }, [activeWorkbench, switchWorkbench, url])
 
   const handleDevRootChange = useCallback((root: string | null): void => {
+    // 记忆页按当前项目隔离；即使开发页隐藏，也要保留上次打开的根目录。
+    setDevRoot(root)
     if (!root || activeWorkbench !== 'dev') return
     const name = root.split(/[\\/]/).filter(Boolean).pop() ?? root
     recordActivity('dev', `打开工作区 ${name}`, root, 'dev.workspace')
@@ -786,6 +789,12 @@ export function App(): ReactElement {
     }
   }, [bootTarget, splashError, splashVisible])
 
+  // 启动画面彻底移除后再抓截图缓存，避免第一次截图先闪一帧深色启动页。
+  useEffect(() => {
+    if (splashVisible || splashError) return
+    void window.personWorkbench.screenshot.prewarm().catch(() => undefined)
+  }, [splashVisible, splashError])
+
   const retrySplash = (): void => {
     if (state?.status === 'error') {
       restart()
@@ -862,7 +871,7 @@ export function App(): ReactElement {
               />
             </section>
             {activeWorkbench === 'memory' ? (
-              <MemoryPane onOpenSettings={() => setSettingsOpen(true)} />
+              <MemoryPane projectRoot={devRoot} />
             ) : null}
             {activeWorkbench === 'design' ? <DesignPane /> : null}
             <div

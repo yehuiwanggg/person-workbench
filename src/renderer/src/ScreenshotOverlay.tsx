@@ -290,11 +290,21 @@ export function ScreenshotOverlay(): ReactElement {
   const busyRef = useRef(false)
   const payloadRef = useRef<ShotOverlayPayload | null>(null)
   const toolbarRef = useRef<HTMLDivElement | null>(null)
+  // 复制 IPC 返回时，用户可能已经关闭并开了下一次截图；会话号阻止旧请求关新覆盖层。
+  const sessionRef = useRef(0)
+  // 双击序列第一下按下前的选区。双击“任意位置”时第一下可能已经清掉旧选区，
+  // 所以不能到 dblclick 时才读 selection，必须在第一次 pointerdown 前留快照。
+  const selectionBeforeDoubleClickRef = useRef<Rect | null>(null)
+  const lastPointerDownRef = useRef({ at: 0, x: 0, y: 0 })
 
   const setPreviewBoth = (value: Annotation | null): void => {
     previewRef.current = value
     setPreview(value)
   }
+
+  const bumpSession = useCallback((): void => {
+    sessionRef.current += 1
+  }, [])
 
   const bounds: Rect = {
     x: 0,
@@ -327,6 +337,7 @@ export function ScreenshotOverlay(): ReactElement {
       previewRef.current = null
       setPreview(null)
       setTextDraft(null)
+      selectionBeforeDoubleClickRef.current = null
     }
   }, [])
 
@@ -366,8 +377,11 @@ export function ScreenshotOverlay(): ReactElement {
       setHoverWindow(null)
       setMagnifier(null)
       setError(null)
+      bumpSession()
       setBusy(false)
       busyRef.current = false
+      selectionBeforeDoubleClickRef.current = null
+      lastPointerDownRef.current = { at: 0, x: 0, y: 0 }
     })
 
     return () => {
@@ -375,15 +389,23 @@ export function ScreenshotOverlay(): ReactElement {
       offUpdated()
       offReset()
     }
-  }, [api, applyPayload])
+  }, [api, applyPayload, bumpSession])
 
   // 图片和画布都准备好后再显示覆盖层，否则会先闪一帧黑屏。
+  // 等两帧：第一帧提交 React 的图片节点，第二帧让 Chromium 完成图片纹理上传；
+  // 只等一帧在 Windows 上仍可能在合成器拿到图片前就把窗口显示出来。
   useEffect(() => {
     if (!payload) return
-    const frame = window.requestAnimationFrame(() => {
-      void api.show().catch(() => undefined)
+    let second = 0
+    const first = window.requestAnimationFrame(() => {
+      second = window.requestAnimationFrame(() => {
+        void api.show().catch(() => undefined)
+      })
     })
-    return () => window.cancelAnimationFrame(frame)
+    return () => {
+      window.cancelAnimationFrame(first)
+      if (second) window.cancelAnimationFrame(second)
+    }
   }, [api, payload])
 
   // 工具条宽度随内容变化，先量一次再定位；选区移动/缩放后重新量。
@@ -504,53 +526,61 @@ export function ScreenshotOverlay(): ReactElement {
     redraw()
   }, [redraw])
 
-  const buildExport = useCallback((): string | null => {
+  const buildExport = useCallback((rect: Rect | null = selection): string | null => {
     const frame = payload
     const image = imageCanvasRef.current
-    if (!frame || !image || !selection || selection.width < 1 || selection.height < 1) return null
-    const crop = cropPixels(selection, image.width, image.height, frame.cssWidth, frame.cssHeight)
+    if (!frame || !image || !rect || rect.width < 1 || rect.height < 1) return null
+    const crop = cropPixels(rect, image.width, image.height, frame.cssWidth, frame.cssHeight)
     const canvas = document.createElement('canvas')
     canvas.width = crop.sw
     canvas.height = crop.sh
     const ctx = canvas.getContext('2d')
     if (!ctx) return null
     ctx.drawImage(image, crop.sx, crop.sy, crop.sw, crop.sh, 0, 0, crop.sw, crop.sh)
-    const scaleX = crop.sw / selection.width
-    const scaleY = crop.sh / selection.height
+    const scaleX = crop.sw / rect.width
+    const scaleY = crop.sh / rect.height
     const ratioX = image.width / frame.cssWidth
     const ratioY = image.height / frame.cssHeight
     ctx.save()
     ctx.scale(scaleX, scaleY)
-    ctx.translate(-selection.x, -selection.y)
+    ctx.translate(-rect.x, -rect.y)
     for (const annotation of annotations) drawAnnotation(ctx, annotation, image, ratioX, ratioY)
     ctx.restore()
     return canvas.toDataURL('image/png')
   }, [annotations, payload, selection])
 
-  const copy = useCallback(async (): Promise<void> => {
+  const copy = useCallback(async (announce = false, rect: Rect | null = selection): Promise<void> => {
     if (busyRef.current) return
-    const data = buildExport()
+    const data = buildExport(rect)
     if (!data) {
       setError('请先选择截图区域')
       return
     }
+    const session = sessionRef.current
     busyRef.current = true
     setBusy(true)
     setError(null)
     try {
       const result = await api.copy(data)
+      // 复制期间用户可能已经 Esc 关闭并开始下一次截图；旧请求不能再动新覆盖层。
+      if (session !== sessionRef.current) return
       if (result.ok) {
+        // 先关截图，再让主进程弹独立提示；微信也是这个顺序，不在覆盖层里停留。
         await api.close()
+        if (announce) await api.notifyCopied()
         return
       }
       setError(result.error ?? '复制失败')
     } catch (caught) {
-      setError(errorText(caught))
+      if (session === sessionRef.current) setError(errorText(caught))
     } finally {
-      busyRef.current = false
-      setBusy(false)
+      // 关闭截图会触发 reset，session 已变化；此时 busy 由 reset 统一清。
+      if (session === sessionRef.current) {
+        busyRef.current = false
+        setBusy(false)
+      }
     }
-  }, [api, buildExport])
+  }, [api, buildExport, selection])
 
   const save = useCallback(async (): Promise<void> => {
     if (busyRef.current) return
@@ -578,8 +608,10 @@ export function ScreenshotOverlay(): ReactElement {
   }, [api, buildExport])
 
   const close = useCallback((): void => {
+    bumpSession()
+    selectionBeforeDoubleClickRef.current = null
     void api.close().catch(() => undefined)
-  }, [api])
+  }, [api, bumpSession])
 
   const undo = useCallback((): void => {
     if (annotations.length === 0) return
@@ -665,9 +697,24 @@ export function ScreenshotOverlay(): ReactElement {
   }
 
   const onPointerDown = (event: ReactPointerEvent<HTMLCanvasElement>): void => {
+    // 只处理左键。右键用于取消截图，不能让它顺便开始一个选区。
+    if (event.button !== 0) return
     if (!payload || busy || textDraft) return
-    event.preventDefault()
     const point = pointFromEvent(event)
+    // 双击序列的第一下会先记下当前选区。第二下可能先清掉选区/选中窗口，
+    // 到 dblclick 时再读 selection 就晚了；用时间和位置识别“第二下”，
+    // 不依赖 PointerEvent.detail，因为不同输入源对它的填充不一致。
+    const now = performance.now()
+    const last = lastPointerDownRef.current
+    const isSecondClick =
+      now - last.at < 500 &&
+      Math.abs(point.x - last.x) < 6 &&
+      Math.abs(point.y - last.y) < 6
+    if (!isSecondClick) {
+      selectionBeforeDoubleClickRef.current = tool === 'select' ? selection : null
+    }
+    lastPointerDownRef.current = { at: now, x: point.x, y: point.y }
+    event.preventDefault()
     const limit = selection ?? bounds
 
     if (selection) {
@@ -915,7 +962,15 @@ export function ScreenshotOverlay(): ReactElement {
     : undefined
 
   return (
-    <div className="shot-root">
+    <div
+      className="shot-root"
+      onContextMenu={(event) => {
+        event.preventDefault()
+        // 初始画面没有选区、标注或文字草稿时，右键直接取消截图；
+        // 已经开始操作时只拦系统菜单，避免误触丢掉正在编辑的内容。
+        if (!selection && annotations.length === 0 && !textDraft && !busy) close()
+      }}
+    >
       <img className="shot-image" src={payload.image} alt="" draggable={false} />
       <canvas
         ref={canvasRef}
@@ -929,6 +984,15 @@ export function ScreenshotOverlay(): ReactElement {
             setHoverWindow(null)
             setMagnifier(null)
           }
+        }}
+        onDoubleClick={(event) => {
+          // 框选后双击“任意位置”都复制；第一下可能已把旧选区清掉，
+          // 所以用 pointerdown 前留下的快照，而不是当前 selection。
+          const target = selectionBeforeDoubleClickRef.current
+          if (event.button !== 0 || tool !== 'select' || !target || textDraft || busy) return
+          event.preventDefault()
+          selectionBeforeDoubleClickRef.current = null
+          void copy(true, target)
         }}
       />
 

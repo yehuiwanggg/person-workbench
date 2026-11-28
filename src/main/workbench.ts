@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { BrowserWindow, ipcMain } from 'electron'
 import {
@@ -8,11 +7,11 @@ import {
   isWorkbenchArea,
   type ActivityEntry,
   type ActivityInput,
-  type LongTermMemory,
   type MemoryOverview,
-  type MemoryProgress,
-  type MemoryRule,
+  type ProjectMemoryInput,
+  type ProjectMemoryUpdateInput,
 } from '../shared/workbench'
+import { ProjectMemoryStore } from './project-memory'
 
 const ACTIVITY_VERSION = 1
 const MAX_ACTIVITY = 200
@@ -20,37 +19,10 @@ const ACTIVITY_TTL_MS = 45 * 24 * 60 * 60 * 1000
 const MAX_TITLE = 80
 const MAX_DETAIL = 300
 const MAX_CAPABILITY_ID = 80
-const MAX_RULE_TEXT = 20_000
-const MAX_LONG_TERM_ITEMS = 300
 
 interface RawActivityFile {
   version?: unknown
   entries?: unknown
-}
-
-interface RawMemoryRule {
-  id: string
-  text: string
-  topic?: unknown
-  createdAt?: unknown
-  updatedAt?: unknown
-}
-
-interface RawMemoryProgress {
-  id: string
-  text: string
-  at?: unknown
-  updatedAt?: unknown
-}
-
-interface RawMemoryFile {
-  updatedAt?: unknown
-  rules?: unknown
-  progress?: unknown
-}
-
-function textOrNull(value: unknown): string | null {
-  return typeof value === 'string' && value.trim() ? value.trim() : null
 }
 
 function textOrEmpty(value: unknown): string {
@@ -69,24 +41,26 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 export class WorkbenchMemoryService {
   private readonly userData: string
   private readonly activityFile: string
-  private readonly memoryFile: string
+  private readonly projectMemory: ProjectMemoryStore
   private activities: ActivityEntry[]
 
-  constructor(userData: string, options: { memoryFile?: string } = {}) {
+  constructor(userData: string, options: { projectMemoryDir?: string } = {}) {
     this.userData = userData
     this.activityFile = join(userData, 'activity.json')
-    this.memoryFile = options.memoryFile ?? join(homedir(), '.dsh', 'memory-keeper', 'memory.json')
+    this.projectMemory = new ProjectMemoryStore(
+      options.projectMemoryDir ?? join(userData, 'memory', 'projects'),
+    )
     this.activities = this.prune(this.readActivities())
   }
 
-  getOverview(): MemoryOverview {
+  getOverview(projectRoot: unknown = null): MemoryOverview {
     // 每次读取都重新看活动文件，避免别的进程/测试写入后界面一直是旧数据。
     this.activities = this.prune(this.readActivities())
     return {
       generatedAt: new Date().toISOString(),
       capabilities: APP_CAPABILITIES.map(capability => ({ ...capability })),
       activity: this.activities.map(entry => ({ ...entry })),
-      longTerm: this.readLongTerm(),
+      project: this.projectMemory.read(projectRoot),
     }
   }
 
@@ -123,6 +97,24 @@ export class WorkbenchMemoryService {
     this.writeActivities()
     this.broadcast()
     return entry
+  }
+
+  addProjectItem(input: ProjectMemoryInput): MemoryOverview {
+    const project = this.projectMemory.add(input)
+    this.broadcast(project.root)
+    return this.getOverview(project.root)
+  }
+
+  updateProjectItem(input: ProjectMemoryUpdateInput): MemoryOverview {
+    const project = this.projectMemory.update(input)
+    this.broadcast(project.root)
+    return this.getOverview(project.root)
+  }
+
+  deleteProjectItem(projectRoot: unknown, id: unknown): MemoryOverview {
+    const project = this.projectMemory.delete(projectRoot, id)
+    this.broadcast(project.root)
+    return this.getOverview(project.root)
   }
 
   /** 设计/记忆工作台没有用户目录，给它们一个壳内固定目录，DSH 会话才有 workspace。 */
@@ -179,61 +171,8 @@ export class WorkbenchMemoryService {
     }
   }
 
-  private readLongTerm(): LongTermMemory {
-    const empty = (error?: string): LongTermMemory => ({
-      source: 'memory-keeper',
-      available: false,
-      updatedAt: null,
-      rules: [],
-      progress: [],
-      ...(error ? { error } : {}),
-    })
-
-    try {
-      if (!existsSync(this.memoryFile)) return empty('未找到 memory-keeper 记忆文件')
-      const parsed: unknown = JSON.parse(readFileSync(this.memoryFile, 'utf8'))
-      if (!isRecord(parsed)) return empty('记忆文件格式不正确')
-      const raw = parsed as RawMemoryFile
-      const rules = Array.isArray(raw.rules)
-        ? raw.rules
-          .filter((item): item is RawMemoryRule => isRecord(item) && typeof item.id === 'string' && typeof item.text === 'string')
-          .slice(0, MAX_LONG_TERM_ITEMS)
-          .map((item): MemoryRule => ({
-            id: item.id,
-            text: item.text.slice(0, MAX_RULE_TEXT),
-            topic: textOrNull(item.topic),
-            createdAt: textOrNull(item.createdAt),
-            updatedAt: textOrNull(item.updatedAt),
-          }))
-        : []
-      const progress = Array.isArray(raw.progress)
-        ? raw.progress
-          .filter((item): item is RawMemoryProgress => isRecord(item) && typeof item.id === 'string' && typeof item.text === 'string')
-          .slice(0, MAX_LONG_TERM_ITEMS)
-          .map((item): MemoryProgress => ({
-            id: item.id,
-            text: item.text.slice(0, MAX_RULE_TEXT),
-            at: textOrNull(item.at) ?? '',
-            updatedAt: textOrNull(item.updatedAt),
-          }))
-        : []
-      // 文件本身是旧→新；记忆页先看最近更新，读出来再倒序，不修改源文件。
-      rules.sort((left, right) => (right.updatedAt ?? '').localeCompare(left.updatedAt ?? ''))
-      progress.sort((left, right) => (right.at ?? '').localeCompare(left.at ?? ''))
-      return {
-        source: 'memory-keeper',
-        available: true,
-        updatedAt: textOrNull(raw.updatedAt),
-        rules,
-        progress,
-      }
-    } catch (error) {
-      return empty(error instanceof Error ? error.message : String(error))
-    }
-  }
-
-  private broadcast(): void {
-    const overview = this.getOverview()
+  private broadcast(projectRoot: string | null = null): void {
+    const overview = this.getOverview(projectRoot)
     for (const window of BrowserWindow.getAllWindows()) {
       if (!window.isDestroyed()) window.webContents.send('memory:changed', overview)
     }
@@ -241,7 +180,10 @@ export class WorkbenchMemoryService {
 }
 
 export function registerWorkbenchIpc(service: WorkbenchMemoryService): void {
-  ipcMain.handle('memory:overview', () => service.getOverview())
+  ipcMain.handle('memory:overview', (_event, root: unknown) => service.getOverview(root))
+  ipcMain.handle('memory:project:add', (_event, input: ProjectMemoryInput) => service.addProjectItem(input))
+  ipcMain.handle('memory:project:update', (_event, input: ProjectMemoryUpdateInput) => service.updateProjectItem(input))
+  ipcMain.handle('memory:project:delete', (_event, root: unknown, id: unknown) => service.deleteProjectItem(root, id))
   ipcMain.handle('memory:record', (_event, input: ActivityInput) => {
     service.record(input)
   })

@@ -103,11 +103,10 @@
   align-items: center;
   gap: 6px;
   padding: 8px 10px;
-  border: 1px solid rgba(255, 255, 255, 0.13);
+  border: 1px solid rgba(31, 35, 33, 0.12);
   border-radius: 12px;
-  background: rgba(20, 27, 23, 0.95);
-  box-shadow: 0 16px 44px rgba(0, 0, 0, 0.5);
-  backdrop-filter: blur(10px);
+  background: rgba(255, 255, 255, 0.98);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.22);
   max-width: calc(100vw - 16px);
   overflow-x: auto;
   scrollbar-width: none;
@@ -136,14 +135,14 @@
   border: 0;
   border-radius: 6px;
   background: transparent;
-  color: #dbe6df;
+  color: #45524b;
   font: inherit;
   cursor: pointer;
   flex: none;
 }
 
 .shot-toolbar button:hover {
-  background: rgba(255, 255, 255, 0.1);
+  background: rgba(31, 35, 33, 0.07);
 }
 
 .shot-toolbar button.is-active {
@@ -174,7 +173,7 @@
   width: 1px;
   height: 20px;
   margin: 0 3px;
-  background: rgba(255, 255, 255, 0.14);
+  background: rgba(31, 35, 33, 0.12);
   flex: none;
 }
 
@@ -182,12 +181,12 @@
   width: 16px;
   height: 16px;
   margin: 0 2px;
-  border: 1px solid rgba(255, 255, 255, 0.4);
+  border: 1px solid rgba(31, 35, 33, 0.24);
   border-radius: 50%;
 }
 
 .shot-colors button.is-active {
-  box-shadow: 0 0 0 2px #fff;
+  box-shadow: 0 0 0 2px #2f9e63;
   border-color: transparent;
 }
 
@@ -198,11 +197,11 @@
 .shot-widths button i {
   display: block;
   border-radius: 50%;
-  background: #dbe6df;
+  background: #5c6a63;
 }
 
 .shot-widths button.is-active i {
-  background: #fff;
+  background: #2f9e63;
 }
 
 .shot-arrow {
@@ -214,12 +213,12 @@
 .shot-toolbar .shot-text-button {
   width: auto;
   padding: 0 10px;
-  background: rgba(255, 255, 255, 0.08);
+  background: rgba(31, 35, 33, 0.06);
   font-size: 12px;
 }
 
 .shot-toolbar .shot-text-button:hover {
-  background: rgba(255, 255, 255, 0.15);
+  background: rgba(31, 35, 33, 0.11);
 }
 
 .shot-toolbar .shot-primary {
@@ -285,6 +284,8 @@
   border: 1px solid rgba(255, 255, 255, 0.5);
   border-radius: 50%;
 }
+
+
 
 .shot-error {
   position: absolute;

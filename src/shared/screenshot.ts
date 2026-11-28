@@ -36,12 +36,16 @@ export interface ShotActionReply {
 }
 
 export interface ScreenshotApi {
+  /** 启动画面退出后通知主进程，允许抓取第一帧缓存。 */
+  prewarm: () => Promise<void>
   start: () => Promise<ShotActionReply>
   getOverlay: () => Promise<ShotOverlayPayload | null>
   show: () => Promise<void>
   copy: (dataUrl: string) => Promise<ShotActionReply>
   save: (dataUrl: string) => Promise<ShotActionReply>
   close: () => Promise<void>
+  /** 双击复制关闭截图后，由主进程在屏幕中间弹独立提示窗。 */
+  notifyCopied: () => Promise<void>
   /** 预热帧先显示后，新抓到的帧通过这里替换；覆盖层不重新加载。 */
   onUpdated: (callback: (payload: ShotOverlayPayload) => void) => () => void
   /** 每次截图结束清空上一次的选区与标注，缓存窗口继续留给下一次。 */
