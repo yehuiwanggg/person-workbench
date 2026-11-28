@@ -317,8 +317,6 @@ interface Props {
   active: boolean
   onOpenSession: (sessionId: string) => void
   onRootChange: (root: string | null) => void
-  onReviewDsh: () => void
-  onAskDsh: (prompt: string) => void
   devSideWidth: number
   maxDevSideWidth: number
   onDevSideWidthChange: (width: number) => void
@@ -330,7 +328,6 @@ export function DevWorkbenchPane({
   active,
   onOpenSession,
   onRootChange,
-  onAskDsh, onReviewDsh,
   devSideWidth,
   maxDevSideWidth,
   onDevSideWidthChange,
@@ -2108,7 +2105,7 @@ export function DevWorkbenchPane({
       ) : null}
 
       {gitPath && gitPath === activePath ? (
-        <GitDialog key={gitPath} path={gitPath} paths={openPaths} onPath={p => { setGitPath(p); setActivePath(p) }} onClose={() => setGitPath(null)} onAskDsh={onAskDsh} onReviewDsh={onReviewDsh} />
+        <GitDialog key={gitPath} path={gitPath} paths={openPaths} onPath={p => { setGitPath(p); setActivePath(p) }} onClose={() => setGitPath(null)} />
       ) : null}
 
       {qrOpen

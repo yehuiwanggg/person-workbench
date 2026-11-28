@@ -29,7 +29,7 @@ export async function sourceControl(body) {
   async function run(args, allowDifference = false, encoding = 'utf8') {
     try {
       return (await exec(exe, ['--literal-pathspecs', '--no-pager', ...args], {
-        cwd, encoding, windowsHide: true, timeout: body.action === 'fetch' ? 90000 : 15000, maxBuffer: 4 * 1024 * 1024,
+        cwd, encoding, windowsHide: true, timeout: body.action === 'fetch' || body.action === 'commit' ? 90000 : 15000, maxBuffer: 4 * 1024 * 1024,
         env: { ...process.env, LC_ALL: 'C', GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0' },
       })).stdout
     } catch (error) {
@@ -46,6 +46,11 @@ export async function sourceControl(body) {
     throw error
   }
   if (body.action === 'init') return { ok: true }
+  if (body.action === 'merge-abort') {
+    // 只允许真正的 merge 中止；rebase/cherry-pick 有自己的 --abort，不能混用。
+    await run(['merge', '--abort'])
+    return { ok: true }
+  }
   if (body.action === 'status') {
     const [raw, names, branch] = await Promise.all([
       run(['status', '--porcelain=v1', '-z', '--no-renames', '-uall']),
@@ -65,8 +70,23 @@ export async function sourceControl(body) {
     }
   }
   const lines = value => value.trimEnd().split('\n').filter(Boolean)
+  if (body.action === 'commit') {
+    // 直接在 Git 弹窗里提交：message 来自渲染层，仍然作为独立 argv 传给 git，
+    // 不经过 shell，避免引号和特殊字符被解释成命令。
+    const message = typeof body.message === 'string' ? body.message.trim() : ''
+    if (!message) throw new Error('请填写提交说明')
+    if (message.length > 5000) throw new Error('提交说明不能超过 5000 个字符')
+    const args = ['commit', '-m', message]
+    if (body.amend === true) args.push('--amend')
+    const output = await run(args)
+    const hash = (await run(['rev-parse', '--short', 'HEAD'])).trim()
+    return { ok: true, hash, output: output.slice(-4000) }
+  }
   if (body.action === 'history') {
-    const args = ['log', '-100', '--topo-order', '--decorate=short', '--format=%H%x00%P%x00%s%x00%an%x00%ah%x00%D']
+    const limit = Number.isInteger(body.limit) ? Math.max(1, Math.min(200, body.limit)) : 100
+    const skip = Number.isInteger(body.skip) ? Math.max(0, body.skip) : 0
+    const args = ['log', `-${limit}`, '--topo-order', '--decorate=short', '--format=%H%x00%P%x00%s%x00%an%x00%ah%x00%D']
+    if (skip > 0) args.push(`--skip=${skip}`)
     if (body.tab === 'graph') args.push('--branches', '--remotes', '--tags')
     const head = await run(['rev-parse', '--verify', 'HEAD']).catch(() => '')
     if (head) args.push('HEAD')
@@ -79,7 +99,8 @@ export async function sourceControl(body) {
       const [id, parents, title, author, date, refs] = row.split('\0')
       return { id, parents: parents.split(' ').filter(Boolean), title, author, date, refs }
     })
-    return { commits }
+    // 取满一页就认为可能还有下一页；调用方再请求会自然拿到空数组。
+    return { commits, hasMore: commits.length === limit }
   }
   if (body.action === 'commit-files' || body.action === 'commit-diff') {
     if (!/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(body.id)) throw new Error('提交 ID 无效')

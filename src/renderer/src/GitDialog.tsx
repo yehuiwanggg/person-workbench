@@ -1,8 +1,8 @@
-import { GitHistory, SplitDiff, gitRequest as request, type Revision } from './GitHistory'
+import { DiffView, GitHistory, type DiffMode, gitRequest as request, type Revision } from './GitHistory'
 import { GitLibrary, type References, type Section } from './GitLibrary'
 import { MergeEditor } from './MergeEditor'
 import './source-control.css'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 interface Change { path: string; index: string; worktree: string }
 interface Repository {
@@ -16,14 +16,14 @@ interface Repository {
 }
 type Action = 'commit' | 'push' | 'pull'
 type Selection = { file: Change; staged: boolean }
+type Operation = { action: Action; state: 'running' | 'success' | 'error'; message: string }
 const actions = { commit: '提交', push: '推送', pull: '拉取' }
 const labels: Record<string, string> = { M: '修改', A: '新增', D: '删除', U: '冲突', '?': '未跟踪', T: '类型变化' }
 const conflicts = new Set(['DD', 'AU', 'UD', 'UA', 'DU', 'AA', 'UU'])
 const messageOf = (error: unknown) => error instanceof Error ? error.message : String(error)
 
-export function GitDialog({ path, paths, onPath, onClose, onReviewDsh, onAskDsh }: {
-  path: string; paths: string[]; onPath: (path: string) => void
-  onReviewDsh: () => void; onClose: () => void; onAskDsh: (text: string) => void
+export function GitDialog({ path, paths, onPath, onClose }: {
+  path: string; paths: string[]; onPath: (path: string) => void; onClose: () => void
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const [repo, setRepo] = useState<Repository | null>(null)
@@ -32,16 +32,20 @@ export function GitDialog({ path, paths, onPath, onClose, onReviewDsh, onAskDsh 
   const [busy, setBusy] = useState(true)
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
+  const [amend, setAmend] = useState(false)
   const [refs, setRefs] = useState<References | null>(null)
   const [section, setSection] = useState<Section>('')
   const [revision, setRevision] = useState<Revision | null>(null)
   const [version, setVersion] = useState(0)
-  const [draftReady, setDraftReady] = useState(false)
   const [missing, setMissing] = useState(false)
-  const [pending, setPending] = useState<Action | null>(null)
+  const [operation, setOperation] = useState<Operation | null>(null)
+  const [diffMode, setDiffMode] = useState<DiffMode>('split')
+  const [wrapDiff, setWrapDiff] = useState(true)
+  const [checked, setChecked] = useState<Set<string>>(new Set())
+  const fileKey = (file: Change, staged: boolean): string => `${staged ? '1' : '0'}|${file.path}`
 
   const dirty = useRef(false)
-  const onDraft = useCallback((value: boolean) => { dirty.current = value }, [])
+  const onDraft = (value: boolean) => { dirty.current = value }
   const mayLeave = () => !dirty.current || window.confirm('放弃尚未保存的合并结果？')
   function close() { if (mayLeave()) onClose() }
 
@@ -49,10 +53,17 @@ export function GitDialog({ path, paths, onPath, onClose, onReviewDsh, onAskDsh 
     const state = await request<Repository>(path, 'status')
     const references = state.isRepo ? await request<References>(path, 'references') : null
     setRepo(state); setRefs(references)
-    setRevision(null); setVersion(v => v + 1)
+    setVersion(v => v + 1)
     setMissing(false)
-    const first = state.files.find(f => conflicts.has(f.index + f.worktree)) ?? state.files[0]
-    select(first ? { file: first, staged: first.worktree === ' ' } : null)
+    // 刷新时保留当前文件；只有文件确实消失时才回退，避免暂存/自动刷新把选中打回第一行。
+    select(current => {
+      if (current) {
+        const same = state.files.find(file => file.path === current.file.path && (current.staged ? file.worktree === ' ' : file.worktree !== ' '))
+        if (same) return { file: same, staged: current.staged }
+      }
+      const first = state.files.find(file => conflicts.has(file.index + file.worktree)) ?? state.files[0]
+      return first ? { file: first, staged: first.worktree === ' ' } : null
+    })
   }
   async function perform(task: () => Promise<void>) {
     if (!mayLeave()) return false
@@ -67,6 +78,7 @@ export function GitDialog({ path, paths, onPath, onClose, onReviewDsh, onAskDsh 
   }
   useEffect(() => {
     const node = dialog.current!
+    setChecked(new Set())
     node.showModal()
     // 首次打开时 busy=true，选择器还是 disabled，浏览器会把焦点落到关闭按钮上，
     // 出现一圈只属于“打开”的焦点框。把焦点先放在对话框本身，Tab 再进工具栏。
@@ -74,6 +86,32 @@ export function GitDialog({ path, paths, onPath, onClose, onReviewDsh, onAskDsh 
     void perform(refresh)
     return () => node.close()
   }, [path])
+
+  useEffect(() => {
+    // 外部编辑器改文件或 DSH 执行后，回到窗口时自动同步；合并草稿未保存时不刷新。
+    const tick = (): void => {
+      if (busy || dirty.current) return
+      void perform(refresh)
+    }
+    const timer = window.setInterval(tick, 10_000)
+    window.addEventListener('focus', tick)
+    return () => { window.clearInterval(timer); window.removeEventListener('focus', tick) }
+  }, [busy, path])
+
+  useEffect(() => {
+    // 刷新后丢掉已经不存在的勾选，避免批量操作把旧路径当成新文件。
+    setChecked(current => {
+      if (current.size === 0 || !repo) return current
+      const valid = new Set<string>()
+      for (const key of current) {
+        const split = key.indexOf('|')
+        const staged = key.slice(0, split) === '1'
+        const filePath = key.slice(split + 1)
+        if (repo.files.some(file => file.path === filePath && (staged ? file.worktree === ' ' : file.worktree !== ' '))) valid.add(key)
+      }
+      return valid.size === current.size ? current : valid
+    })
+  }, [repo])
 
   useEffect(() => {
     if (!revision && (!selection || conflicts.has(selection.file.index + selection.file.worktree))) return
@@ -86,37 +124,85 @@ export function GitDialog({ path, paths, onPath, onClose, onReviewDsh, onAskDsh 
     return () => { current = false }
   }, [path, selection, revision])
 
-  function handoff(text: string) {
-    onAskDsh(text)
-    setDraftReady(true)
+  function remoteAction(action: 'push' | 'pull') {
+    return window.personWorkbench.devWorkbench.request<{ ok: boolean; detail?: string; output?: string }>(
+      '/git/action', 'POST', { path, action },
+    ).then(result => {
+      if (!result?.ok) throw new Error(result?.detail || result?.output || `${actions[action]}失败`)
+      return result.detail || `${actions[action]}完成`
+    })
   }
-  async function ask(action: Action) {
-    const env = await window.personWorkbench.environment.getState(path, true)
-    const tool = env.resolved?.git ?? env.toolchains.find(item => item.kind === 'git')
-    if (!tool) { setMissing(true); setPending(action); return }
-    const dir = tool.path.replace(/[\\/]+$/, '')
-    const executable = /git\.exe$/i.test(dir) ? dir : /[\\/](bin|cmd)$/i.test(dir) ? dir + '\\git.exe' : dir + '\\bin\\git.exe'
-    const fresh = await request<Repository>(path, 'status')
-    if (fresh.files.some(f => conflicts.has(f.index + f.worktree)) && action === 'commit') throw new Error('请先解决合并冲突')
-    if (!fresh.isRepo) throw new Error('请先初始化仓库')
-    const instructions = {
-      commit: '检查 status 和差异。如有暂存内容，只提交暂存区；否则先确认文件范围。' + (message.trim() ? '提交说明：' + message.trim() : '生成简洁的中文提交说明。'),
-      push: '检查分支和远端后推送当前分支；遇到分叉或鉴权失败时停止，不要强推。',
-      pull: '检查工作区后快进拉取当前分支；有本地修改、冲突或分叉时停止并说明。',
+  async function runAction(action: Action, task: () => Promise<string>) {
+    if (!mayLeave()) return
+    setBusy(true)
+    setError('')
+    setOperation({ action, state: 'running', message: `正在${actions[action]}…` })
+    try {
+      const message = await task()
+      setOperation({ action, state: 'success', message })
+      await refresh()
+    } catch (reason) {
+      const detail = messageOf(reason)
+      setError(detail)
+      setOperation({ action, state: 'error', message: detail })
+      if (detail.includes('未检测到 Git')) setMissing(true)
+    } finally {
+      setBusy(false)
     }
-    handoff(`请处理 Git ${actions[action]}。项目：${path}；仓库：${fresh.root}；分支：${fresh.branch}；远端：${fresh.remote || '未配置'}；Git：${executable}。${instructions[action]}`)
+  }
+  function commitChange() {
+    const text = message.trim()
+    if (!text) { setError('请填写提交说明'); return }
+    if (repo?.files.some(file => conflicts.has(file.index + file.worktree))) { setError('请先解决合并冲突'); return }
+    void runAction('commit', async () => {
+      const result = await request<{ ok: boolean; hash?: string }>(path, 'commit', { message: text, amend })
+      setMessage('')
+      setAmend(false)
+      return result.hash ? `已提交 ${result.hash}` : '已提交'
+    })
+  }
+  function refreshRemote(action: 'push' | 'pull') {
+    void runAction(action, () => remoteAction(action))
   }
   function mutate(action: string, extra = {}) {
     return perform(async () => { await request(path, action, extra); await refresh() })
   }
+  function toggleChecked(file: Change, staged: boolean) {
+    const key = fileKey(file, staged)
+    setChecked(current => {
+      const next = new Set(current)
+      if (next.has(key)) next.delete(key)
+      else next.add(key)
+      return next
+    })
+  }
+  async function applyChecked(mode: 'stage' | 'unstage') {
+    const entries = [...checked].map(key => {
+      const split = key.indexOf('|')
+      const staged = key.slice(0, split) === '1'
+      const filePath = key.slice(split + 1)
+      return { staged, path: filePath }
+    }).filter(item => (mode === 'stage' ? !item.staged : item.staged))
+    if (entries.length === 0) return
+    const ok = await perform(async () => {
+      await request(path, mode === 'stage' ? 'stage-group' : 'unstage-group', { files: entries.map(item => item.path) })
+      setChecked(new Set())
+      await refresh()
+    })
+    if (!ok) setChecked(new Set())
+  }
   function group(title: string, files: Change[], staged: boolean, conflict = false) {
-    return <details open className="scm-group"><summary>{title} <small>{files.length}</small>{!conflict && files.length > 0 && <button className="git-all" type="button" disabled={busy} title={staged ? '全部取消暂存' : '暂存全部更改'} onClick={event => {
+    return <details open className="scm-group"><summary>{title} <small>{files.length}</small>{conflict && files.length > 0 ? <button className="scm-merge-abort" type="button" disabled={busy} title="中止当前合并，回到合并前状态" onClick={event => {
+        event.preventDefault()
+        if (window.confirm('中止当前合并？已解决的内容会丢失。')) void mutate('merge-abort')
+      }}>中止合并</button> : null}{!conflict && files.length > 0 && <button className="git-all" type="button" disabled={busy} title={staged ? '全部取消暂存' : '暂存全部更改'} onClick={event => {
         event.preventDefault()
         void mutate(staged ? 'unstage-group' : 'stage-group', { files: files.map(item => item.path) })
       }}>{staged ? '−' : '+'}</button>}</summary>
       {files.map(file => {
         const code = conflict ? 'U' : staged ? file.index : file.worktree
         return <div key={file.path} className={'scm-row' + (selection?.file.path === file.path && selection.staged === staged ? ' selected' : '')}>
+          {!conflict && <input type="checkbox" className="scm-pick" checked={checked.has(fileKey(file, staged))} disabled={busy} aria-label={`选择 ${file.path}`} onChange={() => toggleChecked(file, staged)} />}
           <button type="button" className="scm-file" onClick={() => { if (mayLeave()) { setRevision(null); select({ file, staged }) } }} title={file.path}>
             <b data-code={code} title={labels[code] || code}>{code}</b><span>{file.path.split('/').pop()}</span><small>{file.path.includes('/') ? file.path.slice(0, file.path.lastIndexOf('/')) : ''}</small>
           </button>
@@ -127,6 +213,8 @@ export function GitDialog({ path, paths, onPath, onClose, onReviewDsh, onAskDsh 
     </details>
   }
   const files = repo?.files ?? []
+  const checkedStaged = [...checked].filter(key => key.startsWith('1|')).length
+  const checkedWorktree = checked.size - checkedStaged
   const normal = files.filter(f => !conflicts.has(f.index + f.worktree))
   const conflicted = files.filter(f => conflicts.has(f.index + f.worktree))
   return <dialog ref={dialog} className="scm-dialog" tabIndex={-1} aria-labelledby="scm-title" onCancel={event => { event.preventDefault(); close() }}>
@@ -139,28 +227,48 @@ export function GitDialog({ path, paths, onPath, onClose, onReviewDsh, onAskDsh 
       <small className="scm-remote-label" title={repo?.upstream || '未配置跟踪分支'}>{repo?.upstream ? `↓ ${repo.behind}　↑ ${repo.ahead}` : '未跟踪'}</small>
       <button disabled={busy} onClick={() => void perform(refresh)}>刷新</button>
       {repo?.isRepo && <><button disabled={busy || !refs?.remotes.length} onClick={() => void mutate('fetch')}>获取</button>
-        <button title="交给 DSH" disabled={busy} onClick={() => void perform(() => ask('pull'))}>↓ 拉取</button>
-        <button title="交给 DSH" disabled={busy} onClick={() => void perform(() => ask('push'))}>↑ 推送</button></>}
+        <button title="拉取当前分支" disabled={busy} onClick={() => refreshRemote('pull')}>↓ 拉取</button>
+        <button title="推送当前分支" disabled={busy} onClick={() => refreshRemote('push')}>↑ 推送</button></>}
     </div>
-    {draftReady && <div className="git-draft" role="status">已交给 DSH 预填，发送前可检查草稿。<button onClick={onReviewDsh}>查看 DSH 草稿</button></div>}
+    {operation && <div className={`scm-operation ${operation.state}`} role="status">
+      {operation.state === 'running' ? <span className="scm-spinner" aria-hidden="true" /> : null}
+      {operation.message}
+    </div>}
     {error && <p className="scm-error" role="alert">{error}</p>}
     {missing ? <section className="scm-empty"><strong>未检测到 Git</strong><div>
-      <button onClick={() => handoff('请在 Windows 安装 Git for Windows，并检查 git --version 和可执行文件路径。')}>交给 DSH 安装</button>
-      <button onClick={() => window.open('https://git-scm.com/download/win', '_blank', 'noopener,noreferrer')}>自己安装</button>
-      <button disabled={busy} onClick={() => void perform(pending ? () => ask(pending) : refresh)}>重新检测</button></div></section>
+      <button onClick={() => window.open('https://git-scm.com/download/win', '_blank', 'noopener,noreferrer')}>安装 Git</button>
+      <button disabled={busy} onClick={() => void perform(async () => { setMissing(false); await refresh() })}>重新检测</button></div></section>
     : repo?.isRepo ? <div className="scm-body"><aside>
       <div className="git-change-list"><textarea aria-label="提交说明" placeholder="提交说明" value={message} onChange={e => setMessage(e.target.value)} />
-      <button className="scm-commit" title="交给 DSH" disabled={busy || conflicted.length > 0} onClick={() => void perform(() => ask('commit'))}>✓　提交</button>
+      <button className="scm-commit" title="提交已暂存的更改" disabled={busy || conflicted.length > 0 || !message.trim()} onClick={commitChange}>{busy && operation?.action === 'commit' ? '提交中…' : '✓　提交'}</button>
+      <label className="scm-amend"><input type="checkbox" checked={amend} disabled={busy} onChange={event => setAmend(event.target.checked)} />修正上次提交</label>
+      {checked.size > 0 && <div className="scm-batch">
+        <span>已选 {checked.size}</span>
+        {checkedWorktree > 0 && <button type="button" disabled={busy} onClick={() => void applyChecked('stage')}>暂存所选</button>}
+        {checkedStaged > 0 && <button type="button" disabled={busy} onClick={() => void applyChecked('unstage')}>取消暂存所选</button>}
+        <button type="button" disabled={busy} onClick={() => setChecked(new Set())}>清除</button>
+      </div>}
       {conflicted.length > 0 && group('合并冲突', conflicted, false, true)}
       {group('暂存的更改', normal.filter(f => f.index !== ' ' && f.index !== '?'), true)}
       {group('更改', normal.filter(f => f.worktree !== ' '), false)}
       </div><GitLibrary refs={refs} branch={repo.branch} section={section} busy={busy} setSection={setSection} mutate={mutate} />
     </aside><div className="git-main"><section className="scm-preview" aria-label="文件差异">
-      <div className="git-editor-tab">{revision?.file.split('/').pop() || selection?.file.path.split('/').pop() || '工作区'} <small>{revision?.id.slice(0,8) || (selection?.staged ? selection.file.index : selection?.file.worktree)}</small></div>
+      <div className="git-editor-tab"><span>{revision?.file.split('/').pop() || selection?.file.path.split('/').pop() || '工作区'} <small>{revision?.id.slice(0,8) || (selection?.staged ? selection.file.index : selection?.file.worktree)}</small></span>
+        {!revision && selection && !conflicts.has(selection.file.index + selection.file.worktree) ? <div className="git-diff-tools">
+          <button type="button" className={diffMode === 'split' ? 'is-active' : ''} onClick={() => setDiffMode('split')}>分栏</button>
+          <button type="button" className={diffMode === 'unified' ? 'is-active' : ''} onClick={() => setDiffMode('unified')}>统一</button>
+          <label><input type="checkbox" checked={wrapDiff} onChange={event => setWrapDiff(event.target.checked)} />换行</label>
+        </div> : null}
+        {revision ? <div className="git-diff-tools">
+          <button type="button" className={diffMode === 'split' ? 'is-active' : ''} onClick={() => setDiffMode('split')}>分栏</button>
+          <button type="button" className={diffMode === 'unified' ? 'is-active' : ''} onClick={() => setDiffMode('unified')}>统一</button>
+          <label><input type="checkbox" checked={wrapDiff} onChange={event => setWrapDiff(event.target.checked)} />换行</label>
+        </div> : null}
+      </div>
       <h3>{revision?.file || selection?.file.path || repo.root}</h3>
       {!revision && selection && conflicts.has(selection.file.index + selection.file.worktree) ?
         <MergeEditor key={selection.file.path} path={path} file={selection.file.path} onDraft={onDraft} onDone={refresh} />
-      : revision || selection ? <SplitDiff text={preview} left={revision ? '父提交' : selection?.staged ? 'HEAD' : '索引'} right={revision ? revision.id.slice(0,8) : selection?.staged ? '索引' : '工作区'} /> : <div className="scm-clean"><b>✓</b><strong>工作区干净</strong></div>}
+      : revision || selection ? <DiffView text={preview} left={revision ? '父提交' : selection?.staged ? 'HEAD' : '索引'} right={revision ? revision.id.slice(0,8) : selection?.staged ? '索引' : '工作区'} mode={diffMode} wrap={wrapDiff} /> : <div className="scm-clean"><b>✓</b><strong>工作区干净</strong></div>}
     </section><GitHistory path={path} version={version} file={selection?.file.path} open={r => { if (mayLeave()) setRevision(r) }} /></div></div>
 
     : <section className="scm-empty">{repo ? <><p>当前目录尚未建立 Git 仓库</p><button disabled={busy} onClick={() => mutate('init')}>初始化仓库</button></> : busy ? '正在读取仓库…' : null}</section>}

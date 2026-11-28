@@ -187,19 +187,6 @@ export function App(): ReactElement {
   const lastWorkbenchRef = useRef<WorkbenchId>(activeWorkbench)
   const bootStartRef = useRef(Date.now())
   const fadeTimerRef = useRef<number | null>(null)
-  const chatSurface = useRef<HTMLDialogElement>(null)
-  function reviewGitDraft() {
-    const node = chatSurface.current
-    if (!node || node.matches(':modal')) return
-    node.close()
-    node.showModal()
-  }
-  function returnToGit() {
-    const node = chatSurface.current
-    if (!node?.matches(':modal')) return
-    node.close()
-    node.show()
-  }
   const chatRef = useRef<WebviewElement | null>(null)
   const dividerRef = useRef<HTMLDivElement | null>(null)
   const chatPaneRef = useRef<HTMLDivElement | null>(null)
@@ -221,8 +208,6 @@ export function App(): ReactElement {
   const vRafRef = useRef<number | null>(null)
   const pendingSessionRef = useRef<string | null>(null)
   const lastSessionRef = useRef<string | null>(null)
-  // 点击左栏 Git 按钮时，聊天页可能还在加载。提示词先存这里，等 chatReady 后再灌进输入框。
-  const pendingPromptRef = useRef<string | null>(null)
   const chatReadyRef = useRef(false)
 
   // 拖动时状态每帧都在变，写 localStorage 必须防抖；最后一次调整停手后
@@ -568,53 +553,6 @@ export function App(): ReactElement {
     recordActivity(activeWorkbench, `切换到${definition?.label ?? ''}工作台`, undefined, 'shell.workbench-tabs')
   }, [activeWorkbench, recordActivity])
 
-  // 只把提示词放进 DSH 输入框，不点发送：是否执行仍由用户决定。
-  // DSH 的 composer 是 Lexical，直接改 textContent 不会同步；execCommand
-  // 走浏览器原生编辑命令，能触发它的 input 处理并写入草稿。
-  const prefillChat = useCallback((prompt: string): void => {
-    const webview = chatRef.current
-    if (!webview?.executeJavaScript || !chatReadyRef.current) {
-      pendingPromptRef.current = prompt
-      return
-    }
-    const encoded = JSON.stringify(prompt)
-    const code = `(() => {
-      const nodes = [...document.querySelectorAll('[data-composer-input="true"], [contenteditable="true"][role="textbox"]')];
-      const el = nodes.find((node) => node.offsetParent !== null) || nodes[0];
-      if (!el) return 'missing';
-      el.focus();
-      const selection = window.getSelection();
-      if (!selection) return 'failed';
-      const range = document.createRange();
-      range.selectNodeContents(el);
-      range.collapse(false);
-      selection.removeAllRanges();
-      selection.addRange(range);
-      const current = (el.innerText || '').trim();
-      // Lexical 的 execCommand 通道会把换行折叠掉，所以用可见分号隔开；
-      // 强行插 <br> 会破坏它的编辑器状态，提示词保持一段更稳。
-      const prefix = current ? '；' : '';
-      const ok = document.execCommand('insertText', false, prefix + ${encoded});
-      return ok ? 'ok' : 'failed';
-    })()`
-    let attempts = 0
-    const deliver = (): void => {
-      attempts += 1
-      void webview
-        .executeJavaScript?.(code)
-        .then((result) => {
-          if (result === 'ok') return
-          if (attempts < 8) window.setTimeout(deliver, 300)
-          else pendingPromptRef.current = prompt
-        })
-        .catch(() => {
-          if (attempts < 8) window.setTimeout(deliver, 300)
-          else pendingPromptRef.current = prompt
-        })
-    }
-    deliver()
-  }, [])
-
   // 右栏只保留对话：隐藏 DSH 顶部 view tab 条、会话标题栏和左侧栏。
   // 工作台入口已经在左侧原生栏，这些 DSH 导航在右栏是重复的；只通过
   // insertCSS 隐藏 DOM，不改官方 UI 代码。选择器优先用 data 属性和结构，
@@ -649,11 +587,7 @@ export function App(): ReactElement {
     const sessionId = pendingSessionRef.current ?? lastSessionRef.current
     pendingSessionRef.current = null
     if (sessionId) window.setTimeout(() => sendOpenSession(sessionId), 500)
-    // 会话切换会重建 composer；等它落定后再灌提示词，避免写进上一个会话。
-    const prompt = pendingPromptRef.current
-    pendingPromptRef.current = null
-    if (prompt) window.setTimeout(() => prefillChat(prompt), 1_200)
-  }, [hideChatChrome, prefillChat, sendOpenSession])
+  }, [hideChatChrome, sendOpenSession])
 
   const chatFail = useCallback((message: string): void => {
     chatReadyRef.current = false
@@ -922,7 +856,6 @@ export function App(): ReactElement {
                 active={activeWorkbench === 'dev'}
                 onOpenSession={sendOpenSession}
                 onRootChange={handleDevRootChange}
-                onAskDsh={prompt => { reviewGitDraft(); prefillChat(prompt) }} onReviewDsh={reviewGitDraft}
                 devSideWidth={devSideWidth}
                 maxDevSideWidth={maxSide}
                 onDevSideWidthChange={setDevSideWidth}
@@ -958,8 +891,7 @@ export function App(): ReactElement {
                 onLostPointerCapture={finishVDrag}
                 onDoubleClick={() => setPublishRatio(DEFAULT_LAYOUT.publishRatio)}
               />
-              <dialog open ref={chatSurface} className="chat-slot" aria-label="DSH 对话" onCancel={e => { e.preventDefault(); returnToGit() }}>
-                <div className="git-chat-toolbar"><strong>源代码管理　/　DSH 草稿</strong><button onClick={returnToGit}>返回 Git 工作区</button></div>
+              <dialog open className="chat-slot" aria-label="DSH 对话">
                 <Pane
                   label="DSH"
                   url={url}

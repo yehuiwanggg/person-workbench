@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
 
 export function gitRequest<T>(path: string, action: string, extra: Record<string, unknown> = {}) {
   return window.personWorkbench.devWorkbench.request<T>('/git/source-control', 'POST', { path, action, ...extra })
@@ -44,14 +44,65 @@ function lineContent(text: string, other?: string) {
   return text
 }
 
-export function SplitDiff({ text, left, right }: { text: string; left: string; right: string }) {
-  return <><div className="git-diff-head"><span>{left}</span><span>{right}</span></div>
-    <div className="scm-diff split-diff">{diffRows(text).map((row, i) => row.note ?
+export type DiffMode = 'split' | 'unified'
+
+export function DiffView({ text, left, right, mode = 'split', wrap = false }: {
+  text: string; left: string; right: string; mode?: DiffMode; wrap?: boolean
+}) {
+  const rows = diffRows(text)
+  const className = `scm-diff ${mode === 'split' ? 'split-diff' : 'unified-diff'}${wrap ? '' : ' is-nowrap'}`
+  const leftColumn = useRef<HTMLDivElement>(null)
+  const rightColumn = useRef<HTMLDivElement>(null)
+  const syncing = useRef(false)
+  const syncScroll = (from: HTMLDivElement | null, to: HTMLDivElement | null): void => {
+    if (!from || !to || syncing.current) return
+    syncing.current = true
+    to.scrollTop = from.scrollTop
+    to.scrollLeft = from.scrollLeft
+    // 两列互相触发 scroll 时用一帧的锁避免来回抖动。
+    requestAnimationFrame(() => { syncing.current = false })
+  }
+  if (mode === 'unified') {
+    return <div className={className} data-mode="unified">
+      {rows.map((row, i) => row.note ? <div key={i} className="git-range">{row.note}</div>
+        : row.changed ? <Fragment key={i}>
+          {row.left ? <div className="git-line removed"><i>{row.left.n}</i><code>{row.left.text}</code></div> : null}
+          {row.right ? <div className="git-line added"><i>{row.right.n}</i><code>{row.right.text}</code></div> : null}
+        </Fragment> : <div key={i} className="git-line"><i>{row.right?.n ?? row.left?.n}</i><code>{row.left?.text ?? row.right?.text ?? ''}</code></div>)}
+    </div>
+  }
+  if (mode === 'split' && !wrap) {
+    return <div className={className} data-mode="split">
+      <div className="git-diff-head"><span>{left}</span><span>{right}</span></div>
+      <div className="git-split-cols">
+        <div className="git-split-col" ref={leftColumn} onScroll={() => syncScroll(leftColumn.current, rightColumn.current)}>
+          {rows.map((row, i) => row.note ? <div key={i} className="git-range">{row.note}</div> :
+            <div key={i} className={`git-cell left${row.changed && row.left ? ' changed' : ''}`}><i>{row.left?.n}</i>
+              <code>{lineContent(row.left?.text ?? '', row.changed ? row.right?.text : undefined)}</code></div>)}
+        </div>
+        <div className="git-split-col" ref={rightColumn} onScroll={() => syncScroll(rightColumn.current, leftColumn.current)}>
+          {rows.map((row, i) => row.note ? <div key={i} className="git-range">{row.note}</div> :
+            <div key={i} className={`git-cell right${row.changed && row.right ? ' changed' : ''}`}><i>{row.right?.n}</i>
+              <code>{lineContent(row.right?.text ?? '', row.changed ? row.left?.text : undefined)}</code></div>)}
+        </div>
+      </div>
+    </div>
+  }
+  return <div className={className} data-mode="split">
+    <div className="git-diff-head"><span>{left}</span><span>{right}</span></div>
+    {rows.map((row, i) => row.note ?
       <div key={i} className="git-range">{row.note}</div> :
-      <div key={i} className="git-pair">{(['left', 'right'] as const).map(side =>
-        <div key={side} className={row.changed && row[side] ? side : ''}><i>{row[side]?.n}</i>
-          <code>{lineContent(row[side]?.text ?? '',row.changed ? row[side === 'left' ? 'right' : 'left']?.text : undefined)}</code></div>)}</div>)}</div></>
+      <Fragment key={i}>
+        <div className={`git-cell left${row.changed && row.left ? ' changed' : ''}`}><i>{row.left?.n}</i>
+          <code>{lineContent(row.left?.text ?? '',row.changed ? row.right?.text : undefined)}</code></div>
+        <div className={`git-cell right${row.changed && row.right ? ' changed' : ''}`}><i>{row.right?.n}</i>
+          <code>{lineContent(row.right?.text ?? '',row.changed ? row.left?.text : undefined)}</code></div>
+      </Fragment>)}
+  </div>
 }
+
+// 旧名字保留给历史调用方；新代码使用 DiffView，便于同时支持分栏/统一视图。
+export const SplitDiff = DiffView
 
 interface Commit { id: string; parents: string[]; title: string; author: string; date: string; refs: string }
 export interface Revision { id: string; file: string }
@@ -84,15 +135,34 @@ export function GitHistory({path, file, version, open}: {
   const [selected, setSelected] = useState('')
   const [files, setFiles] = useState<string[]>([])
   const [error, setError] = useState('')
+  const [hasMore, setHasMore] = useState(false)
+  const [loadingMore, setLoadingMore] = useState(false)
   const historyFile = tab === 'file' ? file : undefined
   useEffect(() => {
     let live = true
-    setError(''); setSelected(''); setFiles([]); setCommits([])
-    gitRequest<{ commits: Commit[] }>(path,'history',{tab,file:historyFile}).then(r => {
-      if (live) setCommits(r.commits)
+    setError(''); setSelected(''); setFiles([]); setCommits([]); setHasMore(false)
+    gitRequest<{ commits: Commit[]; hasMore?: boolean }>(path,'history',{tab,file:historyFile}).then(r => {
+      if (!live) return
+      setCommits(r.commits)
+      setHasMore(r.hasMore ?? r.commits.length >= 100)
     }, e => { if (live) setError(String(e)) })
     return () => { live = false }
   }, [path, tab, historyFile, version])
+  async function loadMore() {
+    if (loadingMore || !hasMore) return
+    setLoadingMore(true)
+    try {
+      const result = await gitRequest<{ commits: Commit[]; hasMore?: boolean }>(path, 'history', {
+        tab, file: historyFile, skip: commits.length, limit: 100,
+      })
+      setCommits(current => [...current, ...result.commits])
+      setHasMore(result.hasMore ?? result.commits.length >= 100)
+    } catch (reason) {
+      setError(String(reason))
+    } finally {
+      setLoadingMore(false)
+    }
+  }
   useEffect(() => {
     let live = true
     setFiles([])
@@ -112,6 +182,7 @@ export function GitHistory({path, file, version, open}: {
       {commits.map((c,i) => <button key={c.id} className={'git-commit-row '+(selected === c.id ? 'current' : '')} title={c.title+' · '+c.date}
         onClick={() => setSelected(selected === c.id ? '' : c.id)}>
         <span>{rails[i]}<em>{c.title}</em>{c.refs && <small>{c.refs}</small>}</span><span>{c.author}</span><code>{c.id.slice(0,8)}</code></button>)}
+      {hasMore && <button className="git-more" type="button" disabled={loadingMore} onClick={() => void loadMore()}>{loadingMore ? '正在加载…' : '加载更多'}</button>}
     </div>{selected && <div className="git-detail"><strong>{selected.slice(0,8)} · 更改文件</strong>
       {files.map(f => <button key={f} onClick={() => open({id:selected,file:f})}>{f}</button>)}</div>}</div>
   </section>

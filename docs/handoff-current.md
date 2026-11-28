@@ -2,6 +2,22 @@
 
 ## 当前状态（2026-11-28）
 
+- 2026-11-28 Git 弹窗 P0（直接操作与 diff 改造）：
+  - 提交/推送/拉取不再预填 DSH：提交走插件 `/git/source-control {action:'commit'}`（message 作为独立 argv，可选 amend，90s 超时），推送/拉取走 `/git/action`；弹窗里显示运行中/成功/失败条，成功或失败后都刷新状态。提交按钮在没有说明或存在冲突时禁用，只提交已暂存内容。
+  - `refresh()` 不再清空 revision、不再强制选第一个文件，按 path+staged 保留选中；窗口 focus 和 10 秒定时各刷新一次，busy/未保存的合并草稿跳过。`draftReady`/DSH 草稿横幅和 `chatSurface` 已删除。
+  - diff 支持分栏/统一与换行开关，默认分栏+换行；分栏不换行时左右两列各自滚动并同步纵向/横向滚动，避免右列被推到屏幕外。统一视图只保留行内容，行号取左/右。
+  - 验证：`npm run check` 全过（88 tests，typecheck，build main 156.93 kB / preload 9.44 kB / renderer JS 997.78 kB / CSS 93.98 kB）；`npm run doctor` 通过；重启 DSH 后临时仓库直接提交返回 `{ok:true,hash:'adbbf1f'}`，本地 bare remote 推送返回 `{"ok":true,"action":"push",...}`；Git 弹窗刷新后选中文件保持；1424 和 984 宽都无横向溢出。截图 `.shots/git-p0-final.png`、`.shots/git-p0-1000.png`、`.shots/git-p0-nowrap-cols.png`、`.shots/git-p0-wrap.png`、`.shots/git-p0-unified-nowrap.png`。
+  - 限制：批量多选、discard/revert、逐 hunk 暂存、history 分页/搜索、分支/储藏/标签扩展未做；这些留给后续 P2。
+- 2026-11-28 Git 弹窗 P2 第一批（多选批量暂存、历史分页）：
+  - 文件行新增多选 checkbox，选中后出现「已选 N / 暂存所选 / 取消暂存所选 / 清除」操作条；批量操作复用现有 `stage-group`/`unstage-group`，刷新后自动丢弃已经不存在或状态变化的勾选，避免对旧路径操作。
+  - 历史接口支持 `limit`（1–200）和 `skip`，返回 `hasMore`；`GitHistory` 每页 100 条，底部「加载更多」追加下一页。手动验证 `limit=5, skip=0/5` 两页无重叠。
+  - 验证：真实勾选两个文件批量暂存后「暂存的更改 2」，再批量取消暂存回到「暂存的更改 0」；`npm run check` 全过（88 tests、typecheck、build main 156.93 kB / preload 9.44 kB / renderer JS 1003.03 kB / CSS 94.95 kB）；截图 `.shots/git-p2-batch.png`。
+  - 限制：还没有 discard/revert、逐 hunk 暂存、Shift 范围选择/全选组、历史搜索；分支/储藏/标签深度操作仍留给后续。
+- 2026-11-28 Git 弹窗 P1（真 3-way 合并、amend、中止合并）：
+  - `merge-file.js` 的 `conflict` 现在返回 `{base, ours, theirs, content, version}`，base 取 stage 1；`MergeEditor` 解析 diff3/zdiff3 的 `|||||||` 段，显示「共同祖先 / 当前版本 / 传入版本」三列，base 只读，并可「采用基准」。base 缺失时按空版本渲染，旧宿主未热更也不会再把整个应用打崩。
+  - 提交区新增「修正上次提交」复选框，`commit` 请求带 `amend`；冲突组新增「中止合并」，确认后走 `git merge --abort`。冲突导航、采用当前/传入、保留双方、保存标记已解决保持原行为。
+  - 验证：临时仓库直接 amend 后仍只有一个提交（`9911c43 amended message`）；冲突脚本确认 base/ours/theirs 文本正确，`merge-abort` 后 `MERGE_HEAD` 消失；真机用临时 unmerged index 验证三列 base、采用基准、保存标记解决；测试后已恢复 `.git/index` 并删除 probe。`npm run check` 全过（88 tests、typecheck、build main 156.93 kB / preload 9.44 kB / renderer JS 999.21 kB / CSS 94.42 kB）；插件 `node --check`/`find.mjs`/`smoke.mjs` 全过。截图 `.shots/git-p1-merge.png`。
+  - 限制：合并编辑器是「按冲突块选择 + 编辑整份结果」，还没有逐行接受/同步滚动，也没有 merge continue；`中止合并` 只在真实 merge 状态可用。
 - 2026-11-28 开发工作台文件预览：
   - 文件树单击普通文件不再交给系统默认程序，而是在中间主区域打开「应用预览 / 文件名」两个页签；文件页签可关闭，切回应用预览不打断已运行的服务/iframe。应用预览用 `display:contents` 包住并只在文件页签时 `display:none`，不会卸载 iframe。右键菜单和预览页头仍保留「用默认程序打开」。
   - 新增 `files:read` 只读 IPC：`src/main/files.ts` 复用 `rootOf` + `existingInside` 做 realpath 边界校验，拒绝 `.git` 目录、目录本身和越界路径；文本按 UTF-8 读取并统一 CRLF，图片读成 data URL。超过 512 KB 的文本/代码、超过 10 MB 的图片、二进制和未知类型只显示原因，不读入正文。
@@ -41,7 +57,7 @@
   - 截图由主进程 `ScreenshotService` 驱动：`desktopCapturer` 按屏抓静态图，每块屏幕一个 frameless、alwaysOnTop、skipTaskbar 覆盖窗（加载同一 renderer 的 `?shot=1`）。启动时预热并缓存最近一帧；按下快捷键先显示缓存帧，抓新帧后经 `shot:updated` 替换。冷启动时仍等渲染层 `shot:show` 再显示，避免黑屏闪烁。支持拖拽选区、8 个手柄缩放、选区内拖动、窗口悬停高亮/单击选窗（PowerShell `EnumWindows` + DWM 扩展边框，失败自动退化为无窗口识别）、放大镜（物理坐标 + HEX 取色）、矩形/椭圆/箭头/画笔/荧光笔/马赛克/文字、撤销/重做、6 色、线宽 2/4/7、尺寸标签、Enter/Ctrl+C 复制、Ctrl+S 保存、Ctrl+Z/Ctrl+Shift+Z、Esc 取消。导出按屏幕缩放比裁选区物理像素，复制走 `clipboard.writeImage`，保存为 PNG（默认图片目录 + `截图-YYYYMMDD-HHmmss.png`）。
   - 2026-11-28 起不再隐藏主窗：截图画面包含工作台自己；覆盖层靠 `setContentProtection` 从系统截屏排除，不靠隐藏主窗。结束只隐藏覆盖层，不改变主窗可见性。
   - 调试脚本在 `.shots/overlay-cdp.mjs`、`probe-overlay.mjs`、`key-webview.mjs` 等，仅用于验证。
-- 2026-11-27 源代码管理改为独立弹窗（GPT 改动）：发布区只留一个「Git」按钮，打开 `GitDialog`（更改/提交历史/文件历史、分支/标签/远端/储藏、合并编辑器、引用浏览）；提交/推送/拉取在弹窗里仍以 `title="交给 DSH"` 把动作提示词交给右侧 DSH，`获取` 直接走插件后端；插件新增 `/git/source-control`（status/history/references/stage/diff/conflict/resolve/branch/tag/stash/remote/fetch），版本仍 0.35.2。
+- 2026-11-27 源代码管理改为独立弹窗（GPT 改动）：发布区只留一个「Git」按钮，打开 `GitDialog`（更改/提交历史/文件历史、分支/标签/远端/储藏、合并编辑器、引用浏览）；提交/推送/拉取已改为弹窗内直接执行（见 2026-11-28 Git P0），`获取` 直接走插件后端；插件新增 `/git/source-control`（status/history/references/stage/diff/conflict/resolve/branch/tag/stash/remote/fetch）与 `/git/action`，版本仍 0.35.2。
   - 本轮样式：弹窗尺寸改为 `min(1120px, 100vw - 80px) × min(740px, 100dvh - 80px)`，删掉后段 `calc(100vw - 36px)` 的全屏覆盖；文件行强制 `width:100%`，暂存 `+` 与分组 `+` 统一右对齐，工具栏按钮统一 28px 高；发布面板 Git 行补 `8px 10px 7px` 内边距，按钮与下方「未配置发布目标」左对齐；`<dialog tabIndex={-1}>` 并在 `showModal()` 后 `focus()`，避免 busy 时焦点落到关闭按钮出现 focus 框。
   - 实测 1424×861：弹窗 1120×740 居中，行宽全部 250.67，暂存 `+` 均在 x=394，工具栏高 28，Git 按钮与区块内容同为 x=1015；1100×700 下弹窗 1020×620、无横向溢出。截图 `.shots/scm-after.png`、`.shots/scm-narrow.png`、`.shots/pane-after.png`。
 - 2026-11-27 禁止应用多开：`src/main/index.ts` 把 `app.requestSingleInstanceLock()` 移到便携数据目录 `setPath('userData'/'sessionData')` 之前（仍在 `app.setName()` 之后）。原顺序是便携版先切到 exe 同级 `data\` 再拿锁，而 Electron 的单实例锁按当前 userData 定位，导致开发版和每个便携副本各拿一把锁、能同时开多个窗口；现在所有副本先按默认 userData（`%APPDATA%\Person Workbench`）竞争同一把锁，拿到锁才切便携目录。`second-instance` 在窗口尚未创建时记 `secondInstancePending`，`createWindow()` 后补一次 `focusMainWindow()`；已有窗口则 restore/show/focus，最小化也会恢复。
@@ -49,7 +65,7 @@
 - Electron 主进程拉起 `@deepseek-ai/dsh@0.2.2-rc.5`，解析 stdout 里的带 token 地址；右侧 `<webview>` 加载官方 DSH Web UI，保留原生聊天/登录/会话。
 - 左侧已从「第二个 DSH webview + 隐藏侧栏」改为原生 React 开发工作台：
   - 工作区下拉/打开文件夹、目录树、文件名搜索；
-  - Git 弹窗（更改/历史/分支/标签/远端/储藏，提交/推送/拉取交给 DSH）；
+  - Git 弹窗（更改/历史/分支/标签/远端/储藏，提交/推送/拉取在弹窗内直接执行）；
   - 构建、按部署目标部署、预览/日志、启动/停止/自检/清空；
   - 不包含过程、思考、子 agent、插件五页签或内置编辑器。
 - 左栏通过 `src/main/dev-workbench.ts` 的 IPC 代理访问 `dsh-dev-workbench` Host API，渲染层不接触 DSH 端口/token。
@@ -172,7 +188,7 @@ Node 24.9+ 默认自动找 DSH Desktop 自带运行时；其他机器设置 `PER
 - 2026-11-26 切换实例防串台验证：A（3031）立即响应、B（3032）延迟 2.5s；点 B 后 100ms 内 DOM 只剩一个 iframe（src=3032），`.dev-frame-loading` 显示“正在加载预览…”，3s 后覆盖层消失，旧 A 的 iframe 已不在 DOM。截图 `.shots/frame-switch-loading.png`、`.shots/frame-switch-ready.png`。
 - 2026-11-26 Web/H5 验证：临时 H5 页 3041 输出 `innerWidth x innerHeight`；H5 模式手机框 390×844、iframe 378×832，iframe 内文本为 `378 x 832`（不是 0×0），整页重载后首次挂载同样正确；切回 Web 后 iframe 恢复铺满。截图 `.shots/h5-src-after-layout.png`、`.shots/h5-fresh-final.png`；测试 app/工作区/tab 已清理，water_service 已恢复 Web。
 - 2026-11-27 布局持久化验证：1424px 窗口下，文件树 300→380、右栏 420→434（中间保持 600）、发布/DSH 0.5→0.598；`localStorage` 同步为 `{"version":1,"chatWidth":434,"devSideWidth":380,"publishRatio":0.598...}`；整页 reload 后三项完全恢复。双击三条分隔线后回到 300/420/0.5 并写回默认值。截图 `.shots/layout-reset.png`、`.shots/layout-persisted.png`。
-- 2026-11-27 Git 三个按钮交给 DSH：`提交/推送/拉取` 的 `title` 均为「交给 DSH」，点击不再直接调用 `/git/action` 或 `gitCommit`，而是把含项目路径/分支/远端的安全提示词追加到右侧 Lexical 输入框；只预填、不自动发送。composer 换行会被 Lexical 折叠，提示词用中文分号保持一段；有草稿时以「；」追加，不覆盖。真实点击提交/推送验证 composer 文本和 input 未发送；测试草稿已清空。`npm run check` 33 测试全过（renderer 783.92 kB）。
+- 2026-11-27 Git 三个按钮交给 DSH（已由 2026-11-28 Git P0 取代，现为弹窗内直接执行）：`提交/推送/拉取` 的 `title` 均为「交给 DSH」，点击不再直接调用 `/git/action` 或 `gitCommit`，而是把含项目路径/分支/远端的安全提示词追加到右侧 Lexical 输入框；只预填、不自动发送。composer 换行会被 Lexical 折叠，提示词用中文分号保持一段；有草稿时以「；」追加，不覆盖。真实点击提交/推送验证 composer 文本和 input 未发送；测试草稿已清空。`npm run check` 33 测试全过（renderer 783.92 kB）。
 - 2026-11-27 Git 缺失检测：点击提交/推送/拉取先用 `environment.getState(path, true)` 强制检测；没有 Git 时弹「未检测到 Git」，提供「交给 DSH 安装 / 自己安装 / 重新检测」，不预填 Git 动作。检测到后提示词带 `git.exe` 绝对路径，兼容安装后 DSH 进程 PATH 未刷新。`findGitExecutable()` 兜底常见 Git 安装位置，不依赖 `where` 的新 PATH。环境弹窗默认环境区增加 Git 版本/路径行和「检测」按钮。已验证有 Git 时提示词路径为 `D:\Git\cmd\git.exe`、强制缺失态弹窗、重新检测后关闭弹窗并预填提交提示词；最终恢复正常态无弹窗。
 - 2026-11-27 顶栏/左栏按钮 hover 说明：重载「重新加载右侧 DSH 页面，不重启引擎」；DSH设置「打开 DSH 原生设置：账号、模型、插件」；DevTools「打开右侧 DSH 页面的开发者工具」；重启 DSH「重启本地 DSH 引擎；登录状态和会话文件保留」；打开文件夹「选择一个本地文件夹作为工作区」；刷新「重新读取目录树、Git 信息和运行状态」；环境「环境设置：检测/配置 JDK、Maven、本地仓库和 Git」。CDP 验证 7 个按钮 `title` 均存在。
 - 插件侧验证：`node --check index.js lib/client.js`、`test/find.mjs`、`test/smoke.mjs` 全过；插件版本 0.35.2。
@@ -207,9 +223,9 @@ Node 24.9+ 默认自动找 DSH Desktop 自带运行时；其他机器设置 `PER
 - 环境管理 P1 只检测/选择/注入，不下载安装工具链；`mvnw` 目前只展示，启动命令仍是插件的 `mvn` 探测结果。
 - 默认环境/项目覆盖 UI 目前只暴露 JDK/Maven/本地仓库；Node/Git 只检测并注入，不做 per-project 选择。
 - 工作区根目录若是容器（例如 `D:\project`），本身没有启动命令，必须先用中间预览的 `+ 新应用` 选可运行子目录（或从已运行实例自动补 tab）。
-- 文件双击用系统默认程序打开，不支持内置编辑/宿主文件页签。
-- Git 弹窗里的提交/推送/拉取仍是交给 DSH：只在右侧预填提示词，不直接执行；「获取」走插件后端直接 fetch。插件后端的直连 `/git/action` 和主进程 `gitCommit` 仍保留，但这两个入口不再调用；DSH 是否真正提交/推送取决于对话里的执行与权限。
-- Git 不随应用/便携版打包；没有系统 Git 时提交/推送/拉取不可用，安装卡只提供安装入口和 DSH 安装提示，不静默下载或自动提权。安装后若 PATH 未刷新，工作台靠常见路径检测和提示词里的绝对 `git.exe` 兜底，仍建议重启一次。
+- 文件树单击普通文件在中间主区域预览（文本/图片）；不内置编辑，PDF/Office/视频/二进制仍用默认程序打开。
+- Git 弹窗里的提交/推送/拉取直接执行：提交走 `/git/source-control` 的 `commit`，推送/拉取走 `/git/action`；不再预填 DSH。「获取」也走后端 fetch。没有系统 Git 时按钮不可用。
+- Git 不随应用/便携版打包；没有系统 Git 时提交/推送/拉取不可用，安装卡只提供安装入口和 DSH 安装提示，不静默下载或自动提权。安装后若 PATH 未刷新，工作台靠常见路径检测兜底，仍建议重启一次。
 - 发布目标读取插件已有配置；左栏暂不提供新增/编辑目标表单。
 - 布局只保存在本机 localStorage，不跨机器/账号同步；清除应用数据（便携版 `data\` 或桌面版 userData）会恢复默认。多个 Windows 用户共用同一个便携目录的 `data\` 时，布局也会共用；默认便携分发是一人一份目录。
 - 发布内容超出分到的高度时在卡内滚动；布局比例保存的是比例值，不保存像素。

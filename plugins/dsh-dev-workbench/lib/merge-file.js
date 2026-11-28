@@ -46,8 +46,8 @@ export async function mergeFile(root, body, run) {
     return { exists: true, text }
   }
   if (body.action === 'conflict') {
-    const [ours, theirs] = await Promise.all([side('2'), side('3')])
-    return { ours, theirs, content, version }
+    const [base, ours, theirs] = await Promise.all([side('1'), side('2'), side('3')])
+    return { base, ours, theirs, content, version }
   }
   if (version !== body.version) throw new Error('文件已被其他操作修改，请刷新后重新解决')
   if (body.choice === 'ours' || body.choice === 'theirs') {

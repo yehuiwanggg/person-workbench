@@ -90,6 +90,7 @@ test('resolve a Git conflict, reject a stale edit, and preserve unrelated files'
   assert.throws(() => git('merge', 'incoming'))
   const call = (action, extra = {}) => sourceControl({ path, file, action, ...extra })
   const snapshot = await call('conflict')
+  assert.match(snapshot.base.text, /base/)
   assert.match(snapshot.ours.text, /current/)
   assert.match(snapshot.theirs.text, /incoming/)
   await writeFile(target, 'external edit\n')

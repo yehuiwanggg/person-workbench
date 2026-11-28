@@ -12,7 +12,7 @@
 - Java 热更新只走 Maven + Spring Boot DevTools；编译先写 `target/.hot-reload-classes`，成功后才同步到 `target/classes`，失败时绝不能把半成品 class 写进运行目录，否则会出现服务 running 但接口 404。
 - 不自己写 JVM agent，也不默认接 JRebel/HotswapAgent；热更新是 DevTools 热重启，应用状态会丢，结构变化需要完整重启。
 - SSH/SFTP 密码和私钥口令必须走 `safeStorage`，不得写日志/明文文件；首次连接必须让用户确认 host key，指纹变化拒绝；上传/部署是手动动作，不做自动部署。
-- 左栏 Git 的「提交/推送/拉取」是交给 DSH 的预填动作：按钮 `title="交给 DSH"`，点击先强制检测 Git，缺失时弹安装卡（交给 DSH 安装/自己安装/重新检测），有 Git 才把含路径/分支/远端/`git.exe` 绝对路径的提示词写进右侧 composer；不自动发送、不直接调用 `/git/action` 或 `gitCommit`，不要改回直接执行。
+- Git 的「提交/推送/拉取」在源代码管理弹窗内直接执行：提交走插件 `/git/source-control {action:'commit'}`，推送/拉取走 `/git/action`；不再把提示词交给 DSH。打开弹窗前仍强检测 Git，缺失时弹安装卡。
 - Git 不随应用打包；检测要兼容“装完 Git 但当前进程 PATH 未刷新”，至少查 `where git` 和常见 `Git\cmd\git.exe` 位置，不能只依赖 PATH。
 - 文件树写操作只走 `files:*` IPC：名称/父目录/目标必须经 realpath 边界校验；根目录不能重命名/删除；删除只用 `shell.trashItem`（回收站），不做永久删除；运行目标目录保护在渲染层先拦。
 - 交付前跑 `npm run check`、插件 `node --check`/`find`/`smoke`、`npm run doctor`，并真实启动确认 DSH 页面加载。
