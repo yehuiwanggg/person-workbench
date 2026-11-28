@@ -1,0 +1,62 @@
+/* 记忆星图原型：应用亮色外壳 + 记忆页暗色“脑内空间” */
+:root {
+  color-scheme: light;
+
+  --app-bg: #f4f6f5;
+  --app-surface: #ffffff;
+  --app-surface-2: #f9faf9;
+  --app-text: #1f2321;
+  --app-muted: #68776f;
+  --app-line: #e2e7e4;
+  --app-primary: #2f5d50;
+  --app-primary-soft: #eaf1ee;
+
+  --mem-bg: #07110d;
+  --mem-bg-2: #0a1711;
+  --mem-surface: #0d1a14;
+  --mem-surface-2: #11231b;
+  --mem-text: #e9f2ed;
+  --mem-muted: #8fa99b;
+  --mem-line: rgba(139, 211, 178, 0.14);
+  --mem-line-strong: rgba(139, 211, 178, 0.28);
+  --mem-primary: #8bd3b2;
+  --mem-primary-dim: #4e8d73;
+  --mem-accent: #e0aa68;
+  --mem-blue: #80b4c8;
+  --mem-danger: #dd7d6d;
+  --mem-ink: #07110d;
+
+  --font-sans: "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
+  --font-mono: "SF Mono", "Cascadia Code", Consolas, ui-monospace, monospace;
+
+  --text-xs: 12px;
+  --text-sm: 14px;
+  --text-md: 16px;
+  --text-lg: 20px;
+  --text-xl: 28px;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-full: 999px;
+
+  --shadow-app: 0 5px 18px rgba(24, 44, 35, 0.07);
+  --shadow-mem: 0 18px 50px rgba(0, 0, 0, 0.28);
+
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --dur: 200ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur: 0ms;
+  }
+}

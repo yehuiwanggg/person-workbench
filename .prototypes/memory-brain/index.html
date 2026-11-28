@@ -1,0 +1,1501 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="dsh-design" content="web">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>记忆 · 人工大脑原型</title>
+  <link rel="stylesheet" href="tokens.css">
+  <style>
+    * { box-sizing: border-box; }
+    html, body { height: 100%; }
+    body {
+      margin: 0;
+      background: #dfe5e2;
+      color: var(--app-text);
+      font-family: var(--font-sans);
+      -webkit-font-smoothing: antialiased;
+    }
+    button, input { font: inherit; }
+    button { color: inherit; }
+    button:focus-visible, input:focus-visible {
+      outline: 2px solid var(--mem-primary);
+      outline-offset: 2px;
+    }
+    .app {
+      width: min(1440px, 100vw);
+      height: 100vh;
+      min-height: 720px;
+      margin: 0 auto;
+      display: grid;
+      grid-template-rows: 46px 38px minmax(0, 1fr);
+      overflow: hidden;
+      background: var(--app-bg);
+      box-shadow: 0 18px 60px rgba(26, 42, 35, 0.18);
+    }
+
+    /* ---------- app shell ---------- */
+    .topbar {
+      display: flex;
+      align-items: center;
+      gap: var(--space-2);
+      padding: 0 var(--space-4) 0 var(--space-4);
+      background: var(--app-surface);
+      border-bottom: 1px solid var(--app-line);
+      font-size: var(--text-xs);
+      min-width: 0;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: var(--space-2);
+      font-size: var(--text-sm);
+      font-weight: 600;
+      letter-spacing: -0.01em;
+      white-space: nowrap;
+    }
+    .live-dot {
+      width: 7px; height: 7px; border-radius: var(--radius-full);
+      background: #2f8c68;
+      box-shadow: 0 0 0 3px rgba(47, 140, 104, 0.12);
+      flex: 0 0 auto;
+    }
+    .conn {
+      display: flex; align-items: center; gap: 6px;
+      color: var(--app-muted); white-space: nowrap;
+    }
+    .dev-badge {
+      border: 1px solid var(--app-line);
+      border-radius: 4px;
+      padding: 1px 5px;
+      color: var(--app-muted);
+      font-size: var(--text-xs);
+      letter-spacing: 0.08em;
+      background: var(--app-surface-2);
+    }
+    .spacer { flex: 1; min-width: 8px; }
+    .sys {
+      display: flex; align-items: center; gap: var(--space-2);
+      color: #4f6057;
+      white-space: nowrap;
+    }
+    .sys-chip {
+      display: inline-flex; align-items: center; gap: 5px;
+      height: 24px;
+      padding: 0 var(--space-2);
+      border: 1px solid var(--app-line);
+      border-radius: 4px;
+      background: var(--app-surface-2);
+      font-variant-numeric: tabular-nums;
+    }
+    .sys-chip strong { font-weight: 500; color: var(--app-text); }
+    .top-actions { display: flex; align-items: center; gap: 6px; margin-left: var(--space-2); }
+    .top-action {
+      height: 28px;
+      padding: 0 9px;
+      border: 1px solid var(--app-line);
+      border-radius: 6px;
+      background: transparent;
+      color: #48584f;
+      font-size: var(--text-xs);
+      cursor: pointer;
+      transition: background var(--dur) var(--ease), border-color var(--dur) var(--ease);
+    }
+    .top-action:hover { background: var(--app-surface-2); border-color: #d4ddd8; }
+    .top-action.is-quiet { border-color: transparent; }
+
+    .tabs {
+      display: flex;
+      align-items: stretch;
+      gap: 4px;
+      padding: 0 var(--space-4);
+      background: var(--app-surface);
+      border-bottom: 1px solid var(--app-line);
+      min-width: 0;
+    }
+    .tab {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      height: 100%;
+      padding: 0 10px;
+      border: 0;
+      background: transparent;
+      color: var(--app-muted);
+      font-size: var(--text-xs);
+      cursor: pointer;
+    }
+    .tab.is-active { color: var(--app-text); }
+    .tab.is-active::after {
+      content: "";
+      position: absolute;
+      left: 10px; right: 10px; bottom: -1px;
+      height: 2px;
+      background: var(--app-primary);
+      border-radius: 2px 2px 0 0;
+    }
+    .tab-note {
+      padding: 1px 6px;
+      border-radius: var(--radius-full);
+      background: var(--app-surface-2);
+      color: #84938b;
+      font-size: var(--text-xs);
+      line-height: 1.4;
+    }
+    .tab:not(.is-active) { border-radius: 4px; }
+    .tab:not(.is-active):hover { background: var(--app-surface-2); color: var(--app-text); }
+
+    .workspace {
+      min-height: 0;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 8px 339px;
+      background: var(--app-bg);
+    }
+    .divider { background: #edf0ee; border-left: 1px solid #e7ebe8; border-right: 1px solid #e7ebe8; }
+
+    /* ---------- memory surface ---------- */
+    .memory {
+      min-width: 0;
+      min-height: 0;
+      display: grid;
+      grid-template-rows: auto minmax(0, 1fr);
+      color: var(--mem-text);
+      background:
+        radial-gradient(120% 90% at 50% 0%, rgba(28, 70, 54, 0.22), transparent 55%),
+        var(--mem-bg);
+      position: relative;
+      isolation: isolate;
+    }
+    .memory::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      z-index: -1;
+      background-image: radial-gradient(rgba(139, 211, 178, 0.11) 1px, transparent 1px);
+      background-size: 26px 26px;
+      opacity: 0.3;
+      mask-image: radial-gradient(90% 75% at 50% 46%, #000 0%, transparent 72%);
+      pointer-events: none;
+    }
+    .mem-head {
+      padding: 16px 20px 12px;
+      border-bottom: 1px solid var(--mem-line);
+      display: grid;
+      gap: 10px;
+      background: linear-gradient(180deg, rgba(9, 22, 16, 0.94), rgba(7, 17, 13, 0.72));
+      position: relative;
+      z-index: 2;
+    }
+    .mem-title-row {
+      display: flex;
+      align-items: center;
+      gap: var(--space-4);
+      min-width: 0;
+    }
+    .mem-title { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; flex: 0 0 auto; }
+    .eyebrow {
+      color: var(--mem-muted);
+      font-size: var(--text-xs);
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      font-family: var(--font-mono);
+    }
+    .mem-title h1 {
+      margin: 0;
+      font-size: var(--text-xl);
+      line-height: 1.05;
+      font-weight: 600;
+      letter-spacing: -0.03em;
+    }
+    .mem-stats {
+      display: flex;
+      align-items: baseline;
+      gap: 5px;
+      color: var(--mem-muted);
+      font-size: var(--text-xs);
+      white-space: nowrap;
+      padding-left: 2px;
+    }
+    .mem-stats b {
+      color: var(--mem-text);
+      font-size: var(--text-sm);
+      font-weight: 500;
+      font-variant-numeric: tabular-nums;
+    }
+    .mem-stats .sep { color: rgba(143, 169, 155, 0.45); padding: 0 3px; }
+    .mem-tools { margin-left: auto; display: flex; align-items: center; gap: 6px; min-width: 0; }
+    .search {
+      width: 228px;
+      height: 34px;
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      padding: 0 10px;
+      border: 1px solid var(--mem-line);
+      border-radius: var(--radius-sm);
+      background: rgba(17, 35, 27, 0.72);
+      color: var(--mem-muted);
+      transition: border-color var(--dur) var(--ease), background var(--dur) var(--ease);
+    }
+    .search:focus-within { border-color: var(--mem-line-strong); background: var(--mem-surface-2); }
+    .search svg { width: 14px; height: 14px; flex: 0 0 auto; stroke: currentColor; }
+    .search input {
+      width: 100%;
+      min-width: 0;
+      border: 0;
+      outline: 0;
+      background: transparent;
+      color: var(--mem-text);
+      font-size: var(--text-xs);
+    }
+    .search input::placeholder { color: #6f887b; }
+    .icon-btn {
+      width: 30px; height: 30px;
+      display: inline-flex; align-items: center; justify-content: center;
+      border: 1px solid transparent;
+      border-radius: 6px;
+      background: transparent;
+      color: var(--mem-muted);
+      cursor: pointer;
+      transition: color var(--dur) var(--ease), background var(--dur) var(--ease), border-color var(--dur) var(--ease);
+    }
+    .icon-btn:hover { color: var(--mem-text); background: rgba(139, 211, 178, 0.08); border-color: var(--mem-line); }
+    .icon-btn svg { width: 15px; height: 15px; stroke: currentColor; fill: none; stroke-width: 1.7; }
+
+    .filter-row { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+    .chips { display: flex; align-items: center; gap: 4px; min-width: 0; overflow: hidden; }
+    .chip {
+      height: 26px;
+      padding: 0 10px;
+      border: 1px solid var(--mem-line);
+      border-radius: var(--radius-full);
+      background: transparent;
+      color: var(--mem-muted);
+      font-size: var(--text-xs);
+      cursor: pointer;
+      white-space: nowrap;
+      transition: color var(--dur) var(--ease), border-color var(--dur) var(--ease), background var(--dur) var(--ease);
+    }
+    .chip:hover { color: var(--mem-text); border-color: var(--mem-line-strong); }
+    .chip.is-active {
+      color: var(--mem-primary);
+      border-color: rgba(139, 211, 178, 0.38);
+      background: rgba(139, 211, 178, 0.1);
+    }
+    .chip[data-filter="hindsight"] { border-style: dashed; }
+    .sync {
+      margin-left: auto;
+      display: flex; align-items: center; gap: 7px;
+      color: var(--mem-muted);
+      font-size: var(--text-xs);
+      white-space: nowrap;
+    }
+    .sync i { width: 5px; height: 5px; border-radius: 50%; background: var(--mem-primary-dim); }
+    .sync.is-warn i { background: var(--mem-accent); }
+
+    .mem-body {
+      min-height: 0;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 312px;
+    }
+    .graph-col { min-width: 0; min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr) 86px; }
+    .graph-stage {
+      position: relative;
+      min-height: 0;
+      overflow: hidden;
+      background:
+        radial-gradient(62% 66% at 50% 47%, rgba(24, 66, 51, 0.26), transparent 68%),
+        linear-gradient(180deg, rgba(7, 17, 13, 0.1), rgba(8, 20, 14, 0.7));
+    }
+    #brainCanvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+    .leaders { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+    .leader { fill: none; stroke: rgba(139, 211, 178, 0.34); stroke-width: 1; stroke-dasharray: 2 5; }
+    .leader.is-active { stroke: rgba(224, 170, 104, 0.68); stroke-dasharray: none; stroke-width: 1.2; }
+    .leader-dot { fill: rgba(139, 211, 178, 0.45); }
+    .leader-dot.is-active { fill: var(--mem-accent); }
+
+    .cluster-label {
+      position: absolute;
+      z-index: 3;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 2px;
+      padding: 7px 9px;
+      border: 1px solid transparent;
+      border-radius: var(--radius-sm);
+      background: transparent;
+      color: var(--mem-muted);
+      text-align: left;
+      cursor: pointer;
+      transition: color var(--dur) var(--ease), background var(--dur) var(--ease), border-color var(--dur) var(--ease), opacity var(--dur) var(--ease);
+    }
+    .cluster-label:hover, .cluster-label.is-active {
+      color: var(--mem-text);
+      background: rgba(139, 211, 178, 0.06);
+      border-color: var(--mem-line);
+    }
+    .cluster-label.is-dim { opacity: 0.32; }
+    .cl-top { display: flex; align-items: baseline; gap: 8px; }
+    .cl-name { font-size: var(--text-sm); font-weight: 500; letter-spacing: 0.01em; }
+    .cl-count { font-size: var(--text-lg); line-height: 1; font-weight: 500; font-variant-numeric: tabular-nums; color: var(--mem-text); }
+    .cl-meta { font-size: var(--text-xs); color: var(--mem-muted); letter-spacing: 0.01em; }
+    .cl-rules { left: 16px; top: 15%; }
+    .cl-capabilities { left: 16px; top: 61%; }
+    .cl-progress { right: 16px; top: 15%; align-items: flex-end; text-align: right; }
+    .cl-activity { right: 16px; top: 61%; align-items: flex-end; text-align: right; }
+    .cl-hindsight { left: 50%; bottom: 12px; transform: translateX(-50%); align-items: center; text-align: center; }
+    .cl-hindsight .cl-name { color: #9aada2; }
+    .cl-hindsight .cl-count { color: var(--mem-accent); font-size: var(--text-sm); }
+    .hindsight-dot {
+      display: inline-block;
+      width: 7px; height: 7px;
+      margin-right: 6px;
+      border: 1px dashed rgba(224, 170, 104, 0.8);
+      border-radius: 50%;
+      vertical-align: 1px;
+    }
+
+    .activity-bar {
+      min-width: 0;
+      display: grid;
+      grid-template-columns: 96px minmax(0, 1fr);
+      align-items: stretch;
+      border-top: 1px solid var(--mem-line);
+      background: rgba(8, 19, 14, 0.75);
+    }
+    .rail-head {
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 3px;
+      padding: 0 14px 0 20px;
+      color: var(--mem-muted);
+      font-size: var(--text-xs);
+    }
+    .rail-head b { color: var(--mem-text); font-size: var(--text-sm); font-weight: 500; font-variant-numeric: tabular-nums; }
+    .rail-items { display: flex; min-width: 0; overflow: hidden; }
+    .rail-item {
+      min-width: 0;
+      flex: 1 1 0;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 4px;
+      padding: 0 12px;
+      border: 0;
+      border-left: 1px solid rgba(139, 211, 178, 0.09);
+      background: transparent;
+      color: var(--mem-text);
+      text-align: left;
+      cursor: pointer;
+      transition: background var(--dur) var(--ease);
+    }
+    .rail-item:hover, .rail-item.is-active { background: rgba(139, 211, 178, 0.07); }
+    .rail-item time { color: #6f887b; font-size: var(--text-xs); font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+    .rail-item span { font-size: var(--text-xs); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+    /* ---------- inspector ---------- */
+    .inspector {
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      border-left: 1px solid var(--mem-line);
+      background: linear-gradient(180deg, rgba(13, 26, 20, 0.96), rgba(8, 19, 14, 0.94));
+    }
+    .inspector-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 16px 18px 12px;
+      border-bottom: 1px solid var(--mem-line);
+      min-height: 54px;
+    }
+    .inspector-head .eyebrow { font-size: var(--text-xs); letter-spacing: 0.12em; }
+    .inspector-head .state {
+      display: inline-flex; align-items: center; gap: 5px;
+      color: var(--mem-muted); font-size: var(--text-xs); white-space: nowrap;
+    }
+    .inspector-body { min-height: 0; overflow: auto; padding: 15px 18px 20px; scrollbar-width: thin; scrollbar-color: #274438 transparent; }
+    .inspector-body::-webkit-scrollbar { width: 4px; }
+    .inspector-body::-webkit-scrollbar-thumb { background: #274438; border-radius: 4px; }
+
+    .ins-title { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; margin-bottom: 4px; }
+    .ins-title h2 { margin: 0; font-size: var(--text-lg); line-height: 1.2; font-weight: 500; letter-spacing: -0.01em; }
+    .ins-title .count { color: var(--mem-muted); font-size: var(--text-xs); font-variant-numeric: tabular-nums; padding-top: 3px; }
+    .ins-meta { margin: 0 0 12px; color: var(--mem-muted); font-size: var(--text-xs); }
+    .section-head {
+      display: flex; align-items: center; justify-content: space-between;
+      margin: 16px 0 2px;
+      color: var(--mem-muted);
+      font-size: var(--text-xs);
+      letter-spacing: 0.04em;
+    }
+    .section-head b { font-weight: 400; font-variant-numeric: tabular-nums; }
+    .mem-row {
+      width: 100%;
+      display: grid;
+      grid-template-columns: minmax(52px, auto) minmax(0, 1fr);
+      gap: 10px;
+      align-items: start;
+      padding: 10px 0;
+      border: 0;
+      border-bottom: 1px solid rgba(139, 211, 178, 0.1);
+      background: transparent;
+      color: var(--mem-text);
+      text-align: left;
+      cursor: pointer;
+      transition: background var(--dur) var(--ease);
+    }
+    .mem-row:hover { background: rgba(139, 211, 178, 0.05); }
+    .mem-row.is-active { background: rgba(139, 211, 178, 0.07); }
+    .mem-row-id { color: var(--mem-primary); font-family: var(--font-mono); font-size: var(--text-xs); line-height: 1.6; white-space: nowrap; }
+    .mem-row-main { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+    .mem-row-text {
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+      font-size: var(--text-xs);
+      line-height: 1.55;
+      color: #c9d9d0;
+    }
+    .mem-row-meta { color: #6f887b; font-size: var(--text-xs); font-family: var(--font-mono); line-height: 1.4; }
+    .mem-row mark, .detail-text mark { background: rgba(224, 170, 104, 0.22); color: #f3d2a8; border-radius: 2px; padding: 0 1px; }
+
+    .back {
+      display: inline-flex; align-items: center; gap: 5px;
+      margin: 0 0 12px;
+      padding: 0;
+      border: 0;
+      background: transparent;
+      color: var(--mem-muted);
+      font-size: var(--text-xs);
+      cursor: pointer;
+    }
+    .back:hover { color: var(--mem-text); }
+    .detail-kicker { color: var(--mem-primary); font-family: var(--font-mono); font-size: var(--text-xs); letter-spacing: 0.04em; }
+    .detail-title { margin: 6px 0 8px; font-size: var(--text-md); line-height: 1.4; font-weight: 500; letter-spacing: -0.01em; }
+    .detail-text { margin: 0; color: #c9d9d0; font-size: var(--text-xs); line-height: 1.75; white-space: pre-wrap; }
+    .detail-meta { margin-top: 12px; color: #6f887b; font-size: var(--text-xs); font-family: var(--font-mono); line-height: 1.6; }
+    .status-line { display: inline-flex; align-items: center; gap: 6px; color: var(--mem-accent); font-size: var(--text-xs); }
+    .status-line i { width: 6px; height: 6px; border: 1px dashed currentColor; border-radius: 50%; }
+
+    .hindsight-card {
+      margin-top: 4px;
+      padding: 14px;
+      border: 1px dashed rgba(139, 211, 178, 0.24);
+      border-radius: var(--radius-md);
+      background: rgba(139, 211, 178, 0.03);
+    }
+    .hindsight-card h3 { margin: 0 0 4px; font-size: var(--text-md); font-weight: 500; }
+    .hindsight-card p { margin: 0 0 12px; color: var(--mem-muted); font-size: var(--text-xs); line-height: 1.6; }
+    .kv { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; border-top: 1px solid rgba(139, 211, 178, 0.1); color: var(--mem-muted); font-size: var(--text-xs); }
+    .kv span:last-child { color: #c9d9d0; font-family: var(--font-mono); text-align: right; word-break: break-all; }
+    .empty { padding: 22px 0; color: #6f887b; font-size: var(--text-xs); line-height: 1.7; }
+
+    /* ---------- DSH ---------- */
+    .dsh {
+      min-width: 0;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      background: #fbfcfb;
+      border-left: 1px solid #e7ebe8;
+    }
+    .dsh-head {
+      height: 40px;
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 0 12px;
+      border-bottom: 1px solid #edf0ee;
+      color: #6f7d75;
+      font-size: var(--text-xs);
+    }
+    .dsh-state { display: flex; align-items: center; gap: 6px; }
+    .dsh-state i { width: 6px; height: 6px; border-radius: 50%; background: #2f8c68; }
+    .dsh-main {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 20px;
+      text-align: center;
+      min-height: 0;
+    }
+    .dsh-mark { width: 54px; height: 54px; color: #1f2321; opacity: 0.9; }
+    .dsh-title { font-size: var(--text-lg); font-weight: 500; letter-spacing: -0.02em; }
+    .dsh-sub { color: #7a8880; font-size: var(--text-xs); }
+    .dsh-composer {
+      margin: 0 12px 14px;
+      padding: 11px 12px 9px;
+      border: 1px solid #e2e7e4;
+      border-radius: var(--radius-md);
+      background: #fff;
+      box-shadow: 0 2px 8px rgba(31, 45, 38, 0.04);
+    }
+    .dsh-composer p { margin: 0 0 10px; color: #8a968f; font-size: var(--text-xs); line-height: 1.5; }
+    .composer-actions { display: flex; align-items: center; gap: 8px; color: #7a8880; }
+    .composer-actions .send { margin-left: auto; width: 26px; height: 26px; display: grid; place-items: center; border: 0; border-radius: 50%; background: #dfeae5; color: #2f5d50; }
+    .composer-actions svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.7; }
+
+    @media (max-width: 1180px) {
+      .workspace { grid-template-columns: minmax(0, 1fr) 8px 300px; }
+      .mem-body { grid-template-columns: minmax(0, 1fr); }
+      .inspector { display: none; }
+      .search { width: 180px; }
+      .mem-stats { display: none; }
+    }
+    @media (max-width: 980px) {
+      .workspace { grid-template-columns: minmax(0, 1fr); }
+      .divider, .dsh { display: none; }
+      .app { min-height: 640px; }
+      .mem-body { grid-template-columns: minmax(0, 1fr) 250px; }
+      .top-actions .top-action:nth-child(n+4) { display: none; }
+      .sys-chip:nth-child(n+3) { display: none; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      * { transition-duration: 0ms !important; animation-duration: 0ms !important; }
+    }
+  </style>
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <div class="brand"><span class="live-dot"></span>Person Workbench</div>
+    <div class="conn"><span>DSH 已连接</span><span>·</span><span>3180</span></div>
+    <span class="dev-badge">DEV</span>
+    <span class="spacer"></span>
+    <div class="sys">
+      <span class="sys-chip">CPU <strong>34%</strong></span>
+      <span class="sys-chip">内存 <strong>92%</strong></span>
+      <span class="sys-chip">C: <strong>91%</strong></span>
+    </div>
+    <div class="top-actions">
+      <button class="top-action">截图</button>
+      <button class="top-action">设置</button>
+      <button class="top-action">重载</button>
+      <button class="top-action">DSH设置</button>
+      <button class="top-action is-quiet">DevTools</button>
+      <button class="top-action">重启 DSH</button>
+    </div>
+  </header>
+
+  <nav class="tabs" aria-label="工作台">
+    <button class="tab">开发</button>
+    <button class="tab">设计<span class="tab-note">规划中</span></button>
+    <button class="tab is-active" aria-current="page">记忆</button>
+  </nav>
+
+  <div class="workspace">
+    <section class="memory" aria-label="记忆工作台">
+      <header class="mem-head">
+        <div class="mem-title-row">
+          <div class="mem-title">
+            <span class="eyebrow">Memory space</span>
+            <h1>记忆</h1>
+          </div>
+          <div class="mem-stats">
+            <b>88</b><span>条长期记忆</span><span class="sep">·</span>
+            <b>15</b><span>项能力</span><span class="sep">·</span>
+            <b>20</b><span>条活动</span>
+          </div>
+          <div class="mem-tools">
+            <label class="search">
+              <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" aria-hidden="true"><circle cx="11" cy="11" r="6.5"></circle><path d="M16 16l4 4"></path></svg>
+              <input id="searchInput" type="search" placeholder="搜索记忆、能力、活动" autocomplete="off" aria-label="搜索记忆、能力、活动">
+            </label>
+            <button class="icon-btn" title="刷新" aria-label="刷新">
+              <svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7"></path><path d="M20 5v6h-6"></path></svg>
+            </button>
+            <button class="icon-btn" title="设置" aria-label="设置">
+              <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1-2.8 2.8-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.6v.2h-4v-.2a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1L4.2 17l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.6-1H2.8v-4H3a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.3-1.9L4.2 7 7 4.2l.1.1A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1-1.6v-.2h4V3a1.7 1.7 0 0 0 1 1.6 1.7 1.7 0 0 0 1.9-.3l.1-.1L19.8 7l-.1.1a1.7 1.7 0 0 0-.3 1.9 1.7 1.7 0 0 0 1.6 1h.2v4H21a1.7 1.7 0 0 0-1.6 1Z"></path></svg>
+            </button>
+          </div>
+        </div>
+        <div class="filter-row">
+          <div class="chips" id="chips">
+            <button class="chip is-active" data-filter="all">全部</button>
+            <button class="chip" data-filter="rules">规则</button>
+            <button class="chip" data-filter="progress">进度</button>
+            <button class="chip" data-filter="capabilities">能力</button>
+            <button class="chip" data-filter="activity">活动</button>
+            <button class="chip" data-filter="hindsight">Hindsight</button>
+          </div>
+          <div class="sync"><i></i>00:53 同步</div>
+        </div>
+      </header>
+
+      <div class="mem-body">
+        <div class="graph-col">
+          <div class="graph-stage" id="graphStage">
+            <canvas id="brainCanvas" aria-hidden="true"></canvas>
+            <svg class="leaders" id="leaders" aria-hidden="true"></svg>
+
+            <button class="cluster-label cl-rules" data-cluster="rules" aria-pressed="false">
+              <span class="cl-top"><span class="cl-name">规则</span><span class="cl-count">13</span></span>
+              <span class="cl-meta">跨会话约束</span>
+            </button>
+            <button class="cluster-label cl-capabilities" data-cluster="capabilities" aria-pressed="false">
+              <span class="cl-top"><span class="cl-name">能力</span><span class="cl-count">15</span></span>
+              <span class="cl-meta">应用能做什么</span>
+            </button>
+            <button class="cluster-label cl-progress" data-cluster="progress" aria-pressed="false">
+              <span class="cl-top"><span class="cl-name">进度</span><span class="cl-count">75</span></span>
+              <span class="cl-meta">项目推进</span>
+            </button>
+            <button class="cluster-label cl-activity" data-cluster="activity" aria-pressed="false">
+              <span class="cl-top"><span class="cl-name">活动</span><span class="cl-count">20</span></span>
+              <span class="cl-meta">最近发生</span>
+            </button>
+            <button class="cluster-label cl-hindsight" data-cluster="hindsight" aria-pressed="false">
+              <span class="cl-top"><span class="cl-name"><span class="hindsight-dot"></span>Hindsight</span><span class="cl-count">未配置</span></span>
+              <span class="cl-meta">页面与搜索尚未连接</span>
+            </button>
+          </div>
+
+          <footer class="activity-bar">
+            <div class="rail-head"><span>最近活动</span><b>20</b></div>
+            <div class="rail-items" id="activityRail"></div>
+          </footer>
+        </div>
+
+        <aside class="inspector" aria-label="记忆详情">
+          <div class="inspector-head">
+            <span class="eyebrow" id="inspectorKicker">Selected node</span>
+            <span class="state" id="inspectorState">记忆核心</span>
+          </div>
+          <div class="inspector-body" id="inspectorBody"></div>
+        </aside>
+      </div>
+    </section>
+
+    <div class="divider" aria-hidden="true"></div>
+
+    <aside class="dsh" aria-label="DSH 对话">
+      <header class="dsh-head"><span>DSH</span><span class="dsh-state"><i></i>标准模式</span></header>
+      <div class="dsh-main">
+        <svg class="dsh-mark" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+          <path d="M12 29c-5 5-5 13 0 18s13 5 18 0l11-11c5-5 5-13 0-18s-13-5-18 0l-4 4"></path>
+          <path d="M52 35c5-5 5-13 0-18s-13-5-18 0L23 28c-5 5-5 13 0 18s13 5 18 0l4-4"></path>
+        </svg>
+        <div class="dsh-title">探索未至之境</div>
+        <div class="dsh-sub">memory · 已连接</div>
+      </div>
+      <div class="dsh-composer">
+        <p>描述你想构建的内容，/ 调用指令，@ 文件或对话</p>
+        <div class="composer-actions">
+          <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"></path></svg>
+          <svg viewBox="0 0 24 24"><path d="M4 12h16M4 6h16M4 18h10"></path></svg>
+          <button class="send" aria-label="发送"><svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"></path></svg></button>
+        </div>
+      </div>
+    </aside>
+  </div>
+</div>
+
+<script>
+(() => {
+  "use strict";
+
+  const COLORS = {
+    rules: "#8bd3b2",
+    progress: "#80b4c8",
+    capabilities: "#e0aa68",
+    activity: "#d7c38f",
+    hindsight: "#82988c",
+    core: "#b9efd6",
+  };
+
+  const DATA = {
+    rules: {
+      label: "规则",
+      meta: "跨会话约束",
+      color: COLORS.rules,
+      items: [
+        { id: "M-013", text: "person-workbench 暂停便携版：不再构建/维护 dist 便携产物，不把便携版作为交付路径，继续用源码版 npm run dev / npm start；用户明确要求时再恢复。", meta: "delivery · 11-27", topic: "delivery" },
+        { id: "M-012", text: "做界面/写项目时尽量少放提示类、说明性文字：只在用户明确要求时添加，默认只保留标题、状态、数据与操作本身。", meta: "ui · 11-15", topic: "ui" },
+        { id: "M-011", text: "前端导航按 prototype-static 原型的 10 项落地：公司总览/项目/员工/角色配置/审批中心/追溯中心/模型与额度/插件与工具/Worker/公司设置；M-001 收窄为「后台替换数据源不新增一级入口，原型已确认的新页面按原型落地」。", meta: "ui · 11-09", topic: "ui" },
+        { id: "M-010", text: "用户提出疑问时，先判断是否属于强烈疑问性质；属于则只问答和解释，不擅自改代码；用户明确要求实施时才进入实施。", meta: "code · 11-05", topic: "code" },
+        { id: "M-009", text: "当用户的提示词带有强烈疑问性质（如怎么样、能否、可以吗、为什么、是否）时，只做问答和解释，不改代码；只有用户明确要求实施时才改代码。", meta: "code · 11-05", topic: "code" },
+        { id: "M-008", text: "用户说“记一下/记住某个事情”时，先判断是只这一次还是以后都按此做：只这一次不落盘；长期要求写入长期记忆（scope=standing）并复述写入内容。", meta: "memory · 11-05", topic: "memory" },
+        { id: "M-007", text: "权限、状态转换、恢复、去重等关键逻辑必须写中文注释，说明原因。", meta: "code · 11-05", topic: "code" },
+        { id: "M-006", text: "提交只暂存本轮文件，不混入他人未提交改动，不自动推送。", meta: "delivery · 11-05", topic: "delivery" },
+        { id: "M-005", text: "交付前必须：相关测试全过、typecheck 为 0、真实链路走一遍、更新 handoff；不能只跑单测就宣布完成。", meta: "delivery · 11-05", topic: "delivery" },
+        { id: "M-004", text: "不依赖 Docker；Windows 本机默认 AppContainer，Docker 仅作显式诊断/回归后端。", meta: "runtime · 11-05", topic: "runtime" },
+        { id: "M-003", text: "人物身份、记忆、经历、生活状态的权威在个人端；worker 只拿上下文包和工作副本，允许缓存但必须可重建。", meta: "data · 11-05", topic: "data" },
+        { id: "M-002", text: "Worker 是执行层，不做人物可视化；个人端只展示是否连上 worker、连的是哪个、哪些可用、有哪些插件可用。", meta: "worker · 11-05", topic: "worker" },
+        { id: "M-001", text: "只换地砖，不拆房子：改功能时页面、菜单、入口、信息架构保持原样，只替换背后的数据源/执行器；不许删页面、合并导航或新增一级入口。", meta: "ui · 11-05", topic: "ui" },
+      ],
+    },
+    progress: {
+      label: "进度",
+      meta: "项目推进",
+      color: COLORS.progress,
+      items: [
+        { id: "P-075", text: "Hindsight 接入：应用侧只读页面/搜索/设置已完成；DSH 插件已手工装进应用 profile，bank 固定 coding-agent::person-workbench；本机无 token，界面显示未配置。", meta: "memory · 00:53", topic: "memory" },
+        { id: "P-074", text: "禁止应用多开：单实例锁提前到便携路径切换之前；second-instance 启动期 pending、建窗后 focus，最小化窗口会恢复。", meta: "runtime · 23:06", topic: "runtime" },
+        { id: "P-073", text: "修复“未真正启动就打开预览”：端口预先被占用时必须先观察到释放才允许本进程认领，无端口命令需子进程存活才转 running。", meta: "dev · 22:29", topic: "dev" },
+        { id: "P-072", text: "SSH 服务器面板：顶部工具条横跨两列，文件列表与终端都从上传/新建下方开始，终端连接后常驻。", meta: "ssh · 21:41", topic: "ssh" },
+        { id: "P-071", text: "SSH 测试连接：新建服务器默认密码认证，用当前表单/已保存凭据做临时连接，首次主机必须确认指纹。", meta: "ssh · 20:06", topic: "ssh" },
+        { id: "P-070", text: "文件树操作：右键/⋯ 支持新建、重命名、移到回收站、资源管理器显示、复制路径；根目录不可改删，删除只走回收站。", meta: "files · 19:12", topic: "files" },
+      ],
+    },
+    capabilities: {
+      label: "能力",
+      meta: "应用能做什么",
+      color: COLORS.capabilities,
+      items: [
+        { id: "dev.workspace", text: "工作区与文件树", meta: "可用 · 开发", detail: "打开本地目录、浏览/搜索、文件操作。" },
+        { id: "dev.preview", text: "运行与预览", meta: "可用 · 开发", detail: "启动本地服务、Web/H5 预览与运行日志。" },
+        { id: "dev.build", text: "构建、测试与部署", meta: "可用 · 开发", detail: "按项目环境执行构建、测试和发布动作。" },
+        { id: "dev.git", text: "Git 源代码管理", meta: "可用 · 开发", detail: "状态、差异、暂存、提交、分支与远端操作。" },
+        { id: "dev.ssh", text: "SSH 与 SFTP", meta: "可用 · 开发", detail: "服务器文件浏览、上传下载和终端。" },
+        { id: "dev.hot-reload", text: "Java 热更新", meta: "可用 · 开发", detail: "Maven 编译后同步 class，配合 DevTools 热重启。" },
+        { id: "dev.environment", text: "工具链环境", meta: "可用 · 开发", detail: "JDK、Maven 本地仓库与项目环境覆盖。" },
+        { id: "design.canvas", text: "设计画布", meta: "规划中 · 设计", detail: "UI 原型与画布编辑。" },
+        { id: "design.assets", text: "素材与图片预览", meta: "规划中 · 设计", detail: "图片、字体与设计素材管理。" },
+        { id: "design.prototype", text: "原型预览", meta: "规划中 · 设计", detail: "交互原型与多尺寸预览。" },
+        { id: "memory.overview", text: "应用记忆总览", meta: "可用 · 记忆", detail: "能力清单、最近活动与长期记忆。" },
+        { id: "memory.hindsight", text: "Hindsight 页面", meta: "可用 · 记忆", detail: "页面浏览、搜索与连接配置。" },
+        { id: "shell.screenshot", text: "截图", meta: "可用 · 应用", detail: "选区、标注、复制与保存。" },
+        { id: "shell.shortcuts", text: "快捷键设置", meta: "可用 · 应用", detail: "截图与打开设置的按键绑定。" },
+        { id: "shell.workbench-tabs", text: "多工作台切换", meta: "可用 · 应用", detail: "开发、设计与记忆工作台。" },
+      ],
+    },
+    activity: {
+      label: "活动",
+      meta: "最近发生",
+      color: COLORS.activity,
+      items: [
+        { id: "A-020", text: "截图已复制", meta: "shell · 22:41", detail: "600 × 500 · 已写入剪贴板。" },
+        { id: "A-019", text: "切换到记忆工作台", meta: "memory · 22:39", detail: "DSH 会话 → memory。" },
+        { id: "A-018", text: "打开工作区", meta: "dev · 22:38", detail: "D:\\project\\person-workbench" },
+        { id: "A-017", text: "Hindsight 请求失败", meta: "memory · 22:31", detail: "401 Authentication failed: API key required。" },
+        { id: "A-016", text: "设置已保存", meta: "settings · 22:27", detail: "截图快捷键 Alt+Shift+A。" },
+        { id: "A-015", text: "Git 弹窗已关闭", meta: "git · 22:20", detail: "工作区 D:\\project\\person-workbench。" },
+      ],
+    },
+    hindsight: {
+      label: "Hindsight",
+      meta: "未配置",
+      color: COLORS.hindsight,
+      items: [],
+    },
+  };
+
+  const ANCHORS = {
+    rules: [0.28, 0.34],
+    progress: [0.72, 0.34],
+    capabilities: [0.28, 0.58],
+    activity: [0.72, 0.58],
+    hindsight: [0.57, 0.73],
+    core: [0.50, 0.45],
+  };
+
+  const state = {
+    selected: "core",
+    detail: null,
+    query: "",
+    filter: "all",
+    pointer: { x: 0.5, y: 0.5 },
+    hover: null,
+  };
+
+  const $ = (selector) => document.querySelector(selector);
+  const $$ = (selector) => Array.from(document.querySelectorAll(selector));
+  const esc = (value) => String(value).replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
+  const escapeRegExp = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const highlight = (value) => {
+    const safe = esc(value);
+    if (!state.query.trim()) return safe;
+    return safe.replace(new RegExp(escapeRegExp(esc(state.query.trim())), "gi"), (match) => `<mark>${match}</mark>`);
+  };
+
+  function itemCount(id) {
+    return id === "core" ? 88 : DATA[id].items.length;
+  }
+
+  function clusterMatches(id) {
+    if (state.filter !== "all" && id !== state.filter) return false;
+    if (!state.query.trim()) return true;
+    const q = state.query.trim().toLowerCase();
+    return DATA[id].items.some((item) => `${item.id} ${item.text} ${item.meta} ${item.detail || ""}`.toLowerCase().includes(q));
+  }
+
+  function rowHTML(clusterId, item, withTag = false) {
+    const meta = withTag ? `${DATA[clusterId].label} · ${item.meta}` : item.meta;
+    return `
+      <button class="mem-row" data-cluster="${clusterId}" data-id="${esc(item.id)}" type="button">
+        <span class="mem-row-id">${highlight(item.id)}</span>
+        <span class="mem-row-main">
+          <span class="mem-row-text">${highlight(item.text)}</span>
+          <span class="mem-row-meta">${highlight(meta)}</span>
+        </span>
+      </button>`;
+  }
+
+  function recentItems() {
+    return [
+      ["rules", DATA.rules.items[0]],
+      ["progress", DATA.progress.items[0]],
+      ["rules", DATA.rules.items[1]],
+    ];
+  }
+
+  function renderCore() {
+    return `
+      <div class="ins-title"><h2>记忆核心</h2><span class="count">88</span></div>
+      <p class="ins-meta">最近写入</p>
+      ${recentItems().map(([cluster, item]) => rowHTML(cluster, item)).join("")}
+      <div class="section-head"><span>连接状态</span><span>1 / 2</span></div>
+      <div class="kv"><span>应用记忆</span><span>已连接</span></div>
+      <div class="kv"><span>Hindsight</span><span style="color:var(--mem-accent)">未配置</span></div>`;
+  }
+
+  function renderCluster(id) {
+    const cluster = DATA[id];
+    return `
+      <div class="ins-title"><h2>${esc(cluster.label)}</h2><span class="count">${itemCount(id)}</span></div>
+      <p class="ins-meta">${esc(cluster.meta)}</p>
+      ${cluster.items.map((item) => rowHTML(id, item)).join("")}`;
+  }
+
+  function renderDetail(clusterId, item) {
+    const cluster = DATA[clusterId];
+    const title = clusterId === "capabilities" || clusterId === "activity" ? item.text : item.id;
+    const body = clusterId === "rules" || clusterId === "progress" ? item.text : (item.detail || item.text);
+    return `
+      <button class="back" data-action="back" type="button">← ${esc(cluster.label)}</button>
+      <div class="detail-kicker">${esc(item.id)}</div>
+      <h2 class="detail-title">${highlight(title)}</h2>
+      <p class="detail-text">${highlight(body)}</p>
+      <div class="detail-meta">${esc(item.meta)}</div>`;
+  }
+
+  function renderHindsight() {
+    return `
+      <div class="ins-title"><h2>Hindsight</h2><span class="count">0</span></div>
+      <p class="ins-meta">页面与搜索</p>
+      <div class="hindsight-card">
+        <h3><span class="status-line"><i></i>未配置</span></h3>
+        <p>API Token 未配置。连接后在此浏览页面、搜索与阅读正文。</p>
+        <div class="kv"><span>服务模式</span><span>Cloud</span></div>
+        <div class="kv"><span>记忆库</span><span>coding-agent::person-workbench</span></div>
+        <div class="kv"><span>入口</span><span>设置 → Hindsight</span></div>
+      </div>`;
+  }
+
+  function renderSearch() {
+    const q = state.query.trim().toLowerCase();
+    const results = [];
+    Object.entries(DATA).forEach(([id, cluster]) => {
+      cluster.items.forEach((item) => {
+        const haystack = `${item.id} ${item.text} ${item.meta} ${item.detail || ""}`.toLowerCase();
+        if (haystack.includes(q)) results.push([id, item]);
+      });
+    });
+    if (!results.length) {
+      return `<div class="ins-title"><h2>搜索</h2><span class="count">0</span></div><p class="empty">没有匹配的记忆。</p>`;
+    }
+    return `
+      <div class="ins-title"><h2>搜索</h2><span class="count">${results.length}</span></div>
+      <p class="ins-meta">“${esc(state.query.trim())}”</p>
+      ${results.slice(0, 20).map(([id, item]) => rowHTML(id, item, true)).join("")}`;
+  }
+
+  function renderInspector() {
+    const body = $("#inspectorBody");
+    const kicker = $("#inspectorKicker");
+    const stateLabel = $("#inspectorState");
+    if (state.query.trim()) {
+      kicker.textContent = "Search";
+      stateLabel.textContent = `${state.query.trim()}`;
+      body.innerHTML = renderSearch();
+    } else if (state.detail) {
+      kicker.textContent = "Memory item";
+      stateLabel.textContent = DATA[state.detail.cluster].label;
+      body.innerHTML = renderDetail(state.detail.cluster, state.detail.item);
+    } else if (state.selected === "core") {
+      kicker.textContent = "Selected node";
+      stateLabel.textContent = "记忆核心";
+      body.innerHTML = renderCore();
+    } else if (state.selected === "hindsight") {
+      kicker.textContent = "Selected node";
+      stateLabel.textContent = "Hindsight";
+      body.innerHTML = renderHindsight();
+    } else {
+      kicker.textContent = "Selected node";
+      stateLabel.textContent = DATA[state.selected].label;
+      body.innerHTML = renderCluster(state.selected);
+    }
+    $$(".cluster-label").forEach((el) => {
+      const id = el.dataset.cluster;
+      const active = !state.query.trim() && state.selected === id;
+      el.classList.toggle("is-active", active);
+      el.classList.toggle("is-dim", !clusterMatches(id));
+      el.setAttribute("aria-pressed", String(active));
+    });
+    $$(".chip").forEach((el) => el.classList.toggle("is-active", el.dataset.filter === state.filter));
+    $$(".rail-item").forEach((el) => el.classList.toggle("is-active", state.detail && state.detail.cluster === "activity" && state.detail.item.id === el.dataset.id));
+  }
+
+  function selectCluster(id) {
+    state.detail = null;
+    state.selected = id;
+    state.filter = id === "core" || id === "hindsight" ? "all" : id;
+    if (id === "hindsight") state.filter = "hindsight";
+    renderInspector();
+  }
+
+  function selectItem(clusterId, id) {
+    const item = DATA[clusterId].items.find((entry) => entry.id === id);
+    if (!item) return;
+    state.selected = clusterId;
+    state.detail = { cluster: clusterId, item };
+    renderInspector();
+  }
+
+  function renderRail() {
+    const items = DATA.activity.items.slice(0, 4);
+    $("#activityRail").innerHTML = items.map((item) => `
+      <button class="rail-item" data-cluster="activity" data-id="${esc(item.id)}" type="button">
+        <time>${esc(item.meta.split(" · ")[1] || "")}</time>
+        <span>${esc(item.text)}</span>
+      </button>`).join("");
+  }
+
+  function bindEvents() {
+    $$(".cluster-label").forEach((el) => {
+      el.addEventListener("click", () => selectCluster(el.dataset.cluster));
+      el.addEventListener("pointerenter", () => { state.hover = el.dataset.cluster; });
+      el.addEventListener("pointerleave", () => { state.hover = null; });
+    });
+    $("#chips").addEventListener("click", (event) => {
+      const chip = event.target.closest(".chip");
+      if (!chip) return;
+      state.filter = chip.dataset.filter;
+      state.query = "";
+      $("#searchInput").value = "";
+      state.detail = null;
+      state.selected = state.filter === "all" ? "core" : state.filter;
+      renderInspector();
+    });
+    $("#inspectorBody").addEventListener("click", (event) => {
+      const back = event.target.closest("[data-action='back']");
+      if (back) {
+        state.detail = null;
+        renderInspector();
+        return;
+      }
+      const row = event.target.closest(".mem-row");
+      if (row) selectItem(row.dataset.cluster, row.dataset.id);
+    });
+    $("#activityRail").addEventListener("click", (event) => {
+      const row = event.target.closest(".rail-item");
+      if (row) selectItem("activity", row.dataset.id);
+    });
+    $("#searchInput").addEventListener("input", (event) => {
+      state.query = event.target.value;
+      state.detail = null;
+      if (state.query.trim()) state.filter = "all";
+      renderInspector();
+    });
+    $("#graphStage").addEventListener("pointermove", (event) => {
+      const rect = event.currentTarget.getBoundingClientRect();
+      state.pointer.x = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
+      state.pointer.y = Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height));
+    });
+    $("#graphStage").addEventListener("pointerleave", () => {
+      state.pointer.x = 0.5;
+      state.pointer.y = 0.5;
+    });
+    $("[aria-label='刷新']").addEventListener("click", () => {
+      state.detail = null;
+      renderInspector();
+    });
+  }
+
+  /* ---------- neural brain canvas ---------- */
+  const stage = $("#graphStage");
+  const canvas = $("#brainCanvas");
+  const ctx = canvas.getContext("2d");
+  const leaderSvg = $("#leaders");
+  const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  
+
+  function mulberry32(seed) {
+    return function random() {
+      seed |= 0;
+      seed = (seed + 0x6D2B79F5) | 0;
+      let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  const random = mulberry32(20261128);
+  const POINTS = [];
+  const EDGES = [];
+  let W = 0, H = 0, DPR = 1;
+  let labelRects = [];
+  let lastFrame = 0;
+
+  // 概念稿的脑形轮廓取自 Font Awesome Free 的 brain 图标（CC BY 4.0），
+// 仅用于原型确认体块与识别度；落地到应用时会换成自绘轮廓，避免发行时
+// 依赖第三方图标的署名与许可。轮廓本身不可见，只作为粒子云的采样边界。
+  const BRAIN_ICON_PATH = "M184 0c30.9 0 56 25.1 56 56V456c0 30.9-25.1 56-56 56c-28.9 0-52.7-21.9-55.7-50.1c-5.2 1.4-10.7 2.1-16.3 2.1c-35.3 0-64-28.7-64-64c0-7.4 1.3-14.6 3.6-21.2C21.4 367.4 0 338.2 0 304c0-31.9 18.7-59.5 45.8-72.3C37.1 220.8 32 207 32 192c0-30.7 21.6-56.3 50.4-62.6C80.8 123.9 80 118 80 112c0-29.9 20.6-55.1 48.3-62.1C131.3 21.9 155.1 0 184 0zM328 0c28.9 0 52.6 21.9 55.7 49.9c27.8 7 48.3 32.1 48.3 62.1c0 6-.8 11.9-2.4 17.4c28.8 6.2 50.4 31.9 50.4 62.6c0 15-5.1 28.8-13.8 39.7C493.3 244.5 512 272.1 512 304c0 34.2-21.4 63.4-51.6 74.8c2.3 6.6 3.6 13.8 3.6 21.2c0 35.3-28.7 64-64 64c-5.6 0-11.1-.7-16.3-2.1c-3 28.2-26.8 50.1-55.7 50.1c-30.9 0-56-25.1-56-56V56c0-30.9 25.1-56 56-56z";
+  const BRAIN_PATH_512 = new Path2D(BRAIN_ICON_PATH);
+  const SAMPLE_PATH = new Path2D(BRAIN_ICON_PATH);
+  const sampleCanvas = document.createElement("canvas");
+  sampleCanvas.width = 512;
+  sampleCanvas.height = 512;
+  const sampleCtx = sampleCanvas.getContext("2d");
+  // Material Design Icons brain（Apache 2.0），24×24 的带镂空脑回路径。
+  const BRAIN_PATH_MDI = new Path2D("M21.33,12.91C21.42,14.46 20.71,15.95 19.44,16.86L20.21,18.35C20.44,18.8 20.47,19.33 20.27,19.8C20.08,20.27 19.69,20.64 19.21,20.8L18.42,21.05C18.25,21.11 18.06,21.14 17.88,21.14C17.37,21.14 16.89,20.91 16.56,20.5L14.44,18C13.55,17.85 12.71,17.47 12,16.9C11.5,17.05 11,17.13 10.5,17.13C9.62,17.13 8.74,16.86 8,16.34C7.47,16.5 6.93,16.57 6.38,16.56C5.59,16.57 4.81,16.41 4.08,16.11C2.65,15.47 1.7,14.07 1.65,12.5C1.57,11.78 1.69,11.05 2,10.39C1.71,9.64 1.68,8.82 1.93,8.06C2.3,7.11 3,6.32 3.87,5.82C4.45,4.13 6.08,3 7.87,3.12C9.47,1.62 11.92,1.46 13.7,2.75C14.12,2.64 14.56,2.58 15,2.58C16.36,2.55 17.65,3.15 18.5,4.22C20.54,4.75 22,6.57 22.08,8.69C22.13,9.8 21.83,10.89 21.22,11.82C21.29,12.18 21.33,12.54 21.33,12.91M16.33,11.5C16.9,11.57 17.35,12 17.35,12.57A1,1 0 0,1 16.35,13.57H15.72C15.4,14.47 14.84,15.26 14.1,15.86C14.35,15.95 14.61,16 14.87,16.07C20,16 19.4,12.87 19.4,12.82C19.34,11.39 18.14,10.27 16.71,10.33A1,1 0 0,1 15.71,9.33A1,1 0 0,1 16.71,8.33C17.94,8.36 19.12,8.82 20.04,9.63C20.09,9.34 20.12,9.04 20.12,8.74C20.06,7.5 19.5,6.42 17.25,6.21C16,3.25 12.85,4.89 12.85,5.81V5.81C12.82,6.04 13.06,6.53 13.1,6.56A1,1 0 0,1 14.1,7.56C14.1,8.11 13.65,8.56 13.1,8.56V8.56C12.57,8.54 12.07,8.34 11.67,8C11.19,8.31 10.64,8.5 10.07,8.56V8.56C9.5,8.61 9.03,8.21 9,7.66C8.92,7.1 9.33,6.61 9.88,6.56C10.04,6.54 10.82,6.42 10.82,5.79V5.79C10.82,5.13 11.07,4.5 11.5,4C10.58,3.75 9.59,4.08 8.59,5.29C6.75,5 6,5.25 5.45,7.2C4.5,7.67 4,8 3.78,9C4.86,8.78 5.97,8.87 7,9.25C7.5,9.44 7.78,10 7.59,10.54C7.4,11.06 6.82,11.32 6.3,11.13C5.57,10.81 4.75,10.79 4,11.07C3.68,11.34 3.68,11.9 3.68,12.34C3.68,13.08 4.05,13.77 4.68,14.17C5.21,14.44 5.8,14.58 6.39,14.57C6.24,14.31 6.11,14.04 6,13.76C5.81,13.22 6.1,12.63 6.64,12.44C7.18,12.25 7.77,12.54 7.96,13.08C8.36,14.22 9.38,15 10.58,15.13C11.95,15.06 13.17,14.25 13.77,13C14,11.62 15.11,11.5 16.33,11.5M18.33,18.97L17.71,17.67L17,17.83L18,19.08L18.33,18.97M13.68,10.36C13.7,9.83 13.3,9.38 12.77,9.33C12.06,9.29 11.37,9.53 10.84,10C10.27,10.58 9.97,11.38 10,12.19A1,1 0 0,0 11,13.19C11.57,13.19 12,12.74 12,12.19C12,11.92 12.07,11.65 12.23,11.43C12.35,11.33 12.5,11.28 12.66,11.28C13.21,11.31 13.68,10.9 13.68,10.36Z");
+  const SAMPLE_PATH_MDI = new Path2D("M21.33,12.91C21.42,14.46 20.71,15.95 19.44,16.86L20.21,18.35C20.44,18.8 20.47,19.33 20.27,19.8C20.08,20.27 19.69,20.64 19.21,20.8L18.42,21.05C18.25,21.11 18.06,21.14 17.88,21.14C17.37,21.14 16.89,20.91 16.56,20.5L14.44,18C13.55,17.85 12.71,17.47 12,16.9C11.5,17.05 11,17.13 10.5,17.13C9.62,17.13 8.74,16.86 8,16.34C7.47,16.5 6.93,16.57 6.38,16.56C5.59,16.57 4.81,16.41 4.08,16.11C2.65,15.47 1.7,14.07 1.65,12.5C1.57,11.78 1.69,11.05 2,10.39C1.71,9.64 1.68,8.82 1.93,8.06C2.3,7.11 3,6.32 3.87,5.82C4.45,4.13 6.08,3 7.87,3.12C9.47,1.62 11.92,1.46 13.7,2.75C14.12,2.64 14.56,2.58 15,2.58C16.36,2.55 17.65,3.15 18.5,4.22C20.54,4.75 22,6.57 22.08,8.69C22.13,9.8 21.83,10.89 21.22,11.82C21.29,12.18 21.33,12.54 21.33,12.91M16.33,11.5C16.9,11.57 17.35,12 17.35,12.57A1,1 0 0,1 16.35,13.57H15.72C15.4,14.47 14.84,15.26 14.1,15.86C14.35,15.95 14.61,16 14.87,16.07C20,16 19.4,12.87 19.4,12.82C19.34,11.39 18.14,10.27 16.71,10.33A1,1 0 0,1 15.71,9.33A1,1 0 0,1 16.71,8.33C17.94,8.36 19.12,8.82 20.04,9.63C20.09,9.34 20.12,9.04 20.12,8.74C20.06,7.5 19.5,6.42 17.25,6.21C16,3.25 12.85,4.89 12.85,5.81V5.81C12.82,6.04 13.06,6.53 13.1,6.56A1,1 0 0,1 14.1,7.56C14.1,8.11 13.65,8.56 13.1,8.56V8.56C12.57,8.54 12.07,8.34 11.67,8C11.19,8.31 10.64,8.5 10.07,8.56V8.56C9.5,8.61 9.03,8.21 9,7.66C8.92,7.1 9.33,6.61 9.88,6.56C10.04,6.54 10.82,6.42 10.82,5.79V5.79C10.82,5.13 11.07,4.5 11.5,4C10.58,3.75 9.59,4.08 8.59,5.29C6.75,5 6,5.25 5.45,7.2C4.5,7.67 4,8 3.78,9C4.86,8.78 5.97,8.87 7,9.25C7.5,9.44 7.78,10 7.59,10.54C7.4,11.06 6.82,11.32 6.3,11.13C5.57,10.81 4.75,10.79 4,11.07C3.68,11.34 3.68,11.9 3.68,12.34C3.68,13.08 4.05,13.77 4.68,14.17C5.21,14.44 5.8,14.58 6.39,14.57C6.24,14.31 6.11,14.04 6,13.76C5.81,13.22 6.1,12.63 6.64,12.44C7.18,12.25 7.77,12.54 7.96,13.08C8.36,14.22 9.38,15 10.58,15.13C11.95,15.06 13.17,14.25 13.77,13C14,11.62 15.11,11.5 16.33,11.5M18.33,18.97L17.71,17.67L17,17.83L18,19.08L18.33,18.97M13.68,10.36C13.7,9.83 13.3,9.38 12.77,9.33C12.06,9.29 11.37,9.53 10.84,10C10.27,10.58 9.97,11.38 10,12.19A1,1 0 0,0 11,13.19C11.57,13.19 12,12.74 12,12.19C12,11.92 12.07,11.65 12.23,11.43C12.35,11.33 12.5,11.28 12.66,11.28C13.21,11.31 13.68,10.9 13.68,10.36Z");
+
+  const FOLDS = [
+    [0.10, 0.30, 0.17, 0.22, 0.28, 0.23, 0.36, 0.31],
+    [0.11, 0.44, 0.19, 0.36, 0.29, 0.37, 0.38, 0.45],
+    [0.12, 0.57, 0.20, 0.49, 0.30, 0.51, 0.38, 0.58],
+    [0.19, 0.68, 0.26, 0.62, 0.34, 0.63, 0.39, 0.68],
+    [0.64, 0.31, 0.72, 0.23, 0.83, 0.22, 0.90, 0.30],
+    [0.62, 0.45, 0.71, 0.37, 0.81, 0.36, 0.89, 0.44],
+    [0.62, 0.58, 0.70, 0.51, 0.80, 0.49, 0.88, 0.57],
+    [0.61, 0.68, 0.66, 0.63, 0.74, 0.62, 0.81, 0.68],
+  ];
+
+  // 压在粒子层上的深色沟回。它们决定脑叶边界，必须在点云之后绘制。
+  const SULCI = [
+    [0.08, 0.29, 0.16, 0.19, 0.29, 0.20, 0.38, 0.30],
+    [0.09, 0.43, 0.18, 0.33, 0.30, 0.34, 0.40, 0.44],
+    [0.10, 0.57, 0.19, 0.47, 0.31, 0.49, 0.40, 0.58],
+    [0.18, 0.70, 0.26, 0.63, 0.35, 0.65, 0.40, 0.71],
+    [0.62, 0.30, 0.71, 0.20, 0.84, 0.19, 0.92, 0.29],
+    [0.60, 0.44, 0.70, 0.34, 0.82, 0.33, 0.91, 0.43],
+    [0.60, 0.58, 0.69, 0.49, 0.81, 0.47, 0.90, 0.57],
+    [0.60, 0.71, 0.65, 0.65, 0.74, 0.63, 0.82, 0.70],
+  ];
+
+  function insideBrain(x, y) {
+    return sampleCtx.isPointInPath(SAMPLE_PATH_MDI, x * 24, y * 24);
+  }
+
+  function buildBrain() {
+    let attempts = 0;
+    while (POINTS.length < 760 && attempts < 40000) {
+      attempts += 1;
+      const x = 0.04 + random() * 0.92;
+      const y = 0.04 + random() * 0.92;
+      if (!insideBrain(x, y)) continue;
+      const pick = random();
+      const color = pick > 0.88 ? "warm" : pick > 0.8 ? "blue" : "mint";
+      POINTS.push({
+        x,
+        y,
+        z: random() * 2 - 1,
+        phase: random() * Math.PI * 2,
+        color,
+        bright: random() > 0.9,
+      });
+    }
+    let edgeAttempts = 0;
+    while (EDGES.length < 620 && edgeAttempts < 32000) {
+      edgeAttempts += 1;
+      const i = Math.floor(random() * POINTS.length);
+      const j = Math.floor(random() * POINTS.length);
+      if (i === j) continue;
+      const a = POINTS[i];
+      const b = POINTS[j];
+      const dx = a.x - b.x;
+      const dy = a.y - b.y;
+      const d = Math.sqrt(dx * dx + dy * dy);
+      if (d < 0.02 || d > 0.058) continue;
+      EDGES.push({ i, j, d, warm: random() > 0.88 });
+    }
+  }
+
+  function layout() {
+    const scale = Math.min(W * (W < 700 ? 0.66 : 0.72), H * 0.94);
+    return { cx: W * 0.5, cy: H * 0.48, scale };
+  }
+
+  function toScreen(x, y, z, time = performance.now()) {
+    const l = layout();
+    const px = state.pointer.x - 0.5;
+    const py = state.pointer.y - 0.5;
+    const breath = reduceMotion ? 1 : 1 + Math.sin(time * 0.00045) * 0.004;
+    const nx = 0.5 + (x - 0.5) * breath;
+    const ny = 0.5 + (y - 0.5) * breath;
+    const parallax = 8 * (0.45 + z * 0.5);
+    return {
+      x: l.cx + (nx - 0.5) * l.scale + px * parallax,
+      y: l.cy + (ny - 0.5) * l.scale + py * parallax * 0.72,
+      z,
+      s: 1,
+    };
+  }
+
+  function projectPoint(p, time) {
+    return toScreen(p[0], p[1], p[2] || 0, time);
+  }
+
+  function activeColor() {
+    if (state.hover && state.hover !== state.selected) return state.hover;
+    return state.selected;
+  }
+
+  function draw(time) {
+    if (!W || !H) return;
+    const l = layout();
+    const cx = l.cx;
+    const cy = l.cy;
+    ctx.clearRect(0, 0, W, H);
+
+    // 脑外空间光晕：给暗场一个中心焦点，不铺满整块画布。
+    const glow = ctx.createRadialGradient(cx, cy, 0, cx, cy, l.scale * 0.75);
+    glow.addColorStop(0, "rgba(39, 99, 75, 0.24)");
+    glow.addColorStop(0.52, "rgba(20, 58, 43, 0.10)");
+    glow.addColorStop(1, "rgba(7, 17, 13, 0)");
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 0, W, H);
+
+    // 极淡的测量环，只做空间参照，不参与“脑形”识别。
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.strokeStyle = "rgba(139, 211, 178, 0.05)";
+    ctx.lineWidth = 1;
+    ctx.setLineDash([1, 7]);
+    [0.62, 0.92].forEach((ring) => {
+      ctx.beginPath();
+      ctx.ellipse(0, 0, l.scale * ring, l.scale * ring * 0.52, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    });
+    ctx.restore();
+
+    drawAura();
+    drawBrainShell();
+
+    const projected = POINTS.map((p) => toScreen(p.x, p.y, p.z, time));
+
+    // 突触连线：短距离连接，密度足够时才像神经网而不是星点。
+    ctx.globalCompositeOperation = "source-over";
+    for (const edge of EDGES) {
+      const a = projected[edge.i];
+      const b = projected[edge.j];
+      const depth = (a.z + b.z) * 0.5;
+      const alpha = 0.07 + (depth + 1) * 0.035;
+      ctx.strokeStyle = edge.warm ? `rgba(224, 170, 104, ${alpha * 1.15})` : `rgba(139, 211, 178, ${alpha})`;
+      ctx.lineWidth = edge.warm ? 0.95 : 0.72;
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
+      ctx.stroke();
+    }
+
+    // 主干通路：把分散的脑区连成一个以记忆核心为枢纽的网络。
+    const pathways = [
+      { from: "rules", control: [0.36, 0.31], to: "core", warm: false },
+      { from: "core", control: [0.40, 0.50], to: "capabilities", warm: true },
+      { from: "progress", control: [0.58, 0.31], to: "core", warm: false },
+      { from: "core", control: [0.57, 0.50], to: "activity", warm: true },
+      { from: "core", control: [0.65, 0.57], to: "hindsight", warm: false, dashed: true },
+    ].map((path) => ({
+      a: toScreen(ANCHORS[path.from][0], ANCHORS[path.from][1], 0.35, time),
+      c: toScreen(path.control[0], path.control[1], 0.35, time),
+      b: toScreen(ANCHORS[path.to][0], ANCHORS[path.to][1], 0.35, time),
+      warm: path.warm,
+      dashed: path.dashed,
+    }));
+    pathways.forEach((path) => {
+      ctx.save();
+      ctx.strokeStyle = path.warm ? "rgba(224, 170, 104, 0.42)" : "rgba(139, 211, 178, 0.36)";
+      ctx.lineWidth = 1.2;
+      ctx.shadowColor = path.warm ? "rgba(224, 170, 104, 0.35)" : "rgba(139, 211, 178, 0.3)";
+      ctx.shadowBlur = 7;
+      if (path.dashed) ctx.setLineDash([3, 6]);
+      ctx.beginPath();
+      ctx.moveTo(path.a.x, path.a.y);
+      ctx.quadraticCurveTo(path.c.x, path.c.y, path.b.x, path.b.y);
+      ctx.stroke();
+      ctx.restore();
+    });
+
+    // 沿暖色连接流动的信号。
+    if (!reduceMotion) {
+      const signalEdges = EDGES.filter((edge) => edge.warm).slice(0, 5);
+      signalEdges.forEach((edge, index) => {
+        const t = (time * 0.000055 + index * 0.17) % 1;
+        const a = projected[edge.i];
+        const b = projected[edge.j];
+        ctx.fillStyle = "rgba(224, 170, 104, 0.72)";
+        ctx.beginPath();
+        ctx.arc(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, 1.35, 0, Math.PI * 2);
+        ctx.fill();
+      });
+    }
+
+    // 点云按深度排序，呼吸感只改亮度，不改位置。
+    const order = POINTS.map((_, index) => index).sort((a, b) => projected[a].z - projected[b].z);
+    ctx.globalCompositeOperation = "lighter";
+    for (const index of order) {
+      const point = projected[index];
+      const source = POINTS[index];
+      const depth = (point.z + 1) / 2;
+      const pulse = reduceMotion ? 1 : 0.84 + Math.sin(time * 0.0011 + source.phase) * 0.16;
+      const alpha = (0.4 + depth * 0.48) * pulse;
+      const size = source.bright ? 2.4 : 1.02 + depth * 0.52;
+      let color = "139, 211, 178";
+      if (source.color === "warm") color = "224, 170, 104";
+      if (source.color === "blue") color = "128, 180, 200";
+      ctx.fillStyle = `rgba(${color}, ${alpha})`;
+      ctx.beginPath();
+      ctx.arc(point.x, point.y, size, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    // 少数亮节点带柔光，给脑回网络一个“正在放电”的层次。
+    for (const index of order) {
+      const source = POINTS[index];
+      if (!source.bright) continue;
+      const point = projected[index];
+      ctx.save();
+      ctx.shadowColor = "rgba(204, 255, 235, 0.8)";
+      ctx.shadowBlur = 9;
+      ctx.fillStyle = "rgba(233, 255, 246, 0.82)";
+      ctx.beginPath();
+      ctx.arc(point.x, point.y, 1.6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+    ctx.globalCompositeOperation = "source-over";
+
+    // 扫描光带：只在脑内扫过，给静态点云增加“正在读取”的时间感。
+    drawScan(time);
+
+    // 中央核：记忆写入的视觉重心。
+    const core = toScreen(ANCHORS.core[0], ANCHORS.core[1], 0.4, time);
+    const coreGlow = ctx.createRadialGradient(core.x, core.y, 0, core.x, core.y, l.scale * 0.16);
+    coreGlow.addColorStop(0, "rgba(202, 247, 226, 0.62)");
+    coreGlow.addColorStop(0.24, "rgba(139, 211, 178, 0.22)");
+    coreGlow.addColorStop(1, "rgba(139, 211, 178, 0)");
+    ctx.fillStyle = coreGlow;
+    ctx.beginPath();
+    ctx.arc(core.x, core.y, l.scale * 0.16, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = "rgba(202, 247, 226, 0.46)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.arc(core.x, core.y, 9, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.fillStyle = "rgba(236, 255, 247, 0.9)";
+    ctx.beginPath();
+    ctx.arc(core.x, core.y, 2.4, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 主干通路上的信号脉冲：只跑少量，避免变成装饰性流光。
+    if (!reduceMotion) {
+      pathways.forEach((path, index) => {
+        for (let pulse = 0; pulse < 2; pulse += 1) {
+          const t = (time * 0.000035 + index * 0.13 + pulse * 0.5) % 1;
+          const u = 1 - t;
+          const x = u * u * path.a.x + 2 * u * t * path.c.x + t * t * path.b.x;
+          const y = u * u * path.a.y + 2 * u * t * path.c.y + t * t * path.b.y;
+          ctx.fillStyle = path.warm ? "rgba(240, 190, 128, 0.82)" : "rgba(175, 232, 204, 0.72)";
+          ctx.beginPath();
+          ctx.arc(x, y, 1.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      });
+    }
+
+    // 集群锚点与光晕。
+    Object.entries(ANCHORS).forEach(([id, anchor]) => {
+      if (id === "core") return;
+      const point = toScreen(anchor[0], anchor[1], 0.2, time);
+      const active = activeColor() === id;
+      const dim = !clusterMatches(id);
+      const color = DATA[id].color;
+      const rgb = color === COLORS.rules ? "139, 211, 178" : color === COLORS.progress ? "128, 180, 200" : color === COLORS.capabilities ? "224, 170, 104" : color === COLORS.activity ? "215, 195, 143" : "130, 152, 140";
+      const radius = active ? 42 : 30;
+      const halo = ctx.createRadialGradient(point.x, point.y, 0, point.x, point.y, radius);
+      halo.addColorStop(0, `rgba(${rgb}, ${dim ? 0.04 : active ? 0.24 : 0.14})`);
+      halo.addColorStop(1, `rgba(${rgb}, 0)`);
+      ctx.fillStyle = halo;
+      ctx.beginPath();
+      ctx.arc(point.x, point.y, radius, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = `rgba(${rgb}, ${dim ? 0.12 : active ? 0.92 : 0.62})`;
+      ctx.lineWidth = active ? 1.6 : 1.15;
+      ctx.beginPath();
+      ctx.arc(point.x, point.y, active ? 8.5 : 6, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = `rgba(${rgb}, ${dim ? 0.2 : 0.92})`;
+      ctx.beginPath();
+      ctx.arc(point.x, point.y, active ? 2.6 : 1.9, 0, Math.PI * 2);
+      ctx.fill();
+      if (id === "hindsight" && !dim) {
+        ctx.save();
+        ctx.strokeStyle = "rgba(224, 170, 104, 0.42)";
+        ctx.lineWidth = 1;
+        ctx.setLineDash([3, 5]);
+        ctx.beginPath();
+        ctx.ellipse(point.x, point.y, 20, 10, -0.28, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+    });
+
+    updateLeaders(time);
+  }
+
+  function drawAura() {
+    const l = layout();
+    const unit = l.scale / 24;
+    ctx.save();
+    ctx.translate(l.cx, l.cy);
+    ctx.scale(unit, unit);
+    ctx.translate(-12, -12);
+    [1.02, 1.045].forEach((scale, index) => {
+      ctx.save();
+      ctx.translate(12, 12);
+      ctx.scale(scale, scale);
+      ctx.translate(-12, -12);
+      ctx.strokeStyle = `rgba(139, 211, 178, ${index === 0 ? 0.18 : 0.08})`;
+      ctx.lineWidth = 1 / unit;
+      ctx.stroke(BRAIN_PATH_MDI);
+      ctx.restore();
+    });
+    ctx.restore();
+  }
+
+  function drawScan(time) {
+    if (reduceMotion) return;
+    const l = layout();
+    const unit = l.scale / 24;
+    const x = (0.16 + ((Math.sin(time * 0.00024) + 1) / 2) * 0.68) * 24;
+    ctx.save();
+    ctx.translate(l.cx, l.cy);
+    ctx.scale(unit, unit);
+    ctx.translate(-12, -12);
+    ctx.clip(BRAIN_PATH_MDI);
+    const band = ctx.createLinearGradient(x - 2.6, 0, x + 2.6, 0);
+    band.addColorStop(0, "rgba(185, 239, 214, 0)");
+    band.addColorStop(0.5, "rgba(185, 239, 214, 0.06)");
+    band.addColorStop(1, "rgba(185, 239, 214, 0)");
+    ctx.fillStyle = band;
+    ctx.fillRect(x - 3.2, 0.4, 6.4, 23.2);
+    ctx.restore();
+  }
+
+  function drawBrainShell() {
+    const l = layout();
+    const unit = l.scale / 24;
+    ctx.save();
+    ctx.translate(l.cx, l.cy);
+    ctx.scale(unit, unit);
+    ctx.translate(-12, -12);
+
+    const fill = ctx.createRadialGradient(12, 11, 1, 12, 11, 13);
+    fill.addColorStop(0, "rgba(37, 92, 68, 0.42)");
+    fill.addColorStop(0.6, "rgba(20, 58, 43, 0.2)");
+    fill.addColorStop(1, "rgba(10, 31, 23, 0.03)");
+    ctx.fillStyle = fill;
+    ctx.fill(BRAIN_PATH_MDI);
+
+    ctx.save();
+    ctx.strokeStyle = "rgba(139, 211, 178, 0.24)";
+    ctx.lineWidth = 4 / unit;
+    ctx.shadowColor = "rgba(139, 211, 178, 0.6)";
+    ctx.shadowBlur = 18;
+    ctx.stroke(BRAIN_PATH_MDI);
+    ctx.restore();
+    ctx.strokeStyle = "rgba(173, 235, 207, 0.72)";
+    ctx.lineWidth = 1.35 / unit;
+    ctx.stroke(BRAIN_PATH_MDI);
+    ctx.restore();
+  }
+
+  function updateLeaders(time) {
+    const paths = $$(".leader");
+    const dots = $$(".leader-dot");
+    const active = activeColor();
+    ["rules", "capabilities", "progress", "activity", "hindsight"].forEach((id, index) => {
+      const label = document.querySelector(`.cluster-label[data-cluster="${id}"]`);
+      const path = paths[index];
+      const dot = dots[index];
+      if (!label || !path || !dot) return;
+      const rect = labelRects[index];
+      if (!rect) return;
+      const anchor = projectPoint(ANCHORS[id], time);
+      const isRight = id === "progress" || id === "activity";
+      const sx = isRight ? rect.left : (id === "hindsight" ? rect.left + rect.width / 2 : rect.right);
+      const sy = id === "hindsight" ? rect.top : rect.top + rect.height / 2;
+      path.setAttribute("d", `M ${sx.toFixed(1)} ${sy.toFixed(1)} L ${anchor.x.toFixed(1)} ${anchor.y.toFixed(1)}`);
+      dot.setAttribute("cx", anchor.x.toFixed(1));
+      dot.setAttribute("cy", anchor.y.toFixed(1));
+      const isActive = active === id;
+      path.classList.toggle("is-active", isActive);
+      dot.classList.toggle("is-active", isActive);
+      dot.setAttribute("r", isActive ? "2.6" : "1.8");
+    });
+  }
+
+  function buildLeaderSvg() {
+    leaderSvg.innerHTML = ["rules", "capabilities", "progress", "activity", "hindsight"]
+      .map((id) => `<path class="leader" data-for="${id}"></path><circle class="leader-dot" r="1.8"></circle>`)
+      .join("");
+  }
+
+  function cacheLabelRects() {
+    const stageRect = stage.getBoundingClientRect();
+    labelRects = $$(".cluster-label").map((el) => {
+      const rect = el.getBoundingClientRect();
+      return {
+        left: rect.left - stageRect.left,
+        top: rect.top - stageRect.top,
+        width: rect.width,
+        height: rect.height,
+        right: rect.right - stageRect.left,
+      };
+    });
+  }
+
+  function resize() {
+    const rect = stage.getBoundingClientRect();
+    W = Math.max(1, Math.round(rect.width));
+    H = Math.max(1, Math.round(rect.height));
+    DPR = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.round(W * DPR);
+    canvas.height = Math.round(H * DPR);
+    canvas.style.width = `${W}px`;
+    canvas.style.height = `${H}px`;
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    leaderSvg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+    cacheLabelRects();
+    draw(performance.now());
+  }
+
+  function animate(time) {
+    if (time - lastFrame > 33) {
+      lastFrame = time;
+      draw(time);
+    }
+    requestAnimationFrame(animate);
+  }
+
+  buildBrain();
+  buildLeaderSvg();
+  renderRail();
+  renderInspector();
+  bindEvents();
+  resize();
+  new ResizeObserver(resize).observe(stage);
+  window.addEventListener("resize", resize);
+  if (!reduceMotion) requestAnimationFrame(animate);
+})();
+</script>
+</body>
+</html>
