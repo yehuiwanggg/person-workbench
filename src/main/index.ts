@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, ipcMain, shell } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, ipcMain, shell } from 'electron'
 import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { BootTracker } from './boot'
@@ -9,25 +9,31 @@ import { HotReloadService } from './hot-reload'
 import { registerHotReloadIpc } from './hot-reload-ipc'
 import { registerFilesIpc } from './files'
 import { registerNetworkIpc } from './network'
+import { ScreenshotService, registerScreenshotIpc } from './screenshot'
+import { SettingsService, registerSettingsIpc } from './settings'
+import { NotificationSoundService, registerNotificationIpc } from './notifications'
+import { TaskNotificationWatcher } from './task-notifications'
 import { SshService } from './ssh'
 import { registerSshIpc } from './ssh-ipc'
 import { SystemService } from './system'
 import { registerSystemIpc } from './system-ipc'
+import { registerWorkbenchIpc, WorkbenchMemoryService } from './workbench'
+import { HindsightService, registerHindsightIpc } from './hindsight'
 import type { DshState } from '../shared/types'
 import type { HotReloadStatus } from '../shared/hot-reload'
+import { matchesAccelerator, DEFAULT_NOTIFICATION_SETTINGS } from '../shared/settings'
 
 const isDev = !app.isPackaged
 const exeDir = dirname(app.getPath('exe'))
 // 便携版把 data 放在 exe 同级，升级/搬目录都不会碰用户 AppData。
 const portableMode = existsSync(join(exeDir, 'portable.flag'))
 const portableData = join(exeDir, 'data')
-if (portableMode) {
-  mkdirSync(portableData, { recursive: true })
-  app.setPath('userData', portableData)
-  app.setPath('sessionData', join(portableData, 'session'))
-}
 let mainWindow: BrowserWindow | null = null
 let engine: DshEngine | null = null
+let secondInstancePending = false
+let screenshotPrewarmTimer: NodeJS.Timeout | null = null
+let notificationService: NotificationSoundService | null = null
+let taskWatcher: TaskNotificationWatcher | null = null
 
 /**
  * 便携版首次启动时准备一个干净 DSH profile。
@@ -91,6 +97,9 @@ function preparePortableProfile(): void {
 let boot: BootTracker | null = null
 let sshService: SshService | null = null
 let hotReloadService: HotReloadService | null = null
+let settingsService: SettingsService | null = null
+let screenshotService: ScreenshotService | null = null
+let workbenchService: WorkbenchMemoryService | null = null
 
 app.setName('Person Workbench')
 
@@ -102,10 +111,23 @@ const gotLock = app.requestSingleInstanceLock()
 if (!gotLock) {
   app.quit()
 } else {
+  // 便携版切数据目录必须放在拿到锁之后：Electron 的单实例锁按当前 userData
+  // 定位，先切到 exe 同级 data 再申请，会让开发版和每个便携副本各拿一把锁，
+  // 结果就是能同时开多个窗口。现在所有副本先按默认 userData 竞争同一把锁。
+  if (portableMode) {
+    mkdirSync(portableData, { recursive: true })
+    app.setPath('userData', portableData)
+    app.setPath('sessionData', join(portableData, 'session'))
+  }
+
   app.on('second-instance', () => {
-    if (!mainWindow) return
-    if (mainWindow.isMinimized()) mainWindow.restore()
-    mainWindow.focus()
+    // 首个实例可能还在启动（窗口未建好），先记下来，窗口创建后再把焦点拿过去，
+    // 否则第二次点击会静默退出、用户以为没反应。
+    if (!mainWindow || mainWindow.isDestroyed()) {
+      secondInstancePending = true
+      return
+    }
+    focusMainWindow()
   })
 
   app.whenReady().then(async () => {
@@ -142,6 +164,62 @@ if (!gotLock) {
     registerSystemIpc(new SystemService())
     registerNetworkIpc()
     registerFilesIpc()
+
+    // 记忆页的读模型放在主进程：活动日志、memory-keeper 文件和壳内工作区目录
+    // 都由这里统一管理，渲染层只经 IPC 读，不直接碰用户目录。
+    workbenchService = new WorkbenchMemoryService(app.getPath('userData'))
+    registerWorkbenchIpc(workbenchService)
+
+    // Hindsight 的连接配置来自 ~/.hindsight/coding-agent.json；应用只读页面，
+    // 会话记忆的抽取/写入由 DSH 里的 Hindsight 插件负责，避免双写。
+    const hindsightService = new HindsightService()
+    registerHindsightIpc(hindsightService)
+
+    screenshotService = new ScreenshotService({
+      isDev,
+      rendererUrl: process.env.ELECTRON_RENDERER_URL ?? null,
+      preload: join(__dirname, '../preload/index.js'),
+      mainWindow: () => mainWindow,
+      onCaptured: (kind, path) => {
+        workbenchService?.record({
+          workbenchId: 'shell',
+          title: kind === 'copy' ? '截图已复制' : '截图已保存',
+          ...(path ? { detail: path } : {}),
+          capabilityId: 'shell.screenshot',
+        })
+      },
+    })
+    registerScreenshotIpc(screenshotService)
+    const startScreenshot = (): void => {
+      const service = screenshotService
+      if (!service) return
+      void service.start().then((result) => {
+        if (result.ok || !result.error || result.error === '截图已在进行中') return
+        notifyScreenshotError(result.error)
+      })
+    }
+    settingsService = new SettingsService(app.getPath('userData'), startScreenshot)
+    registerSettingsIpc(settingsService)
+    settingsService.start()
+
+    // 任务完成音：DSH 的 turn/end 由插件 SSE 广播，主进程订阅后直接播，
+    // 不依赖渲染层是否在前台。设置里只改预设/音量，音频窗口按需创建。
+    notificationService = new NotificationSoundService(
+      () => settingsService?.getState().notifications ?? DEFAULT_NOTIFICATION_SETTINGS,
+    )
+    registerNotificationIpc(notificationService)
+    taskWatcher = new TaskNotificationWatcher(
+      () => engine?.state().port ?? null,
+      () => {
+        // 开发时留一行可见日志，便于确认 SSE 到提示音的整条链路；
+        // 正式启动不输出，避免刷屏。
+        if (process.env.PERSON_WORKBENCH_DEBUG) {
+          console.log('[task-notification] DSH turn completed')
+        }
+        notificationService?.notifyTaskComplete()
+      },
+    )
+    taskWatcher.start()
     // 手机访问地址需要在点击后复制；走主进程剪贴板，避免 file:// 页面
     // 因窗口未聚焦时 navigator.clipboard 被浏览器拒绝。
     ipcMain.handle('clipboard:write', (_event, text: unknown) => {
@@ -150,13 +228,24 @@ if (!gotLock) {
     })
 
     await createWindow()
+    if (secondInstancePending) {
+      secondInstancePending = false
+      focusMainWindow()
+    }
     boot?.update({
       phase: 'idle',
       progress: 10,
       label: '准备工作台',
       detail: '窗口已就绪，正在连接本地引擎',
     })
-    void engine.start()
+    screenshotService.prewarm()
+    void engine.start().finally(() => {
+      // 引擎和启动画面都走完后，再刷新一次预热帧；启动瞬间抓到的是
+      // splash/空白页，不能拿它当用户第一次截图的底图。
+      setTimeout(() => {
+        if (screenshotService) screenshotService.prewarm()
+      }, 2_000)
+    })
 
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) void createWindow()
@@ -168,19 +257,31 @@ if (!gotLock) {
   })
 
   app.on('before-quit', () => {
+    if (screenshotPrewarmTimer) clearTimeout(screenshotPrewarmTimer)
+    screenshotPrewarmTimer = null
     engine?.stop(true)
     hotReloadService?.dispose()
     sshService?.dispose()
+    taskWatcher?.stop()
+    notificationService?.dispose()
+    settingsService?.dispose()
+    screenshotService?.dispose()
   })
 
   const shutdown = (): void => {
     // 开发时 main 热重启会发 SIGTERM；这里不阻塞清理，正常退出由 dev wrapper 兜底。
+    if (screenshotPrewarmTimer) clearTimeout(screenshotPrewarmTimer)
+    screenshotPrewarmTimer = null
     if (isDev) {
       app.exit(0)
       return
     }
     engine?.stop(true)
     hotReloadService?.dispose()
+    taskWatcher?.stop()
+    notificationService?.dispose()
+    settingsService?.dispose()
+    screenshotService?.dispose()
     app.exit(0)
   }
   process.on('SIGINT', shutdown)
@@ -190,6 +291,46 @@ if (!gotLock) {
 function broadcast(state: DshState): void {
   if (!mainWindow || mainWindow.isDestroyed()) return
   mainWindow.webContents.send('dsh:state', state)
+}
+
+function focusMainWindow(): void {
+  if (!mainWindow || mainWindow.isDestroyed()) return
+  if (mainWindow.isMinimized()) mainWindow.restore()
+  mainWindow.show()
+  mainWindow.focus()
+}
+
+/**
+ * 焦点切换后刷新截图缓存。
+ *
+ * 缓存帧只用于“按下快捷键立刻有画面”，抓新帧要 ~0.6s；如果缓存停留在
+ * 上一次截图/启动，切到别的应用再截图会先看到旧桌面。主窗 focus/blur
+ * 后各预热一次，让缓存尽量贴近当前前台；预热本身不显示、不抢焦点。
+ */
+function scheduleScreenshotPrewarm(delay = 700): void {
+  if (screenshotPrewarmTimer) clearTimeout(screenshotPrewarmTimer)
+  screenshotPrewarmTimer = setTimeout(() => {
+    screenshotPrewarmTimer = null
+    screenshotService?.prewarm()
+  }, delay)
+}
+
+/** 全局快捷键触发截图失败时没有渲染层可提示，直接弹系统对话框。 */
+function notifyScreenshotError(message: string): void {
+  const win = mainWindow && !mainWindow.isDestroyed() ? mainWindow : null
+  if (win) {
+    if (win.isMinimized()) win.restore()
+    win.show()
+    win.focus()
+  }
+  const options = {
+    type: 'warning' as const,
+    title: '截图',
+    message: '无法开始截图',
+    detail: message,
+  }
+  if (win) void dialog.showMessageBox(win, options)
+  else void dialog.showMessageBox(options)
 }
 
 async function createWindow(): Promise<void> {
@@ -226,6 +367,29 @@ async function createWindow(): Promise<void> {
     return { action: 'deny' }
   })
 
+  // DSH 在 webview 里时，快捷键事件不会冒泡到壳页面；设置键由主进程转给壳一次。
+  // 只监听 guest，不监听主窗口，避免录制快捷键时被主进程提前拦截。
+  mainWindow.webContents.on('did-attach-webview', (_event, contents) => {
+    contents.on('before-input-event', (event, input) => {
+      if (input.type !== 'keyDown') return
+      const accelerator = settingsService?.getState().shortcuts.openSettings
+      if (!accelerator) return
+      const matched = matchesAccelerator(
+        {
+          key: input.key,
+          ctrlKey: input.control,
+          altKey: input.alt,
+          shiftKey: input.shift,
+          metaKey: input.meta,
+        },
+        accelerator,
+      )
+      if (!matched) return
+      event.preventDefault()
+      mainWindow?.webContents.send('settings:open-requested')
+    })
+  })
+
   mainWindow.webContents.on('will-attach-webview', (event, webPreferences, params) => {
     delete webPreferences.preload
     webPreferences.nodeIntegration = false
@@ -248,4 +412,9 @@ async function createWindow(): Promise<void> {
   } else {
     await mainWindow.loadFile(join(__dirname, '../renderer/index.html'))
   }
+
+  // 焦点的变化通常意味着用户切到了目标应用；稍后预热一帧，减少
+  // “按下快捷键先看到上一次桌面”的窗口期。
+  mainWindow.on('focus', () => scheduleScreenshotPrewarm())
+  mainWindow.on('blur', () => scheduleScreenshotPrewarm())
 }

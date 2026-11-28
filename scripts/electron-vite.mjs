@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { execFileSync, spawn } from 'node:child_process'
 import { existsSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
@@ -13,7 +14,8 @@ if (!existsSync(cli)) {
 }
 
 // 某些终端会把 ELECTRON_RUN_AS_NODE 设成 1，Electron 会退化成 Node 进程。
-const env = { ...process.env }
+const owner = randomUUID()
+const env = { ...process.env, PERSON_WORKBENCH_ENGINE_OWNER: owner }
 delete env.ELECTRON_RUN_AS_NODE
 
 const args = [cli, mode]
@@ -31,6 +33,7 @@ function stopEngine() {
   const record = join(process.env.APPDATA || '', 'Person Workbench', 'dsh-engine.json')
   try {
     const parsed = JSON.parse(readFileSync(record, 'utf8'))
+    if (parsed.owner !== owner) return
     const pid = Number(parsed.pid)
     if (pid > 0) {
       if (process.platform === 'win32') {
@@ -40,7 +43,7 @@ function stopEngine() {
       }
     }
   } catch {
-    // 引擎已经退出或记录已被清理
+    return
   }
   try {
     rmSync(record, { force: true })

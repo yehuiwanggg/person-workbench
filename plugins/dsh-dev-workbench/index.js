@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 /**
  * dsh-dev-workbench — 宿主半边。
  *
@@ -21,6 +22,8 @@ import { spawn as spawnProcess } from 'node:child_process'
 import { connect } from 'node:net'
 import { request as httpRequest } from 'node:http'
 import { request as httpsRequest } from 'node:https'
+import { sourceControl } from './lib/source-control.js'
+import { copyArtifact, restoreArtifacts } from './lib/artifacts.js'
 import { canClaimPort } from './lib/port-claim.js'
 
 /** 本插件占用的路由前缀；客户端与宿主共用同一份路径约定。 */
@@ -119,7 +122,7 @@ async function artifactSummary(dir) {
     const info = await stat(target).catch(() => null)
     if (!info) continue
     if (!info.isDirectory()) {
-      found.push({ name, path: target, files: 1, bytes: info.size, newest: info.mtimeMs })
+      found.push({ name, path: target, rel: relative(dir, target), files: 1, bytes: info.size, newest: info.mtimeMs })
       continue
     }
     let files = 0
@@ -435,31 +438,21 @@ function artifactKey(projectPath) {
     .slice(-80)
 }
 
-async function copyDir(from, to) {
-  await mkdir(to, { recursive: true })
-  const entries = await readdir(from, { withFileTypes: true })
-  for (const entry of entries) {
-    const source = join(from, entry.name)
-    const target = join(to, entry.name)
-    if (entry.isDirectory()) await copyDir(source, target)
-    else if (entry.isFile()) await writeFile(target, await readFile(source))
-  }
-}
-
 /** 构建成功后把产物目录复制进快照区并写 manifest；超过保留数就删最旧的一份。 */
 async function saveArtifactSnapshot(projectPath, artifacts) {
   const key = artifactKey(projectPath)
   if (!key || !artifacts.length) return null
   const root = join(artifactRoot(), key)
-  const id = 'snap-' + Date.now().toString(36)
+  const id = 'snap-' + randomUUID()
   const dir = join(root, id)
   await mkdir(dir, { recursive: true })
   const saved = []
   for (const item of artifacts) {
     try {
       const rel = item.rel || item.name
-      await copyDir(join(projectPath, rel), join(dir, rel))
-      saved.push({ name: item.name, rel, files: item.files, bytes: item.bytes })
+      await mkdir(dirname(join(dir, rel)), { recursive: true })
+      const counts = await copyArtifact(join(projectPath, rel), join(dir, rel))
+      saved.push({ name: item.name, rel, verified: true, ...counts })
     } catch {
       // 某个产物目录复制失败不该挡住构建，跳过这一项
     }
@@ -509,12 +502,7 @@ async function listArtifactSnapshots(projectPath) {
 /** 把快照里的产物目录盖回项目；回滚时先做这一步，再用产物去部署。 */
 async function restoreArtifactSnapshot(projectPath, manifest) {
   const dir = join(artifactRoot(), artifactKey(projectPath), manifest.id)
-  for (const item of manifest.dirs) {
-    const rel = item.rel || item.name
-    const target = join(projectPath, rel)
-    await rm(target, { recursive: true, force: true }).catch(() => {})
-    await copyDir(join(dir, rel), target)
-  }
+  await restoreArtifacts(projectPath, dir, manifest.dirs, ARTIFACT_DIRS)
 }
 
 function normalizeProject(raw) {
@@ -1293,7 +1281,7 @@ async function collectRunnable(target, depth) {
 
 // ---------------------------------------------------------------- 工作台
 
-class Workbench {
+export class Workbench {
   constructor(ctx, config) {
     this.ctx = ctx
     this.config = config && typeof config === 'object' ? config : {}
@@ -1303,6 +1291,8 @@ class Workbench {
      * 留一份计数，出问题时 GET /diag 看看到底收到哪些类型，不用猜。
      */
     this.eventTypes = new Map()
+    this.saveQueue = Promise.resolve()
+    this.detections = new Map()
     this.file = stateFile()
     this.state = blankState()
     /** 运行中的开发服务：id → 运行时条目（不落盘，进程死了就该忘掉）。 */
@@ -1392,11 +1382,15 @@ class Workbench {
   }
 
   async save() {
-    await mkdir(dirname(this.file), { recursive: true })
-    const tmp = this.file + '.tmp'
-    await writeFile(tmp, JSON.stringify(this.state, null, 2), 'utf8')
-    // 先写临时文件再改名：中途崩溃不会留下半截 JSON 把下一次启动带崩。
-    await rename(tmp, this.file)
+    const data = JSON.stringify(this.state, null, 2)
+    const write = this.saveQueue.then(async () => {
+      await mkdir(dirname(this.file), { recursive: true })
+      const tmp = this.file + '.tmp'
+      await writeFile(tmp, data, 'utf8')
+      await rename(tmp, this.file)
+    })
+    this.saveQueue = write.catch(() => {})
+    return write
   }
 
   // ------------------------------------------------------------ 项目与模式
@@ -1448,6 +1442,7 @@ class Workbench {
     if (!info || !info.isDirectory()) throw new Error('不是文件夹，或者路径不存在')
     const existing = this.state.projects.find((item) => samePath(item.path, target))
     if (existing) {
+      this.detections.delete(existing.path)
       this.state.activeProjectId = existing.id
       await this.save()
       this.broadcast({ type: 'state' })
@@ -1471,6 +1466,7 @@ class Workbench {
     const next = normalizeProject({ ...current, ...source, id: current.id, path: current.path, createdAt: current.createdAt })
     next.updatedAt = Date.now()
     const index = this.state.projects.findIndex((item) => item.id === id)
+    this.detections.delete(current.path)
     this.state.projects[index] = next
     await this.save()
     this.broadcast({ type: 'state' })
@@ -1482,6 +1478,7 @@ class Workbench {
     if (index < 0) throw new Error('项目不存在')
     // 先停服务再删记录，避免留下一个再也管不到的进程。
     await this.stopServer(id)
+    this.detections.delete(this.state.projects[index].path)
     this.state.projects.splice(index, 1)
     if (this.state.activeProjectId === id) {
       this.state.activeProjectId = this.state.projects[0] ? this.state.projects[0].id : null
@@ -1659,6 +1656,8 @@ class Workbench {
       startedAt: Date.now(),
       pid: handle.pid || 0,
       logs: [],
+      logSequence: 0,
+      logGeneration: randomUUID(),
       exit: null,
       command: runCommand,
       // 这次启动会依次做哪几步：面板据此显示「安装 → 构建 → 启动」。
@@ -1847,6 +1846,7 @@ class Workbench {
   async clearLogs(id) {
     const entry = this.servers.get(id)
     if (!entry) return true
+    entry.logGeneration = randomUUID()
     entry.logs.length = 0
     this.broadcast({ type: 'logs', id })
     return true
@@ -1865,6 +1865,7 @@ class Workbench {
     const lines = stripAnsi(text).split(/\r?\n/)
     for (const line of lines) {
       if (!line) continue
+      entry.logSequence++
       entry.logs.push({ t: Date.now(), text: line.length > 2000 ? line.slice(0, 2000) : line })
       const match = /(localhost|127\.0\.0\.1|0\.0\.0\.0):(\d{2,5})/.exec(line)
       if (match) {
@@ -1924,11 +1925,15 @@ class Workbench {
     this.logTimers.set(id, timer)
   }
 
-  readLogs(id, from) {
+  readLogs(id, from, generation, cursor) {
     const entry = this.servers.get(id)
     const logs = entry ? entry.logs : []
+    const end = entry?.logSequence ?? 0
+    if (entry && generation === entry.logGeneration && cursor !== null && Number.isSafeInteger(Number(cursor)) && Number(cursor) >= end - logs.length && Number(cursor) <= end) {
+      return { lines: logs.slice(Number(cursor) - end + logs.length), cursor: end, generation, delta: true, total: logs.length, status: entry.status }
+    }
     const start = Number.isFinite(Number(from)) ? Math.max(0, Math.min(Number(from), logs.length)) : 0
-    return { lines: logs.slice(start), total: logs.length, status: entry ? entry.status : 'stopped' }
+    return { lines: logs.slice(start), cursor: end, generation: entry?.logGeneration, total: logs.length, status: entry ? entry.status : 'stopped' }
   }
 
   // ------------------------------------------------------------ 活动流
@@ -2240,7 +2245,14 @@ class Workbench {
   async snapshot() {
     const projects = []
     for (const project of this.state.projects) {
-      const detected = await detectWorkspace(project.path).catch((error) => ({
+      let cached = this.detections.get(project.path)
+      if (!cached || Date.now() >= cached.expires) {
+        cached = { expires: Infinity, result: detectWorkspace(project.path) }
+        this.detections.set(project.path, cached)
+        const finish = () => { cached.expires = Date.now() + 60_000 }
+        cached.result.then(finish, finish)
+      }
+      const detected = await cached.result.catch((error) => ({
         path: project.path,
         error: error && error.message ? error.message : String(error),
         children: [],
@@ -3794,7 +3806,7 @@ async function handleRequest(req, res, wb, ctx) {
     }
 
     if (method === 'GET' && route === '/logs') {
-      return sendJson(res, 200, wb.readLogs(url.searchParams.get('id') || '', url.searchParams.get('from') || '0'))
+      return sendJson(res, 200, wb.readLogs(url.searchParams.get('id') || '', url.searchParams.get('from') || '0', url.searchParams.get('generation'), url.searchParams.get('cursor')))
     }
 
     if (method === 'GET' && route === '/activity') {
@@ -3929,6 +3941,7 @@ async function handleRequest(req, res, wb, ctx) {
         const mode = await wb.setMode(str(body.mode))
         return sendJson(res, 200, { ok: true, mode })
       }
+      case '/git/source-control': return sendJson(res, 200, await sourceControl(body))
       case '/git': {
         // 手动配置 Git 远端：没仓库时先 git init，再 add/set-url。
         const project = wb.project(str(body.id)) || (await wb.ensureProject(str(body.path)))

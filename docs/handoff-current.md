@@ -1,12 +1,55 @@
 # person-workbench handoff
 
-## 当前状态（2026-11-27）
+## 当前状态（2026-11-28）
 
+- 2026-11-28 开发工作台文件预览：
+  - 文件树单击普通文件不再交给系统默认程序，而是在中间主区域打开「应用预览 / 文件名」两个页签；文件页签可关闭，切回应用预览不打断已运行的服务/iframe。应用预览用 `display:contents` 包住并只在文件页签时 `display:none`，不会卸载 iframe。右键菜单和预览页头仍保留「用默认程序打开」。
+  - 新增 `files:read` 只读 IPC：`src/main/files.ts` 复用 `rootOf` + `existingInside` 做 realpath 边界校验，拒绝 `.git` 目录、目录本身和越界路径；文本按 UTF-8 读取并统一 CRLF，图片读成 data URL。超过 512 KB 的文本/代码、超过 10 MB 的图片、二进制和未知类型只显示原因，不读入正文。
+  - 共享契约在 `src/shared/file-preview.ts`（类型、扩展名/MIME、大小限制、`previewKindFor`），`FileTreeApi` 增加 `readFile`；preload 映射 `files:read`。渲染层只经 IPC 读，不直接碰文件系统。
+  - UI：文件头显示名称、相对路径、大小、默认程序打开；文本/代码按行号只读展示（最多 4000 行、横向滚动），图片等比缩放居中，错误可重试；文件树/搜索单击预览，root 变化自动清空预览，快速点不同文件用递增 seq 防旧结果覆盖。
+  - 验证：`npm run check` 全过（88 tests，typecheck，build main 156.93 kB / preload 9.44 kB / renderer JS 993.91 kB / CSS 91.50 kB）；`npm run doctor` 通过。真机验证 `package.json`（46 行、1.8 KB）、`chat-420.png`（420×759）、`package-lock.json`（526 KB 显示超限）、应用预览/文件预览切换与关闭；越界路径、`.git/config`、目录、不存在文件都按预期拒绝。截图 `.shots/file-preview-text.png`、`.shots/file-preview-image.png`、`.shots/file-preview-1000.png`。
+  - 限制：第一版只覆盖文本/代码和常见图片；Markdown 显示源码，不做渲染/语法高亮/全文搜索；PDF/Office/视频/压缩包等引导到默认程序；1000px 宽时长代码行需要横向滚动；单文件正文最多读 512 KB。
+- 2026-11-28 系统级任务完成提示音：
+  - 主进程 `TaskNotificationWatcher` 连本机插件 SSE `GET /dsh-dev-workbench/events`，收到 `{"type":"session","running":false}` 就触发提示音；不依赖渲染层焦点，窗口最小化也能响。事件按 session 记住上一次 running 状态，`true -> false` 或第一次就是 `false` 才响，避免 turn 结束与会话空闲两条广播导致双响。
+  - `NotificationSoundService` 用 1×1 隐藏 `BrowserWindow` 持有 `Audio`，从 `%SystemRoot%\Media` 读 Windows 自带 wav（系统通知/清脆/柔和/完成四个预设），音量 0–1；不依赖小鲸鱼或页面 AudioContext，系统文件缺失时退回 `shell.beep()`。
+  - 设置弹窗新增「任务完成提示音」：开关、预设、音量、试听；`userData/settings.json` 现在存 `version`、`shortcuts`、`notifications`，旧文件没有 `notifications` 时按默认值补齐。试听会先保存当前音量再播放，即使总开关关闭也能试听。
+  - 验证：`npm run check` 全过（84 tests，typecheck、build main 153.49 kB / preload 9.36 kB / renderer JS 985.85 kB / CSS 88.05 kB）；`npm run doctor` 通过。真实 DSH 两轮回复后主进程各只打印一次 `[task-notification] DSH turn completed`；第三轮发送后立刻最小化窗口，完成时仍触发，证明不依赖焦点；`settings:test-notification` 返回 true。设置面板 1424×861 与 984×661 都无溢出，截图 `.shots/settings-notifications.png`、`.shots/settings-notifications-1000.png`、`.shots/settings-notifications-final.png`。
+  - 限制：只接了本机 DSH；桌面 DSH 本体未改；预设使用 Windows 系统音，不提供自定义音频文件；关闭提示音后 watcher 仍监听，只是不播放。
+- 2026-11-28 截图启动与工具条优化：
+  - `ScreenshotService` 启动时预热每块屏幕的隐藏覆盖窗，并缓存一帧；按快捷键先 `showCachedOverlays()`，实测 `start()` 调用到覆盖层显示约 16–24ms，不再等抓屏完成才出现。新帧在后台抓完后通过 `shot:updated` 推给渲染层替换图片；实测新帧到达约 650–880ms（`desktopCapturer` 单次约 590ms，窗口枚举与其并行）。缓存帧不是按键瞬间的桌面，只是最近一次预热/截图帧，新帧到达前看到的是它。
+  - 去掉主窗 `hide()` 与 150ms 等待：截图包含工作台自己，结束不再主动显示/隐藏主窗；覆盖窗加 `setContentProtection(true)`，让系统截屏排除覆盖层，避免“先显示缓存帧、再抓新帧”把覆盖层自己拍进去。
+  - 覆盖窗不再每次销毁：`finish` 只 hide 并发送 `shot:reset` 清选区/标注，下一次直接复用；`dispose` 才销毁。启动时、DSH 引擎就绪后、主窗 focus/blur 后各预热一次，减少缓存停留在旧桌面的窗口期。
+  - 工具条从固定底部改为跟随选区：`placeToolbar` 优先在选区下方居中，下方放不下时翻到上方，左右夹在屏幕内；翻到上方时尺寸角标移进选区左上角，避免重叠。CSS 改为 `position:absolute` + 内联 left/top；选区拖动/缩放实时跟随。
+  - 验证：`npm run check` 全过（79 tests，typecheck、build main 143.90 kB / preload 9.16 kB / renderer JS 979.83 kB / CSS 87.12 kB）；`npm run doctor` 通过。真机确认缓存帧 16–24ms、应用在截图画面内、工具条在选区下方（`.shots/shot-toolbar-below.png`）和贴底翻上方（`.shots/shot-toolbar-above.png`）；复制得到 600×500、保存得到 600×480 PNG（`.shots/shot-save2.png`）；全局快捷键 `Alt+Shift+A` 实测拉起，截图里保留工作台（`.shots/shot-shortcut-test.png`）。
+- 2026-11-28 多工作台与记忆只读页：
+  - 顶栏下新增整宽工作台 tab：开发（现有，不重写）、设计（占位，标「规划中」）、记忆（只读可视化）。当前 tab 存 `localStorage['person-workbench.workbench.v1']`；刷新后按当前 tab 恢复。
+  - 每个工作台有自己的 DSH 会话，共用一个 DSH 引擎。开发 tab 的会话仍由 `DevWorkbenchPane` 按 root 管理；设计/记忆用壳内固定目录 `userData/workbenches/<id>` 登记 workspace，再走插件 `POST /session` 建会话，sessionId 存 `person-workbench.workbench-sessions.v1`。切换用 `workbenchSeqRef` 防止快速切换时旧请求抢占；刷新后由 `workbenchRestoredRef` effect 再打开当前 tab 的缓存会话。
+  - 右侧发布/Git 只属于开发：非 dev tab 给 `.pane-right` 加 `is-chat-only`，隐藏 `publish-slot`/`publish-splitter`，只保留 DSH。
+  - 记忆页数据来自主进程 `WorkbenchMemoryService`：能力清单是 `src/shared/workbench.ts` 的 15 条静态清单（开发 7 / 设计 3 planned / 记忆 2 / 应用 3）；最近活动写 `userData/activity.json`（最多 200 条、45 天 TTL、同工作台同标题同内容 10 秒去重）；长期记忆只读 `~/.dsh/memory-keeper/memory.json` 的 rules/progress。截图复制/保存经 `ScreenshotService.onCaptured` 记入活动。
+  - 设计工作台本轮只有占位页（设计画布/素材与图片预览/原型预览），不向 DSH 暴露可执行能力；自动切 tab 和 DSH 能力桥留到后续。
+- 2026-11-28 Hindsight 接入（应用侧只读 + DSH 插件）：
+  - 应用 DSH profile `%APPDATA%\Person Workbench\dsh\profiles\web` 手工装 `@vectorize-io/hindsight-coding-agents@0.8.7`：包从桌面 profile 的 `node_modules` 复制，`package.json` 加依赖与 bundle，`cordis.patch.yml` 加 `id: hindsight` 并固定 `bankId: coding-agent::person-workbench`，让开发/设计/记忆三个 tab 共用一个 bank。本机没有 pnpm，`dsh plugin add` 会失败，只能手工安装；重建 profile 后需要重做。
+  - 应用侧新增 `src/main/hindsight.ts`：读 `~/.hindsight/coding-agent.json`（可用 `HINDSIGHT_CONFIG`/`HINDSIGHT_API_URL`/`HINDSIGHT_BANK_ID`/`HINDSIGHT_SERVER_MODE`/`HINDSIGHT_API_TOKEN` 覆盖），调 `GET /v1/default/banks/<bank>/pages/tree`、`/pages/<id>`、`/pages/search`；Cloud 无 token 直接返回 `unconfigured`，401 给「认证失败：检查 API Token」，页面树 404 视为空；5 秒缓存、8 秒超时。写设置时保留未知字段、token 留空保持原值，广播 `hindsight:changed`。daemon 模式按插件同款 `apiPort`（默认 9077）解析为 `http://127.0.0.1:<port>`，界面里 API 地址只读显示该地址，避免误存 Cloud URL。
+  - 记忆页新增 Hindsight 区：状态（已连接/未配置/连接失败）、页面列表、搜索、单页正文、刷新、设置入口；设置弹窗新增 API 地址、bank、服务模式（Cloud/自建服务/本机 daemon）和 API Token（password，留空保持）。能力清单增加 `memory.hindsight`，共 15 条。
+  - 当前本机没有真实 token：`hindsight_list_pages`/桌面 DSH 仍 401；应用记忆页显示「未配置 Hindsight API Token」，不会假装已连接。Hindsight 插件已在应用引擎日志中记录 bank `coding-agent::person-workbench`，但单轮 reflect 因无 token 跳过。真实页面读写、memory-keeper 导入和活动 ingest 都要等配置 token 或本机 daemon 后再做。
+  - 用本地 mock 验证过完整链路（仅测试用，已删除配置并停服）：3 个页面树、正文、搜索、设置保存（保留 token 与未知字段）、非法 URL 拒绝；恢复无配置后刷新回到「未配置」。截图 `.shots/workbench-hindsight.png`、`.shots/workbench-hindsight-reader.png`、`.shots/settings-hindsight.png`、`.shots/workbench-hindsight-unconfigured.png`。
+  - 顺带修了刷新恢复 tab 的 toast：`sendOpenSession` 在 guest `dom-ready` 前不再调用 `executeJavaScript`，先挂到 `pendingSessionRef`，由 `chatReady` 补发；`executeJavaScript` 也包了 try/catch。验证重载后 active=memory、guest 标题 `memory`、无错误 toast。
+- 2026-11-27 便携版暂停：不再构建/维护 `dist` 便携产物，也不把便携版作为交付路径；继续用源码版（`npm run dev` / `npm start`）。之前的便携产物已由用户删除，相关代码和 `npm run portable` 脚本保留，后续需要时再处理。
+- 2026-11-27 顶栏「设置」与微信式截图：
+  - 顶栏在系统状态后新增「截图」「设置」。设置弹窗维护两项快捷键：截图（全局，默认 `Alt+Shift+A`，避开微信占用的 `Alt+A`）、打开设置（应用内，默认 `Ctrl+,`）。`src/main/settings.ts` 持久化 `userData/settings.json`（存 `version`、`shortcuts`、`notifications`），启动时用 `globalShortcut` 注册；界面区分“已保存的值”和“实际注册结果”，格式错误、重复绑定、被其他程序占用都就地报错。录制键位时先摘掉全局截图键，结束后重注册；支持清除和恢复默认。
+  - 右侧 DSH `<webview>` 里的按键不会冒泡到壳：`createWindow()` 监听 `did-attach-webview` 的 `before-input-event`，匹配当前「打开设置」后经 `settings:open-requested` 转给壳；只监听 guest，避免录制快捷键时被主进程提前拦截。`SettingsApi.onOpenRequested` 在 App 里订阅并打开设置。
+  - 截图由主进程 `ScreenshotService` 驱动：`desktopCapturer` 按屏抓静态图，每块屏幕一个 frameless、alwaysOnTop、skipTaskbar 覆盖窗（加载同一 renderer 的 `?shot=1`）。启动时预热并缓存最近一帧；按下快捷键先显示缓存帧，抓新帧后经 `shot:updated` 替换。冷启动时仍等渲染层 `shot:show` 再显示，避免黑屏闪烁。支持拖拽选区、8 个手柄缩放、选区内拖动、窗口悬停高亮/单击选窗（PowerShell `EnumWindows` + DWM 扩展边框，失败自动退化为无窗口识别）、放大镜（物理坐标 + HEX 取色）、矩形/椭圆/箭头/画笔/荧光笔/马赛克/文字、撤销/重做、6 色、线宽 2/4/7、尺寸标签、Enter/Ctrl+C 复制、Ctrl+S 保存、Ctrl+Z/Ctrl+Shift+Z、Esc 取消。导出按屏幕缩放比裁选区物理像素，复制走 `clipboard.writeImage`，保存为 PNG（默认图片目录 + `截图-YYYYMMDD-HHmmss.png`）。
+  - 2026-11-28 起不再隐藏主窗：截图画面包含工作台自己；覆盖层靠 `setContentProtection` 从系统截屏排除，不靠隐藏主窗。结束只隐藏覆盖层，不改变主窗可见性。
+  - 调试脚本在 `.shots/overlay-cdp.mjs`、`probe-overlay.mjs`、`key-webview.mjs` 等，仅用于验证。
+- 2026-11-27 源代码管理改为独立弹窗（GPT 改动）：发布区只留一个「Git」按钮，打开 `GitDialog`（更改/提交历史/文件历史、分支/标签/远端/储藏、合并编辑器、引用浏览）；提交/推送/拉取在弹窗里仍以 `title="交给 DSH"` 把动作提示词交给右侧 DSH，`获取` 直接走插件后端；插件新增 `/git/source-control`（status/history/references/stage/diff/conflict/resolve/branch/tag/stash/remote/fetch），版本仍 0.35.2。
+  - 本轮样式：弹窗尺寸改为 `min(1120px, 100vw - 80px) × min(740px, 100dvh - 80px)`，删掉后段 `calc(100vw - 36px)` 的全屏覆盖；文件行强制 `width:100%`，暂存 `+` 与分组 `+` 统一右对齐，工具栏按钮统一 28px 高；发布面板 Git 行补 `8px 10px 7px` 内边距，按钮与下方「未配置发布目标」左对齐；`<dialog tabIndex={-1}>` 并在 `showModal()` 后 `focus()`，避免 busy 时焦点落到关闭按钮出现 focus 框。
+  - 实测 1424×861：弹窗 1120×740 居中，行宽全部 250.67，暂存 `+` 均在 x=394，工具栏高 28，Git 按钮与区块内容同为 x=1015；1100×700 下弹窗 1020×620、无横向溢出。截图 `.shots/scm-after.png`、`.shots/scm-narrow.png`、`.shots/pane-after.png`。
+- 2026-11-27 禁止应用多开：`src/main/index.ts` 把 `app.requestSingleInstanceLock()` 移到便携数据目录 `setPath('userData'/'sessionData')` 之前（仍在 `app.setName()` 之后）。原顺序是便携版先切到 exe 同级 `data\` 再拿锁，而 Electron 的单实例锁按当前 userData 定位，导致开发版和每个便携副本各拿一把锁、能同时开多个窗口；现在所有副本先按默认 userData（`%APPDATA%\Person Workbench`）竞争同一把锁，拿到锁才切便携目录。`second-instance` 在窗口尚未创建时记 `secondInstancePending`，`createWindow()` 后补一次 `focusMainWindow()`；已有窗口则 restore/show/focus，最小化也会恢复。
 - 新建项目 `D:\project\person-workbench`。
 - Electron 主进程拉起 `@deepseek-ai/dsh@0.2.2-rc.5`，解析 stdout 里的带 token 地址；右侧 `<webview>` 加载官方 DSH Web UI，保留原生聊天/登录/会话。
 - 左侧已从「第二个 DSH webview + 隐藏侧栏」改为原生 React 开发工作台：
   - 工作区下拉/打开文件夹、目录树、文件名搜索；
-  - Git 提交/推送/拉取按钮（悬停「交给 DSH」，点击预填提示词）；配置远端；
+  - Git 弹窗（更改/历史/分支/标签/远端/储藏，提交/推送/拉取交给 DSH）；
   - 构建、按部署目标部署、预览/日志、启动/停止/自检/清空；
   - 不包含过程、思考、子 agent、插件五页签或内置编辑器。
 - 左栏通过 `src/main/dev-workbench.ts` 的 IPC 代理访问 `dsh-dev-workbench` Host API，渲染层不接触 DSH 端口/token。
@@ -104,8 +147,11 @@ Node 24.9+ 默认自动找 DSH Desktop 自带运行时；其他机器设置 `PER
 ## 已验证
 
 - `npm run typecheck` 通过。
-- `npm test`（23 个用例：4 个 URL 解析 + 4 个路由安全 + 8 个环境解析/项目检测 + 7 个热更新）通过。
-- `npm run build` 通过（main 74.35 kB、preload 5.04 kB、renderer 746.64 kB）；`npm run check` 全过。
+- `npm test`（78 个用例：12 个 URL/路由/安全、8 个环境解析/项目检测、7 个热更新、6 个布局、6 个系统/网络、8 个 H5/文件/SSH、7 个截图、6 个快捷键、6 个工作台、6 个 Hindsight 配置/daemon/页面树/状态，另含插件可靠性测试）通过。
+- `npm run build` 通过（main 138.68 kB、preload 8.69 kB、renderer JS 976.73 kB、CSS 87.18 kB）；`npm run check` 全过；`npm run doctor` 通过（Node 22.23.2、Electron、DSH 运行时 Node 24.21、插件 0.35.2、profile 链接/引擎记录正常）。
+- 2026-11-28 多工作台真机验证：记忆页读到能力 15、长期记忆 88（规则 13 + 进度 75，含 P-075）、活动 20，含「切换到记忆工作台」「切换到设计工作台」「截图已复制」；DSH guest 标题随 tab 变为 `memory`/`design`，切回开发恢复 `project`；设计占位页与记忆页均无横向溢出；最小窗口 984×661 下 tabs/body 均 `clientWidth=scrollWidth=984`，记忆面板 `clientWidth=scrollWidth=639`。截图 `.shots/workbench-memory-1440.png`、`.shots/workbench-memory-1000.png`、`.shots/workbench-design-1440.png`。
+- 2026-11-28 Hindsight 应用侧真机验证（本地 mock，测试配置已删除）：mock 服务 `127.0.0.1:19077` 返回 3 个页面树/正文/搜索，记忆页状态「已连接」、点击读正文、搜索命中、设置弹窗保存后保留 token 与未知字段，非法 URL 不会写配置；删除测试配置并停止 mock 后刷新页面回到「未配置」，不请求 Cloud。刷新恢复 memory tab 时无 `The WebView must be attached...` toast，guest 标题 `memory`。设置弹窗切到 daemon 时 API 地址自动变为 `http://127.0.0.1:9077` 且只读（未保存）。截图 `.shots/workbench-hindsight.png`、`.shots/workbench-hindsight-reader.png`、`.shots/settings-hindsight-saved.png`、`.shots/workbench-hindsight-unconfigured.png`、`.shots/workbench-hindsight-1000.png`、`.shots/workbench-hindsight-final.png`。
+- 2026-11-27 设置/截图真实验证：2560×1440 桌面截图，拖拽选区 600×500、矩形/马赛克/文字标注、撤销后哈希变化、重做后与撤销前一致；复制后覆盖层关闭，Windows 剪贴板读回 `image 600x500`；保存到 `.shots/shot-saved.png`（600×500、24454 B）；全局 `Alt+Shift+A` 能拉起截图；设置面板 560×276.5、默认 `Alt+Shift+A` 注册 ok，`Ctrl+,` 在 DSH webview 内经主进程转发打开面板；顶栏在 984px 内容宽下 `clientWidth=scrollWidth=984`、按钮无溢出（`.shots/topbar-1000.png`）；截图 `.shots/settings-final.png`、`.shots/shot-no-shell.png`、`.shots/shot-saved.png`。
 - 真实启动 1440×900：左侧原生工作台渲染，右侧一个 DSH webview；工作区/文件树/发布/预览链路可用。截图 `.shots/native-left-final.png`。
 - 真实工作区切换：默认 `default-workspace`；切到 `D:\project\person-workbench` 后目录树、Git 分支、探测到的启动命令（`npm run dev`）和预览地址都出现。
 - 宿主 API 代理：`/workspaces`、`/context`、`/tree`、`/state`、`/workspace` 均经 IPC 实际返回；工作区自动登记成功。
@@ -148,6 +194,9 @@ Node 24.9+ 默认自动找 DSH Desktop 自带运行时；其他机器设置 `PER
 - 2026-11-27 启动端口判定修复：`startServer` 启动前记录 `initialPortOpen`，端口已占用时必须先观察到释放，才允许把本次进程认领为 `running`；日志横幅认领同样走 `canClaimPort`，不会因为旧实例端口可连就提前打开预览。新增 `lib/port-claim.js` 与 `test/port-claim.test.mjs`（5 项）。真实验证：外部进程占用 4399 时启动同端口项目，状态只出现 `exited`（未出现 `running`），日志含 `EADDRINUSE`；空闲 4400 项目为 `starting → running`，URL 正常。无候选端口的命令也补了“子进程仍存活”才转 running。`npm run check` 46 tests 全过；插件 5 项测试全过。
 - 2026-11-27 文件树写操作：新增 `src/shared/file-ops.ts`、`src/main/file-path.ts`、`src/main/files.ts`、`test/file-ops.test.ts`；文件/文件夹右键与标题栏 `⋯` 支持新建文件/文件夹、重命名、移到回收站、在资源管理器显示、复制路径。名称校验拒绝空、`.`/`..`、路径分隔符、Windows 保留名、`.git`、尾随点/空格；根内路径用 realpath 校验，根目录不能重命名/删除；删除走 `shell.trashItem`。真机临时目录验证：新建 `hello.txt`、`docs`、`docs/inside.txt`、重命名 `hello2.txt`、复制路径（剪贴板为完整路径）、删除到回收站；根菜单不显示重命名/删除，越界/根删除/保留名都被拒。`npm run check` 全过（46 tests，build main 90.84 kB / preload 6.16 kB / renderer 864.60 kB / CSS 50.27 kB）；测试目录与临时 workspace 已清理，应用已重启到 `D:\project`。
 
+- 2026-11-27 Git 弹窗样式回归：`npm run check` 全过（typecheck、52 tests、build main 90.25 kB / preload 6.15 kB / renderer 890.64 kB / CSS 64.73 kB）；插件 `node --check`（index/client/source-control/merge-file/artifacts）、`test/find.mjs`、`test/smoke.mjs` 全过；`npm run doctor` 通过。真实 HMR 下打开弹窗核对尺寸、行对齐与焦点，1100×700 窄窗无横向滚动。
+- 2026-11-27 单实例验证：dev 下第二次启动 399–472ms 退出，Electron 窗口始终 1 个；把首个窗口最小化后再启动，窗口被恢复（`IsIconic` 为 false）。用 `node_modules\electron\dist\portable.flag` 模拟便携副本：便携实例正常建窗并落盘 `dist\data`，第二个便携实例 442ms 退出；移除 flag 后以开发模式启动被便携实例挡住 394ms；`CloseMainWindow` 可优雅关闭。`npm run check` 全过（52 tests，build main 90.60 kB / preload 6.15 kB / renderer 890.64 kB / CSS 64.73 kB），`npm run doctor` 通过。直接 `Start-Process electron.exe` 测试前须清空 `ELECTRON_RUN_AS_NODE`（否则当 Node 跑，报 `app.isPackaged` undefined）。
+
 ## 已知限制
 
 - 右侧首次使用需要登录；登录态独立，不与桌面版 DSH 共用。
@@ -159,7 +208,7 @@ Node 24.9+ 默认自动找 DSH Desktop 自带运行时；其他机器设置 `PER
 - 默认环境/项目覆盖 UI 目前只暴露 JDK/Maven/本地仓库；Node/Git 只检测并注入，不做 per-project 选择。
 - 工作区根目录若是容器（例如 `D:\project`），本身没有启动命令，必须先用中间预览的 `+ 新应用` 选可运行子目录（或从已运行实例自动补 tab）。
 - 文件双击用系统默认程序打开，不支持内置编辑/宿主文件页签。
-- Git 的提交/推送/拉取按钮现在只把提示词预填到 DSH 输入框，不直接执行；需要用户在右侧确认并发送。插件后端的直连 `/git/action` 和主进程 `gitCommit` 仍保留，但左栏三个按钮不再调用；DSH 是否真正提交/推送取决于对话里的执行与权限。
+- Git 弹窗里的提交/推送/拉取仍是交给 DSH：只在右侧预填提示词，不直接执行；「获取」走插件后端直接 fetch。插件后端的直连 `/git/action` 和主进程 `gitCommit` 仍保留，但这两个入口不再调用；DSH 是否真正提交/推送取决于对话里的执行与权限。
 - Git 不随应用/便携版打包；没有系统 Git 时提交/推送/拉取不可用，安装卡只提供安装入口和 DSH 安装提示，不静默下载或自动提权。安装后若 PATH 未刷新，工作台靠常见路径检测和提示词里的绝对 `git.exe` 兜底，仍建议重启一次。
 - 发布目标读取插件已有配置；左栏暂不提供新增/编辑目标表单。
 - 布局只保存在本机 localStorage，不跨机器/账号同步；清除应用数据（便携版 `data\` 或桌面版 userData）会恢复默认。多个 Windows 用户共用同一个便携目录的 `data\` 时，布局也会共用；默认便携分发是一人一份目录。
@@ -170,14 +219,26 @@ Node 24.9+ 默认自动找 DSH Desktop 自带运行时；其他机器设置 `PER
 - 「DSH设置」靠 DSH 侧栏账号菜单和设置页驱动（不自动切 tab）；DSH 改菜单结构/文案后按钮可能点不到设置，需要适配。配置本身仍由 DSH 管理。
 - iframe 预览受目标站点 `X-Frame-Options/CSP` 限制；前端 dev server 通常可用，后端项目看日志。
 - H5 的 DPR 是设备档案信息，不是真实 `devicePixelRatio` 模拟；安全区是参考线，不会改变页面的 `env(safe-area-inset-*)`。手机访问要求项目 dev server 监听局域网（如 Vite `--host 0.0.0.0`），否则二维码地址仍打不开。
+- 单实例锁按默认 userData（`%APPDATA%\Person Workbench`）判定：同一 Windows 用户下开发版与所有便携副本互斥，不能为了并行调试再开第二份；不同 Windows 用户/机器不受影响。便携版数据仍在 exe 同级 `data\`，锁文件不在那里。
+- 截图每块显示器一个覆盖窗，未支持跨屏拖选；多显示器/混合 DPI 未实测（当前机器为 2560×1440、缩放 100%）。主窗只在截图前处于前台时隐藏；从其他程序触发且工作台仍可见时，工作台可能进入画面。
+- 全局截图快捷键被占用时，主窗内按同一组合键会兜底触发；焦点在右侧 DSH webview 时没有截图兜底（该通道只转发「打开设置」）。截图不支持 OCR、长截图、钉在桌面、JPG 或剪贴板历史。
+- 快捷键配置只存本机 userData，不跨机器同步；「打开设置」在 webview 内依赖主进程 `before-input-event` 转发，DSH 改 webview 输入行为后可能失效。
 - 主进程热重启会重启 DSH 引擎（几秒），不会丢登录态。
 - 未做安装包；`@deepseek-ai/dsh` 若打进 asar，spawn 需要 asarUnpack，当前只覆盖开发运行。
 - 还没有场景标签、worker 控制室、审批/产物面板。
+- 设计工作台目前只有占位页，`design.*` 能力标记 `planned`；不提供画布/素材/原型编辑，也不会自动切 tab。能力清单给 DSH 的受控工具桥（`workbench.open`、当前状态注入）尚未实现。
+- 记忆页只读 `~/.dsh/memory-keeper/memory.json` 与本地活动，不写回、不跨项目聚合；Hindsight 插件已装进应用 profile，应用侧页面/搜索/设置已接，但本机没有 API Token，Cloud 请求 401，页面显示「未配置」；也没有本地 daemon（`uv`/`claude` 不在 PATH）。真实页面读写、memory-keeper 导入、活动 ingest 和跨项目共享 bank 尚未验证。活动最多 200 条、保留 45 天，删除 userData 会丢活动与工作台会话映射。
+- Hindsight 应用 profile 是手工安装（复制 `@vectorize-io/hindsight-coding-agents@0.8.7`、改 `package.json` 与 `cordis.patch.yml`）；用 `dsh plugin add` 需要 pnpm，本机没有。重建/清理应用 profile 后插件会丢，需要重做；设置写入的 `~/.hindsight/coding-agent.json` 中 token 是明文（与 Hindsight 官方配置一致），界面只做遮挡，不额外加密。
+- 应用侧 Hindsight 只实现当前 `/v1/default/banks/<bank>/pages` 接口，未做旧版 `/knowledge-base` 回退；真实 Cloud 的分页/限流/超大页面未验证。
+- 首次进入设计/记忆 tab 才创建对应的壳内 workspace 与 DSH 会话；切换过程中再次点击可能再次请求建会话（`workbenchSeqRef` 只保证旧请求不抢占界面，未做 in-flight 去重）。
 
 ## 下一步
 
-1. P2 工具链安装：JDK/Maven 下载、校验、解压到用户选择的位置；mvnw 自动切换。
-2. 环境绑定到命名环境的前端入口（数据模型已留）。
-3. 场景 JSON + 顶栏页签。
-4. 发布目标的新增/编辑表单。
-5. 接 worker 的任务/审批/产物入口。
+1. 设计工作台真实实现：画布/素材/原型预览，再把 `design.*` 从 planned 改为 ready。
+2. 能力清单与当前状态注入 DSH，增加受控 `workbench.open`；只在用户明确说“去设计工作台/做原型”时切换，模糊意图先问，并记录可审计的切换。
+3. 配置真实 Hindsight（Cloud token 或本机 daemon），验证 `/pages` 真实数据；再把 memory-keeper 一次性导入共享 bank、停用双写，最后做活动 ingest 与跨项目聚合。
+4. P2 工具链安装：JDK/Maven 下载、校验、解压到用户选择的位置；mvnw 自动切换。
+5. 环境绑定到命名环境的前端入口（数据模型已留）。
+6. 场景 JSON + 顶栏页签。
+7. 发布目标的新增/编辑表单。
+8. 接 worker 的任务/审批/产物入口。

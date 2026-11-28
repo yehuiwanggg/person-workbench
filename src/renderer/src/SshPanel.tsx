@@ -238,12 +238,12 @@ export function SshPanel({ active }: { active: boolean }): ReactElement {
     setEditingId('')
   }
 
-  const connect = async (id: string, trustHostKey = false): Promise<void> => {
+  const connect = async (id: string, confirmedFingerprint?: string): Promise<void> => {
     setConnecting(true)
     setError('')
     setNotice('')
     try {
-      const result = await ssh().connect(id, trustHostKey)
+      const result = await ssh().connect(id, confirmedFingerprint)
       if (!result.ok) {
         if (result.code === 'HOST_KEY_UNKNOWN' && result.fingerprint) {
           setHostPrompt({ serverId: id, fingerprint: result.fingerprint })
@@ -489,7 +489,7 @@ export function SshPanel({ active }: { active: boolean }): ReactElement {
             <button
               type="button"
               className="primary"
-              onClick={() => void connect(hostPrompt.serverId, true)}
+              onClick={() => void connect(hostPrompt.serverId, hostPrompt.fingerprint)}
               disabled={connecting}
             >
               信任并连接

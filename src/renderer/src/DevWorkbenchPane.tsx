@@ -7,6 +7,7 @@ import type {
   ReactElement,
   ReactNode,
 } from 'react'
+import { GitDialog } from './GitDialog'
 import { EnvironmentDialog } from './EnvironmentDialog'
 import { SshPanel } from './SshPanel'
 import {
@@ -19,8 +20,9 @@ import {
 } from '../../shared/h5-devices'
 import { DEFAULT_LAYOUT, MIN_DEV_SIDE_WIDTH } from '../../shared/layout'
 
-import type { EnvironmentState, Toolchain } from '../../shared/environment'
+import type { EnvironmentState } from '../../shared/environment'
 import type { HotReloadInspection, HotReloadStatus } from '../../shared/hot-reload'
+import type { FilePreviewResult } from '../../shared/file-preview'
 import type {
   DevDeploy,
   DevFindItem,
@@ -146,6 +148,12 @@ function baseName(path: string): string {
   return parts[parts.length - 1] || path
 }
 
+function fileSizeLabel(size: number): string {
+  if (size < 1024) return `${size} B`
+  if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KB`
+  return `${(size / (1024 * 1024)).toFixed(1)} MB`
+}
+
 function parentPath(path: string): string {
   const index = Math.max(path.lastIndexOf('\\'), path.lastIndexOf('/'))
   return index > 0 ? path.slice(0, index) : path
@@ -176,14 +184,6 @@ interface FilePromptState {
   parent: string
   path?: string
   value: string
-}
-
-/** Toolchain 存的是安装目录；提示词里要的是能直接执行的 git.exe。 */
-function gitExecutable(path: string): string {
-  const trimmed = path.replace(/[\\/]+$/, '')
-  if (/git\.exe$/i.test(trimmed)) return trimmed
-  if (/[\\/](cmd|bin)$/i.test(trimmed)) return `${trimmed}\\git.exe`
-  return `${trimmed}\\bin\\git.exe`
 }
 
 function errorText(error: unknown): string {
@@ -277,10 +277,10 @@ function TreeRow(props: TreeRowProps): ReactElement {
         title={entry.path}
         onClick={() => {
           if (entry.dir) onToggle(entry.path)
-          else onSelect(entry.path)
-        }}
-        onDoubleClick={() => {
-          if (!entry.dir) onOpen(entry.path)
+          else {
+            onSelect(entry.path)
+            onOpen(entry.path)
+          }
         }}
         onContextMenu={(event) => {
           event.preventDefault()
@@ -314,7 +314,10 @@ function TreeRow(props: TreeRowProps): ReactElement {
 interface Props {
   port: number | null
   publishHost: HTMLElement | null
+  active: boolean
   onOpenSession: (sessionId: string) => void
+  onRootChange: (root: string | null) => void
+  onReviewDsh: () => void
   onAskDsh: (prompt: string) => void
   devSideWidth: number
   maxDevSideWidth: number
@@ -324,8 +327,10 @@ interface Props {
 export function DevWorkbenchPane({
   port,
   publishHost,
+  active,
   onOpenSession,
-  onAskDsh,
+  onRootChange,
+  onAskDsh, onReviewDsh,
   devSideWidth,
   maxDevSideWidth,
   onDevSideWidthChange,
@@ -344,9 +349,7 @@ export function DevWorkbenchPane({
   const [snapshot, setSnapshot] = useState<DevStateSnapshot | null>(null)
   const [environment, setEnvironment] = useState<EnvironmentState | null>(null)
   const [envOpen, setEnvOpen] = useState(false)
-  // Git 是提交/推送的硬前置；缺它时先给安装入口，不把必然失败的提示词灌进聊天。
-  const [gitMissing, setGitMissing] = useState<'commit' | 'push' | 'pull' | null>(null)
-  const [gitChecking, setGitChecking] = useState(false)
+  const [gitPath, setGitPath] = useState<string | null>(null)
   const [scan, setScan] = useState<DevScanResponse | null>(null)
   const [activePath, setActivePath] = useState<string | null>(() => {
     // 先恢复上次选中的运行目标；否则首帧 activePath=null 的 effect 会先清掉
@@ -375,6 +378,12 @@ export function DevWorkbenchPane({
   const [treeError, setTreeError] = useState<string | null>(null)
   const [expanded, setExpanded] = useState<Record<string, boolean>>({})
   const [selected, setSelected] = useState<string | null>(null)
+  const [previewTab, setPreviewTab] = useState<'app' | 'file'>('app')
+  const [filePreviewPath, setFilePreviewPath] = useState<string | null>(null)
+  const [filePreview, setFilePreview] = useState<FilePreviewResult | null>(null)
+  const [filePreviewLoading, setFilePreviewLoading] = useState(false)
+  const [filePreviewError, setFilePreviewError] = useState<string | null>(null)
+  const filePreviewSeqRef = useRef(0)
   const [fileMenu, setFileMenu] = useState<FileMenuState | null>(null)
   const [filePrompt, setFilePrompt] = useState<FilePromptState | null>(null)
   const [fileBusy, setFileBusy] = useState(false)
@@ -387,8 +396,6 @@ export function DevWorkbenchPane({
   const [view, setView] = useState<'preview' | 'logs'>('preview')
   const [logsByPath, setLogsByPath] = useState<Record<string, string[]>>({})
   const [skipBuild, setSkipBuild] = useState(false)
-  const [remoteOpen, setRemoteOpen] = useState(false)
-  const [remoteValue, setRemoteValue] = useState('')
   const [publishTab, setPublishTab] = useState<'publish' | 'ssh'>('publish')
   const [hotInfo, setHotInfo] = useState<HotReloadInspection | null>(null)
   const [hotEnabled, setHotEnabled] = useState<boolean>(() => {
@@ -414,12 +421,21 @@ export function DevWorkbenchPane({
   const initialSessionMap = useMemo(readSessionMap, [])
   const sessionMapRef = useRef<Record<string, string>>(initialSessionMap)
   const onOpenSessionRef = useRef(onOpenSession)
+  const onRootChangeRef = useRef(onRootChange)
   const linkingRef = useRef<string | null>(null)
   const openPathsRef = useRef(openPaths)
 
   useEffect(() => {
     onOpenSessionRef.current = onOpenSession
   }, [onOpenSession])
+
+  useEffect(() => {
+    onRootChangeRef.current = onRootChange
+  }, [onRootChange])
+
+  useEffect(() => {
+    onRootChangeRef.current(root)
+  }, [root])
 
   useEffect(() => {
     openPathsRef.current = openPaths
@@ -518,7 +534,7 @@ export function DevWorkbenchPane({
     setSelected(null)
     setResults(null)
     setQuery('')
-    setRemoteOpen(false)
+    setGitPath(null)
     setNotice(null)
     setScan(null)
 
@@ -570,6 +586,7 @@ export function DevWorkbenchPane({
   useEffect(() => {
     if (!root || !port) return
     let alive = true
+    let timer: number
     const tick = async (): Promise<void> => {
       try {
         const next = await api().request<DevStateSnapshot>('/state')
@@ -577,11 +594,12 @@ export function DevWorkbenchPane({
       } catch {
         // 引擎重启的几秒里会连续失败，保留上一份状态，下一次轮询会自己恢复。
       }
+      if (alive) timer = window.setTimeout(tick, 3000)
     }
-    const timer = window.setInterval(() => void tick(), 3000)
+    timer = window.setTimeout(tick, 3000)
     return () => {
       alive = false
-      window.clearInterval(timer)
+      window.clearTimeout(timer)
     }
   }, [root, port])
 
@@ -631,7 +649,9 @@ export function DevWorkbenchPane({
   // 左栏选中的工作区根目录才对应右侧聊天；预览目标（activePath）只是启动/构建的作用对象，
   // 不能因为它自动选到某个子目录就把聊天工作区也切过去。
   useEffect(() => {
-    if (!root || !port) return
+    // 非开发工作台时不碰右侧聊天：设计/记忆 tab 有自己的会话，
+    // 这里继续跑会把用户刚切过去的会话又抢回开发目录。
+    if (!active || !root || !port) return
     const key = sessionKey(root)
     const existing = sessionMapRef.current[key]
     if (existing) {
@@ -669,7 +689,7 @@ export function DevWorkbenchPane({
       window.clearTimeout(timer)
       if (linkingRef.current === key) linkingRef.current = null
     }
-  }, [root, port])
+  }, [root, port, active])
 
   useEffect(() => {
     const text = query.trim()
@@ -738,11 +758,6 @@ export function DevWorkbenchPane({
     (path: string) => snapshot?.servers?.find((item) => samePath(item.path, path)) ?? null,
     [snapshot],
   )
-  const git =
-    activeProject?.detected?.git ??
-    (activeTarget?.branch
-      ? { isRepo: true, branch: activeTarget.branch, remote: activeTarget.remote }
-      : undefined)
   const targets = activeProject?.targets ?? []
   const running = server?.status === 'running'
   const starting = server?.status === 'starting' || server?.status === 'installing'
@@ -950,30 +965,39 @@ export function DevWorkbenchPane({
     const path = activePath
     const key = sessionKey(path)
     let alive = true
+    let timer: number
+    let cursorQuery = ''
+    const terminal = server.status === 'error' || server.status === 'exited'
     const load = async (): Promise<void> => {
       try {
         const result = await api().request<DevLogsResponse>(
-          `/logs?id=${encodeURIComponent(server.id)}`,
+          `/logs?id=${encodeURIComponent(server.id)}${cursorQuery}`,
         )
         if (alive) {
           const lines = (result.lines ?? []).map((line) =>
             typeof line === 'string' ? line : line.text,
           )
+          cursorQuery = result.generation && result.cursor !== undefined
+            ? `&generation=${encodeURIComponent(result.generation)}&cursor=${result.cursor}` : ''
           setLogsByPath((current) => {
+            if (result.delta) {
+              if (!lines.length) return current
+              return { ...current, [key]: [...(current[key] ?? []), ...lines].slice(-result.total) }
+            }
             // 停止后接口返回空数组，不能把停止前的最后一份日志覆盖掉。
-            if (!lines.length && (current[key] ?? []).length) return current
+            if (!lines.length && !result.generation && (current[key] ?? []).length) return current
             return { ...current, [key]: lines }
           })
         }
       } catch {
         // 日志是辅助信息，打不开就保持上一份，不打断预览。
       }
+      if (alive && !terminal) timer = window.setTimeout(load, 1500)
     }
     void load()
-    const timer = window.setInterval(() => void load(), 1500)
     return () => {
       alive = false
-      window.clearInterval(timer)
+      window.clearTimeout(timer)
     }
   }, [activePath, server?.id, server?.status, port])
 
@@ -1080,14 +1104,61 @@ export function DevWorkbenchPane({
     [addTab, envFor, runAction],
   )
 
-  const openFile = useCallback(async (path: string): Promise<void> => {
-    setSelected(path)
+  const previewFile = useCallback(
+    async (path: string): Promise<void> => {
+      setSelected(path)
+      setPreviewTab('file')
+      setFilePreviewPath(path)
+      setFilePreview(null)
+      setFilePreviewError(null)
+      setFilePreviewLoading(true)
+      const seq = ++filePreviewSeqRef.current
+      if (!root) {
+        setFilePreviewLoading(false)
+        setFilePreviewError('没有打开工作区')
+        return
+      }
+      try {
+        const result = await window.personWorkbench.files.readFile(root, path)
+        // 连点不同文件时只让最后一次请求落地，避免旧文件覆盖新文件。
+        if (seq !== filePreviewSeqRef.current) return
+        setFilePreview(result)
+      } catch (error) {
+        if (seq !== filePreviewSeqRef.current) return
+        setFilePreviewError(errorText(error))
+      } finally {
+        if (seq === filePreviewSeqRef.current) setFilePreviewLoading(false)
+      }
+    },
+    [root],
+  )
+
+  const closeFilePreview = useCallback((): void => {
+    filePreviewSeqRef.current += 1
+    setPreviewTab('app')
+    setFilePreviewPath(null)
+    setFilePreview(null)
+    setFilePreviewError(null)
+    setFilePreviewLoading(false)
+  }, [])
+
+  const openExternalFile = useCallback(async (path: string): Promise<void> => {
     try {
       await api().openPath(path)
     } catch (error) {
       setNotice({ tone: 'error', text: errorText(error) })
     }
   }, [])
+
+  useEffect(() => {
+    // 根目录变了，旧预览可能已经不在工作区内；直接回到应用预览，避免读到越界路径。
+    filePreviewSeqRef.current += 1
+    setPreviewTab('app')
+    setFilePreviewPath(null)
+    setFilePreview(null)
+    setFilePreviewError(null)
+    setFilePreviewLoading(false)
+  }, [root])
 
   const toggleDir = (path: string): void => {
     setExpanded((current) => ({ ...current, [path]: !current[path] }))
@@ -1185,95 +1256,6 @@ export function DevWorkbenchPane({
       },
       '已开始部署',
     )
-  }
-
-  // Git 三个按钮不再直接执行：把动作、路径和分支交给右侧 DSH，由它先看
-  // status/diff 再决定怎么做。这样冲突、鉴权、无关改动都能在对话里处理，
-  // 也避免工作台在用户没看到改动范围时直接提交。
-  const openGitPrompt = (action: 'commit' | 'push' | 'pull', gitTool: Toolchain): void => {
-    if (!activePath) return
-    // DSH 的 Lexical 输入框会折叠 execCommand 插入的换行；提示词保持一段，
-    // 用中文分号分隔关键信息，避免整段挤成没有停顿的长句。
-    const gitExe = gitExecutable(gitTool.path)
-    const context = `项目：${activePath}；分支：${git?.branch || '当前分支'}；远端：${git?.remote || '未配置远端'}；Git：${gitExe}。`
-    const prompts: Record<'commit' | 'push' | 'pull', string> = {
-      commit:
-        '请处理一次 Git 提交：先运行 git status 和 git diff --stat，确认改动范围；只提交与当前任务相关的文件，生成简洁的中文提交说明后提交。不要提交无关改动。',
-      push:
-        '请处理一次 Git 推送：先确认当前分支、工作区和远端，然后推送当前分支。不要 force push；如果远端有分叉、鉴权失败或没有可推送内容，先说明原因，不要强推。',
-      pull:
-        '请处理一次 Git 更新：先运行 git status；拉取远端当前分支。如果本地有未提交改动、分叉或会冲突，先停下来说明冲突文件和方案，不要自动 merge/rebase 或覆盖我的改动。',
-    }
-    // Git 装好后 Windows 不会刷新已经在跑的 DSH 进程 PATH；把绝对路径一起给 DSH，
-    // 它可以绕开旧 PATH 直接执行。
-    onAskDsh(`${context}如果 PATH 里找不到 git，请使用上面的绝对路径。${prompts[action]}`)
-  }
-
-  const askGit = async (action: 'commit' | 'push' | 'pull'): Promise<void> => {
-    if (!activePath) return
-    let next: EnvironmentState
-    try {
-      // force：安装 Git 后点重新检测要绕过 30 秒检测缓存。
-      next = await window.personWorkbench.environment.getState(activePath, true)
-      setEnvironment(next)
-    } catch (error) {
-      setNotice({ tone: 'error', text: `Git 检测失败：${errorText(error)}` })
-      return
-    }
-    const gitTool = next.toolchains.find((item) => item.kind === 'git')
-    if (!gitTool) {
-      setGitMissing(action)
-      return
-    }
-    openGitPrompt(action, gitTool)
-  }
-
-  const installGitWithDsh = (): void => {
-    const action = gitMissing
-    const label = action === 'push' ? '推送' : action === 'pull' ? '拉取' : '提交'
-    setGitMissing(null)
-    onAskDsh(
-      `当前电脑没有检测到 Git，无法执行 Git ${label}。请在 Windows 上安装 Git for Windows：优先运行 winget install --id Git.Git -e --source winget；如果 winget 不可用，从 https://git-scm.com/download/win 下载安装。安装后运行 git --version，并告诉我安装路径；不要执行提交或推送。安装完成后我需要在工作台里重新检测。`,
-    )
-  }
-
-  const openGitDownload = (): void => {
-    window.open('https://git-scm.com/download/win', '_blank', 'noopener,noreferrer')
-  }
-
-  const retryGit = async (): Promise<void> => {
-    if (!gitMissing || !activePath) return
-    setGitChecking(true)
-    try {
-      const next = await window.personWorkbench.environment.getState(activePath, true)
-      setEnvironment(next)
-      const gitTool = next.toolchains.find((item) => item.kind === 'git')
-      if (!gitTool) {
-        setNotice({
-          tone: 'error',
-          text: '仍未检测到 Git；如果刚安装，请重启工作台后再试',
-        })
-        return
-      }
-      const action = gitMissing
-      setGitMissing(null)
-      openGitPrompt(action, gitTool)
-    } catch (error) {
-      setNotice({ tone: 'error', text: `Git 检测失败：${errorText(error)}` })
-    } finally {
-      setGitChecking(false)
-    }
-  }
-
-  const saveRemote = (): void => {
-    if (!activePath) return
-    void runAction(
-      'remote',
-      () => api().request('/git', 'POST', { path: activePath, remote: remoteValue }),
-      '远端已保存',
-    ).then((ok) => {
-      if (ok) setRemoteOpen(false)
-    })
   }
 
   const pickFolder = (): void => {
@@ -1476,7 +1458,7 @@ export function DevWorkbenchPane({
       selected={selected}
       onToggle={toggleDir}
       onSelect={setSelected}
-      onOpen={(path) => void openFile(path)}
+      onOpen={(path) => void previewFile(path)}
       onMenu={(event, item) =>
         openFileMenu(event, { path: item.path, name: item.name, dir: item.dir })
       }
@@ -1647,8 +1629,10 @@ export function DevWorkbenchPane({
                       type="button"
                       className={`tree-row tree-result${selected === item.path ? ' is-selected' : ''}`}
                       title={item.path}
-                      onClick={() => setSelected(item.path)}
-                      onDoubleClick={() => void openFile(item.path)}
+                      onClick={() => {
+                        setSelected(item.path)
+                        void previewFile(item.path)
+                      }}
                       onContextMenu={(event) => {
                         event.preventDefault()
                         event.stopPropagation()
@@ -1700,67 +1684,9 @@ export function DevWorkbenchPane({
               <div className={`dev-publish-body${publishTab === 'ssh' ? ' is-server' : ''}`}>
                 {publishTab === 'publish' ? (
                   <>
-            {git?.isRepo ? (
-              <div className="dev-git">
-                <div className="dev-row">
-                  <span className="dev-branch">{git.branch || 'detached'}</span>
-                  <span className="dev-muted" title={git.remote || ''}>
-                    {git.remote || '未配置远端'}
-                  </span>
-                </div>
-                <div className="dev-actions">
-                  <button
-                    type="button"
-                    title="交给 DSH"
-                    onClick={() => void askGit('commit')}
-                    disabled={Boolean(busy)}
-                  >
-                    提交
-                  </button>
-                  <button
-                    type="button"
-                    title="交给 DSH"
-                    onClick={() => void askGit('push')}
-                    disabled={Boolean(busy)}
-                  >
-                    推送
-                  </button>
-                  <button
-                    type="button"
-                    title="交给 DSH"
-                    onClick={() => void askGit('pull')}
-                    disabled={Boolean(busy)}
-                  >
-                    拉取
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setRemoteOpen((value) => !value)
-                      setRemoteValue(git.remote || '')
-                    }}
-                    disabled={Boolean(busy)}
-                  >
-                    远端
-                  </button>
-                </div>
-                {remoteOpen ? (
-                  <div className="dev-form">
-                    <input
-                      value={remoteValue}
-                      onChange={(event) => setRemoteValue(event.target.value)}
-                      placeholder="git 远端地址"
-                      spellCheck={false}
-                    />
-                    <button type="button" onClick={saveRemote} disabled={Boolean(busy)}>
-                      保存
-                    </button>
-                  </div>
-                ) : null}
-              </div>
-            ) : (
-              <div className="dev-muted">不是 Git 仓库</div>
-            )}
+            <div className="dev-actions">
+              <button type="button" disabled={!activePath} onClick={() => setGitPath(activePath)}>Git</button>
+            </div>
 
             <div className="dev-targets">
               {targets.length ? (
@@ -1818,6 +1744,37 @@ export function DevWorkbenchPane({
         />
 
         <section className="dev-main">
+          {filePreviewPath ? (
+            <div className="dev-open-tabs">
+              <button
+                type="button"
+                className={previewTab === 'app' ? 'is-active' : ''}
+                onClick={() => setPreviewTab('app')}
+              >
+                应用预览
+              </button>
+              <div className={`dev-open-file-tab${previewTab === 'file' ? ' is-active' : ''}`}>
+                <button
+                  type="button"
+                  className="dev-open-file-name"
+                  title={filePreviewPath}
+                  onClick={() => setPreviewTab('file')}
+                >
+                  {filePreview?.name ?? baseName(filePreviewPath)}
+                </button>
+                <button
+                  type="button"
+                  className="dev-open-file-close"
+                  title="关闭文件预览"
+                  onClick={closeFilePreview}
+                >
+                  ×
+                </button>
+              </div>
+            </div>
+          ) : null}
+
+          <div className={`dev-app-view${previewTab === 'file' ? ' is-hidden' : ''}`}>
           <div className="dev-preview-head">
             <div className="dev-tabs">
               <button
@@ -2066,6 +2023,78 @@ export function DevWorkbenchPane({
               {lastBuild.duration ? ` · ${elapsed(lastBuild.duration)}` : ''}
             </div>
           ) : null}
+          </div>
+          {previewTab === 'file' ? (
+            <div className="dev-file-preview">
+              <div className="dev-file-head">
+                <span className="dev-file-name">
+                  {filePreview?.name ?? (filePreviewPath ? baseName(filePreviewPath) : '文件预览')}
+                </span>
+                <span className="dev-file-path">
+                  {filePreviewPath ? relativeLabel(filePreviewPath, root) : ''}
+                </span>
+                {filePreview ? <span className="dev-muted">{fileSizeLabel(filePreview.size)}</span> : null}
+                <span className="dev-spacer" />
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (filePreviewPath) void openExternalFile(filePreviewPath)
+                  }}
+                  disabled={!filePreviewPath}
+                >
+                  用默认程序打开
+                </button>
+              </div>
+              <div className="dev-file-body">
+                {filePreviewLoading ? (
+                  <div className="dev-file-empty">
+                    <span className="spinner" />
+                    <span>读取文件…</span>
+                  </div>
+                ) : filePreviewError ? (
+                  <div className="dev-file-empty">
+                    <span>{filePreviewError}</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (filePreviewPath) void previewFile(filePreviewPath)
+                      }}
+                    >
+                      重试
+                    </button>
+                  </div>
+                ) : filePreview?.kind === 'text' ? (
+                  <div className="dev-file-code">
+                    {filePreview.text?.split('\n').slice(0, 4000).map((line, index) => (
+                      <div className="dev-code-line" key={index}>
+                        <span className="dev-code-no">{index + 1}</span>
+                        <span className="dev-code-text">{line || ' '}</span>
+                      </div>
+                    ))}
+                  </div>
+                ) : filePreview?.kind === 'image' ? (
+                  <div className="dev-file-image">
+                    <img src={filePreview.dataUrl} alt={filePreview.name} draggable={false} />
+                  </div>
+                ) : filePreview ? (
+                  <div className="dev-file-empty">
+                    <span>{filePreview.reason ?? '无法预览这个文件'}</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (filePreviewPath) void openExternalFile(filePreviewPath)
+                      }}
+                    >
+                      用默认程序打开
+                    </button>
+                  </div>
+                ) : null}
+                {filePreview?.kind === 'text' && (filePreview.text?.split('\n').length ?? 0) > 4000 ? (
+                  <div className="dev-file-note">文件较长，仅显示前 4000 行。</div>
+                ) : null}
+              </div>
+            </div>
+          ) : null}
         </section>
       </div>
 
@@ -2078,39 +2107,8 @@ export function DevWorkbenchPane({
         />
       ) : null}
 
-      {gitMissing ? (
-        <div
-          className="env-overlay"
-          onMouseDown={(event) => {
-            if (event.target === event.currentTarget) setGitMissing(null)
-          }}
-        >
-          <section className="env-panel env-git-panel" role="dialog" aria-modal="true">
-            <div className="env-head">
-              <div>
-                <b>未检测到 Git</b>
-                <span>提交、推送、拉取需要 Git</span>
-              </div>
-              <button type="button" onClick={() => setGitMissing(null)}>
-                关闭
-              </button>
-            </div>
-            <div className="env-body">
-              <div className="env-actions">
-                <button type="button" className="primary" onClick={installGitWithDsh} disabled={gitChecking}>
-                  交给 DSH 安装
-                </button>
-                <button type="button" onClick={openGitDownload} disabled={gitChecking}>
-                  自己安装
-                </button>
-                <button type="button" onClick={() => void retryGit()} disabled={gitChecking}>
-                  {gitChecking ? '检测中…' : '重新检测'}
-                </button>
-              </div>
-              <div className="env-muted">安装后点「重新检测」；如果刚装完仍找不到，重启工作台。</div>
-            </div>
-          </section>
-        </div>
+      {gitPath && gitPath === activePath ? (
+        <GitDialog key={gitPath} path={gitPath} paths={openPaths} onPath={p => { setGitPath(p); setActivePath(p) }} onClose={() => setGitPath(null)} onAskDsh={onAskDsh} onReviewDsh={onReviewDsh} />
       ) : null}
 
       {qrOpen
@@ -2183,6 +2181,19 @@ export function DevWorkbenchPane({
             {fileMenu.target ? (
               <>
                 <div className="file-menu-sep" />
+                {!fileMenu.target.dir ? (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      const path = fileMenu.target?.path
+                      setFileMenu(null)
+                      if (path) void openExternalFile(path)
+                    }}
+                  >
+                    用默认程序打开
+                  </button>
+                ) : null}
                 <button type="button" role="menuitem" onClick={beginRename}>
                   重命名
                 </button>

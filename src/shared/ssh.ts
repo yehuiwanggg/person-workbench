@@ -96,7 +96,7 @@ export interface SshApi {
   deleteServer: (id: string) => Promise<void>
   resetHostKey: (id: string) => Promise<SshServer>
   pickKey: () => Promise<string | null>
-  connect: (serverId: string, trustHostKey?: boolean) => Promise<SshConnectResult>
+  connect: (serverId: string, confirmedFingerprint?: string) => Promise<SshConnectResult>
   disconnect: (sessionId: string) => Promise<void>
   startTerminal: (sessionId: string, cols: number, rows: number) => Promise<void>
   terminalInput: (sessionId: string, data: string) => void
@@ -117,4 +117,14 @@ export interface SshApi {
     overwrite?: boolean,
   ) => Promise<SshUploadResult>
   onUploadProgress: (callback: (payload: SshUploadProgress) => void) => () => void
+}
+export function verifyHostFingerprint(seen: string, stored: string, confirmed?: string): SshConnectFailure | null {
+  const expected = stored || confirmed
+  if (expected && expected === seen) return null
+  return {
+    ok: false,
+    code: expected ? 'HOST_KEY_MISMATCH' : 'HOST_KEY_UNKNOWN',
+    message: expected ? '服务器指纹与已确认的指纹不一致' : '首次连接，需要确认服务器指纹',
+    fingerprint: seen,
+  }
 }

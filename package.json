@@ -14,7 +14,7 @@
     "build": "electron-vite build",
     "start": "node scripts/electron-vite.mjs preview",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
-    "test": "tsx --test test/dsh-url.test.ts test/dev-workbench-route.test.ts test/environment.test.ts test/hot-reload.test.ts test/layout.test.ts test/system.test.ts test/h5-devices.test.ts test/network.test.ts test/file-ops.test.ts",
+    "test": "tsx --test test/dsh-url.test.ts test/dev-workbench-route.test.ts test/environment.test.ts test/hot-reload.test.ts test/layout.test.ts test/system.test.ts test/h5-devices.test.ts test/network.test.ts test/file-ops.test.ts test/ssh.test.ts test/shortcuts.test.ts test/screenshot.test.ts test/workbench.test.ts test/hindsight.test.ts test/notifications.test.ts test/file-preview.test.ts plugins/dsh-dev-workbench/test/reliability.test.mjs",
     "link:dev-workbench": "node scripts/link-dev-workbench.mjs",
     "doctor": "node scripts/doctor.mjs",
     "portable": "node scripts/build-portable.mjs",

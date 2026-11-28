@@ -1,7 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type { BootProgress } from '../shared/boot'
 import type { DshState, PersonWorkbenchApi } from '../shared/types'
-import type { DevGitResult } from '../shared/dev-workbench'
 import type {
   DefaultEnvironmentPatch,
   EnvironmentState,
@@ -21,8 +20,19 @@ import type {
   SshUploadResult,
 } from '../shared/ssh'
 import type { HotReloadAddResult, HotReloadInspection, HotReloadStatus } from '../shared/hot-reload'
+import type { FilePreviewResult } from '../shared/file-preview'
 import type { SystemSnapshot } from '../shared/system'
 import type { NetworkApi } from '../shared/network'
+import type { NotificationSettings, SettingsState } from '../shared/settings'
+import type {
+  HindsightOverview,
+  HindsightPageContent,
+  HindsightPageSummary,
+  HindsightSettingsInput,
+  HindsightSettingsView,
+} from '../shared/hindsight'
+import type { ShotActionReply, ShotOverlayPayload } from '../shared/screenshot'
+import type { ActivityInput, MemoryOverview } from '../shared/workbench'
 
 const api: PersonWorkbenchApi = {
   boot: {
@@ -51,8 +61,6 @@ const api: PersonWorkbenchApi = {
       ipcRenderer.invoke('devwb:request', { path, method, body }) as Promise<T>,
     openPath: (path: string) => ipcRenderer.invoke('devwb:openPath', path) as Promise<void>,
     pickFolder: () => ipcRenderer.invoke('devwb:pickFolder') as Promise<string | null>,
-    gitCommit: (path: string, message: string) =>
-      ipcRenderer.invoke('devwb:gitCommit', { path, message }) as Promise<DevGitResult>,
   },
   files: {
     createFile: (root: string, parent: string, name: string) =>
@@ -65,6 +73,8 @@ const api: PersonWorkbenchApi = {
       ipcRenderer.invoke('files:trash', { root, path }) as Promise<void>,
     reveal: (root: string, path: string) =>
       ipcRenderer.invoke('files:reveal', { root, path }) as Promise<void>,
+    readFile: (root: string, path: string) =>
+      ipcRenderer.invoke('files:read', { root, path }) as Promise<FilePreviewResult>,
   },
   environment: {
     getState: (projectPath?: string | null, force?: boolean) =>
@@ -107,6 +117,82 @@ const api: PersonWorkbenchApi = {
   clipboard: {
     writeText: (text: string) => ipcRenderer.invoke('clipboard:write', text) as Promise<void>,
   },
+  settings: {
+    getState: () => ipcRenderer.invoke('settings:get') as Promise<SettingsState>,
+    setShortcut: (action, accelerator) =>
+      ipcRenderer.invoke('settings:set-shortcut', action, accelerator) as Promise<SettingsState>,
+    resetShortcuts: () => ipcRenderer.invoke('settings:reset-shortcuts') as Promise<SettingsState>,
+    setNotifications: (settings: NotificationSettings) =>
+      ipcRenderer.invoke('settings:set-notifications', settings) as Promise<SettingsState>,
+    testNotification: () => ipcRenderer.invoke('settings:test-notification') as Promise<boolean>,
+    setCaptureMode: (active: boolean) =>
+      ipcRenderer.invoke('settings:set-capture-mode', active) as Promise<SettingsState>,
+    onChanged: (callback) => {
+      const listener = (_event: Electron.IpcRendererEvent, state: SettingsState): void => {
+        callback(state)
+      }
+      ipcRenderer.on('settings:changed', listener)
+      return () => ipcRenderer.removeListener('settings:changed', listener)
+    },
+    onOpenRequested: (callback) => {
+      const listener = (): void => callback()
+      ipcRenderer.on('settings:open-requested', listener)
+      return () => ipcRenderer.removeListener('settings:open-requested', listener)
+    },
+  },
+  screenshot: {
+    start: () => ipcRenderer.invoke('shot:start') as Promise<ShotActionReply>,
+    getOverlay: () => ipcRenderer.invoke('shot:ready') as Promise<ShotOverlayPayload | null>,
+    show: () => ipcRenderer.invoke('shot:show') as Promise<void>,
+    copy: (dataUrl: string) => ipcRenderer.invoke('shot:copy', dataUrl) as Promise<ShotActionReply>,
+    save: (dataUrl: string) => ipcRenderer.invoke('shot:save', dataUrl) as Promise<ShotActionReply>,
+    close: () => ipcRenderer.invoke('shot:close') as Promise<void>,
+    onUpdated: (callback) => {
+      const listener = (_event: Electron.IpcRendererEvent, payload: ShotOverlayPayload): void => {
+        callback(payload)
+      }
+      ipcRenderer.on('shot:updated', listener)
+      return () => ipcRenderer.removeListener('shot:updated', listener)
+    },
+    onReset: (callback) => {
+      const listener = (): void => callback()
+      ipcRenderer.on('shot:reset', listener)
+      return () => ipcRenderer.removeListener('shot:reset', listener)
+    },
+  },
+  workbench: {
+    ensureWorkspace: (id: 'design' | 'memory') =>
+      ipcRenderer.invoke('workbench:ensure-workspace', id) as Promise<string>,
+  },
+  memory: {
+    overview: () => ipcRenderer.invoke('memory:overview') as Promise<MemoryOverview>,
+    record: (input: ActivityInput) => ipcRenderer.invoke('memory:record', input) as Promise<void>,
+    onChanged: (callback) => {
+      const listener = (_event: Electron.IpcRendererEvent, overview: MemoryOverview): void => {
+        callback(overview)
+      }
+      ipcRenderer.on('memory:changed', listener)
+      return () => ipcRenderer.removeListener('memory:changed', listener)
+    },
+  },
+  hindsight: {
+    overview: (force = false) =>
+      ipcRenderer.invoke('hindsight:overview', force) as Promise<HindsightOverview>,
+    readPage: (id: string) =>
+      ipcRenderer.invoke('hindsight:read-page', id) as Promise<HindsightPageContent>,
+    search: (query: string) =>
+      ipcRenderer.invoke('hindsight:search', query) as Promise<HindsightPageSummary[]>,
+    getSettings: () => ipcRenderer.invoke('hindsight:get-settings') as Promise<HindsightSettingsView>,
+    saveSettings: (input: HindsightSettingsInput) =>
+      ipcRenderer.invoke('hindsight:save-settings', input) as Promise<HindsightSettingsView>,
+    onChanged: (callback) => {
+      const listener = (_event: Electron.IpcRendererEvent, overview: HindsightOverview): void => {
+        callback(overview)
+      }
+      ipcRenderer.on('hindsight:changed', listener)
+      return () => ipcRenderer.removeListener('hindsight:changed', listener)
+    },
+  },
   ssh: {
     listServers: () => ipcRenderer.invoke('ssh:list-servers') as Promise<SshServer[]>,
     saveServer: (input: SshServerInput) => ipcRenderer.invoke('ssh:save-server', input) as Promise<SshServer>,
@@ -115,8 +201,8 @@ const api: PersonWorkbenchApi = {
     deleteServer: (id: string) => ipcRenderer.invoke('ssh:delete-server', id) as Promise<void>,
     resetHostKey: (id: string) => ipcRenderer.invoke('ssh:reset-host-key', id) as Promise<SshServer>,
     pickKey: () => ipcRenderer.invoke('ssh:pick-key') as Promise<string | null>,
-    connect: (serverId: string, trustHostKey?: boolean) =>
-      ipcRenderer.invoke('ssh:connect', serverId, trustHostKey === true) as Promise<SshConnectResult>,
+    connect: (serverId: string, confirmedFingerprint?: string) =>
+      ipcRenderer.invoke('ssh:connect', serverId, confirmedFingerprint) as Promise<SshConnectResult>,
     disconnect: (sessionId: string) => ipcRenderer.invoke('ssh:disconnect', sessionId) as Promise<void>,
     startTerminal: (sessionId: string, cols: number, rows: number) =>
       ipcRenderer.invoke('ssh:terminal-start', sessionId, cols, rows) as Promise<void>,

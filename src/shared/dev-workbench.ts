@@ -183,6 +183,9 @@ export interface DevLogLine {
 }
 
 export interface DevLogsResponse {
+  generation?: string
+  cursor?: number
+  delta?: boolean
   // Host 现在返回 {t,text}；保留 string 兼容旧数据/直出日志。
   lines: Array<string | DevLogLine>
   total: number
@@ -196,14 +199,8 @@ export interface DevSessionCreateResponse {
   cwd?: string
 }
 
-export interface DevGitResult {
-  ok: boolean
-  output: string
-}
-
 export interface DevWorkbenchApi {
   request: <T = unknown>(path: string, method?: 'GET' | 'POST', body?: unknown) => Promise<T>
   openPath: (path: string) => Promise<void>
   pickFolder: () => Promise<string | null>
-  gitCommit: (path: string, message: string) => Promise<DevGitResult>
 }

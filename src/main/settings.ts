@@ -1,0 +1,234 @@
+import { BrowserWindow, globalShortcut, ipcMain } from 'electron'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import type { SettingsState, ShortcutAction } from '../shared/settings'
+import {
+  createDefaultSettings,
+  DEFAULT_SHORTCUTS,
+  hasAnyModifier,
+  hasStrongModifier,
+  normalizeAccelerator,
+  normalizeNotificationSettings,
+  SHORTCUT_DEFINITIONS,
+  shortcutScope,
+  validateAccelerator,
+} from '../shared/settings'
+
+interface StoredSettings {
+  version?: number
+  shortcuts?: Partial<Record<ShortcutAction, string>>
+  notifications?: unknown
+}
+
+function isShortcutAction(value: string): value is ShortcutAction {
+  return SHORTCUT_DEFINITIONS.some((item) => item.action === value)
+}
+
+/**
+ * 设置持久化与全局快捷键注册。
+ *
+ * 快捷键是系统级资源：注册失败不能把界面写成成功，否则用户以为能用。
+ * 因此这里把“配置文件”和“实际注册结果”分开，state.status 反映运行时结果。
+ */
+export class SettingsService {
+  private readonly file: string
+  private state: SettingsState
+  private registeredScreenshot: string | null = null
+  private captureMode = false
+  private readonly onScreenshot: () => void
+
+  constructor(userData: string, onScreenshot: () => void) {
+    this.file = join(userData, 'settings.json')
+    this.onScreenshot = onScreenshot
+    this.state = this.load()
+  }
+
+  private load(): SettingsState {
+    const defaults = createDefaultSettings()
+    if (!existsSync(this.file)) return defaults
+    try {
+      const raw = JSON.parse(readFileSync(this.file, 'utf8')) as StoredSettings
+      const shortcuts = { ...DEFAULT_SHORTCUTS }
+      for (const definition of SHORTCUT_DEFINITIONS) {
+        const stored = raw.shortcuts?.[definition.action]
+        if (typeof stored !== 'string') continue
+        if (stored === '') {
+          shortcuts[definition.action] = ''
+          continue
+        }
+        const valid = validateAccelerator(stored, definition.action)
+        if (valid) shortcuts[definition.action] = valid
+      }
+      // 手改配置文件可能写出重复绑定，先出现的那项保留，后面的清空。
+      const used = new Set<string>()
+      for (const definition of SHORTCUT_DEFINITIONS) {
+        const value = shortcuts[definition.action]
+        if (!value) continue
+        if (used.has(value)) shortcuts[definition.action] = ''
+        else used.add(value)
+      }
+      return { ...defaults, shortcuts, notifications: normalizeNotificationSettings(raw.notifications) }
+    } catch {
+      return defaults
+    }
+  }
+
+  start(): void {
+    const accelerator = this.state.shortcuts.screenshot
+    const ok = this.registerScreenshot(accelerator)
+    this.state.status.screenshot = ok
+      ? { ok: true, error: null }
+      : { ok: false, error: `${accelerator} 无法注册，可能已被其他程序占用` }
+  }
+
+  getState(): SettingsState {
+    return {
+      version: 1,
+      shortcuts: { ...this.state.shortcuts },
+      status: {
+        screenshot: { ...this.state.status.screenshot },
+        openSettings: { ...this.state.status.openSettings },
+      },
+      notifications: { ...this.state.notifications },
+    }
+  }
+
+  setShortcut(action: ShortcutAction, input: string): SettingsState {
+    if (!isShortcutAction(action)) throw new Error('未知的快捷键动作')
+    const trimmed = input.trim()
+    const normalized = trimmed === '' ? '' : (normalizeAccelerator(trimmed) ?? '')
+
+    if (trimmed !== '' && !normalized) throw new Error('快捷键格式无效')
+    if (normalized && !hasAnyModifier(normalized)) {
+      throw new Error('快捷键至少需要 Ctrl、Alt、Shift 或 Win 修饰键')
+    }
+    if (normalized && shortcutScope(action) === 'global' && !hasStrongModifier(normalized)) {
+      throw new Error('全局快捷键需要 Ctrl、Alt 或 Win 修饰键')
+    }
+
+    if (normalized) {
+      for (const other of SHORTCUT_DEFINITIONS) {
+        if (other.action === action) continue
+        if (this.state.shortcuts[other.action] === normalized) {
+          throw new Error(`快捷键已被「${other.label}」占用`)
+        }
+      }
+    }
+
+    const previous = this.state.shortcuts[action]
+    if (action === 'screenshot') {
+      const ok = this.registerScreenshot(normalized)
+      if (!ok) {
+        // 注册失败时恢复旧键，避免界面显示新键但系统里还是旧键在生效。
+        this.registerScreenshot(previous)
+        throw new Error(`${normalized} 无法注册，可能已被其他程序占用`)
+      }
+      this.state.status.screenshot = { ok: true, error: null }
+    }
+
+    this.state.shortcuts[action] = normalized
+    this.persist()
+    this.broadcast()
+    return this.getState()
+  }
+
+  setNotifications(input: unknown): SettingsState {
+    // 提示音只影响“任务完成后播不播、播哪个”，不涉及系统注册，
+    // 因此不需要像快捷键那样回滚；统一在这里夹紧音量与预设。
+    this.state.notifications = normalizeNotificationSettings(input)
+    this.persist()
+    this.broadcast()
+    return this.getState()
+  }
+
+  /**
+   * 设置弹窗录制键位时先暂停全局快捷键。
+   *
+   * 否则用户按 Alt+A 想把它录进输入框，系统会先触发一次截图，弹窗被覆盖层挡住。
+   * 录制结束后重新注册当前配置，并把真实注册结果写回 status。
+   */
+  setCaptureMode(active: boolean): SettingsState {
+    if (this.captureMode === active) return this.getState()
+    this.captureMode = active
+    if (active) {
+      this.unregisterScreenshot()
+    } else {
+      const accelerator = this.state.shortcuts.screenshot
+      const ok = this.registerScreenshot(accelerator)
+      this.state.status.screenshot = ok
+        ? { ok: true, error: null }
+        : { ok: false, error: `${accelerator} 无法注册，可能已被其他程序占用` }
+      this.broadcast()
+    }
+    return this.getState()
+  }
+
+  resetShortcuts(): SettingsState {
+    const previous = this.state.shortcuts.screenshot
+    const ok = this.registerScreenshot(DEFAULT_SHORTCUTS.screenshot)
+    if (!ok) {
+      this.registerScreenshot(previous)
+      throw new Error(`${DEFAULT_SHORTCUTS.screenshot} 无法注册，可能已被其他程序占用`)
+    }
+    this.state.shortcuts = { ...DEFAULT_SHORTCUTS }
+    this.state.status.screenshot = { ok: true, error: null }
+    this.state.status.openSettings = { ok: true, error: null }
+    this.persist()
+    this.broadcast()
+    return this.getState()
+  }
+
+  dispose(): void {
+    this.unregisterScreenshot()
+  }
+
+  private unregisterScreenshot(): void {
+    if (this.registeredScreenshot) {
+      globalShortcut.unregister(this.registeredScreenshot)
+      this.registeredScreenshot = null
+    }
+  }
+
+  private registerScreenshot(accelerator: string): boolean {
+    this.unregisterScreenshot()
+    if (!accelerator) return true
+    try {
+      if (!globalShortcut.register(accelerator, this.onScreenshot)) return false
+      this.registeredScreenshot = accelerator
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  private persist(): void {
+    const payload = {
+      version: 1,
+      shortcuts: this.state.shortcuts,
+      notifications: this.state.notifications,
+    }
+    writeFileSync(this.file, `${JSON.stringify(payload, null, 2)}\n`, 'utf8')
+  }
+
+  private broadcast(): void {
+    const state = this.getState()
+    for (const window of BrowserWindow.getAllWindows()) {
+      if (!window.isDestroyed()) window.webContents.send('settings:changed', state)
+    }
+  }
+}
+
+export function registerSettingsIpc(service: SettingsService): void {
+  ipcMain.handle('settings:get', () => service.getState())
+  ipcMain.handle('settings:set-shortcut', (_event, action: unknown, accelerator: unknown) => {
+    if (typeof action !== 'string' || typeof accelerator !== 'string') throw new Error('参数无效')
+    return service.setShortcut(action as ShortcutAction, accelerator)
+  })
+  ipcMain.handle('settings:reset-shortcuts', () => service.resetShortcuts())
+  ipcMain.handle('settings:set-notifications', (_event, input: unknown) =>
+    service.setNotifications(input),
+  )
+  ipcMain.handle('settings:set-capture-mode', (_event, active: unknown) =>
+    service.setCaptureMode(active === true),
+  )
+}

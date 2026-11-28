@@ -163,6 +163,7 @@ export class DshEngine {
         this.child = null
         this.url = null
         this.port = null
+        this.clearRecord()
         this.error = `DSH 引擎退出（code ${code ?? 'null'}）`
         this.setStatus('error')
         this.onBoot({
@@ -205,6 +206,7 @@ export class DshEngine {
       process.kill(record.pid, 0)
       const response = await fetch(record.url, { signal: AbortSignal.timeout(1500) })
       if (response.status >= 500) return false
+      this.writeRecord(record)
       this.reused = true
       this.reusedPid = record.pid
       this.port = record.port
@@ -226,7 +228,7 @@ export class DshEngine {
 
   private writeRecord(record: EngineRecord): void {
     try {
-      writeFileSync(this.recordPath, JSON.stringify(record), 'utf8')
+      writeFileSync(this.recordPath, JSON.stringify({ ...record, owner: process.env.PERSON_WORKBENCH_ENGINE_OWNER }), 'utf8')
     } catch {
       // 记录失败不影响本次启动，只是下次无法复用。
     }

@@ -1,3 +1,4 @@
+import { verifyHostFingerprint } from '../shared/ssh'
 import { safeStorage } from 'electron'
 import { randomUUID } from 'node:crypto'
 import { mkdir, readFile, rename, stat, writeFile } from 'node:fs/promises'
@@ -200,7 +201,7 @@ export class SshService {
       fingerprint,
       lastConnectedAt: 0,
     }
-    const result = await this.open(record, { password, passphrase }, false)
+    const result = await this.open(record, { password, passphrase })
     if (!result.ok) {
       return {
         ok: false,
@@ -244,7 +245,7 @@ export class SshService {
 
   
 
-  async connect(serverId: string, trustHostKey = false): Promise<SshConnectResult> {
+  async connect(serverId: string, confirmedFingerprint?: string): Promise<SshConnectResult> {
     const existingId = this.byServer.get(serverId)
     if (existingId) {
       const existing = this.sessions.get(existingId)
@@ -264,8 +265,8 @@ export class SshService {
       const info = await stat(record.keyPath).catch(() => null)
       if (!info || !info.isFile()) return { ok: false, code: 'AUTH', message: '找不到私钥文件' }
     }
-    const result = await this.open(record, secret, trustHostKey)
-    if (!result.ok || !trustHostKey) return result
+    const result = await this.open(record, secret, confirmedFingerprint)
+    if (!result.ok || !confirmedFingerprint) return result
 
     // 用户刚刚确认了主机指纹；连接成功后才落盘，避免把失败连接写成信任。
     const index = servers.indexOf(record)
@@ -276,7 +277,7 @@ export class SshService {
     return { ...result, server: publicServer(servers[index] ?? record) }
   }
 
-  private async open(record: SshServer, secret: StoredSecret, trustHostKey: boolean): Promise<SshConnectResult> {
+  private async open(record: SshServer, secret: StoredSecret, confirmedFingerprint?: string): Promise<SshConnectResult> {
     const conn = new Client()
     let seenFingerprint = ''
     let hostKeyFailure: SshConnectFailure | null = null
@@ -291,26 +292,8 @@ export class SshService {
       hostHash: 'sha256',
       hostVerifier: (hex: string) => {
         seenFingerprint = fingerprintOf(hex)
-        if (!record.fingerprint) {
-          if (trustHostKey) return true
-          hostKeyFailure = {
-            ok: false,
-            code: 'HOST_KEY_UNKNOWN',
-            message: '首次连接，需要确认服务器指纹',
-            fingerprint: seenFingerprint,
-          }
-          return false
-        }
-        if (record.fingerprint !== seenFingerprint) {
-          hostKeyFailure = {
-            ok: false,
-            code: 'HOST_KEY_MISMATCH',
-            message: '服务器指纹和上次不一致',
-            fingerprint: seenFingerprint,
-          }
-          return false
-        }
-        return true
+        hostKeyFailure = verifyHostFingerprint(seenFingerprint, record.fingerprint, confirmedFingerprint)
+        return hostKeyFailure === null
       },
     }
 

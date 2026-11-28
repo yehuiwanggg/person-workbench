@@ -305,7 +305,7 @@ export function resolveEnvironment(
   if (requiredJava && actualJava && requiredJava !== actualJava) {
     warnings.push(`项目声明 Java ${inspection?.javaVersion}，当前 JDK 是 ${jdk?.version}`)
   }
-  if (inspection?.kind === 'maven' && !maven && inspection.wrapper !== 'maven') {
+  if (inspection?.kind === 'maven' && !maven) {
     warnings.push('没有选择 Maven，将尝试使用系统 PATH 里的 Maven')
   }
   if (inspection?.kind === 'maven' && !jdk) {

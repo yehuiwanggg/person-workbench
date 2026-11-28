@@ -12,9 +12,21 @@ import {
   parseLayout,
 } from '../../shared/layout'
 import type { LayoutPreferences } from '../../shared/layout'
+import { matchesAccelerator } from '../../shared/settings'
+import type { SettingsState } from '../../shared/settings'
 import type { DshState } from '../../shared/types'
+import type { DevSessionCreateResponse } from '../../shared/dev-workbench'
+import {
+  parseWorkbenchId,
+  WORKBENCHES,
+  type WorkbenchArea,
+  type WorkbenchId,
+} from '../../shared/workbench'
+import { DesignPane } from './DesignPane'
 import { DevWorkbenchPane } from './DevWorkbenchPane'
 import { LaunchScreen } from './LaunchScreen'
+import { MemoryPane } from './MemoryPane'
+import { SettingsDialog } from './SettingsDialog'
 import { SystemBadge } from './SystemBadge'
 
 const isDev = import.meta.env.DEV
@@ -29,6 +41,49 @@ function readStoredLayout(): LayoutPreferences {
   } catch {
     return DEFAULT_LAYOUT
   }
+}
+
+const WORKBENCH_STORAGE_KEY = 'person-workbench.workbench.v1'
+const WORKBENCH_SESSIONS_KEY = 'person-workbench.workbench-sessions.v1'
+
+interface WorkbenchSessions {
+  design?: string
+  memory?: string
+}
+
+function readActiveWorkbench(): WorkbenchId {
+  try {
+    return parseWorkbenchId(localStorage.getItem(WORKBENCH_STORAGE_KEY))
+  } catch {
+    return parseWorkbenchId(null)
+  }
+}
+
+function readWorkbenchSessions(): WorkbenchSessions {
+  try {
+    const raw = localStorage.getItem(WORKBENCH_SESSIONS_KEY)
+    const parsed: unknown = raw ? JSON.parse(raw) : null
+    if (!parsed || typeof parsed !== 'object') return {}
+    const value = parsed as Record<string, unknown>
+    return {
+      ...(typeof value.design === 'string' && value.design ? { design: value.design } : {}),
+      ...(typeof value.memory === 'string' && value.memory ? { memory: value.memory } : {}),
+    }
+  } catch {
+    return {}
+  }
+}
+
+function writeWorkbenchSessions(value: WorkbenchSessions): void {
+  try {
+    localStorage.setItem(WORKBENCH_SESSIONS_KEY, JSON.stringify(value))
+  } catch {
+    // 会话映射只是加速恢复；写失败下次重新建一个会话即可。
+  }
+}
+
+function errorText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
 }
 
 type WebviewElement = HTMLElement & {
@@ -121,8 +176,30 @@ export function App(): ReactElement {
   const [uiProgress, setUiProgress] = useState(0)
   const [splashVisible, setSplashVisible] = useState(true)
   const [splashLeaving, setSplashLeaving] = useState(false)
+  const [settings, setSettings] = useState<SettingsState | null>(null)
+  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [shellNotice, setShellNotice] = useState<string | null>(null)
+  const [activeWorkbench, setActiveWorkbench] = useState<WorkbenchId>(readActiveWorkbench)
+  const [workbenchSwitching, setWorkbenchSwitching] = useState(false)
+  const workbenchSessionsRef = useRef<WorkbenchSessions>(readWorkbenchSessions())
+  const workbenchSeqRef = useRef(0)
+  const workbenchRestoredRef = useRef(false)
+  const lastWorkbenchRef = useRef<WorkbenchId>(activeWorkbench)
   const bootStartRef = useRef(Date.now())
   const fadeTimerRef = useRef<number | null>(null)
+  const chatSurface = useRef<HTMLDialogElement>(null)
+  function reviewGitDraft() {
+    const node = chatSurface.current
+    if (!node || node.matches(':modal')) return
+    node.close()
+    node.showModal()
+  }
+  function returnToGit() {
+    const node = chatSurface.current
+    if (!node?.matches(':modal')) return
+    node.close()
+    node.show()
+  }
   const chatRef = useRef<WebviewElement | null>(null)
   const dividerRef = useRef<HTMLDivElement | null>(null)
   const chatPaneRef = useRef<HTMLDivElement | null>(null)
@@ -192,6 +269,30 @@ export function App(): ReactElement {
     return () => {
       alive = false
       off()
+    }
+  }, [])
+
+  useEffect(() => {
+    let alive = true
+    void window.personWorkbench.settings
+      .getState()
+      .then((next) => {
+        if (alive) setSettings(next)
+      })
+      .catch(() => {
+        // 设置读取失败不阻塞工作台；弹窗里会显示当前为空，快捷键仍按全局注册状态工作。
+      })
+    const off = window.personWorkbench.settings.onChanged((next) => {
+      if (alive) setSettings(next)
+    })
+    // DSH webview 里的 Ctrl+, 不会冒泡到壳；主进程转发后在这里打开设置。
+    const offOpen = window.personWorkbench.settings.onOpenRequested(() => {
+      if (alive) setSettingsOpen(true)
+    })
+    return () => {
+      alive = false
+      off()
+      offOpen()
     }
   }, [])
 
@@ -354,16 +455,26 @@ export function App(): ReactElement {
     const encoded = JSON.stringify(sessionId)
     const code = `window.__personWorkbenchLastSession=${encoded};window.dispatchEvent(new CustomEvent('person-workbench:open-session',{detail:{sessionId:${encoded}}}));`
     const webview = chatRef.current
-    if (!webview?.executeJavaScript) {
+    // 刷新时 webview 元素的 executeJavaScript 已存在，但 guest 还没 dom-ready；
+    // 提前调用会同步抛 "The WebView must be attached..."。这里先挂起，
+    // 等 chatReady 后再统一补发，避免恢复 tab 时弹错误提示。
+    if (!chatReadyRef.current || !webview?.executeJavaScript) {
       pendingSessionRef.current = sessionId
       return
     }
     let attempts = 0
     const send = (): void => {
       attempts += 1
-      void webview.executeJavaScript?.(code).catch(() => {
-        // webview 正在切换页面时 executeJavaScript 会失败；稍后再试。
-      })
+      try {
+        const task = webview.executeJavaScript?.(code)
+        if (task) {
+          void task.catch(() => {
+            // webview 正在切换页面时 executeJavaScript 会失败；稍后再试。
+          })
+        }
+      } catch {
+        // guest 尚未挂载时同步抛错，等 chatReady 或下一轮重试。
+      }
       if (attempts < 3) window.setTimeout(send, 500)
     }
     send()
@@ -372,6 +483,90 @@ export function App(): ReactElement {
   const registerChat = useCallback((element: WebviewElement | null): void => {
     chatRef.current = element
   }, [])
+
+  const recordActivity = useCallback((
+    workbenchId: WorkbenchArea,
+    title: string,
+    detail?: string,
+    capabilityId?: string,
+  ): void => {
+    void window.personWorkbench.memory.record({
+      workbenchId,
+      title,
+      ...(detail ? { detail } : {}),
+      ...(capabilityId ? { capabilityId } : {}),
+    }).catch(() => {
+      // 记忆是辅助能力，记录失败不能阻断工作台操作。
+    })
+  }, [])
+
+  const switchWorkbench = useCallback((id: WorkbenchId): void => {
+    setActiveWorkbench(id)
+    setShellNotice(null)
+    const seq = ++workbenchSeqRef.current
+    if (id === 'dev') {
+      // 开发工作台的会话由 DevWorkbenchPane 自己按 root 恢复；这里只切视图。
+      setWorkbenchSwitching(false)
+      return
+    }
+
+    setWorkbenchSwitching(true)
+    void (async () => {
+      try {
+        let sessionId = workbenchSessionsRef.current[id]
+        if (!sessionId) {
+          const path = await window.personWorkbench.workbench.ensureWorkspace(id)
+          const created = await window.personWorkbench.devWorkbench.request<DevSessionCreateResponse>(
+            '/session',
+            'POST',
+            { path },
+          )
+          if (!created?.sessionId) throw new Error('DSH 没有返回会话')
+          sessionId = created.sessionId
+          const next = { ...workbenchSessionsRef.current, [id]: sessionId }
+          workbenchSessionsRef.current = next
+          writeWorkbenchSessions(next)
+        }
+        // 用户可能已经快速切走；旧请求返回后不能再抢当前会话。
+        if (seq === workbenchSeqRef.current) sendOpenSession(sessionId)
+      } catch (error) {
+        if (seq === workbenchSeqRef.current) {
+          setShellNotice(`切换${id === 'design' ? '设计' : '记忆'}工作台失败：${errorText(error)}`)
+        }
+      } finally {
+        if (seq === workbenchSeqRef.current) setWorkbenchSwitching(false)
+      }
+    })()
+  }, [sendOpenSession])
+
+  // 刷新后可能停在记忆/设计 tab：DSH 自己会恢复上次会话，但不保证就是该 tab 的会话，
+  // 所以页面可用后按当前 tab 再打开一次缓存的会话；开发 tab 交给 DevWorkbenchPane 处理。
+  useEffect(() => {
+    if (!url || workbenchRestoredRef.current) return
+    workbenchRestoredRef.current = true
+    if (activeWorkbench !== 'dev') switchWorkbench(activeWorkbench)
+  }, [activeWorkbench, switchWorkbench, url])
+
+  const handleDevRootChange = useCallback((root: string | null): void => {
+    if (!root || activeWorkbench !== 'dev') return
+    const name = root.split(/[\\/]/).filter(Boolean).pop() ?? root
+    recordActivity('dev', `打开工作区 ${name}`, root, 'dev.workspace')
+  }, [activeWorkbench, recordActivity])
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(WORKBENCH_STORAGE_KEY, activeWorkbench)
+    } catch {
+      // 只是恢复当前 tab 的偏好，写失败下次回到开发工作台。
+    }
+  }, [activeWorkbench])
+
+  useEffect(() => {
+    if (lastWorkbenchRef.current === activeWorkbench) return
+    lastWorkbenchRef.current = activeWorkbench
+    const definition = WORKBENCHES.find(item => item.id === activeWorkbench)
+    recordActivity(activeWorkbench, `切换到${definition?.label ?? ''}工作台`, undefined, 'shell.workbench-tabs')
+  }, [activeWorkbench, recordActivity])
 
   // 只把提示词放进 DSH 输入框，不点发送：是否执行仍由用户决定。
   // DSH 的 composer 是 Lexical，直接改 textContent 不会同步；execCommand
@@ -572,6 +767,45 @@ export function App(): ReactElement {
     void window.personWorkbench.restartDsh().then((next) => setState(next))
   }
 
+  const startScreenshot = useCallback(async (): Promise<void> => {
+    setShellNotice(null)
+    try {
+      const result = await window.personWorkbench.screenshot.start()
+      if (!result.ok) setShellNotice(result.error ?? '无法开始截图')
+    } catch (error) {
+      setShellNotice(error instanceof Error ? error.message : String(error))
+    }
+  }, [])
+
+  // 全局截图键注册失败时（被其他程序占用）至少还能在应用内触发截图；
+  // 注册成功时只走 globalShortcut，避免同一次按键触发两次覆盖层。
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent): void => {
+      if (settingsOpen) return
+      const target = event.target as HTMLElement | null
+      if (target?.closest('input, textarea, select, [contenteditable="true"]')) return
+      const openKey = settings?.shortcuts.openSettings
+      if (openKey && matchesAccelerator(event, openKey)) {
+        event.preventDefault()
+        setSettingsOpen(true)
+        return
+      }
+      const shotKey = settings?.shortcuts.screenshot
+      if (shotKey && settings?.status.screenshot.ok === false && matchesAccelerator(event, shotKey)) {
+        event.preventDefault()
+        void startScreenshot()
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [settings, settingsOpen, startScreenshot])
+
+  useEffect(() => {
+    if (!shellNotice) return
+    const timer = window.setTimeout(() => setShellNotice(null), 5_000)
+    return () => window.clearTimeout(timer)
+  }, [shellNotice])
+
   const bootError = state?.status === 'error' ? state.error : boot.error
   const splashError = bootError ?? (chatPage === 'failed' ? chatError : null)
   const bootReady = !splashError && state?.status === 'running' && chatPage === 'ready' && uiProgress >= 94
@@ -638,6 +872,12 @@ export function App(): ReactElement {
         </div>
         <SystemBadge />
         <div className="spacer" />
+        <button type="button" onClick={() => void startScreenshot()} title={`截图（${settings?.shortcuts.screenshot || '未绑定'}）`}>
+          截图
+        </button>
+        <button type="button" onClick={() => setSettingsOpen(true)} title="设置快捷键">
+          设置
+        </button>
         <button type="button" onClick={reload} disabled={!running} title="重新加载右侧 DSH 页面，不重启引擎">
           重载
         </button>
@@ -652,20 +892,46 @@ export function App(): ReactElement {
         </button>
       </header>
 
+      <nav className="workbench-tabs" role="tablist" aria-label="工作台">
+        {WORKBENCHES.map(item => (
+          <button
+            key={item.id}
+            type="button"
+            role="tab"
+            aria-selected={activeWorkbench === item.id}
+            aria-busy={workbenchSwitching && activeWorkbench === item.id ? true : undefined}
+            className={`workbench-tab${activeWorkbench === item.id ? ' is-active' : ''}`}
+            onClick={() => switchWorkbench(item.id)}
+            disabled={!url}
+            title={item.description}
+          >
+            <span>{item.label}</span>
+            {item.status === 'planned' ? <small>规划中</small> : null}
+            {workbenchSwitching && activeWorkbench === item.id ? <span className="workbench-tab-dot" /> : null}
+          </button>
+        ))}
+      </nav>
+
       <main className="stage">
         {url ? (
           <div className={`workspace ${dragging ? 'is-dragging' : ''}`}>
-            <section className="pane pane-dev">
+            <section className={`pane pane-dev${activeWorkbench === 'dev' ? '' : ' is-hidden'}`}>
               <DevWorkbenchPane
                 port={state?.port ?? null}
                 publishHost={publishHost}
+                active={activeWorkbench === 'dev'}
                 onOpenSession={sendOpenSession}
-                onAskDsh={prefillChat}
+                onRootChange={handleDevRootChange}
+                onAskDsh={prompt => { reviewGitDraft(); prefillChat(prompt) }} onReviewDsh={reviewGitDraft}
                 devSideWidth={devSideWidth}
                 maxDevSideWidth={maxSide}
                 onDevSideWidthChange={setDevSideWidth}
               />
             </section>
+            {activeWorkbench === 'memory' ? (
+              <MemoryPane onOpenSettings={() => setSettingsOpen(true)} />
+            ) : null}
+            {activeWorkbench === 'design' ? <DesignPane /> : null}
             <div
               ref={dividerRef}
               className="divider"
@@ -676,7 +942,7 @@ export function App(): ReactElement {
               onLostPointerCapture={finishDrag}
               onDoubleClick={() => setChatWidth(clampChatWidth(DEFAULT_LAYOUT.chatWidth, devSideWidth, viewportWidth))}
             />
-            <div ref={chatPaneRef} className="pane-right" style={{ width: chatWidth }}>
+            <div ref={chatPaneRef} className={`pane-right${activeWorkbench === 'dev' ? '' : ' is-chat-only'}`} style={{ width: chatWidth }}>
               <div
                 className="publish-slot"
                 ref={setPublishHost}
@@ -692,7 +958,8 @@ export function App(): ReactElement {
                 onLostPointerCapture={finishVDrag}
                 onDoubleClick={() => setPublishRatio(DEFAULT_LAYOUT.publishRatio)}
               />
-              <div className="chat-slot">
+              <dialog open ref={chatSurface} className="chat-slot" aria-label="DSH 对话" onCancel={e => { e.preventDefault(); returnToGit() }}>
+                <div className="git-chat-toolbar"><strong>源代码管理　/　DSH 草稿</strong><button onClick={returnToGit}>返回 Git 工作区</button></div>
                 <Pane
                   label="DSH"
                   url={url}
@@ -713,7 +980,7 @@ export function App(): ReactElement {
                     </div>
                   </div>
                 ) : null}
-              </div>
+              </dialog>
             </div>
           </div>
         ) : null}
@@ -767,6 +1034,20 @@ export function App(): ReactElement {
           port={state?.port ?? null}
           onRetry={retrySplash}
         />
+      ) : null}
+      <SettingsDialog
+        open={settingsOpen}
+        state={settings}
+        onState={setSettings}
+        onClose={() => setSettingsOpen(false)}
+      />
+      {shellNotice ? (
+        <div className="shell-toast" role="status">
+          <span>{shellNotice}</span>
+          <button type="button" onClick={() => setShellNotice(null)} title="关闭提示">
+            ×
+          </button>
+        </div>
       ) : null}
     </div>
   )

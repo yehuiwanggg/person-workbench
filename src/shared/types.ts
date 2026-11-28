@@ -2,10 +2,14 @@ import type { BootApi } from './boot'
 import type { DevWorkbenchApi } from './dev-workbench'
 import type { EnvironmentApi } from './environment'
 import type { FileTreeApi } from './file-ops'
+import type { HindsightApi } from './hindsight'
 import type { HotReloadApi } from './hot-reload'
 import type { NetworkApi } from './network'
+import type { ScreenshotApi } from './screenshot'
+import type { NotificationSettings, SettingsState, ShortcutAction } from './settings'
 import type { SshApi } from './ssh'
 import type { SystemApi } from './system'
+import type { MemoryApi, WorkbenchApi } from './workbench'
 
 export type DshStatus = 'starting' | 'running' | 'error' | 'stopped'
 
@@ -23,6 +27,17 @@ export interface ClipboardApi {
   writeText: (text: string) => Promise<void>
 }
 
+export interface SettingsApi {
+  getState: () => Promise<SettingsState>
+  setShortcut: (action: ShortcutAction, accelerator: string) => Promise<SettingsState>
+  resetShortcuts: () => Promise<SettingsState>
+  setNotifications: (settings: NotificationSettings) => Promise<SettingsState>
+  testNotification: () => Promise<boolean>
+  setCaptureMode: (active: boolean) => Promise<SettingsState>
+  onChanged: (callback: (state: SettingsState) => void) => () => void
+  onOpenRequested: (callback: () => void) => () => void
+}
+
 export interface PersonWorkbenchApi {
   boot: BootApi
   getDshState: () => Promise<DshState>
@@ -35,5 +50,10 @@ export interface PersonWorkbenchApi {
   system: SystemApi
   network: NetworkApi
   clipboard: ClipboardApi
+  settings: SettingsApi
+  screenshot: ScreenshotApi
+  workbench: WorkbenchApi
+  memory: MemoryApi
+  hindsight: HindsightApi
   ssh: SshApi
 }

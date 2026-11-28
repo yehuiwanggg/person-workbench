@@ -23,6 +23,8 @@ interface HotSession {
   watchers: FSWatcher[]
   timer: NodeJS.Timeout | null
   child: ChildProcess | null
+  compilation: Promise<void> | null
+  busy: boolean
   pending: boolean
   compiles: number
   phase: HotReloadPhase
@@ -177,6 +179,8 @@ export class HotReloadService {
       watchers: [],
       timer: null,
       child: null,
+      compilation: null,
+      busy: false,
       pending: false,
       compiles: 0,
       phase: 'watching',
@@ -221,6 +225,8 @@ export class HotReloadService {
     if (session.timer) clearTimeout(session.timer)
     for (const watcher of session.watchers) watcher.close()
     if (session.child) this.killTree(session.child)
+    await session.compilation
+    if (this.sessions.get(key) !== session) return
     this.sessions.delete(key)
     this.emit(this.status(session.path, 'off', '热更新已关闭', session.compiles))
   }
@@ -237,7 +243,7 @@ export class HotReloadService {
 
   private queue(session: HotSession): void {
     if (session.disposed) return
-    if (session.child) {
+    if (session.busy) {
       // 编译期间又保存：只记一个待办，避免同时跑多个 Maven。
       session.pending = true
       return
@@ -245,22 +251,34 @@ export class HotReloadService {
     if (session.timer) clearTimeout(session.timer)
     session.timer = setTimeout(() => {
       session.timer = null
-      void this.compile(session)
+      session.compilation = this.compile(session)
     }, DEBOUNCE_MS)
   }
 
   private async compile(session: HotSession): Promise<void> {
-    if (session.disposed || session.child) return
+    if (session.disposed || session.busy) return
+    session.busy = true
+    try {
+      await this.compileOnce(session)
+    } catch (error) {
+      if (!session.disposed) this.publish(session, 'error', String(error))
+    } finally {
+      session.busy = false
+      if (session.pending) {
+        session.pending = false
+        this.queue(session)
+      }
+    }
+  }
+
+  private async compileOnce(session: HotSession): Promise<void> {
     this.publish(session, 'compiling', '正在编译…')
     // 先清空临时输出目录：编译成功后才同步到 target/classes。
     // 这样编译失败时 DevTools 看不到半成品 class，旧进程不会被带坏（否则会出现服务 running 但接口 404）。
-    await rm(session.stagingDir, { recursive: true, force: true }).catch(() => {})
-    await mkdir(session.stagingDir, { recursive: true }).catch(() => {})
-    const command = await this.compileCommand(session)
-    if (!command) {
-      this.publish(session, 'error', '没有找到 Maven 可执行文件')
-      return
-    }
+    await rm(session.stagingDir, { recursive: true, force: true })
+    await mkdir(session.stagingDir, { recursive: true })
+    if (session.disposed) return
+    const command = this.compileCommand(session)
     const outputArg = `-Dmaven.compiler.outputDirectory=${session.stagingDir.replace(/\\/g, '/')}`
     command.args.push(outputArg)
     const env = { ...process.env, ...session.env.vars, NO_COLOR: '1' }
@@ -283,46 +301,23 @@ export class HotReloadService {
       output += '\n编译超时'
     }, COMPILE_TIMEOUT_MS)
 
-    child.once('error', (error) => {
-      clearTimeout(timer)
-      if (session.child === child) session.child = null
+    try {
+      const code = await new Promise<number | null>((resolve, reject) => {
+        child.once('error', reject)
+        child.once('close', resolve)
+      })
       if (session.disposed) return
-      this.publish(session, 'error', `编译启动失败：${error.message}`)
-    })
-    child.once('close', (code) => {
+      if (code === 0) await this.finishSuccess(session)
+      else this.publish(session, 'error', compactOutput(output) || `编译失败（退出码 ${code}）`)
+    } finally {
       clearTimeout(timer)
-      if (session.child === child) session.child = null
-      if (session.disposed) return
-      if (code === 0) {
-        void this.finishSuccess(session)
-      } else {
-        const detail = compactOutput(output)
-        this.publish(session, 'error', detail ? `编译失败：${detail}` : `编译失败（退出码 ${code ?? '未知'}）`)
-        if (session.pending) {
-          session.pending = false
-          this.queue(session)
-        }
-      }
-    })
+      session.child = null
+    }
   }
 
   private async finishSuccess(session: HotSession): Promise<void> {
     if (session.disposed) return
-    try {
-      await this.syncClasses(session)
-    } catch (error) {
-      if (session.disposed) return
-      this.publish(
-        session,
-        'error',
-        `编译成功但同步 class 失败：${error instanceof Error ? error.message : String(error)}`,
-      )
-      if (session.pending) {
-        session.pending = false
-        this.queue(session)
-      }
-      return
-    }
+    await this.syncClasses(session)
     if (session.disposed) return
     session.compiles += 1
     this.publish(session, 'compiled', '编译完成，等待 DevTools 重启')
@@ -330,10 +325,6 @@ export class HotReloadService {
     setTimeout(() => {
       if (!session.disposed && session.phase === 'compiled') this.publish(session, 'watching', '监听源码变更')
     }, 2500)
-    if (session.pending) {
-      session.pending = false
-      this.queue(session)
-    }
   }
 
   private async syncClasses(session: HotSession): Promise<void> {
@@ -344,28 +335,13 @@ export class HotReloadService {
     await cp(session.stagingDir, classesDir, { recursive: true, force: true })
   }
 
-  private async compileCommand(session: HotSession): Promise<{ file: string; args: string[] } | null> {
-    const root = session.path
-    const mvnwCmd = join(root, 'mvnw.cmd')
-    const mvnw = join(root, 'mvnw')
-    let file: string
-    if (session.inspection.wrapper && (await isFile(mvnwCmd))) {
-      file = mvnwCmd
-    } else if (session.inspection.wrapper && (await isFile(mvnw))) {
-      file = mvnw
-    } else if (session.env.maven?.path) {
-      file = join(session.env.maven.path, 'bin', process.platform === 'win32' ? 'mvn.cmd' : 'mvn')
-    } else {
-      file = process.platform === 'win32' ? 'mvn.cmd' : 'mvn'
-    }
+  private compileCommand(session: HotSession): { file: string; args: string[] } {
+    const executable = process.platform === 'win32' ? 'mvn.cmd' : 'mvn'
+    const file = session.env.maven ? join(session.env.maven.path, 'bin', executable) : executable
     if (process.platform === 'win32' && /\.(cmd|bat)$/i.test(file)) {
       return { file: process.env.ComSpec || 'cmd.exe', args: ['/d', '/s', '/c', file, ...COMPILE_ARGS] }
     }
-    if (process.platform === 'win32' && !/\.exe$/i.test(file) && !file.includes('\\') && !file.includes('/')) {
-      // PATH 里的 mvn 只有 shell 包装时，必须让 cmd 解析。
-      return { file: process.env.ComSpec || 'cmd.exe', args: ['/d', '/s', '/c', file, ...COMPILE_ARGS] }
-    }
-    return { file, args: COMPILE_ARGS }
+    return { file, args: [...COMPILE_ARGS] }
   }
 
   private killTree(child: ChildProcess): void {

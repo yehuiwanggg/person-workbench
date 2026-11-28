@@ -9,8 +9,8 @@ export function registerSshIpc(service: SshService, getWindow: () => BrowserWind
   ipcMain.handle('ssh:test-server', (_event, input: SshServerInput) => service.testServer(input))
   ipcMain.handle('ssh:delete-server', (_event, id: string) => service.deleteServer(id))
   ipcMain.handle('ssh:reset-host-key', (_event, id: string) => service.resetHostKey(id))
-  ipcMain.handle('ssh:connect', (_event, serverId: string, trustHostKey?: boolean) =>
-    service.connect(serverId, trustHostKey === true),
+  ipcMain.handle('ssh:connect', (_event, serverId: string, confirmedFingerprint?: string) =>
+    service.connect(serverId, confirmedFingerprint),
   )
   ipcMain.handle('ssh:disconnect', (_event, sessionId: string) => service.disconnect(sessionId))
   ipcMain.handle('ssh:terminal-start', (_event, sessionId: string, cols: number, rows: number) =>

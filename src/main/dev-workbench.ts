@@ -1,9 +1,7 @@
 import { dialog, ipcMain, shell, type BrowserWindow } from 'electron'
-import { execFile } from 'node:child_process'
 import { stat } from 'node:fs/promises'
 import { isAbsolute } from 'node:path'
 import { isSafeHostRoute } from '../shared/dev-workbench-route'
-import type { DevGitResult } from '../shared/dev-workbench'
 
 const PREFIX = '/dsh-dev-workbench'
 
@@ -11,47 +9,6 @@ interface RequestInput {
   path?: unknown
   method?: unknown
   body?: unknown
-}
-
-interface GitCommitInput {
-  path?: unknown
-  message?: unknown
-}
-
-function outputOf(error: unknown): string {
-  const detail = error as { stderr?: string; stdout?: string; message?: string }
-  const text = detail.stderr || detail.stdout || detail.message || String(error)
-  return text.trim().slice(0, 4000)
-}
-
-function runGit(args: string[]): Promise<{ stdout: string; stderr: string }> {
-  return new Promise((resolve, reject) => {
-    execFile(
-      'git',
-      args,
-      {
-        windowsHide: true,
-        timeout: 60000,
-        maxBuffer: 4 * 1024 * 1024,
-        env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
-      },
-      (error, stdout, stderr) => {
-        if (error) {
-          reject(Object.assign(error, { stdout, stderr }))
-          return
-        }
-        resolve({ stdout, stderr })
-      },
-    )
-  })
-}
-
-async function assertDirectory(value: unknown): Promise<string> {
-  const path = typeof value === 'string' ? value.trim() : ''
-  if (!path || !isAbsolute(path)) throw new Error('路径无效')
-  const info = await stat(path).catch(() => null)
-  if (!info?.isDirectory()) throw new Error('文件夹不存在')
-  return path
 }
 
 async function assertPath(value: unknown): Promise<string> {
@@ -124,28 +81,5 @@ export function registerDevWorkbenchIpc(
       ? await dialog.showOpenDialog(window, options)
       : await dialog.showOpenDialog(options)
     return result.canceled ? null : (result.filePaths[0] ?? null)
-  })
-
-  ipcMain.handle('devwb:gitCommit', async (_event, input: unknown): Promise<DevGitResult> => {
-    const request = (input ?? {}) as GitCommitInput
-    const path = await assertDirectory(request.path)
-    const message = typeof request.message === 'string' ? request.message.trim() : ''
-    if (!message) throw new Error('提交说明不能为空')
-    // 提交说明当作单独参数交给 git，不经过 shell；换行只用于界面展示，进 git 没有意义。
-    if (message.length > 200 || /[\r\n]/.test(message)) throw new Error('提交说明过长或包含换行')
-
-    try {
-      await runGit(['-C', path, 'add', '-A'])
-    } catch (error) {
-      throw new Error(outputOf(error) || 'git add 失败')
-    }
-
-    try {
-      const result = await runGit(['-C', path, 'commit', '-m', message])
-      return { ok: true, output: result.stdout.trim() }
-    } catch (error) {
-      // “没有改动”也是 git 的正常返回，原样交给界面显示，不当作 IPC 异常。
-      return { ok: false, output: outputOf(error) }
-    }
   })
 }
