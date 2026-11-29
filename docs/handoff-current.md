@@ -148,7 +148,12 @@
   - `src/main/settings.ts` 的 `persist()` 改为同目录随机临时文件（0600）写入后 `rename` 原子替换，失败删除临时文件并 rethrow；避免崩溃或断电留下半个 JSON，导致下次启动快捷键回默认。
   - `devwb:openPath` 不再接受任意绝对路径：新增 `src/main/open-path.ts` 的 `resolveOpenTarget(path, root)`，对根和目标都做 realpath，`isPathInside` 确认在根内，且目标必须是普通文件；`shared/dev-workbench.ts`、preload、`DevWorkbenchPane.openExternalFile` 都改为传 root。删除未使用的 `env:open-path`、`EnvironmentApi.openPath` 类型和 handler。
   - 验证：`npm run check` 全过（127 tests、typecheck、test:native 返回 width 320/height 240/pngBytes 6827、build main 193.38 kB / preload 10.42 kB / renderer JS 1,396.36 kB / CSS 108.29 kB）；新增 `test/open-path.test.ts` 2 条（区内文件放行；区外、`..`、目录、不存在、相对路径拒绝）。用 Electron 加载构建产物 `out/renderer/index.html`，标题与脚本执行正常、无 CSP 拦截日志（无 preload，DOM 内容未验证）。
-  - 未做：便携版 native helper（用户明确排除）；`npm audit --omit=dev` 的 75 个漏洞来自 DSH 传递依赖，需升级 DSH；ESLint/CI 本轮未引入（仓库没有现成 lint 配置，避免硬塞依赖和噪声基线）。
+  - 未做：便携版 native helper（用户明确排除）；ESLint/CI 本轮未引入（仓库没有现成 lint 配置，避免硬塞依赖和噪声基线）。
+- 2026-11-29 依赖漏洞修复（npm overrides，DSH 不升级）：
+  - 根因在 `@deepseek-ai/dsh@0.2.2-rc.5` 自己发布的依赖树：`undici@8.11.2`（`dsh-web-fetch-http`、`pi-ai → openai`、`dsh-experimental-liveshare`、`dsh-http-proxy`）、`@modelcontextprotocol/client@2.2.0`（`dsh-mcp-client`）、`fflate@0.8.2`（`libreoffice-kit` 嵌套）；`dsh-dev-workbench` 插件不在 npm 依赖树里、自身无依赖，与历次插件开发无关。`npm audit` 的 75 条是这些根因沿 DSH 子包逐层传播后的包计数，不是 75 个独立漏洞。
+  - `package.json` 增加 `overrides`：DSH 子树 `undici: 8.12.2`、`fflate: 0.8.3`；全局 `@modelcontextprotocol/client: 2.3.0`（当前只有 DSH 使用）。Electron 自带的 undici 7.30.2 保持不动，避免影响 Electron 下载器。
+  - 验证：`npm audit --omit=dev` 为 0；`npm ls` 确认 8.12.2 / 2.3.0 / 0.8.3；Node 导入 `Client`、`StreamableHTTPClientTransport`、`specTypeSchemas`、`unzipSync` 正常；最小 stdio MCP probe 完成真实握手（initialize / tools/list / tools/call，返回 `tools=[echo]`、`echo:hello`）；隔离 DSH 引擎（3199）启动后页面 200；通过应用内 `restartDsh` 重启真实引擎（pid 19228），页面 200、`/dsh-dev-workbench/state` 200、`/sessions` 70 条、`Host: evil.example` 返回 403；`npm run check` 127 tests、test:native pngBytes 6827、build 体积不变；`npm run doctor` 通过。
+  - 限制：MCP 握手用的是最小自写 stdio server，未验证真实第三方 MCP 服务端与 HTTP+OAuth 传输；这些 override 是本机依赖树补丁，DSH 升级时需重新评估，失效后删除；`npm install` 仍会出现 EBADENGINE（构建 Node 22 / DSH 要求 24.9，运行时 Node 24 正常）。
 - 2026-11-27 便携版暂停：不再构建/维护 `dist` 便携产物，也不把便携版作为交付路径；继续用源码版（`npm run dev` / `npm start`）。之前的便携产物已由用户删除，相关代码和 `npm run portable` 脚本保留，后续需要时再处理。
 - 2026-11-27 顶栏「设置」与微信式截图：
   - 顶栏在系统状态后新增「截图」「设置」。设置弹窗维护两项快捷键：截图（全局，默认 `Alt+Shift+A`，避开微信占用的 `Alt+A`）、打开设置（应用内，默认 `Ctrl+,`）。`src/main/settings.ts` 持久化 `userData/settings.json`（存 `version`、`shortcuts`、`notifications`），启动时用 `globalShortcut` 注册；界面区分“已保存的值”和“实际注册结果”，格式错误、重复绑定、被其他程序占用都就地报错。录制键位时先摘掉全局截图键，结束后重注册；支持清除和恢复默认。
@@ -320,7 +325,7 @@ Node 24.9+ 默认自动找 DSH Desktop 自带运行时；其他机器设置 `PER
 - 右侧首次使用需要登录；登录态独立，不与桌面版 DSH 共用。
 - 本地单机应用，没有安装包；主进程信任渲染层传入的路径（`openPath`/`gitCommit`），只适合本机可信代码。
 - 聊天联动是单向的：左栏选目录会切右侧会话；在右侧手动新建/切换会话不会反推左栏，需要手动在顶部下拉/打开文件夹。
-- `npm audit --omit=dev` 的生产依赖漏洞来自 DSH 传递依赖（含 `undici` high）；升级 DSH 才能消除，未做 `npm audit fix --force`。
+- 生产依赖的 DSH 传递漏洞已用根 `package.json` 的 `overrides` 压到 0（`undici` 8.12.2、`@modelcontextprotocol/client` 2.3.0、`fflate` 0.8.3）；DSH 升级时需重新评估这些 override。
 - `npm install` 可能出现 `EBADENGINE`（DSH 要求 Node >=24.9、构建 Node 为 22）；只要 `doctor` 找到运行时 Node 24 即可。
 - 环境管理 P1 只检测/选择/注入，不下载安装工具链；`mvnw` 目前只展示，启动命令仍是插件的 `mvn` 探测结果。
 - 默认环境/项目覆盖 UI 目前只暴露 JDK/Maven/本地仓库；Node/Git 只检测并注入，不做 per-project 选择。

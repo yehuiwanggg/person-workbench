@@ -144,7 +144,7 @@ P1 范围是 Windows 本机、只检测和选择，不做工具链下载/解压/
 - SSH/SFTP 只做手动上传和终端，不做端口转发、远程编辑、断点续传或自动部署；host key 采用首次信任（TOFU），更换服务器/重装后需要重新确认。
 - 聊天联动是单向的：左栏选目录会切右侧会话；右侧手动切换不会反推左栏。
 - 文件操作只支持单选：没有拖拽移动、批量选择、永久删除；运行中或已打开 tab 的目录不能删除，需先停止并关闭。
-- `npm audit --omit=dev` 的生产依赖漏洞来自 DSH 传递依赖（含 `undici` high）；升级 DSH 才能消除，未做 `npm audit fix --force`。
+- 生产依赖的 DSH 传递漏洞已用根 `package.json` 的 `overrides` 压到 0（`undici` 8.12.2、`@modelcontextprotocol/client` 2.3.0、`fflate` 0.8.3）；DSH 升级时需重新评估这些 override，失效后删除。
 - 渲染层有 CSP：生产 `script-src 'self'`、`connect-src 'none'`，开发放宽到 Vite 的 inline/eval 和本地 `ws`；预览 iframe 只允许本机 http 端口。
 - 系统状态只做监控，不做磁盘清理/进程列表；Windows 磁盘枚举依赖 PowerShell，卷标不显示（避免控制台编码乱码）。
 

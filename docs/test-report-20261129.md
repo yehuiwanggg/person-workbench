@@ -152,4 +152,12 @@ npm run doctor
 - 新增 `test/open-path.test.ts` 2 条：工作区内普通文件放行；工作区外、`..`、目录、不存在、相对路径、空根目录均拒绝。
 - CSP：构建产物为生产策略；Electron 直接加载 `out/renderer/index.html`，标题和脚本执行正常，无 CSP 拦截日志。探针没有 preload，页面 DOM 未渲染，属于协议级验证，不是完整界面回归。
 - `settings.json`：改为临时文件 + rename；未做崩溃/断电注入测试。
-- 未解决：`npm audit --omit=dev` 仍 75 个（74 moderate、1 high，DSH 传递依赖）；ESLint/CI 未引入；便携版 native helper 按用户要求排除。
+- 当时未解决（已在第 11 节修复）：`npm audit --omit=dev` 仍 75 个（74 moderate、1 high，DSH 传递依赖）；ESLint/CI 未引入；便携版 native helper 按用户要求排除。
+
+## 11. 依赖漏洞修复（2026-11-29 17:40）
+
+- 根因：`@deepseek-ai/dsh@0.2.2-rc.5` 发布的依赖树自带 `undici@8.11.2`、`@modelcontextprotocol/client@2.2.0`、`fflate@0.8.2`；`dsh-dev-workbench` 插件不在依赖树中，不是插件开发造成的。
+- 修复：`package.json` 增加 `overrides`（DSH 子树 `undici` 8.12.2、`fflate` 0.8.3；`@modelcontextprotocol/client` 2.3.0），未升级 DSH。
+- 验证：`npm audit --omit=dev` 0 漏洞；`npm run check` 127/127、test:native pngBytes 6827、build 体积不变；`npm run doctor` 通过；隔离 DSH 引擎页面 200；应用内重启真实引擎（pid 19228）后页面 200、插件 `/state` 200、`/sessions` 70 条、伪造 Host 返回 403。
+- 已验证：最小 stdio MCP probe 完成真实握手（initialize / tools/list / tools/call，返回 `tools=[echo]`、`echo:hello`），确认 `@modelcontextprotocol/client` 2.3.0 的协议链路可用。
+- 未验证：真实第三方 MCP 服务端、HTTP+OAuth 传输；DSH 升级后 override 的兼容性。

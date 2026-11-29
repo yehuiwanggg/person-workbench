@@ -44,5 +44,12 @@
     "tsx": "4.19.2",
     "typescript": "5.9.3",
     "vite": "5.4.21"
+  },
+  "overrides": {
+    "@modelcontextprotocol/client": "2.3.0",
+    "@deepseek-ai/dsh": {
+      "undici": "8.12.2",
+      "fflate": "0.8.3"
+    }
   }
 }
