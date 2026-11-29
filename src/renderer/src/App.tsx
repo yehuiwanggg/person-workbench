@@ -197,6 +197,8 @@ export function App(): ReactElement {
   const [activeWorkbench, setActiveWorkbench] = useState<WorkbenchId>(readActiveWorkbench)
   const [devRoot, setDevRoot] = useState<string | null>(null)
   const [devSessionId, setDevSessionId] = useState<string | null>(null)
+  // 每次打开会话递增；旧会话的延迟重试必须失效，否则快速切 tab 后会被旧事件抢回去。
+  const openSessionSeqRef = useRef(0)
   const [workbenchSwitching, setWorkbenchSwitching] = useState(false)
   const workbenchSessionsRef = useRef<WorkbenchSessions>(readWorkbenchSessions())
   const workbenchSeqRef = useRef(0)
@@ -453,6 +455,7 @@ export function App(): ReactElement {
 // 而是给 dev-workbench 插件派发事件；插件在页面内调 uiWorkspace.openSession。
   // 同时写一份全局值，插件晚于事件加载时还能补开一次。
   const sendOpenSession = useCallback((sessionId: string): void => {
+    const seq = ++openSessionSeqRef.current
     lastSessionRef.current = sessionId
     const encoded = JSON.stringify(sessionId)
     const code = `window.__personWorkbenchLastSession=${encoded};window.dispatchEvent(new CustomEvent('person-workbench:open-session',{detail:{sessionId:${encoded}}}));`
@@ -466,6 +469,9 @@ export function App(): ReactElement {
     }
     let attempts = 0
     const send = (): void => {
+      // 快速切换时，旧会话的 500ms 重试可能晚于新会话；用序号作废旧重试，
+      // 否则界面会先打开 A、又被 B 的延迟事件抢回去。
+      if (seq !== openSessionSeqRef.current) return
       attempts += 1
       try {
         const task = webview.executeJavaScript?.(code)
@@ -507,8 +513,11 @@ export function App(): ReactElement {
     setShellNotice(null)
     const seq = ++workbenchSeqRef.current
     if (id === 'dev') {
-      // 开发工作台的会话由 DevWorkbenchPane 自己按 root 恢复；这里只切视图。
+      // 会话仍由 DevWorkbenchPane 按 root 创建/维护；但切回来时壳要主动重新打开一次。
+      // 只依赖 active=false→true 的 effect，快速点 tab 时可能被 React 合并掉，右栏会停在 B。
       setWorkbenchSwitching(false)
+      const sessionId = devRoot ? devSessionForRoot(devRoot) : devSessionId
+      if (sessionId) sendOpenSession(sessionId)
       return
     }
 
@@ -539,7 +548,7 @@ export function App(): ReactElement {
         if (seq === workbenchSeqRef.current) setWorkbenchSwitching(false)
       }
     })()
-  }, [sendOpenSession])
+  }, [devRoot, devSessionId, sendOpenSession])
 
   // 刷新后可能停在记忆/设计 tab：DSH 自己会恢复上次会话，但不保证就是该 tab 的会话，
   // 所以页面可用后按当前 tab 再打开一次缓存的会话；开发 tab 交给 DevWorkbenchPane 处理。

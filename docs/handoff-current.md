@@ -104,6 +104,10 @@
   - 删除只测旧 UI 的 `test/smoke.mjs`、`test/mini.mjs`；插件 README 改成 Host API + 最小 bridge 说明；`AGENTS.md` 和 `docs/full-test-cases.md` 的检查命令同步。
   - 验证：插件 `node --check index.js lib/client.js`、`find`、`memory`（16）、`reliability`（5）、`session-status`、`port-claim` 全过；根目录 `npm run check` 115 tests/typecheck/build main 192.73 kB / preload 10.21 kB / renderer 1,380.01 kB / CSS 103.10 kB；`npm run doctor` 显示插件 0.36.0。重启 DSH 后 webview 内 `开发工作台` HTML/按钮/view 槽均为 0；派发 `person-workbench:open-session` 后 `dsh.sessions.current` 从 `session-128a0d4a…` 切到目标 `session-45d3e8fa…`，再切到 `D:\project` 的干净会话 `session-4f87b667…`，证明会话桥未回归。
   - 限制：bridge 依赖官方 `uiWorkspace` 服务；DSH 升级若改这个服务需要重新适配。DSH 侧不再有工作台 UI，工作台入口只在 Electron 左栏。
+- 2026-11-29 修复切回开发工作台后右栏仍停在上一工作台会话：
+  - 根因有两层：`switchWorkbench('dev')` 只 `setActiveWorkbench` 后直接返回，完全依赖 `DevWorkbenchPane` 的 `active` effect 重新 `openSession`；快速切 tab 时该 effect 可能被 React 合并，右栏没有重新打开开发会话。另一个是 `sendOpenSession` 的 3 次重试（0/500/1000ms）没有序号保护，旧工作台的延迟事件可能晚于新会话到达，把右栏抢回去。
+  - 修复：`switchWorkbench('dev')` 主动按 `devRoot` 的本地映射（`devSessionForRoot`，回退 `devSessionId`）调用 `sendOpenSession`；`sendOpenSession` 增加 `openSessionSeqRef`，每次打开递增，旧重试在发送前检查序号并失效。
+  - 验证：复现修复前「开发→记忆→开发」快速切换，tab 已回开发但 `dsh.sessions.current` 仍是 memory 的 `session-90c1fa94…`；修复后同样操作 active=开发，current=`session-128a0d4a…`，右栏正文能看到两轮「111测试回复」记录。`npm run check` 全过（115 tests、typecheck、build main 192.73 kB / preload 10.21 kB / renderer 1,380.31 kB / CSS 103.10 kB）。
 - 2026-11-27 便携版暂停：不再构建/维护 `dist` 便携产物，也不把便携版作为交付路径；继续用源码版（`npm run dev` / `npm start`）。之前的便携产物已由用户删除，相关代码和 `npm run portable` 脚本保留，后续需要时再处理。
 - 2026-11-27 顶栏「设置」与微信式截图：
   - 顶栏在系统状态后新增「截图」「设置」。设置弹窗维护两项快捷键：截图（全局，默认 `Alt+Shift+A`，避开微信占用的 `Alt+A`）、打开设置（应用内，默认 `Ctrl+,`）。`src/main/settings.ts` 持久化 `userData/settings.json`（存 `version`、`shortcuts`、`notifications`），启动时用 `globalShortcut` 注册；界面区分“已保存的值”和“实际注册结果”，格式错误、重复绑定、被其他程序占用都就地报错。录制键位时先摘掉全局截图键，结束后重注册；支持清除和恢复默认。
