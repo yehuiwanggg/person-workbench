@@ -127,6 +127,11 @@
   - 原因：原有 loopback 检查只看 socket 对端地址，DNS rebinding 时对端仍是 127.0.0.1，只有 Host 还能说明请求原本发往哪个域名。
   - 新增 `plugins/dsh-dev-workbench/test/host-guard.test.mjs`：用真实 http server 跑插件注册的 handler，覆盖 4 种本机 Host、外部域名、仿冒前缀、端口不符、缺 Host 和 ALLOW_REMOTE 旁路；已加入 `package.json` 的 test 列表，`npm run check` 会跑。
   - 验证：`npm run check` 全过（118 tests、typecheck、build main 192.89 kB / preload 10.48 kB / renderer JS 1,395.24 kB / CSS 108.29 kB）；`node --check`、host-guard、session-status、find、memory、reliability、port-claim 全过。运行中的 DSH 引擎仍是旧代码，重启 DSH 后新校验才生效；未做真实浏览器重新登录/切会话回归。
+- 2026-11-29 会话中心打开历史会话时切到对应工作台（审计第 2 项）：
+  - `App.openHistorySession` 不再只换右侧会话：设计/记忆会话先写各自的 session 映射，再 `switchWorkbench(session.workbench)`；开发会话同一项目时先切到开发 tab，再显式 `sendOpenSession`，避免本地映射写失败时退回旧会话。
+  - 跨项目开发会话不先切 tab：先把目标项目写进 `dev-sessions.v2` 并发 `rootRequest`，等 `handleDevRootChange` 收到 root 真正切成功后再 `setActiveWorkbench('dev')` 并打开目标会话。用户在未保存文件确认里取消时，界面保持在原工作台，不会出现“tab 已切、聊天还是旧会话”。
+  - 手动切 tab、打开另一条会话、root 切到其他项目都会让待激活状态失效；激活时递增 `workbenchSeqRef`，作废还在路上的旧工作台切换。
+  - 验证：`npm run check` 全过（118 tests、typecheck、build main 192.89 kB / preload 10.48 kB / renderer JS 1,396.33 kB / CSS 108.29 kB）。运行中的窗口是 `electron-vite preview` 的旧 bundle，未自动重载（避免丢未保存草稿）；刷新窗口后生效，未跑真机点击回归。
 - 2026-11-27 便携版暂停：不再构建/维护 `dist` 便携产物，也不把便携版作为交付路径；继续用源码版（`npm run dev` / `npm start`）。之前的便携产物已由用户删除，相关代码和 `npm run portable` 脚本保留，后续需要时再处理。
 - 2026-11-27 顶栏「设置」与微信式截图：
   - 顶栏在系统状态后新增「截图」「设置」。设置弹窗维护两项快捷键：截图（全局，默认 `Alt+Shift+A`，避开微信占用的 `Alt+A`）、打开设置（应用内，默认 `Ctrl+,`）。`src/main/settings.ts` 持久化 `userData/settings.json`（存 `version`、`shortcuts`、`notifications`），启动时用 `globalShortcut` 注册；界面区分“已保存的值”和“实际注册结果”，格式错误、重复绑定、被其他程序占用都就地报错。录制键位时先摘掉全局截图键，结束后重注册；支持清除和恢复默认。

@@ -228,6 +228,8 @@ export function App(): ReactElement {
   const [rootRequest, setRootRequest] = useState<RootSwitchRequest | null>(null)
   const [taskDots, setTaskDots] = useState<Partial<Record<WorkbenchId, boolean>>>({})
   const rootRequestSeqRef = useRef(0)
+  // 跨项目点开开发会话时，root 切换要等用户确认未保存文件；确认前不能先切 tab。
+  const pendingDevHistoryRef = useRef<{ path: string; sessionId: string } | null>(null)
   const activeWorkbenchRef = useRef(activeWorkbench)
   const devSessionIdRef = useRef<string | null>(null)
   const workbenchSessionsRef = useRef<WorkbenchSessions>(readWorkbenchSessions())
@@ -538,7 +540,13 @@ export function App(): ReactElement {
     })
   }, [])
 
+  const clearPendingDevHistory = useCallback((): void => {
+    pendingDevHistoryRef.current = null
+  }, [])
+
   const switchWorkbench = useCallback((id: WorkbenchId): void => {
+    // 用户手动切 tab 就放弃等待中的跨项目会话激活，避免稍后又把界面抢回开发页。
+    clearPendingDevHistory()
     setActiveWorkbench(id)
     setShellNotice(null)
     const seq = ++workbenchSeqRef.current
@@ -578,7 +586,7 @@ export function App(): ReactElement {
         if (seq === workbenchSeqRef.current) setWorkbenchSwitching(false)
       }
     })()
-  }, [devRoot, devSessionId, sendOpenSession])
+  }, [clearPendingDevHistory, devRoot, devSessionId, sendOpenSession])
 
   // 刷新后可能停在记忆/设计 tab：DSH 自己会恢复上次会话，但不保证就是该 tab 的会话，
   // 所以页面可用后按当前 tab 再打开一次缓存的会话；开发 tab 交给 DevWorkbenchPane 处理。
@@ -594,10 +602,27 @@ export function App(): ReactElement {
     // 恢复该项目上次的开发会话；否则刷新停在记忆页时，提炼按钮会因为没有
     // 打开开发 tab 而一直禁用（DevWorkbenchPane 的建会话 effect 只在开发 tab 跑）。
     setDevSessionId(root ? devSessionForRoot(root) : null)
-    if (!root || activeWorkbench !== 'dev') return
+    // 会话中心跨项目打开开发会话时，root 真正切成功后才激活开发 tab。
+    // 先切 tab 再切 root 会在用户取消未保存文件确认时留下“tab 已切、聊天没切”的状态。
+    const pending = pendingDevHistoryRef.current
+    const activateDev = Boolean(
+      pending && root && devSessionKey(root) === devSessionKey(pending.path),
+    )
+    if (activateDev && pending) {
+      clearPendingDevHistory()
+      // 作废还在路上的工作台切换，避免它稍后把右侧会话抢回去。
+      workbenchSeqRef.current += 1
+      setWorkbenchSwitching(false)
+      setActiveWorkbench('dev')
+      sendOpenSession(pending.sessionId)
+    } else if (pending) {
+      // root 先切到了别的项目，说明这次跨项目打开已被覆盖，不再等待。
+      clearPendingDevHistory()
+    }
+    if (!root || (activeWorkbench !== 'dev' && !activateDev)) return
     const name = root.split(/[\\/]/).filter(Boolean).pop() ?? root
     recordActivity('dev', `打开工作区 ${name}`, root, 'dev.workspace')
-  }, [activeWorkbench, recordActivity])
+  }, [activeWorkbench, clearPendingDevHistory, recordActivity, sendOpenSession])
 
   // 项目记忆注入由 DSH 插件的 agent/pre-step 完成；主进程需要先把当前项目的
   // 只读快照推给插件。引擎可能比页面晚就绪，所以 port 变化时也补一次。
@@ -613,25 +638,33 @@ export function App(): ReactElement {
 
   const openHistorySession = useCallback(async (session: WorkbenchSessionSummary): Promise<void> => {
     setSessionCenterOpen(false)
+    clearPendingDevHistory()
+    // 用户明确选了会话，先前还没完成的工作台切换不应再回来抢右侧聊天。
+    workbenchSeqRef.current += 1
     if (session.workbench === 'dev') {
       // 先把目标项目的映射写好；DevWorkbenchPane 切 root 后按映射恢复，
-      // 避免右栏开了历史会话、左栏却仍停在旧项目。devSessionId 要等 root
-      // 真正切成功后再由 handleDevRootChange 更新；否则用户取消未保存文件
-      // 切换时，左栏还在旧项目、壳层却已经记成新项目的会话。
+      // 避免右栏开了历史会话、左栏却仍停在旧项目。
       setDevSessionForRoot(session.cwd, session.id)
       if (devRoot && devSessionKey(devRoot) === devSessionKey(session.cwd)) {
         setDevSessionId(session.id)
+        // 同一项目先切到开发 tab；再显式打开目标会话，避免本地映射写失败时退回旧会话。
+        if (activeWorkbench !== 'dev') switchWorkbench('dev')
         sendOpenSession(session.id)
         return
       }
+      // 跨项目：先请求切 root，等 root 真正切成功后再由 handleDevRootChange 激活开发 tab。
+      // 这里不先切 tab：用户取消未保存文件确认时，界面应保持在原工作台。
+      pendingDevHistoryRef.current = { path: session.cwd, sessionId: session.id }
       setRootRequest({ path: session.cwd, seq: ++rootRequestSeqRef.current })
       return
     }
+    // 设计/记忆：先写映射，再切到对应工作台；switchWorkbench 会打开映射里的会话。
     const next = { ...workbenchSessionsRef.current, [session.workbench]: session.id }
     workbenchSessionsRef.current = next
     writeWorkbenchSessions(next)
-    sendOpenSession(session.id)
-  }, [devRoot, sendOpenSession])
+    if (activeWorkbench === session.workbench) sendOpenSession(session.id)
+    else switchWorkbench(session.workbench)
+  }, [activeWorkbench, clearPendingDevHistory, devRoot, sendOpenSession, switchWorkbench])
 
   useEffect(() => {
     activeWorkbenchRef.current = activeWorkbench
