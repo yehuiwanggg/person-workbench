@@ -1,6 +1,6 @@
 # person-workbench handoff
 
-## 当前状态（2026-11-28）
+## 当前状态（2026-11-29）
 
 - 2026-11-28 Git 弹窗 P0（直接操作与 diff 改造）：
   - 提交/推送/拉取不再预填 DSH：提交走插件 `/git/source-control {action:'commit'}`（message 作为独立 argv，可选 amend，90s 超时），推送/拉取走 `/git/action`；弹窗里显示运行中/成功/失败条，成功或失败后都刷新状态。提交按钮在没有说明或存在冲突时禁用，只提交已暂存内容。
@@ -122,6 +122,11 @@
   - 插件 `selectMemoryContext` 支持 `limit/excludeIds/excludeTexts/relatedOnly`；稳定规则/决策/坑优先；`formatMemoryContext` 支持后续 800 字上限。真实新会话验证：首轮 trace `initial`（1 条/64 字），加第二条记忆后下一轮 `followup`（1 条/66 字），无关第三轮不新增 trace；测试记忆删除后插件快照 count=0。
   - 验证：`npm run check` 全过（117 tests、typecheck、build main 192.89 kB / preload 10.48 kB / renderer JS 1,395.24 kB / CSS 108.29 kB）；插件 `node --check`、`find`、`memory`（18）、`reliability` 全过。截图待补。
   - 限制：会话摘要只来自宿主 surface，纯工具/空会话可能没有摘要；归档只是本机列表偏好，不删除 DSH 会话；绿点只覆盖当前 dev/design/memory 映射会话，历史里的旧会话完成不会点亮；注入 trace 只在内存，DSH 重启清空；续轮语义扩展在项目快照 ≥5 条时仍可能多一次小模型调用。
+- 2026-11-29 插件 Host 白名单（审计第 1 项）：
+  - `handleRequest` 增加 Host 校验：只放行 `127.0.0.1`、`localhost`、`::1` 和 IPv4-mapped 回环名（大小写、IPv6 方括号都归一化）；Host 带端口时必须等于 `req.socket.localPort`。外部域名、仿冒回环前缀、端口不符、缺 Host（HTTP/1.0）都回 403 `Host 不被允许`；`DSH_DEV_WORKBENCH_ALLOW_REMOTE=1` 时跳过，保留显式远程模式。
+  - 原因：原有 loopback 检查只看 socket 对端地址，DNS rebinding 时对端仍是 127.0.0.1，只有 Host 还能说明请求原本发往哪个域名。
+  - 新增 `plugins/dsh-dev-workbench/test/host-guard.test.mjs`：用真实 http server 跑插件注册的 handler，覆盖 4 种本机 Host、外部域名、仿冒前缀、端口不符、缺 Host 和 ALLOW_REMOTE 旁路；已加入 `package.json` 的 test 列表，`npm run check` 会跑。
+  - 验证：`npm run check` 全过（118 tests、typecheck、build main 192.89 kB / preload 10.48 kB / renderer JS 1,395.24 kB / CSS 108.29 kB）；`node --check`、host-guard、session-status、find、memory、reliability、port-claim 全过。运行中的 DSH 引擎仍是旧代码，重启 DSH 后新校验才生效；未做真实浏览器重新登录/切会话回归。
 - 2026-11-27 便携版暂停：不再构建/维护 `dist` 便携产物，也不把便携版作为交付路径；继续用源码版（`npm run dev` / `npm start`）。之前的便携产物已由用户删除，相关代码和 `npm run portable` 脚本保留，后续需要时再处理。
 - 2026-11-27 顶栏「设置」与微信式截图：
   - 顶栏在系统状态后新增「截图」「设置」。设置弹窗维护两项快捷键：截图（全局，默认 `Alt+Shift+A`，避开微信占用的 `Alt+A`）、打开设置（应用内，默认 `Ctrl+,`）。`src/main/settings.ts` 持久化 `userData/settings.json`（存 `version`、`shortcuts`、`notifications`），启动时用 `globalShortcut` 注册；界面区分“已保存的值”和“实际注册结果”，格式错误、重复绑定、被其他程序占用都就地报错。录制键位时先摘掉全局截图键，结束后重注册；支持清除和恢复默认。

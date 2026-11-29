@@ -3397,6 +3397,38 @@ function isLoopback(req) {
   return LOOPBACK.has(address)
 }
 
+// Host 白名单挡的是 DNS rebinding：攻击页把自己的域名解析到 127.0.0.1 后，socket
+// 仍然是本机回环地址，只靠 isLoopback 区分不出请求原本要访问谁；此时 Host 头仍是
+// 攻击者域名，所以只放行本机回环名。端口也要求与本次连接一致，避免把本机服务
+// 当成别的端口来用。显式远程模式（ALLOW_REMOTE=1）下跳过，保持原有远程调试能力。
+const ALLOWED_HOSTNAMES = new Set([
+  '127.0.0.1',
+  'localhost',
+  '::1',
+  '[::1]',
+  '::ffff:127.0.0.1',
+  '[::ffff:127.0.0.1]',
+])
+
+function isAllowedHost(req) {
+  const raw = String(req.headers.host || '').trim()
+  if (!raw) return false
+  let hostname = ''
+  let port = ''
+  try {
+    const parsed = new URL(`http://${raw}`)
+    hostname = parsed.hostname.toLowerCase()
+    port = parsed.port
+  } catch {
+    return false
+  }
+  if (!ALLOWED_HOSTNAMES.has(hostname)) return false
+  const localPort =
+    req.socket && typeof req.socket.localPort === 'number' ? req.socket.localPort : null
+  if (port && localPort !== null && Number(port) !== localPort) return false
+  return true
+}
+
 async function readJsonBody(req) {
   const contentType = String(req.headers['content-type'] || '')
   // 只接受 JSON：这是本工作台唯一写入路径，拒绝其它 content-type 可以顺带挡掉
@@ -4040,6 +4072,13 @@ async function handleRequest(req, res, wb, ctx) {
   // 这几条接口能起进程、读目录、推 git，任何一条放开都等于把本机执行权交出去。
   if (!isLoopback(req) && process.env.DSH_DEV_WORKBENCH_ALLOW_REMOTE !== '1') {
     return sendError(res, 403, '工作台接口只允许本机访问')
+  }
+  // 本机来源还不够：DNS rebinding 的请求 socket 也是 127.0.0.1，必须再看 Host。
+  if (
+    process.env.DSH_DEV_WORKBENCH_ALLOW_REMOTE !== '1' &&
+    !isAllowedHost(req)
+  ) {
+    return sendError(res, 403, 'Host 不被允许')
   }
 
   try {
