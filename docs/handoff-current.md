@@ -137,6 +137,12 @@
   - `check` 改为 typecheck → test → test:native → build；`test:native` 真正拉起 helper 抓左上角 320×240 并校验 PNG，不再只是手工命令。
   - `native/screenshot-capture/test-helper.mjs` 在非 Windows 平台输出 `{ok:true,skipped:true}` 并退出 0，避免平台差异卡死 check；Windows 上 helper 缺失仍失败并提示 `npm run build:native`。
   - 验证：`npm run check` 全过（125 tests、test:native 返回 width 320/height 240/pngBytes 6827、build main 192.89 kB / preload 10.48 kB / renderer JS 1,396.33 kB / CSS 108.29 kB）。
+- 2026-11-29 文档刷新（审计第 4 项）：
+  - 根 `README.md` 增加「会话中心」条目（跨项目历史/搜索/新建/归档、打开后切工作台、跨项目切根目录、后台完成绿点）；Git 段从“把提示词交给 DSH”改为弹窗内直接暂存/提交/amend/推送/拉取、打开前强检测；检查段改为 `npm run check` + `npm run doctor`，写明 check 已含插件 Host 白名单/find/port-claim/session-status 与原生抓屏冒烟、非 Windows 输出 skipped。
+  - `docs/full-test-cases.md` 新增 SESS-01（总表 + 详细 5 步，覆盖未保存取消、归档只影响本机、绿点只标后台完成）；REG-01 基线改为 125 tests，列全 check 已含的插件用例和 `test:native` 的平台限制。
+  - `docs/test-report-20261129.md` 保留 11:48 首轮快照，末尾追加第 9 节增量复测：b71f476、125 tests、build 体积、test:native pngBytes 6827、新增自动化范围、未执行项（会话中心真机/UI-03/运行中 3180 仍是旧插件代码）。
+  - 插件 `README.md` 增加「访问限制」（loopback、Host 白名单+端口、JSON-only 256 KiB、无 CORS、ALLOW_REMOTE 旁路、DNS rebinding 原因），测试段改为 `npm run check` 已含本目录用例。
+  - 本轮只改文档，无代码改动；提交前用 `git diff --stat` 复核。
 - 2026-11-27 便携版暂停：不再构建/维护 `dist` 便携产物，也不把便携版作为交付路径；继续用源码版（`npm run dev` / `npm start`）。之前的便携产物已由用户删除，相关代码和 `npm run portable` 脚本保留，后续需要时再处理。
 - 2026-11-27 顶栏「设置」与微信式截图：
   - 顶栏在系统状态后新增「截图」「设置」。设置弹窗维护两项快捷键：截图（全局，默认 `Alt+Shift+A`，避开微信占用的 `Alt+A`）、打开设置（应用内，默认 `Ctrl+,`）。`src/main/settings.ts` 持久化 `userData/settings.json`（存 `version`、`shortcuts`、`notifications`），启动时用 `globalShortcut` 注册；界面区分“已保存的值”和“实际注册结果”，格式错误、重复绑定、被其他程序占用都就地报错。录制键位时先摘掉全局截图键，结束后重注册；支持清除和恢复默认。

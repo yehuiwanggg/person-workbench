@@ -109,6 +109,7 @@ http.createServer((_, res) => {
 | UI-01 | P1 | 设置弹窗、快捷键、通知音 | 人工 |
 | UI-02 | P1 | 三栏/上下分栏拖拽与持久化 | 人工 |
 | UI-03 | P1 | 开发/设计/记忆 tab、会话恢复 | 人工 |
+| SESS-01 | P1 | 会话中心、跨工作台打开、完成绿点 | 人工 |
 | SYS-01 | P1 | 系统状态、VBS 启动器、最小化恢复 | 人工 |
 | EDGE-01 | P1 | 越界路径、根目录、`.git`、只读/二进制 | 人工 |
 | EDGE-02 | P1 | 断网、模型错误、残留进程、重启恢复 | 人工 |
@@ -575,6 +576,24 @@ http.createServer((_, res) => {
 
 ---
 
+### SESS-01 会话中心、跨工作台打开、完成绿点 — P1
+**前置**：至少两个开发项目（A、B）各有一条历史会话；设计/记忆各有已打开的会话；A 项目有一个未保存的文本编辑。
+
+**步骤**
+1. 在开发 tab 的 A 项目打开会话中心，搜索并打开 A 的一条历史会话；再打开 B 的一条历史会话。
+2. 切到记忆 tab，从会话中心打开一条开发会话：先开 A 的，再开 B 的。
+3. 在 A 项目有未保存文件时，从记忆 tab 打开 B 的开发会话，在确认框点“取消”；重复一次并点“确定”。
+4. 新建一个会话；归档一条历史会话；打开“显示已归档”，再取消归档。
+5. 在开发会话发一条长任务，切到记忆 tab，等待该轮完成。
+
+**预期**
+- 打开任意会话后左侧 tab 切到会话所属工作台；跨项目时项目根目录也切到会话 cwd，右侧聊天显示目标会话正文。
+- 取消未保存确认时 tab、项目根目录和右侧聊天都保持原样，不会出现“tab 已切、聊天还是旧会话”；确认后才切换。
+- 新建会话后右栏进入空白项目会话；归档只影响本机列表，不删除 DSH 会话，取消归档后行恢复。
+- 当前可见工作台不显示绿点；后台完成后对应 tab 出现绿点，切过去后消失。
+
+---
+
 ### SYS-01 系统状态、启动器 — P1
 **步骤**
 1. 点顶栏 CPU/内存/磁盘徽标，查看详情。
@@ -626,18 +645,21 @@ npm run doctor
 ```
 
 **预期**
-- `npm run check`：typecheck、测试、build 全过；当前基线 115 tests。
+- `npm run check`：typecheck、测试、原生抓屏冒烟、build 全过；当前基线 125 tests。
 - `npm run doctor`：全部 `[ok]`。
-- 插件：
+- `npm run check` 已包含插件 `host-guard`、`find`、`port-claim`、`session-status`、`memory`、`reliability` 用例；需要单独定位插件问题时再跑：
   ```
   cd plugins/dsh-dev-workbench
   node --check index.js
   node --check lib/client.js
+  node test/host-guard.test.mjs
   node test/find.mjs
   node test/memory.test.mjs
   node test/reliability.test.mjs
+  node test/port-claim.test.mjs
   node test/session-status.test.mjs
   ```
+- `test:native` 会真实抓左上角 320×240 并校验 PNG；Windows 锁屏/无桌面会话时会失败，非 Windows 平台明确输出 `skipped`。
 - 以上任何失败都不得进入“发布可用”。
 
 ## 6. 性能与稳定性测试

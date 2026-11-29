@@ -73,6 +73,16 @@ plugin_manager install_bundle .\plugins\dsh-dev-workbench
 
 请求只接受本机来源、JSON 写入和 256 KiB 以内 body，响应 `cache-control: no-store`。
 
+## 访问限制
+
+Host 路由由 DSH 的 `webServer` 注册，另有三层限制：
+
+- 只接受本机 loopback 来源；`DSH_DEV_WORKBENCH_ALLOW_REMOTE=1` 才关闭该检查。
+- `Host` 只放行 `127.0.0.1`、`localhost`、`::1`（含方括号和 IPv4 映射形式）；带端口时必须等于本次请求的 `socket.localPort`，否则 403。
+- 写请求只接受 `application/json`，body 上限 256 KiB；响应不带 CORS 头。
+
+`Host` 校验用于挡 DNS rebinding：攻击者可以把域名解析到 127.0.0.1，此时 socket 来源仍是本机，只有 `Host` 能看出请求原本指向外部域名。没有 token 的接口不要暴露到局域网。
+
 ## 状态文件
 
 `~/.dsh/dev-workbench/state.json`，`version: 2`。只有 `path` 是必需的；运行中的服务不落盘，重启视为未启动。写盘走 tmp + rename。
@@ -89,7 +99,7 @@ node test/session-status.test.mjs
 node test/port-claim.test.mjs
 ```
 
-`person-workbench` 根目录的 `npm run check` 会覆盖主程序测试、typecheck 和 build。
+`person-workbench` 根目录的 `npm run check` 会跑 typecheck、主程序测试、本目录的 host-guard/find/port-claim/session-status/memory/reliability 测试、原生抓屏冒烟和 build。
 
 ## 限制
 
