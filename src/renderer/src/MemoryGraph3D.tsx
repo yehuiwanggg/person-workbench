@@ -387,14 +387,17 @@ export function MemoryGraph3D({
         const sizeAttribute = nodeGeometry.getAttribute('aSize')
         const alphaAttribute = nodeGeometry.getAttribute('aAlpha')
         const visibleCount = new Map<string, number>()
+        const clusterSizes = new Map(graph.clusters.map(cluster => [cluster.key, cluster.count]))
         graph.nodes.forEach((node, index) => {
           const isVisible = visible.has(node.id)
           if (isVisible) visibleCount.set(node.cluster, (visibleCount.get(node.cluster) ?? 0) + 1)
           const dim = !isVisible ? 0.04 : highlight && !highlight.has(node.id) ? 0.16 : 1
           const selectedBoost = node.id === selected ? 1.4 : 1
           const highlightBoost = highlight?.has(node.id) ? 1.15 : 1
-          sizes[index] = node.radius * selectedBoost * highlightBoost
-          alphas[index] = node.opacity * dim * (node.id === selected ? 1.15 : 1)
+          // 合并簇动辄几百个光晕，按节点数收一点尺寸和透明度，避免加法混合叠成白块。
+          const dense = (clusterSizes.get(node.cluster) ?? 0) > 80
+          sizes[index] = node.radius * selectedBoost * highlightBoost * (dense ? 0.7 : 1)
+          alphas[index] = node.opacity * dim * (node.id === selected ? 1.15 : 1) * (dense ? 0.42 : 1)
         })
         sizeAttribute.needsUpdate = true
         alphaAttribute.needsUpdate = true
@@ -419,17 +422,55 @@ export function MemoryGraph3D({
         const height = renderer.domElement.clientHeight
         if (!width || !height) return
         camera.updateMatrixWorld()
-        for (const cluster of graph.clusters) {
+        // 簇多时标签会互相压住；按节点数从多到少贪心摆放，重叠就试上下偏移，仍放不下才隐藏。
+        const placedRects: Array<{ left: number; right: number; top: number; bottom: number }> = []
+        const ordered = [...graph.clusters].sort((left, right) => {
+          const rankOf = (cluster: typeof left): number => (
+            cluster.key === '__other__' ? -1 : cluster.key === '__untitled__' ? -0.5 : cluster.count
+          )
+          return rankOf(right) - rankOf(left)
+        })
+        for (const cluster of ordered) {
           const element = clusterElsRef.current.get(cluster.key)
-          if (!element) continue
+          if (!element || element.style.display === 'none') continue
           const projected = new THREE.Vector3(cluster.x, cluster.y, cluster.z).project(camera)
           if (projected.z < -1 || projected.z > 1) {
             element.style.opacity = '0'
             continue
           }
+          const centerX = (projected.x * 0.5 + 0.5) * width
+          const centerY = (-projected.y * 0.5 + 0.5) * height
+          const labelWidth = element.offsetWidth || 48
+          const labelHeight = element.offsetHeight || 12
+          let chosen: { x: number; y: number } | null = null
+          for (const offsetY of [0, -14, 14]) {
+            const x = centerX
+            const y = centerY + offsetY
+            const rect = {
+              left: x - labelWidth / 2 - 4,
+              right: x + labelWidth / 2 + 4,
+              top: y - labelHeight / 2 - 2,
+              bottom: y + labelHeight / 2 + 2,
+            }
+            if (rect.left < 0 || rect.right > width || rect.top < 26 || rect.bottom > height - 20) continue
+            const overlaps = placedRects.some(other => (
+              rect.left < other.right
+              && rect.right > other.left
+              && rect.top < other.bottom
+              && rect.bottom > other.top
+            ))
+            if (overlaps) continue
+            placedRects.push(rect)
+            chosen = { x, y }
+            break
+          }
+          if (!chosen) {
+            element.style.opacity = '0'
+            continue
+          }
           element.style.opacity = ''
-          element.style.left = `${(projected.x * 0.5 + 0.5) * width}px`
-          element.style.top = `${(-projected.y * 0.5 + 0.5) * height}px`
+          element.style.left = `${chosen.x}px`
+          element.style.top = `${chosen.y}px`
         }
       }
 

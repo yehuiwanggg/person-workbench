@@ -92,7 +92,7 @@ npm run doctor
 | PERF-04 长会话 | 未执行 | 需要 100+ 轮/400 条时间线，本轮未构造 |
 | PERF-05 万级文件树 | 未执行 | 未生成 1 万文件 |
 | PERF-06 大 diff/历史 | 未执行 | 仅小而全新的仓库提交 |
-| PERF-07 500 条记忆 | 未执行 | 未批量写入 500 条 |
+| PERF-07 500 条记忆 | 通过 | 500 active + 10 候选 / 50 主题；热身后 200.05fps、p95 5.1ms、0 帧 >22ms（RTX 5060 独显 / 200Hz）；集显与窄屏未测 |
 | PERF-08 截图冷/热 | 部分通过 | 快捷键成功拉起覆盖层，关闭成功；未测缓存帧/新帧耗时和多显示器 |
 | PERF-09 soak | 未执行 | 2 小时 soak 不在本轮时间范围 |
 
@@ -169,5 +169,15 @@ npm run doctor
 - `npm run check`：137 tests / 137 pass / 0 fail；typecheck 0；test:native 返回 `pngBytes: 6827`；build main 193.38 kB / preload 10.42 kB / renderer JS 1,421.22 kB / CSS 113.53 kB；three chunk 1,707.21 kB 只在星图懒加载。
 - 真机：CDP 重载主窗口，临时在 `D:\project` 造 9 条记忆（构建/发布/测试三主题 + 1 条无主题），星图 canvas 968×418、footer 9/9、4 个簇标签；悬停出「进度…」标签，点击出详情卡（决策/主题/正文/日期/证据/修订），「编辑」切回列表并定位；临时记忆已软删除，项目记忆回到 0。
 - 修复：首版 `running` 初始 true 使 `start()` 直接返回、rAF 未启动（画布全黑）；主题改为等角铺开、相机距离 `extent×1.7`、节点半径 0.07–0.17。
-- 未验证：500 条/50 主题 ≥45fps、WebGL2 不可用回退、390 窄屏、真实候选数据、长时间运行。
+- 未验证：WebGL2 不可用回退、390 窄屏、真实候选数据、长时间运行；500 条压测见第 13 节。
 - 截图：`.shots/memory-graph-4.png`、`.shots/memory-graph-detail.png`。
+
+## 13. 记忆星图 500 节点压测与视觉修复（2026-11-29 18:15）
+
+- 造数：`D:\project` 临时 500 条 active + 10 条候选、50 主题、跨 120 天；原文件备份为同目录 `.fps-backup`，测后恢复（11 条均为软删除、active 0）。
+- 首轮：冷启 187.95fps（2 帧 >33ms，max 545ms），10 秒热身后 **199.56fps**、p50 5.0 / p95 5.1 / p99 5.2 / max 10.1ms、0 帧 >22ms；布局 `buildMemoryGraph` 为 510 节点 / 542 边 / 20 簇，平均 1.02ms / p95 1.65ms / max 1.97ms。
+- 缺陷：310 个合并主题节点叠成白色光柱；20 个簇标签在顶部互相重叠。
+- 修复：>40 成员簇按原始 topic 分子环铺开；合并簇 >60 不画 topic 骨干线，并跳过触及它的 evidence/supersedes 线；>80 节点簇降低 size/alpha；标签贪心避让。
+- 复测：10 秒 **200.05fps**、p50 5.0 / p95 5.1 / p99 5.2 / max 5.2ms、0 帧 >22ms；16 个标签可见 / 4 个隐藏且无重叠；「其他」约 200px 云团、无连线。截图 `.shots/memory-graph-500-fixed.png`。
+- 环境：1440×900、canvas 968×418、DPR 1、ANGLE D3D11、RTX 5060 Laptop（独显）、约 200Hz。未测集显、390 窄屏和长时间 soak。
+- 回归：`test/memory-graph.test.ts` 11 条；`npm run check` 138 tests、typecheck、test:native 320×240、build main 193.38 / preload 10.42 / renderer 1,422.50 / CSS 113.53 kB。

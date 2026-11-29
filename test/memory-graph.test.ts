@@ -163,3 +163,33 @@ test('状态字段类型保持稳定', () => {
   assert.equal(graph.nodes[0].status, 'expired')
   assert.equal(graph.nodes[0].kind, 'rule')
 })
+
+test('合并后的大簇按原始主题散开，不叠成一条竖线', () => {
+  const items = Array.from({ length: 30 }, (_, topicIndex) =>
+    Array.from({ length: 12 }, (_, index) => item(
+      `dense-${topicIndex}-${index}`,
+      'note',
+      `2026-11-${String((index % 20) + 1).padStart(2, '0')}T00:00:00.000Z`,
+      `密集主题 ${String(topicIndex).padStart(2, '0')}`,
+    )),
+  ).flat()
+  const graph = buildMemoryGraph(items, [])
+  const merged = graph.nodes.filter(node => node.cluster === '__other__')
+  assert.ok(merged.length > 100)
+  const extentX = Math.max(...merged.map(node => node.x)) - Math.min(...merged.map(node => node.x))
+  const extentZ = Math.max(...merged.map(node => node.z)) - Math.min(...merged.map(node => node.z))
+  assert.ok(Math.max(extentX, extentZ) > 1.2)
+  const mergedIds = new Set(merged.map(node => node.id))
+  const topicEdges = graph.edges.filter(edge => (
+    edge.kind === 'topic' && (mergedIds.has(edge.from) || mergedIds.has(edge.to))
+  ))
+  assert.equal(topicEdges.length, 0)
+  const evidenceEdges = graph.edges.filter(edge => (
+    edge.kind === 'evidence' && (mergedIds.has(edge.from) || mergedIds.has(edge.to))
+  ))
+  assert.equal(evidenceEdges.length, 0)
+  const supersedesEdges = graph.edges.filter(edge => (
+    edge.kind === 'supersedes' && (mergedIds.has(edge.from) || mergedIds.has(edge.to))
+  ))
+  assert.equal(supersedesEdges.length, 0)
+})

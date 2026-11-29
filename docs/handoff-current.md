@@ -161,7 +161,14 @@
   - `MemoryPane.tsx` 接入分类/搜索/语义搜索/7·30 天/历史的可见集合与高亮，详情卡支持编辑（切列表并定位）、删除、候选加入/忽略；样式在 `styles.css`。
   - 验证：`npm run check` 全过（137 tests、typecheck、test:native pngBytes 6827、build main 193.38 kB / preload 10.42 kB / renderer JS 1,421.22 kB / CSS 113.53 kB；three chunk 1,707.21 kB 仅星图懒加载）。真机 CDP 重载后临时造 9 条记忆（3 个主题 + 未分组），星图 canvas 968×418、footer 9/9、4 个簇标签；悬停标签、点击详情卡、编辑回列表定位均验证；临时记忆已清理（软删除），项目记忆回到 0。截图 `.shots/memory-graph-4.png`、`.shots/memory-graph-detail.png`。
   - 修复：首版渲染循环 `running` 初始为 true，`start()` 直接返回导致 rAF 从未启动、画布全黑；改为 false。主题从黄金角改为等角铺开（半径 3.2+0.35√i），相机距离改为 `extent×1.7`，节点半径 0.07–0.17。
-  - 限制：固定投影、不做力导向；时间范围只过滤不改坐标；20 个主题且窄屏时簇标签可能拥挤；未做 500 条性能实测；WebGL2 不可用只回退列表。
+  - 限制：固定投影、不做力导向；时间范围只过滤不改坐标；20 个主题且窄屏时簇标签可能拥挤；WebGL2 不可用只回退列表。
+- 2026-11-29 记忆星图 500 节点压测与视觉修复：
+  - 压测：在 `D:\project` 临时写入 500 条 active + 10 条候选、50 主题、跨 120 天（原文件备份为同目录 `.fps-backup`），CDP 9334、canvas 968×418、窗口前台聚焦后统计 rAF。首轮 187.95fps（冷启 2 帧 >33ms），热身后 10 秒 **199.56fps**、p50 5.0ms / p95 5.1ms / p99 5.2ms / max 10.1ms、0 帧 >22ms（显示器约 200Hz，已到上限）；`buildMemoryGraph(500,10)` 为 510 节点 / 542 边 / 20 簇，平均 1.02ms / p95 1.65ms / max 1.97ms。GPU 为 RTX 5060 Laptop 独显。
+  - 缺陷：超过 20 个主题后 30 个主题合并进「其他」，310 个节点叠成一根白色光柱；20 个簇标签在顶部互相重叠。
+  - 修复：`memory-graph.ts` 对成员 >40 的簇按原始 topic 分子环（半径 `0.35+1.55*sqrt(比例)`、黄金角），`spreadScale` 最大 2.4；合并簇 count>60 时不再画 topic 骨干线，并跳过触及它的 evidence/supersedes 线；`MemoryGraph3D.tsx` 对 >80 节点的簇用 size×0.7、alpha×0.42，簇标签改为贪心避让（其他/未分组最后、三档纵向偏移、放不下隐藏）。
+  - 复测：16 个标签可见 / 4 个隐藏且无重叠；「其他」从光柱变成约 200px 云团、无连线；10 秒 **200.05fps**、p50 5.0ms / p95 5.1ms / p99 5.2ms / max 5.2ms、0 帧 >22ms。截图 `.shots/memory-graph-500-fixed.png`。
+  - 测试：`test/memory-graph.test.ts` 11 条（新增大簇散开、且合并簇不出现 topic/evidence/supersedes 边）；`npm run check` 138 tests、typecheck 0、test:native 通过（320×240）、build main 193.38 kB / preload 10.42 kB / renderer JS 1,422.50 kB / CSS 113.53 kB。压测数据已恢复原文件（11 条均为软删除，active 0）。
+  - 限制：压测环境是 1440×900 + RTX 5060 独显，未测集显和 390 窄屏；dense 阈值按节点数固定，不随主题数自适应。
 - 2026-11-27 便携版暂停：不再构建/维护 `dist` 便携产物，也不把便携版作为交付路径；继续用源码版（`npm run dev` / `npm start`）。之前的便携产物已由用户删除，相关代码和 `npm run portable` 脚本保留，后续需要时再处理。
 - 2026-11-27 顶栏「设置」与微信式截图：
   - 顶栏在系统状态后新增「截图」「设置」。设置弹窗维护两项快捷键：截图（全局，默认 `Alt+Shift+A`，避开微信占用的 `Alt+A`）、打开设置（应用内，默认 `Ctrl+,`）。`src/main/settings.ts` 持久化 `userData/settings.json`（存 `version`、`shortcuts`、`notifications`），启动时用 `globalShortcut` 注册；界面区分“已保存的值”和“实际注册结果”，格式错误、重复绑定、被其他程序占用都就地报错。录制键位时先摘掉全局截图键，结束后重注册；支持清除和恢复默认。

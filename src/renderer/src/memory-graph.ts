@@ -54,6 +54,9 @@ const MAX_EDGES_PER_NODE = 4
 const OTHER_CLUSTER = '__other__'
 const UNTITLED_CLUSTER = '__untitled__'
 const TIME_HEIGHT = 3.4
+// 合并簇可能包含几百条记忆；超过这个数量就按原始主题再分子环，否则会叠成一根光柱。
+const DENSE_CLUSTER_SIZE = 40
+const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5))
 
 interface GraphEntry {
   id: string
@@ -221,9 +224,26 @@ export function buildMemoryGraph(
     const members = (entriesByCluster.get(cluster.key) ?? []).sort((left, right) =>
       left.time - right.time || left.id.localeCompare(right.id),
     )
+    const dense = members.length > DENSE_CLUSTER_SIZE
+    const topics = dense
+      ? [...new Set(members.map(entry => entry.topic))].sort((left, right) => left.localeCompare(right, 'zh-CN'))
+      : []
+    const topicSlots = new Map<string, { x: number; z: number }>()
+    if (topics.length > 1) {
+      topics.forEach((topic, index) => {
+        const angle = index * GOLDEN_ANGLE
+        const radius = 0.35 + 1.55 * Math.sqrt((index + 0.5) / topics.length)
+        topicSlots.set(topic, { x: Math.cos(angle) * radius, z: Math.sin(angle) * radius })
+      })
+    }
+    // 星团越大，单圈半径按 sqrt(条数) 放大；分子环内的节点只做小幅抖动，避免跨主题混成一团。
+    const spreadScale = dense ? Math.min(2.4, Math.sqrt(members.length / 20)) : 1
     members.forEach((entry, index) => {
       const angle = hash01(entry.id) * Math.PI * 2 + index * 0.9
-      const spread = 0.12 + 0.5 * Math.sqrt((index + 1) / members.length)
+      const slot = topicSlots.get(entry.topic)
+      const spread = (0.12 + 0.5 * Math.sqrt((index + 1) / members.length))
+        * spreadScale
+        * (slot ? 0.4 : 1)
       const y = yOf(entry, globalIndex)
       globalIndex += 1
       nodes.push({
@@ -235,9 +255,9 @@ export function buildMemoryGraph(
         cluster: entry.cluster,
         text: entry.text,
         at: entry.at,
-        x: cluster.x + Math.cos(angle) * spread,
+        x: cluster.x + (slot?.x ?? 0) + Math.cos(angle) * spread,
         y,
-        z: cluster.z + Math.sin(angle) * spread,
+        z: cluster.z + (slot?.z ?? 0) + Math.sin(angle) * spread,
         radius: Math.min(
           0.17,
           0.07
@@ -272,13 +292,24 @@ export function buildMemoryGraph(
     degree.set(to, (degree.get(to) ?? 0) + 1)
   }
 
+  // 合并簇越大，连线越像噪声；密度超过 60 后只保留独立主题内部的骨干线。
+  const denseOther = clusterList.find(cluster => (
+    cluster.key === OTHER_CLUSTER && cluster.count > 60
+  ))
+  const denseOtherIds = new Set(denseOther
+    ? nodes.filter(node => node.cluster === OTHER_CLUSTER).map(node => node.id)
+    : [])
+
   // 替代关系优先画，保证“旧条目被谁替代”不会被同主题骨干线挤掉。
   for (const item of items) {
     if (item.status === 'deleted' || !item.supersedes) continue
+    if (denseOtherIds.has(item.id) || denseOtherIds.has(item.supersedes)) continue
     addEdge(item.id, item.supersedes, 'supersedes')
   }
 
   for (const cluster of clusterList) {
+    // 合并簇里跨主题的骨干线会把几百个节点连成白色毛球；只保留替代/证据关系更易读。
+    if (cluster.key === OTHER_CLUSTER && cluster.count > 60) continue
     const members = nodes
       .filter(node => node.cluster === cluster.key)
       .sort((left, right) => left.y - right.y || left.id.localeCompare(right.id))
@@ -299,6 +330,8 @@ export function buildMemoryGraph(
   for (const ids of bySession.values()) {
     // 同一段会话里提炼出的条目互相连一条弱线；超过 8 条就不画，避免把整图串起来。
     if (ids.length < 2 || ids.length > 8) continue
+    // 合并簇节点太密，会话线只会糊成一片；整组跳过，保留替代关系。
+    if (ids.some(id => denseOtherIds.has(id))) continue
     for (let index = 1; index < ids.length; index += 1) {
       addEdge(ids[index - 1], ids[index], 'evidence')
     }
