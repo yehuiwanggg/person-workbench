@@ -183,6 +183,12 @@
   - `MemoryGraph3D.tsx` 新增 `focusCluster(key)`：保持当前视线方向，把相机和 `controls.target` 用 520ms ease-out 插值到簇中心和 `min(maxDistance,max(minDistance,max(4.2,radius*3.2+2.2)))` 的距离；簇标签 click/Enter/Space、双击节点都触发，双击空白或「重置视角」动画复位。
   - `MemoryPane.tsx` 进入星图后把最近滚动容器（`.memory-body`）只补画布底部超出的那一段，240ms/900ms 各补一次；定时器不依赖异步 `graph`，避免数据到达时把滚动清掉。
   - 验证：1424×861、scrollTop 0→141、画布 bottom 861；点「验收甲」标签后标签 214→279、另一簇 297→520 并隐藏，双击空白恢复 214/297；临时记忆已清理（active 0），无 console 异常；`npm run check` 138 tests、typecheck 0、test:native 320×240 pngBytes 12424、build main 193.38 kB / preload 10.42 kB / renderer 1,425.46 kB / CSS 114.08 kB。截图 `.shots/memory-graph-tall.png`、`.shots/memory-graph-focus.png`。
+- 2026-11-29 开发工作台启动中可中断：
+  - 问题：工具栏只按 `running` 分支，`starting`/`installing` 时显示的是被 `starting` 禁用的「启动」，没有「停止」，端口未就绪前无法取消。
+  - 修复：`DevWorkbenchPane.tsx` 工具栏改为 `running || starting` 时显示「停止」，启动按钮不再需要 `starting` 禁用；启动请求返回前仍由 `busy` 锁住，避免 stop 先到、spawn 后到导致停不掉。
+  - 验证：临时慢启动项目（`npm install` 后 6s 才监听 4599），真实界面点启动→「启动中」→停止→未运行，4599 无监听、插件 state 无该 server；API 层 start 后立即 stop 同样清空；临时项目/workspace/脚本已清理。
+  - 回归：`npm run check` 138/138、typecheck 0、test:native 320×240 pngBytes 12424、build main 193.38 kB / preload 10.42 kB / renderer 1,425.59 kB / CSS 114.08 kB。
+  - 限制：启动请求本身返回前的约 1 秒仍被 `busy` 锁住不可点（此时还没拿到 server id）；请求返回后即可中断。
 - 2026-11-27 便携版暂停：不再构建/维护 `dist` 便携产物，也不把便携版作为交付路径；继续用源码版（`npm run dev` / `npm start`）。之前的便携产物已由用户删除，相关代码和 `npm run portable` 脚本保留，后续需要时再处理。
 - 2026-11-27 顶栏「设置」与微信式截图：
   - 顶栏在系统状态后新增「截图」「设置」。设置弹窗维护两项快捷键：截图（全局，默认 `Alt+Shift+A`，避开微信占用的 `Alt+A`）、打开设置（应用内，默认 `Ctrl+,`）。`src/main/settings.ts` 持久化 `userData/settings.json`（存 `version`、`shortcuts`、`notifications`），启动时用 `globalShortcut` 注册；界面区分“已保存的值”和“实际注册结果”，格式错误、重复绑定、被其他程序占用都就地报错。录制键位时先摘掉全局截图键，结束后重注册；支持清除和恢复默认。

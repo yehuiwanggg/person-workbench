@@ -2036,7 +2036,9 @@ export function DevWorkbenchPane({
               热更新
             </button>
             <div className="dev-actions">
-              {running ? (
+              {running || starting ? (
+                // 启动/安装阶段也要能中断：进程已经拉起，但端口还没就绪时，
+                // 只显示禁用的「启动」会让用户只能等超时或去杀进程。
                 <button type="button" onClick={stopServer} disabled={Boolean(busy)}>
                   停止
                 </button>
@@ -2045,7 +2047,7 @@ export function DevWorkbenchPane({
                   type="button"
                   className="primary"
                   onClick={startServer}
-                  disabled={!activePath || Boolean(busy) || starting}
+                  disabled={!activePath || Boolean(busy)}
                 >
                   启动
                 </button>
