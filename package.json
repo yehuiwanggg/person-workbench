@@ -16,11 +16,11 @@
     "test:native": "node native/screenshot-capture/test-helper.mjs",
     "start": "node scripts/electron-vite.mjs preview",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
-    "test": "tsx --test test/dsh-url.test.ts test/dev-workbench-route.test.ts test/environment.test.ts test/hot-reload.test.ts test/layout.test.ts test/system.test.ts test/h5-devices.test.ts test/network.test.ts test/file-ops.test.ts test/ssh.test.ts test/shortcuts.test.ts test/screenshot.test.ts test/workbench.test.ts test/notifications.test.ts test/file-preview.test.ts test/workbench-memory.test.ts plugins/dsh-dev-workbench/test/reliability.test.mjs plugins/dsh-dev-workbench/test/memory.test.mjs plugins/dsh-dev-workbench/test/host-guard.test.mjs",
+    "test": "tsx --test test/dsh-url.test.ts test/dev-workbench-route.test.ts test/environment.test.ts test/hot-reload.test.ts test/layout.test.ts test/system.test.ts test/h5-devices.test.ts test/network.test.ts test/file-ops.test.ts test/ssh.test.ts test/shortcuts.test.ts test/screenshot.test.ts test/workbench.test.ts test/notifications.test.ts test/file-preview.test.ts test/workbench-memory.test.ts plugins/dsh-dev-workbench/test/reliability.test.mjs plugins/dsh-dev-workbench/test/memory.test.mjs plugins/dsh-dev-workbench/test/host-guard.test.mjs plugins/dsh-dev-workbench/test/find.mjs plugins/dsh-dev-workbench/test/port-claim.test.mjs plugins/dsh-dev-workbench/test/session-status.test.mjs",
     "link:dev-workbench": "node scripts/link-dev-workbench.mjs",
     "doctor": "node scripts/doctor.mjs",
     "portable": "node scripts/build-portable.mjs",
-    "check": "npm run typecheck && npm run test && npm run build"
+    "check": "npm run typecheck && npm run test && npm run test:native && npm run build"
   },
   "dependencies": {
     "@deepseek-ai/dsh": "0.2.2-rc.5",

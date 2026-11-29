@@ -132,6 +132,11 @@
   - 跨项目开发会话不先切 tab：先把目标项目写进 `dev-sessions.v2` 并发 `rootRequest`，等 `handleDevRootChange` 收到 root 真正切成功后再 `setActiveWorkbench('dev')` 并打开目标会话。用户在未保存文件确认里取消时，界面保持在原工作台，不会出现“tab 已切、聊天还是旧会话”。
   - 手动切 tab、打开另一条会话、root 切到其他项目都会让待激活状态失效；激活时递增 `workbenchSeqRef`，作废还在路上的旧工作台切换。
   - 验证：`npm run check` 全过（118 tests、typecheck、build main 192.89 kB / preload 10.48 kB / renderer JS 1,396.33 kB / CSS 108.29 kB）。运行中的窗口是 `electron-vite preview` 的旧 bundle，未自动重载（避免丢未保存草稿）；刷新窗口后生效，未跑真机点击回归。
+- 2026-11-29 插件与原生抓屏测试并入 `npm run check`（审计第 3 项）：
+  - `package.json` 的 test 列表追加 `find.mjs`、`port-claim.test.mjs`、`session-status.test.mjs`；`find` 和 `session-status` 是带断言的独立脚本，进 `node --test` 后按文件级用例计数，断言失败以非 0 退出仍会判失败。
+  - `check` 改为 typecheck → test → test:native → build；`test:native` 真正拉起 helper 抓左上角 320×240 并校验 PNG，不再只是手工命令。
+  - `native/screenshot-capture/test-helper.mjs` 在非 Windows 平台输出 `{ok:true,skipped:true}` 并退出 0，避免平台差异卡死 check；Windows 上 helper 缺失仍失败并提示 `npm run build:native`。
+  - 验证：`npm run check` 全过（125 tests、test:native 返回 width 320/height 240/pngBytes 6827、build main 192.89 kB / preload 10.48 kB / renderer JS 1,396.33 kB / CSS 108.29 kB）。
 - 2026-11-27 便携版暂停：不再构建/维护 `dist` 便携产物，也不把便携版作为交付路径；继续用源码版（`npm run dev` / `npm start`）。之前的便携产物已由用户删除，相关代码和 `npm run portable` 脚本保留，后续需要时再处理。
 - 2026-11-27 顶栏「设置」与微信式截图：
   - 顶栏在系统状态后新增「截图」「设置」。设置弹窗维护两项快捷键：截图（全局，默认 `Alt+Shift+A`，避开微信占用的 `Alt+A`）、打开设置（应用内，默认 `Ctrl+,`）。`src/main/settings.ts` 持久化 `userData/settings.json`（存 `version`、`shortcuts`、`notifications`），启动时用 `globalShortcut` 注册；界面区分“已保存的值”和“实际注册结果”，格式错误、重复绑定、被其他程序占用都就地报错。录制键位时先摘掉全局截图键，结束后重注册；支持清除和恢复默认。

@@ -3,6 +3,12 @@ import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 
+// 原生抓屏只在 Windows 实现；其它平台明确跳过，避免 npm run check 被平台差异卡死。
+if (process.platform !== 'win32') {
+  console.log(JSON.stringify({ ok: true, skipped: true, reason: 'native capture is Windows-only' }))
+  process.exit(0)
+}
+
 const helper = process.env.SCREENSHOT_HELPER
   ?? join(import.meta.dirname, 'bin', 'ScreenshotCapture.exe')
 if (!existsSync(helper)) {
