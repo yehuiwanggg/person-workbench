@@ -1,6 +1,6 @@
 .scm-dialog {
   --line: #d7dfe6; --ink: #253642; --muted: #637582; --accent: #166e61;
-  width: min(1120px, calc(100vw - 80px)); height: min(740px, calc(100dvh - 80px));
+  width: min(1344px, calc(100vw - 48px)); height: min(888px, calc(100dvh - 48px));
   padding: 0; overflow: hidden;
   color: var(--ink); background: #fff; border: 1px solid #344853; border-radius: 12px;
   box-shadow: 0 30px 95px #13263250; font: 13px/1.45 "Segoe UI", "Microsoft YaHei UI", sans-serif;

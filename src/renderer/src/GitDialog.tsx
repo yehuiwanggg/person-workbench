@@ -49,17 +49,19 @@ export function GitDialog({ path, paths, onPath, onClose }: {
   const mayLeave = () => !dirty.current || window.confirm('放弃尚未保存的合并结果？')
   function close() { if (mayLeave()) onClose() }
 
-  async function refresh() {
+  async function refresh(history = true) {
     const state = await request<Repository>(path, 'status')
     const references = state.isRepo ? await request<References>(path, 'references') : null
     setRepo(state); setRefs(references)
-    setVersion(v => v + 1)
+    // 只有显式刷新和操作完成才重载提交图；窗口聚焦时静默同步工作区，避免打断查看。
+    if (history) setVersion(v => v + 1)
     setMissing(false)
     // 刷新时保留当前文件；只有文件确实消失时才回退，避免暂存/自动刷新把选中打回第一行。
     select(current => {
       if (current) {
         const same = state.files.find(file => file.path === current.file.path && (current.staged ? file.worktree === ' ' : file.worktree !== ' '))
-        if (same) return { file: same, staged: current.staged }
+        // 文件没变就保留原对象，diff effect 不会因为一次静默刷新重新拉取并闪一下。
+        if (same) return current
       }
       const first = state.files.find(file => conflicts.has(file.index + file.worktree)) ?? state.files[0]
       return first ? { file: first, staged: first.worktree === ' ' } : null
@@ -88,14 +90,14 @@ export function GitDialog({ path, paths, onPath, onClose }: {
   }, [path])
 
   useEffect(() => {
-    // 外部编辑器改文件或 DSH 执行后，回到窗口时自动同步；合并草稿未保存时不刷新。
+    // 回到窗口时只静默同步工作区，不重载提交图；查看历史/提交详情期间不再走 10 秒轮询。
     const tick = (): void => {
       if (busy || dirty.current) return
-      void perform(refresh)
+      // 静默刷新不经过 perform，避免聚焦时按钮短暂进入 busy 状态。
+      void refresh(false).catch(reason => setError(messageOf(reason)))
     }
-    const timer = window.setInterval(tick, 10_000)
     window.addEventListener('focus', tick)
-    return () => { window.clearInterval(timer); window.removeEventListener('focus', tick) }
+    return () => { window.removeEventListener('focus', tick) }
   }, [busy, path])
 
   useEffect(() => {

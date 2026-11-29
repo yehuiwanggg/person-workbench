@@ -138,13 +138,30 @@ export function GitHistory({path, file, version, open}: {
   const [hasMore, setHasMore] = useState(false)
   const [loadingMore, setLoadingMore] = useState(false)
   const historyFile = tab === 'file' ? file : undefined
+  const contextRef = useRef('')
+  const loadedRef = useRef(0)
   useEffect(() => {
     let live = true
-    setError(''); setSelected(''); setFiles([]); setCommits([]); setHasMore(false)
-    gitRequest<{ commits: Commit[]; hasMore?: boolean }>(path,'history',{tab,file:historyFile}).then(r => {
+    const context = `${path}|${tab}|${historyFile ?? ''}`
+    const reset = contextRef.current !== context
+    // 切换仓库/页签才清空列表；版本刷新保持现有列表和选中，避免提交图闪一下或滚回顶部。
+    if (reset) {
+      contextRef.current = context
+      loadedRef.current = 0
+      setSelected(''); setFiles([]); setCommits([])
+    }
+    setError('')
+    gitRequest<{ commits: Commit[]; hasMore?: boolean }>(path,'history',{
+      tab,
+      file: historyFile,
+      limit: Math.max(100, loadedRef.current),
+    }).then(r => {
       if (!live) return
       setCommits(r.commits)
+      loadedRef.current = r.commits.length
       setHasMore(r.hasMore ?? r.commits.length >= 100)
+      // 刷新后原选中提交仍存在就保留详情；被 rebase/amend 掉才退回列表。
+      setSelected(current => (current && r.commits.some(commit => commit.id === current) ? current : ''))
     }, e => { if (live) setError(String(e)) })
     return () => { live = false }
   }, [path, tab, historyFile, version])
@@ -155,7 +172,11 @@ export function GitHistory({path, file, version, open}: {
       const result = await gitRequest<{ commits: Commit[]; hasMore?: boolean }>(path, 'history', {
         tab, file: historyFile, skip: commits.length, limit: 100,
       })
-      setCommits(current => [...current, ...result.commits])
+      setCommits(current => {
+        const next = [...current, ...result.commits]
+        loadedRef.current = next.length
+        return next
+      })
       setHasMore(result.hasMore ?? result.commits.length >= 100)
     } catch (reason) {
       setError(String(reason))
