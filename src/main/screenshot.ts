@@ -20,6 +20,7 @@ import {
   type ShotOverlayPayload,
   type ShotWindow,
 } from '../shared/screenshot'
+import { captureDisplaysNative, nativeCapturePath } from './native-capture'
 import { listTopWindows, type TopWindowRect } from './window-list'
 
 interface ScreenshotServiceOptions {
@@ -33,7 +34,9 @@ interface ScreenshotServiceOptions {
 
 interface ScreenCapture {
   display: Display
-  image: NativeImage
+  /** desktopCapturer 回退路径的 NativeImage；原生 helper 直接给 dataUrl。 */
+  image?: NativeImage
+  dataUrl?: string
   label: string
 }
 
@@ -120,16 +123,27 @@ export class ScreenshotService {
       const focusDisplay = screen.getDisplayNearestPoint(screen.getCursorScreenPoint())
       this.focusDisplayId = String(focusDisplay.id)
 
-      // 先显示缓存帧，哪怕新帧还没抓完。没有缓存时这里什么都不做，
-      // 等下面 createOverlay 加载完成后由覆盖层的 shot:show 再显示。
-      this.showCachedOverlays(displays)
+      // 原生 helper 能直接抓当前帧，就等新帧到了再显示，避免先露出旧缓存帧。
+      // helper 缺失/失败时仍保留原来的“缓存帧先出现”兜底。
+      if (!nativeCapturePath()) this.showCachedOverlays(displays)
 
       // 窗口枚举依赖 PowerShell，和抓屏并行跑；各屏抓取也并行。
+      const started = Date.now()
       const windowsPromise = listTopWindows(process.pid)
       const captures = await this.captureAll(displays)
+      const capturedAt = Date.now()
       if (captures.length === 0) throw new Error('未捕获到屏幕内容')
+
+      // 先显示当前帧，不等 PowerShell 窗口枚举：窗口这么多时枚举可能比抓屏更慢，
+      // 不能让用户为了几个悬停高亮多等半秒。枚举结果稍后再推一次 payload。
+      await this.ensureOverlays(displays, this.buildPayloads(displays, captures, []))
+      const shownAt = Date.now()
       const topWindows = await windowsPromise
+      const windowsAt = Date.now()
       await this.ensureOverlays(displays, this.buildPayloads(displays, captures, topWindows))
+      if (process.env.PERSON_WORKBENCH_DEBUG) {
+        console.log(`[screenshot] capture=${capturedAt - started}ms firstShow=${shownAt - capturedAt}ms windows=${windowsAt - shownAt}ms update=${Date.now() - windowsAt}ms`)
+      }
       return { ok: true }
     } catch (error) {
       this.finish(true)
@@ -351,6 +365,24 @@ export class ScreenshotService {
   }
 
   private async captureAll(displays: Display[]): Promise<ScreenCapture[]> {
+    // 原生 GDI helper：一次进程调用抓所有屏，避免 desktopCapturer 的
+    // “抓图→PNG/dataURL→IPC→解码”链路；失败时完整回退旧路径。
+    const native = await captureDisplaysNative(displays)
+    if (native) {
+      const captures = displays
+        .map((display): ScreenCapture | null => {
+          const capture = native.get(String(display.id))
+          return capture
+            ? {
+              display,
+              dataUrl: `data:image/png;base64,${capture.png.toString('base64')}`,
+              label: display.label || `显示器 ${display.id}`,
+            }
+            : null
+        })
+        .filter((capture): capture is ScreenCapture => capture !== null)
+      if (captures.length === displays.length) return captures
+    }
     const captures = await Promise.all(displays.map((display) => this.captureDisplay(display)))
     return captures.filter((capture): capture is ScreenCapture => capture !== null)
   }
@@ -405,7 +437,7 @@ export class ScreenshotService {
     topWindows: TopWindowRect[],
     displayIndex: number,
   ): ShotOverlayPayload {
-    const { display, image, label } = capture
+    const { display, image, dataUrl, label } = capture
     const windows: ShotWindow[] = []
     const seen = new Set<string>()
     for (const top of topWindows) {
@@ -421,7 +453,7 @@ export class ScreenshotService {
     return {
       displayId: String(display.id),
       label: displayIndex > 0 ? `${label} · ${displayIndex}` : label,
-      image: image.toDataURL(),
+      image: dataUrl ?? image?.toDataURL() ?? '',
       cssWidth: display.bounds.width,
       cssHeight: display.bounds.height,
       scaleFactor: display.scaleFactor,

@@ -12,6 +12,8 @@
     "postinstall": "node scripts/ensure-electron.mjs",
     "dev": "node scripts/electron-vite.mjs dev",
     "build": "electron-vite build",
+    "build:native": "powershell -NoProfile -ExecutionPolicy Bypass -File native/screenshot-capture/build.ps1",
+    "test:native": "node native/screenshot-capture/test-helper.mjs",
     "start": "node scripts/electron-vite.mjs preview",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
     "test": "tsx --test test/dsh-url.test.ts test/dev-workbench-route.test.ts test/environment.test.ts test/hot-reload.test.ts test/layout.test.ts test/system.test.ts test/h5-devices.test.ts test/network.test.ts test/file-ops.test.ts test/ssh.test.ts test/shortcuts.test.ts test/screenshot.test.ts test/workbench.test.ts test/notifications.test.ts test/file-preview.test.ts test/workbench-memory.test.ts plugins/dsh-dev-workbench/test/reliability.test.mjs plugins/dsh-dev-workbench/test/memory.test.mjs",
