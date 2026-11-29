@@ -35,7 +35,7 @@ interface MemoryPaneProps {
 }
 
 const AREA_ORDER: WorkbenchArea[] = ['dev', 'design', 'memory', 'shell']
-const ACTIVITY_PAGE = 40
+const ACTIVITY_PAGE = 10
 const KIND_ORDER: ProjectMemoryKind[] = ['rule', 'decision', 'gotcha', 'progress', 'note']
 const KIND_LABEL: Record<ProjectMemoryKind, string> = {
   rule: '规则',
@@ -173,7 +173,7 @@ export function MemoryPane({ projectRoot, sessionId }: MemoryPaneProps): ReactEl
   const [semanticFor, setSemanticFor] = useState('')
   const [searching, setSearching] = useState(false)
   const [tab, setTab] = useState<MemoryTab>('all')
-  const [activityLimit, setActivityLimit] = useState(ACTIVITY_PAGE)
+  const [activityPage, setActivityPage] = useState(0)
   const [newKind, setNewKind] = useState<ProjectMemoryKind>('note')
   const [newTopic, setNewTopic] = useState('')
   const [newText, setNewText] = useState('')
@@ -225,6 +225,7 @@ export function MemoryPane({ projectRoot, sessionId }: MemoryPaneProps): ReactEl
     setCandidateSaving(false)
     setTab('all')
     setQuery('')
+    setActivityPage(0)
     void window.personWorkbench.memory
       .overview(projectRoot)
       .then((next) => {
@@ -585,7 +586,17 @@ export function MemoryPane({ projectRoot, sessionId }: MemoryPaneProps): ReactEl
 
   const capabilities = overview?.capabilities ?? []
   const activity = overview?.activity ?? []
-  const visibleActivity = activity.slice(0, activityLimit)
+  const activityPageCount = Math.max(1, Math.ceil(activity.length / ACTIVITY_PAGE))
+  const activeActivityPage = Math.min(activityPage, activityPageCount - 1)
+  const visibleActivity = activity.slice(
+    activeActivityPage * ACTIVITY_PAGE,
+    (activeActivityPage + 1) * ACTIVITY_PAGE,
+  )
+
+  useEffect(() => {
+    // 活动被清理或刷新后条目变少，当前页可能越过末页，往回夹一次。
+    setActivityPage(page => Math.min(page, activityPageCount - 1))
+  }, [activityPageCount])
 
   return (
     <section className="pane pane-memory">
@@ -1180,14 +1191,28 @@ export function MemoryPane({ projectRoot, sessionId }: MemoryPaneProps): ReactEl
               </div>
             ))}
             {!visibleActivity.length && !loading ? <div className="memory-empty">暂无活动</div> : null}
-            {activity.length > activityLimit ? (
-              <button
-                type="button"
-                className="memory-more"
-                onClick={() => setActivityLimit(value => value + ACTIVITY_PAGE)}
-              >
-                显示更多
-              </button>
+            {activity.length > ACTIVITY_PAGE ? (
+              <div className="activity-pager">
+                <button
+                  type="button"
+                  className="activity-page-button"
+                  onClick={() => setActivityPage(page => Math.max(0, page - 1))}
+                  disabled={activeActivityPage === 0}
+                >
+                  上一页
+                </button>
+                <span className="activity-page-status">
+                  {activeActivityPage + 1} / {activityPageCount}
+                </span>
+                <button
+                  type="button"
+                  className="activity-page-button"
+                  onClick={() => setActivityPage(page => Math.min(activityPageCount - 1, page + 1))}
+                  disabled={activeActivityPage >= activityPageCount - 1}
+                >
+                  下一页
+                </button>
+              </div>
             ) : null}
           </div>
         </section>

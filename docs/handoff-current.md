@@ -169,6 +169,10 @@
   - 复测：16 个标签可见 / 4 个隐藏且无重叠；「其他」从光柱变成约 200px 云团、无连线；10 秒 **200.05fps**、p50 5.0ms / p95 5.1ms / p99 5.2ms / max 5.2ms、0 帧 >22ms。截图 `.shots/memory-graph-500-fixed.png`。
   - 测试：`test/memory-graph.test.ts` 11 条（新增大簇散开、且合并簇不出现 topic/evidence/supersedes 边）；`npm run check` 138 tests、typecheck 0、test:native 通过（320×240）、build main 193.38 kB / preload 10.42 kB / renderer JS 1,422.50 kB / CSS 113.53 kB。压测数据已恢复原文件（11 条均为软删除，active 0）。
   - 限制：压测环境是 1440×900 + RTX 5060 独显，未测集显和 390 窄屏；dense 阈值按节点数固定，不随主题数自适应。
+- 2026-11-29 记忆页最近活动分页：
+  - `MemoryPane.tsx` 的每页条数从 40 改为 10，原来「显示更多」一次性追加改成上一页/下一页；页码状态 `activityPage`，按 `activity.length` 派生总页数并夹取，切换项目时回到第 1 页，活动被清理导致页数变少时自动回退到末页。
+  - 只改渲染层，活动存储和 IPC 不变（仍是最近 200 条、45 天 TTL）；分页在当前已读取的 `overview.activity` 上做，不发新请求。
+  - 验证：`npm run check` 全过（138 tests、typecheck 0、test:native 320×240、build main 193.38 kB / preload 10.42 kB / renderer JS 1,423.69 kB / CSS 113.91 kB）；真实应用 CDP 重载后，200 条活动首屏 10 行、页码「1 / 20」，点「下一页」到「2 / 20」且首行变化，点「上一页」回到「1 / 20」，首行恢复；1424×861 无横向溢出。截图 `.shots/activity-pager.png`。
 - 2026-11-27 便携版暂停：不再构建/维护 `dist` 便携产物，也不把便携版作为交付路径；继续用源码版（`npm run dev` / `npm start`）。之前的便携产物已由用户删除，相关代码和 `npm run portable` 脚本保留，后续需要时再处理。
 - 2026-11-27 顶栏「设置」与微信式截图：
   - 顶栏在系统状态后新增「截图」「设置」。设置弹窗维护两项快捷键：截图（全局，默认 `Alt+Shift+A`，避开微信占用的 `Alt+A`）、打开设置（应用内，默认 `Ctrl+,`）。`src/main/settings.ts` 持久化 `userData/settings.json`（存 `version`、`shortcuts`、`notifications`），启动时用 `globalShortcut` 注册；界面区分“已保存的值”和“实际注册结果”，格式错误、重复绑定、被其他程序占用都就地报错。录制键位时先摘掉全局截图键，结束后重注册；支持清除和恢复默认。

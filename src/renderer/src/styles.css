@@ -3491,10 +3491,31 @@ body.dragging-side * {
   white-space: nowrap;
 }
 
-.memory-more {
-  margin: 8px 11px;
+.activity-pager {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 6px 11px;
+  border-top: 1px solid #edf0ee;
+  background: #fafbfa;
+}
+
+.activity-page-button {
   height: 24px;
+  padding: 0 10px;
   font-size: 11px;
+}
+
+.activity-page-button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.activity-page-status {
+  color: #8a968e;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
 }
 
 .memory-empty {
