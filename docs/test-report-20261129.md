@@ -191,3 +191,12 @@ npm run doctor
 - `npm run check`：138 tests / 138 pass / 0 fail；typecheck 0；test:native 320×240 `pngBytes: 12424`；build main 193.38 kB / preload 10.42 kB / renderer JS 1,425.46 kB / CSS 114.08 kB。
 - 未验证：390 窄屏聚焦、WebGL2 回退、触控板手势。
 - 截图：`.shots/memory-graph-tall.png`、`.shots/memory-graph-focus.png`。
+## 15. 开发工作台日志跟随与无预览项目（2026-11-29 23:35）
+
+- 问题：启动后日志停在顶部，不显示最新输出；没有预览地址的项目启动后仍被切到「预览」，只看到空白。
+- 日志：`DevWorkbenchPane.tsx` 用 `logsStickRef` + `onScroll` 记录是否在底部（24px 容差），新日志到达时仅在底部自动 `scrollTop=scrollHeight`；切项目/切回日志页重置跟随。
+- 预览：新增 `previewKnownFor(path)`，只认 `server.url`、`detected.port`、可运行目标 `port`；未知时先停在日志页，Host 报出 URL 后自动切预览；手动点「日志」取消自动切换。
+- 真机：`pw-log-test` 启动后保持在日志页，3549/4433 字符时距底部 0；手动滚到顶部后新日志继续增长、`scrollTop` 保持 0；回到底部恢复跟随。`pw-preview-test` 启动时日志页，打印 `http://localhost:4602/` 后自动切预览；启动中点「日志」不再跳。`tradeBeacon/frontend` 已知 5173，打开/启动直接进预览。
+- 回归：`npm run check` 138/138、typecheck 0、test:native 320×240 `pngBytes 12761`、build main 193.38 kB / preload 10.42 kB / renderer 1,427.68 kB / CSS 114.08 kB。
+- 已清理临时项目/workspace/tab/脚本；截图 `.shots/startup-preview-autoswitch.png`。
+- 未验证：日志始终不打印 URL 的项目、`detected.port` 误判、最小化窗口下的滚动事件。

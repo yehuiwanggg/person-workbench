@@ -422,6 +422,11 @@ export function DevWorkbenchPane({
   const [notice, setNotice] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null)
   const [view, setView] = useState<'preview' | 'logs'>('preview')
   const [logsByPath, setLogsByPath] = useState<Record<string, string[]>>({})
+  // 日志跟随：用户在底部时自动追新，往上翻看旧日志时不抢滚动位置。
+  const logsRef = useRef<HTMLPreElement | null>(null)
+  const logsStickRef = useRef(true)
+  // 启动时还没有预览地址的项目先停在日志页，等 Host 报出 URL 再切预览。
+  const autoPreviewPathRef = useRef<string | null>(null)
   const [skipBuild, setSkipBuild] = useState(false)
   const [publishTab, setPublishTab] = useState<'publish' | 'ssh'>('publish')
   const [hotInfo, setHotInfo] = useState<HotReloadInspection | null>(null)
@@ -859,6 +864,28 @@ export function DevWorkbenchPane({
       : activeTarget?.port
         ? `http://127.0.0.1:${activeTarget.port}/`
         : '')
+  // 只认已探测到的端口/地址：没有预览能力的项目启动后不该被强行拽到预览页。
+  const previewKnownFor = useCallback(
+    (path: string): boolean => {
+      const item = snapshot?.servers?.find(
+        (entry) => typeof entry.path === 'string' && samePath(entry.path, path),
+      )
+      if (item?.url) return true
+      const project = snapshot?.projects?.find((entry) => samePath(entry.path, path))
+      if (project?.detected?.port) return true
+      const target = targetOptions.find((entry) => samePath(entry.path, path))
+      return Boolean(target?.port)
+    },
+    [snapshot, targetOptions],
+  )
+  useEffect(() => {
+    const pending = autoPreviewPathRef.current
+    // 只切当前应用，避免上一个项目迟到的 URL 把新 tab 拽走。
+    if (!pending || !previewUrl || !activePath || !samePath(pending, activePath)) return
+    autoPreviewPathRef.current = null
+    logsStickRef.current = true
+    setView('preview')
+  }, [previewUrl, activePath])
   // 给 iframe 一个跟“这次运行”绑定的 key：切 tab / 重启服务时 React 会换掉
   // 整个 iframe，旧页面立即消失；否则浏览器会一直显示上一个项目的画面，
   // 直到新地址响应，用户会以为串台了。
@@ -994,6 +1021,21 @@ export function DevWorkbenchPane({
   // 日志按路径分开保存：切换 tab 时看到的是该应用自己的输出，
   // 停止后也保留最后一份，方便回看报错。只有显式清空才删除。
   const logs = activePath ? logsByPath[sessionKey(activePath)] ?? [] : []
+  const onLogsScroll = useCallback(() => {
+    const el = logsRef.current
+    if (!el) return
+    // 24px 容差：触控板/字体渲染会让 scrollTop 停在离底部几个像素的位置。
+    logsStickRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24
+  }, [])
+  useEffect(() => {
+    // 切项目或切回日志页时重新跟随底部；否则用户刚才翻旧日志的意图会被新日志顶掉。
+    logsStickRef.current = true
+  }, [activePath, view])
+  useEffect(() => {
+    const el = logsRef.current
+    if (!el || !logsStickRef.current) return
+    el.scrollTop = el.scrollHeight
+  }, [logs.length, view, activePath])
 
   useEffect(() => {
     if (!port || !activePath || !server?.id) return
@@ -1119,16 +1161,20 @@ export function DevWorkbenchPane({
     (path: string): void => {
       // 选「新应用」只是把目标打开成 tab，启动要用户再点一次，避免误触直接拉服务。
       setActivePath(path)
-      setView('preview')
+      autoPreviewPathRef.current = null
+      setView(previewKnownFor(path) ? 'preview' : 'logs')
       addTab(path)
     },
-    [addTab],
+    [addTab, previewKnownFor],
   )
 
   const startTarget = useCallback(
     (path: string): void => {
       setActivePath(path)
-      setView('preview')
+      const known = previewKnownFor(path)
+      // 没有已知预览地址时先看日志：启动失败/纯命令行项目停在预览页只会是一片空白。
+      autoPreviewPathRef.current = known ? null : path
+      setView(known ? 'preview' : 'logs')
       addTab(path)
       void runAction(
         'start',
@@ -1139,7 +1185,7 @@ export function DevWorkbenchPane({
         '已启动',
       )
     },
-    [addTab, envFor, runAction],
+    [addTab, envFor, previewKnownFor, runAction],
   )
 
   const discardFileEdit = useCallback((): boolean => {
@@ -1320,6 +1366,7 @@ export function DevWorkbenchPane({
   }
 
   const stopServer = (): void => {
+    autoPreviewPathRef.current = null
     const id = activeProject?.id || server?.id
     if (!id) return
     void runAction('stop', () => api().request('/server', 'POST', { action: 'stop', id }), '已停止')
@@ -1959,14 +2006,20 @@ export function DevWorkbenchPane({
               <button
                 type="button"
                 className={view === 'preview' ? 'is-active' : ''}
-                onClick={() => setView('preview')}
+                onClick={() => {
+                  autoPreviewPathRef.current = null
+                  setView('preview')
+                }}
               >
                 预览
               </button>
               <button
                 type="button"
                 className={view === 'logs' ? 'is-active' : ''}
-                onClick={() => setView('logs')}
+                onClick={() => {
+                  autoPreviewPathRef.current = null
+                  setView('logs')
+                }}
               >
                 日志
               </button>
@@ -2084,7 +2137,8 @@ export function DevWorkbenchPane({
                     title={path}
                     onClick={() => {
                       setActivePath(path)
-                      setView('preview')
+                      autoPreviewPathRef.current = null
+                      setView(previewKnownFor(path) ? 'preview' : 'logs')
                     }}
                   >
                     <span className={`dev-dot ${tab?.status ?? 'stopped'}`} />
@@ -2189,12 +2243,12 @@ export function DevWorkbenchPane({
                 </>
               ) : logs.length ? (
                 // 服务退出后保留最后一份日志；用户最常见的动作就是停下来看报错。
-                <pre className="dev-logs">{logs.join('\n')}</pre>
+                <pre className="dev-logs" ref={logsRef} onScroll={onLogsScroll}>{logs.join('\n')}</pre>
               ) : (
                 <div className="dev-empty">服务未运行</div>
               )
             ) : (
-              <pre className="dev-logs">{logs.join('\n') || '暂无日志'}</pre>
+              <pre className="dev-logs" ref={logsRef} onScroll={onLogsScroll}>{logs.join('\n') || '暂无日志'}</pre>
             )}
           </div>
 

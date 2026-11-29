@@ -189,6 +189,12 @@
   - 验证：临时慢启动项目（`npm install` 后 6s 才监听 4599），真实界面点启动→「启动中」→停止→未运行，4599 无监听、插件 state 无该 server；API 层 start 后立即 stop 同样清空；临时项目/workspace/脚本已清理。
   - 回归：`npm run check` 138/138、typecheck 0、test:native 320×240 pngBytes 12424、build main 193.38 kB / preload 10.42 kB / renderer 1,425.59 kB / CSS 114.08 kB。
   - 限制：启动请求本身返回前的约 1 秒仍被 `busy` 锁住不可点（此时还没拿到 server id）；请求返回后即可中断。
+- 2026-11-29 开发工作台日志跟随与无预览项目不跳预览：
+  - 日志不自动到最新：`DevWorkbenchPane.tsx` 给 `<pre className="dev-logs">` 加 `logsRef`/`onScroll`，用 `logsStickRef` 记录用户是否在底部（24px 容差）；新日志到达时只在底部才 `scrollTop = scrollHeight`，用户向上翻看时不被抢滚动；切项目/切回日志页重置为跟随。
+  - 无预览项目启动后跳预览：`openTarget`/`startTarget` 原来无条件 `setView('preview')`。新增 `previewKnownFor(path)` 只认 `server.url`、项目 `detected.port` 或可运行目标 `port`；没有已知地址时先停在「日志」，等 Host 报出 URL 再自动切「预览」，手动点「日志」会取消这次自动切换。tab 切换也按同一规则选择预览/日志。
+  - 验证：临时 `pw-log-test`（`node tick.js` 每 150ms 打日志、不监听端口）启动后保持在日志页，3549/4433 字符时 `scrollHeight-scrollTop-clientHeight=0`；手动滚到顶部后新日志继续增长但 `scrollTop` 保持 0；滚回底部后恢复跟随。临时 `pw-preview-test`（启动后打印 `http://localhost:4602/`）启动时在日志页，URL 出现后自动切预览、iframe 加载 4602；启动中手动点「日志」后不再跳。`tradeBeacon/frontend` 已知 5173，打开和启动都直接进预览。
+  - 回归：`npm run check` 138/138、typecheck 0、test:native 320×240 `pngBytes 12761`、build main 193.38 kB / preload 10.42 kB / renderer 1,427.68 kB / CSS 114.08 kB。临时项目、workspace 记录、tab 和 `.shots/*.mjs` 已清理；截图 `.shots/startup-preview-autoswitch.png`。
+  - 限制：端口只能从探测配置或启动日志里得知，日志迟迟不打印地址时仍停在日志页；`detected.port` 误判会让纯命令行项目仍进预览；窗口最小化时浏览器不发 scroll 事件，日志跟随的“用户向上翻”判断要等窗口可见后才恢复。
 - 2026-11-27 便携版暂停：不再构建/维护 `dist` 便携产物，也不把便携版作为交付路径；继续用源码版（`npm run dev` / `npm start`）。之前的便携产物已由用户删除，相关代码和 `npm run portable` 脚本保留，后续需要时再处理。
 - 2026-11-27 顶栏「设置」与微信式截图：
   - 顶栏在系统状态后新增「截图」「设置」。设置弹窗维护两项快捷键：截图（全局，默认 `Alt+Shift+A`，避开微信占用的 `Alt+A`）、打开设置（应用内，默认 `Ctrl+,`）。`src/main/settings.ts` 持久化 `userData/settings.json`（存 `version`、`shortcuts`、`notifications`），启动时用 `globalShortcut` 注册；界面区分“已保存的值”和“实际注册结果”，格式错误、重复绑定、被其他程序占用都就地报错。录制键位时先摘掉全局截图键，结束后重注册；支持清除和恢复默认。
