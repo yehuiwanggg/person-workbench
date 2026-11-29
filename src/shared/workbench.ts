@@ -169,7 +169,7 @@ export const APP_CAPABILITIES: readonly AppCapability[] = [
     id: 'memory.project',
     workbench: 'memory',
     title: '本地项目记忆',
-    detail: '按项目保存规则、决策、进度与笔记',
+    detail: '按项目保存规则、决策、进度与笔记，可从会话提炼候选',
     status: 'ready',
   },
   {
@@ -211,15 +211,70 @@ export interface ActivityInput {
   capabilityId?: string
 }
 
-export type ProjectMemoryKind = 'rule' | 'decision' | 'progress' | 'note'
+export type ProjectMemoryKind = 'rule' | 'decision' | 'gotcha' | 'progress' | 'note'
+
+export type ProjectMemoryProvenance = 'explicit' | 'observed' | 'inferred' | 'legacy'
+
+export type ProjectMemoryStatus = 'active' | 'superseded' | 'expired' | 'deleted'
+
+export type ProjectMemoryEvidenceType = 'session' | 'file' | 'commit' | 'test' | 'manual'
+
+/**
+ * 证据是记忆可信度的核心：模型提炼的条目必须能回指到会话原话，
+ * 手工条目则由用户自己确认。这里不保存整段会话，只留能核对的最小片段。
+ */
+export interface ProjectMemoryEvidence {
+  type: ProjectMemoryEvidenceType
+  sessionId?: string | null
+  quote?: string | null
+  path?: string | null
+  line?: number | null
+  commit?: string | null
+  command?: string | null
+  excerpt?: string | null
+}
+
+/** 修订保留旧文本，而不是覆盖历史；用于回答“这条以前是什么”。 */
+export interface ProjectMemoryRevision {
+  kind: ProjectMemoryKind
+  text: string
+  topic: string | null
+  status: ProjectMemoryStatus
+  updatedAt: string
+}
 
 export interface ProjectMemoryItem {
   id: string
   kind: ProjectMemoryKind
   text: string
   topic: string | null
+  provenance: ProjectMemoryProvenance
+  status: ProjectMemoryStatus
+  evidence: ProjectMemoryEvidence[]
+  validUntil: string | null
+  supersedes: string | null
+  confirmedByUser: boolean
+  revisions: ProjectMemoryRevision[]
   createdAt: string
   updatedAt: string
+}
+
+/**
+ * 模型提炼出的候选记忆。候选不会直接进入正式记忆，必须由用户确认；
+ * reason 只用于审核时解释“为什么值得记”，不参与后续检索。
+ */
+export interface ProjectMemoryCandidate {
+  id: string
+  kind: ProjectMemoryKind
+  text: string
+  topic: string | null
+  reason: string
+  provenance: ProjectMemoryProvenance
+  evidence: ProjectMemoryEvidence[]
+  validUntil: string | null
+  confirmedByUser: boolean
+  sourceSessionId: string | null
+  createdAt: string
 }
 
 /**
@@ -232,6 +287,9 @@ export interface ProjectMemory {
   available: boolean
   updatedAt: string | null
   items: ProjectMemoryItem[]
+  candidates: ProjectMemoryCandidate[]
+  /** 项目级开关：一轮对话结束后自动提炼候选；默认关闭。 */
+  autoExtract: boolean
   error?: string
 }
 
@@ -240,6 +298,9 @@ export interface ProjectMemoryInput {
   kind: ProjectMemoryKind
   text: string
   topic?: string | null
+  provenance?: ProjectMemoryProvenance
+  evidence?: ProjectMemoryEvidence[]
+  validUntil?: string | null
 }
 
 export interface ProjectMemoryUpdateInput {
@@ -248,6 +309,12 @@ export interface ProjectMemoryUpdateInput {
   kind?: ProjectMemoryKind
   text?: string
   topic?: string | null
+  validUntil?: string | null
+}
+
+/** 同主题已有 active 条目时，接受候选必须显式确认是否替代旧条。 */
+export interface ProjectMemoryAcceptOptions {
+  supersede?: boolean
 }
 
 export interface MemoryOverview {
@@ -259,9 +326,22 @@ export interface MemoryOverview {
 
 export interface MemoryApi {
   overview: (root: string | null) => Promise<MemoryOverview>
+  /**
+   * 把当前项目的 active 记忆快照推给 DSH 插件。
+   * 注入发生在宿主 agent/pre-step 里，主进程无法直接改提示词，只能先同步快照。
+   */
+  syncProject: (root: string) => Promise<void>
   addProjectItem: (input: ProjectMemoryInput) => Promise<MemoryOverview>
   updateProjectItem: (input: ProjectMemoryUpdateInput) => Promise<MemoryOverview>
   deleteProjectItem: (root: string, id: string) => Promise<MemoryOverview>
+  extractProjectItems: (root: string, sessionId?: string | null) => Promise<MemoryOverview>
+  setAutoExtract: (root: string, enabled: boolean) => Promise<MemoryOverview>
+  acceptProjectCandidate: (
+    root: string,
+    id: string,
+    options?: ProjectMemoryAcceptOptions,
+  ) => Promise<MemoryOverview>
+  dismissProjectCandidate: (root: string, id: string) => Promise<MemoryOverview>
   record: (input: ActivityInput) => Promise<void>
   onChanged: (callback: (overview: MemoryOverview) => void) => () => void
 }

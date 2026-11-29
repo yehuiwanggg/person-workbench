@@ -11,22 +11,38 @@ import {
 import { basename, isAbsolute, join, resolve } from 'node:path'
 import type {
   ProjectMemory,
+  ProjectMemoryAcceptOptions,
+  ProjectMemoryCandidate,
+  ProjectMemoryEvidence,
+  ProjectMemoryEvidenceType,
   ProjectMemoryInput,
   ProjectMemoryItem,
   ProjectMemoryKind,
+  ProjectMemoryProvenance,
+  ProjectMemoryRevision,
+  ProjectMemoryStatus,
   ProjectMemoryUpdateInput,
 } from '../shared/workbench'
 
-const PROJECT_MEMORY_VERSION = 1
+const PROJECT_MEMORY_VERSION = 3
 export const MAX_PROJECT_ITEMS = 500
 export const MAX_PROJECT_TEXT = 8000
 export const MAX_PROJECT_TOPIC = 40
+export const MAX_PROJECT_CANDIDATES = 50
+export const MAX_CANDIDATE_TEXT = 2000
+export const MAX_CANDIDATE_REASON = 300
+export const MAX_MEMORY_EVIDENCE = 4
+export const MAX_MEMORY_QUOTE = 1200
+export const MAX_MEMORY_REVISIONS = 20
+export const PROGRESS_TTL_DAYS = 30
 
 interface RawProjectFile {
   version?: unknown
   root?: unknown
   updatedAt?: unknown
   items?: unknown
+  candidates?: unknown
+  autoExtract?: unknown
 }
 
 interface RawProjectItem {
@@ -34,8 +50,29 @@ interface RawProjectItem {
   kind: ProjectMemoryKind
   text: string
   topic?: unknown
+  provenance?: unknown
+  status?: unknown
+  evidence?: unknown
+  validUntil?: unknown
+  supersedes?: unknown
+  confirmedByUser?: unknown
+  revisions?: unknown
   createdAt?: unknown
   updatedAt?: unknown
+}
+
+interface RawProjectCandidate {
+  id: string
+  kind: ProjectMemoryKind
+  text: string
+  topic?: unknown
+  reason?: unknown
+  provenance?: unknown
+  evidence?: unknown
+  validUntil?: unknown
+  confirmedByUser?: unknown
+  sourceSessionId?: unknown
+  createdAt?: unknown
 }
 
 function textOrNull(value: unknown): string | null {
@@ -51,7 +88,33 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 export function isProjectKind(value: unknown): value is ProjectMemoryKind {
-  return value === 'rule' || value === 'decision' || value === 'progress' || value === 'note'
+  return value === 'rule'
+    || value === 'decision'
+    || value === 'gotcha'
+    || value === 'progress'
+    || value === 'note'
+}
+
+export function isProjectProvenance(value: unknown): value is ProjectMemoryProvenance {
+  return value === 'explicit'
+    || value === 'observed'
+    || value === 'inferred'
+    || value === 'legacy'
+}
+
+export function isProjectStatus(value: unknown): value is ProjectMemoryStatus {
+  return value === 'active'
+    || value === 'superseded'
+    || value === 'expired'
+    || value === 'deleted'
+}
+
+export function isProjectEvidenceType(value: unknown): value is ProjectMemoryEvidenceType {
+  return value === 'session'
+    || value === 'file'
+    || value === 'commit'
+    || value === 'test'
+    || value === 'manual'
 }
 
 export function normalizeProjectRoot(value: unknown): string | null {
@@ -72,6 +135,18 @@ export function normalizeProjectTopic(value: unknown): string | null {
   return topic ? topic.slice(0, MAX_PROJECT_TOPIC) : null
 }
 
+/** 只接受 ISO 时间；空字符串/undefined 表示不设置。 */
+export function normalizeProjectValidUntil(value: unknown): string | null {
+  const raw = textOrNull(value)
+  if (!raw) return null
+  const time = Date.parse(raw)
+  return Number.isFinite(time) ? new Date(time).toISOString() : null
+}
+
+export function isExpiredAt(validUntil: string | null, now = Date.now()): boolean {
+  return !!validUntil && Date.parse(validUntil) <= now
+}
+
 function normalizeItemText(value: unknown): string {
   return textOrEmpty(value).trim()
 }
@@ -79,6 +154,145 @@ function normalizeItemText(value: unknown): string {
 /** 只用于去重判断，不改写用户实际保存的原文。 */
 function comparableText(value: string): string {
   return value.replace(/\s+/g, ' ').trim().toLowerCase()
+}
+
+function defaultProgressValidUntil(kind: ProjectMemoryKind): string | null {
+  if (kind !== 'progress') return null
+  return new Date(Date.now() + PROGRESS_TTL_DAYS * 24 * 60 * 60 * 1000).toISOString()
+}
+
+function makeEvidence(type: ProjectMemoryEvidenceType, excerpt?: string): ProjectMemoryEvidence {
+  return {
+    type,
+    sessionId: null,
+    quote: null,
+    path: null,
+    line: null,
+    commit: null,
+    command: null,
+    excerpt: excerpt ?? null,
+  }
+}
+
+function normalizeEvidenceItem(value: unknown): ProjectMemoryEvidence | null {
+  if (!isRecord(value) || !isProjectEvidenceType(value.type)) return null
+  const quote = textOrNull(value.quote)
+  const excerpt = textOrNull(value.excerpt)
+  const path = textOrNull(value.path)
+  const command = textOrNull(value.command)
+  const commit = textOrNull(value.commit)
+  const sessionId = textOrNull(value.sessionId)
+  const line = typeof value.line === 'number' && Number.isFinite(value.line) && value.line > 0
+    ? Math.floor(value.line)
+    : null
+  if (!quote && !excerpt && !path && !command && !commit) return null
+  return {
+    type: value.type,
+    sessionId: sessionId ? sessionId.slice(0, 200) : null,
+    quote: quote ? quote.slice(0, MAX_MEMORY_QUOTE) : null,
+    path: path ? path.slice(0, 500) : null,
+    line,
+    commit: commit ? commit.slice(0, 64) : null,
+    command: command ? command.slice(0, 500) : null,
+    excerpt: excerpt ? excerpt.slice(0, MAX_MEMORY_QUOTE) : null,
+  }
+}
+
+export function normalizeMemoryEvidence(value: unknown): ProjectMemoryEvidence[] {
+  if (!Array.isArray(value)) return []
+  const result: ProjectMemoryEvidence[] = []
+  for (const entry of value) {
+    const evidence = normalizeEvidenceItem(entry)
+    if (evidence) result.push(evidence)
+    if (result.length >= MAX_MEMORY_EVIDENCE) break
+  }
+  return result
+}
+
+function normalizeRevision(value: unknown): ProjectMemoryRevision | null {
+  if (!isRecord(value)) return null
+  if (!isProjectKind(value.kind)) return null
+  const text = normalizeItemText(value.text)
+  if (!text) return null
+  return {
+    kind: value.kind,
+    text: text.slice(0, MAX_PROJECT_TEXT),
+    topic: normalizeProjectTopic(value.topic),
+    status: isProjectStatus(value.status) ? value.status : 'active',
+    updatedAt: textOrNull(value.updatedAt) ?? '',
+  }
+}
+
+function normalizeRevisions(value: unknown): ProjectMemoryRevision[] {
+  if (!Array.isArray(value)) return []
+  const result: ProjectMemoryRevision[] = []
+  for (const entry of value) {
+    const revision = normalizeRevision(entry)
+    if (revision) result.push(revision)
+    if (result.length >= MAX_MEMORY_REVISIONS) break
+  }
+  return result
+}
+
+function revisionOf(item: ProjectMemoryItem, updatedAt: string): ProjectMemoryRevision {
+  return {
+    kind: item.kind,
+    text: item.text,
+    topic: item.topic,
+    status: item.status,
+    updatedAt,
+  }
+}
+
+function normalizeItem(value: unknown): ProjectMemoryItem | null {
+  if (!isRecord(value)) return null
+  const raw = value as unknown as RawProjectItem
+  if (typeof raw.id !== 'string' || typeof raw.text !== 'string') return null
+  if (!isProjectKind(raw.kind) || !raw.text.trim()) return null
+
+  const provenance: ProjectMemoryProvenance = isProjectProvenance(raw.provenance)
+    ? raw.provenance
+    : 'legacy'
+  const storedStatus: ProjectMemoryStatus = isProjectStatus(raw.status) ? raw.status : 'active'
+  const validUntil = normalizeProjectValidUntil(raw.validUntil)
+  // 读取时把过期的 active 记忆标成 expired；不修改磁盘，下一次写入才落状态。
+  const status = storedStatus === 'active' && isExpiredAt(validUntil) ? 'expired' : storedStatus
+  const evidence = normalizeMemoryEvidence(raw.evidence)
+  return {
+    id: raw.id,
+    kind: raw.kind,
+    text: raw.text.slice(0, MAX_PROJECT_TEXT),
+    topic: normalizeProjectTopic(raw.topic),
+    provenance,
+    status,
+    evidence: evidence.length ? evidence : [makeEvidence('manual', '从旧版本迁移的记忆')],
+    validUntil,
+    supersedes: textOrNull(raw.supersedes),
+    confirmedByUser: raw.confirmedByUser === false ? false : true,
+    revisions: normalizeRevisions(raw.revisions),
+    createdAt: textOrNull(raw.createdAt) ?? '',
+    updatedAt: textOrNull(raw.updatedAt) ?? '',
+  }
+}
+
+function normalizeCandidate(value: unknown): ProjectMemoryCandidate | null {
+  if (!isRecord(value)) return null
+  const raw = value as unknown as RawProjectCandidate
+  if (typeof raw.id !== 'string' || typeof raw.text !== 'string') return null
+  if (!isProjectKind(raw.kind) || !raw.text.trim()) return null
+  return {
+    id: raw.id,
+    kind: raw.kind,
+    text: raw.text.slice(0, MAX_CANDIDATE_TEXT),
+    topic: normalizeProjectTopic(raw.topic),
+    reason: textOrEmpty(raw.reason).trim().slice(0, MAX_CANDIDATE_REASON),
+    provenance: isProjectProvenance(raw.provenance) ? raw.provenance : 'inferred',
+    evidence: normalizeMemoryEvidence(raw.evidence),
+    validUntil: normalizeProjectValidUntil(raw.validUntil),
+    confirmedByUser: raw.confirmedByUser === true,
+    sourceSessionId: textOrNull(raw.sourceSessionId),
+    createdAt: textOrNull(raw.createdAt) ?? '',
+  }
 }
 
 export class ProjectMemoryStore {
@@ -97,12 +311,14 @@ export class ProjectMemoryStore {
         available: false,
         updatedAt: null,
         items: [],
+        candidates: [],
+        autoExtract: false,
       }
     }
     const name = basename(root) || root
     const file = this.fileFor(root)
     if (!existsSync(file)) {
-      return { root, name, available: true, updatedAt: null, items: [] }
+      return { root, name, available: true, updatedAt: null, items: [], candidates: [], autoExtract: false }
     }
 
     try {
@@ -111,22 +327,17 @@ export class ProjectMemoryStore {
       const raw = parsed as RawProjectFile
       const items = Array.isArray(raw.items)
         ? raw.items
-          .filter((item): item is RawProjectItem => {
-            if (!isRecord(item)) return false
-            if (typeof item.id !== 'string' || typeof item.text !== 'string') return false
-            if (!isProjectKind(item.kind) || !item.text.trim()) return false
-            return true
-          })
+          .map(normalizeItem)
+          .filter((item): item is ProjectMemoryItem => item !== null)
           .slice(0, MAX_PROJECT_ITEMS)
-          .map((item): ProjectMemoryItem => ({
-            id: item.id,
-            kind: item.kind,
-            text: item.text.slice(0, MAX_PROJECT_TEXT),
-            topic: normalizeProjectTopic(item.topic),
-            createdAt: textOrNull(item.createdAt) ?? '',
-            updatedAt: textOrNull(item.updatedAt) ?? '',
-          }))
           .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt))
+        : []
+      const candidates = Array.isArray(raw.candidates)
+        ? raw.candidates
+          .map(normalizeCandidate)
+          .filter((item): item is ProjectMemoryCandidate => item !== null)
+          .slice(0, MAX_PROJECT_CANDIDATES)
+          .sort((left, right) => right.createdAt.localeCompare(left.createdAt))
         : []
       return {
         root,
@@ -134,6 +345,8 @@ export class ProjectMemoryStore {
         available: true,
         updatedAt: textOrNull(raw.updatedAt),
         items,
+        candidates,
+        autoExtract: raw.autoExtract === true,
       }
     } catch (error) {
       return {
@@ -142,9 +355,20 @@ export class ProjectMemoryStore {
         available: false,
         updatedAt: null,
         items: [],
+        candidates: [],
+        autoExtract: false,
         error: error instanceof Error ? error.message : String(error),
       }
     }
+  }
+
+  setAutoExtract(projectRoot: unknown, enabled: unknown): ProjectMemory {
+    const root = this.requireRoot(projectRoot)
+    const project = this.read(root)
+    if (project.error) throw new Error(project.error)
+    // 开关本身也是项目记忆文件的一部分；这样切项目/重启后不会丢。
+    this.write(root, project.items, project.candidates, enabled === true)
+    return this.read(root)
   }
 
   add(input: ProjectMemoryInput): ProjectMemory {
@@ -154,23 +378,35 @@ export class ProjectMemoryStore {
     const topic = normalizeProjectTopic(input?.topic)
     const project = this.read(root)
     if (project.error) throw new Error(project.error)
-    if (project.items.some(item => item.kind === kind && comparableText(item.text) === comparableText(text))) {
+    const visible = project.items.filter(item => item.status !== 'deleted')
+    if (visible.some(item => item.kind === kind && comparableText(item.text) === comparableText(text))) {
       throw new Error('已存在相同内容的记忆')
     }
-    if (project.items.length >= MAX_PROJECT_ITEMS) {
+    if (visible.length >= MAX_PROJECT_ITEMS) {
       throw new Error(`项目记忆最多 ${MAX_PROJECT_ITEMS} 条`)
     }
 
     const now = new Date().toISOString()
+    const provenance = isProjectProvenance(input?.provenance) ? input.provenance : 'explicit'
+    const evidence = normalizeMemoryEvidence(input?.evidence)
     const item: ProjectMemoryItem = {
       id: randomUUID(),
       kind,
       text,
       topic,
+      provenance,
+      status: 'active',
+      evidence: evidence.length ? evidence : [makeEvidence('manual', '手工添加')],
+      validUntil: input?.validUntil === undefined
+        ? defaultProgressValidUntil(kind)
+        : normalizeProjectValidUntil(input.validUntil),
+      supersedes: null,
+      confirmedByUser: true,
+      revisions: [],
       createdAt: now,
       updatedAt: now,
     }
-    this.write(root, [item, ...project.items])
+    this.write(root, [item, ...project.items], project.candidates, project.autoExtract)
     return this.read(root)
   }
 
@@ -182,14 +418,17 @@ export class ProjectMemoryStore {
     if (project.error) throw new Error(project.error)
     const index = project.items.findIndex(item => item.id === id)
     if (index < 0) throw new Error('记忆不存在')
-
     const current = project.items[index]
+    if (current.status === 'deleted') throw new Error('记忆已删除')
+    if (current.status === 'superseded') throw new Error('记忆已被新条目替代')
+
     const kind = input.kind === undefined ? current.kind : this.requireKind(input.kind)
     const text = input.text === undefined ? current.text : this.requireText(input.text)
     const topic = input.topic === undefined ? current.topic : normalizeProjectTopic(input.topic)
     if (
       project.items.some(item =>
         item.id !== id
+        && item.status !== 'deleted'
         && item.kind === kind
         && comparableText(item.text) === comparableText(text),
       )
@@ -197,15 +436,24 @@ export class ProjectMemoryStore {
       throw new Error('已存在相同内容的记忆')
     }
 
+    const now = new Date().toISOString()
+    const validUntil = input.validUntil === undefined
+      ? (current.status === 'expired' ? defaultProgressValidUntil(kind) : current.validUntil)
+      : normalizeProjectValidUntil(input.validUntil)
     const next = project.items.slice()
     next[index] = {
       ...current,
       kind,
       text,
       topic,
-      updatedAt: new Date().toISOString(),
+      validUntil,
+      status: current.status === 'expired' ? 'active' : current.status,
+      // 用户编辑“模型推断”的条目，本身就是一次确认；但仍保留 provenance 供追溯。
+      confirmedByUser: current.provenance === 'inferred' ? true : current.confirmedByUser,
+      revisions: [revisionOf(current, current.updatedAt || now), ...current.revisions].slice(0, MAX_MEMORY_REVISIONS),
+      updatedAt: now,
     }
-    this.write(root, next)
+    this.write(root, next, project.candidates, project.autoExtract)
     return this.read(root)
   }
 
@@ -215,9 +463,146 @@ export class ProjectMemoryStore {
     if (!itemId) throw new Error('缺少记忆 id')
     const project = this.read(root)
     if (project.error) throw new Error(project.error)
-    const next = project.items.filter(item => item.id !== itemId)
-    if (next.length === project.items.length) throw new Error('记忆不存在')
-    this.write(root, next)
+    const index = project.items.findIndex(item => item.id === itemId)
+    if (index < 0) throw new Error('记忆不存在')
+    const current = project.items[index]
+    if (current.status === 'deleted') throw new Error('记忆已删除')
+    const next = project.items.slice()
+    next[index] = {
+      ...current,
+      status: 'deleted',
+      updatedAt: new Date().toISOString(),
+    }
+    this.write(root, next, project.candidates, project.autoExtract)
+    return this.read(root)
+  }
+
+  addCandidates(
+    projectRoot: unknown,
+    rawCandidates: unknown,
+    sourceSessionId: unknown = null,
+  ): ProjectMemory {
+    const root = this.requireRoot(projectRoot)
+    if (!Array.isArray(rawCandidates)) throw new Error('候选记忆格式不正确')
+    const project = this.read(root)
+    if (project.error) throw new Error(project.error)
+
+    const existingKeys = new Set(
+      project.items
+        .filter(item => item.status !== 'deleted')
+        .map(item => `${item.kind}\u0000${comparableText(item.text)}`),
+    )
+    const pendingKeys = new Set(project.candidates.map(item => `${item.kind}\u0000${comparableText(item.text)}`))
+    const source = textOrNull(sourceSessionId)
+    const now = new Date().toISOString()
+    const added: ProjectMemoryCandidate[] = []
+    for (const raw of rawCandidates.slice(0, MAX_PROJECT_CANDIDATES)) {
+      if (!isRecord(raw)) continue
+      const kind = raw.kind
+      const text = normalizeItemText(raw.text)
+      if (!isProjectKind(kind) || !text) continue
+      const evidence = normalizeMemoryEvidence(raw.evidence)
+      // 没有证据的模型候选不进入审核列表：无法核对来源的记忆不值得占用户注意力。
+      if (!evidence.length) continue
+      const key = `${kind}\u0000${comparableText(text)}`
+      if (existingKeys.has(key) || pendingKeys.has(key)) continue
+      existingKeys.add(key)
+      pendingKeys.add(key)
+      added.push({
+        id: randomUUID(),
+        kind,
+        text: text.slice(0, MAX_CANDIDATE_TEXT),
+        topic: normalizeProjectTopic(raw.topic),
+        reason: textOrEmpty(raw.reason).trim().slice(0, MAX_CANDIDATE_REASON),
+        provenance: isProjectProvenance(raw.provenance) ? raw.provenance : 'inferred',
+        evidence,
+        validUntil: raw.validUntil === undefined
+          ? defaultProgressValidUntil(kind)
+          : normalizeProjectValidUntil(raw.validUntil),
+        confirmedByUser: false,
+        sourceSessionId: source,
+        createdAt: now,
+      })
+    }
+    if (!added.length) return project
+    this.write(root, project.items, [...added, ...project.candidates].slice(0, MAX_PROJECT_CANDIDATES), project.autoExtract)
+    return this.read(root)
+  }
+
+  acceptCandidate(
+    projectRoot: unknown,
+    id: unknown,
+    options: ProjectMemoryAcceptOptions = {},
+  ): ProjectMemory {
+    const root = this.requireRoot(projectRoot)
+    const candidateId = textOrEmpty(id).trim()
+    if (!candidateId) throw new Error('缺少候选记忆 id')
+    const project = this.read(root)
+    if (project.error) throw new Error(project.error)
+    const candidate = project.candidates.find(item => item.id === candidateId)
+    if (!candidate) throw new Error('候选记忆不存在')
+    if (project.items.some(item =>
+      item.status !== 'deleted'
+      && item.kind === candidate.kind
+      && comparableText(item.text) === comparableText(candidate.text),
+    )) {
+      throw new Error('已存在相同内容的记忆')
+    }
+    if (project.items.filter(item => item.status !== 'deleted').length >= MAX_PROJECT_ITEMS) {
+      throw new Error(`项目记忆最多 ${MAX_PROJECT_ITEMS} 条`)
+    }
+
+    const conflicts = candidate.topic
+      ? project.items.filter(item =>
+        item.status === 'active'
+        && item.topic
+        && item.topic.toLowerCase() === candidate.topic!.toLowerCase(),
+      )
+      : []
+    if (conflicts.length && !options.supersede) {
+      throw new Error(`主题「${candidate.topic}」已有记忆，请确认是否替代旧条`)
+    }
+
+    const now = new Date().toISOString()
+    const supersededIds = new Set(conflicts.map(item => item.id))
+    const items = project.items.map(item => (
+      supersededIds.has(item.id)
+        ? { ...item, status: 'superseded' as const, updatedAt: now }
+        : item
+    ))
+    const item: ProjectMemoryItem = {
+      id: randomUUID(),
+      kind: candidate.kind,
+      text: candidate.text,
+      topic: candidate.topic,
+      provenance: candidate.provenance,
+      status: 'active',
+      evidence: candidate.evidence,
+      validUntil: candidate.validUntil,
+      supersedes: conflicts[0]?.id ?? null,
+      confirmedByUser: true,
+      revisions: [],
+      createdAt: now,
+      updatedAt: now,
+    }
+    this.write(
+      root,
+      [item, ...items],
+      project.candidates.filter(row => row.id !== candidateId),
+      project.autoExtract,
+    )
+    return this.read(root)
+  }
+
+  dismissCandidate(projectRoot: unknown, id: unknown): ProjectMemory {
+    const root = this.requireRoot(projectRoot)
+    const candidateId = textOrEmpty(id).trim()
+    if (!candidateId) throw new Error('缺少候选记忆 id')
+    const project = this.read(root)
+    if (project.error) throw new Error(project.error)
+    const next = project.candidates.filter(item => item.id !== candidateId)
+    if (next.length === project.candidates.length) throw new Error('候选记忆不存在')
+    this.write(root, project.items, next, project.autoExtract)
     return this.read(root)
   }
 
@@ -243,7 +628,12 @@ export class ProjectMemoryStore {
     return join(this.dir, `${projectMemoryKey(root)}.json`)
   }
 
-  private write(root: string, items: ProjectMemoryItem[]): void {
+  private write(
+    root: string,
+    items: ProjectMemoryItem[],
+    candidates: ProjectMemoryCandidate[] = [],
+    autoExtract = false,
+  ): void {
     mkdirSync(this.dir, { recursive: true })
     const file = this.fileFor(root)
     const temp = `${file}.${randomUUID()}.tmp`
@@ -251,7 +641,9 @@ export class ProjectMemoryStore {
       version: PROJECT_MEMORY_VERSION,
       root,
       updatedAt: new Date().toISOString(),
+      autoExtract: autoExtract === true,
       items: items.slice(0, MAX_PROJECT_ITEMS),
+      candidates: candidates.slice(0, MAX_PROJECT_CANDIDATES),
     }, null, 2)
     try {
       // 记忆文件是用户资产：先写同目录临时文件再替换，避免断电/崩溃留下半个 JSON。

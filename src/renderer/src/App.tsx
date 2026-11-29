@@ -45,6 +45,7 @@ function readStoredLayout(): LayoutPreferences {
 
 const WORKBENCH_STORAGE_KEY = 'person-workbench.workbench.v1'
 const WORKBENCH_SESSIONS_KEY = 'person-workbench.workbench-sessions.v1'
+const DEV_SESSIONS_KEY = 'person-workbench.dev-sessions.v2'
 
 interface WorkbenchSessions {
   design?: string
@@ -79,6 +80,20 @@ function writeWorkbenchSessions(value: WorkbenchSessions): void {
     localStorage.setItem(WORKBENCH_SESSIONS_KEY, JSON.stringify(value))
   } catch {
     // 会话映射只是加速恢复；写失败下次重新建一个会话即可。
+  }
+}
+
+/** 与 DevWorkbenchPane 的 pathKey 保持同一规则，才能找回该项目上次的会话。 */
+function devSessionForRoot(root: string): string | null {
+  try {
+    const raw = localStorage.getItem(DEV_SESSIONS_KEY)
+    const parsed: unknown = raw ? JSON.parse(raw) : null
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null
+    const key = root.trim().replace(/[\\/]+/g, '\\').replace(/\\+$/, '').toLowerCase()
+    const sessionId = (parsed as Record<string, unknown>)[key]
+    return typeof sessionId === 'string' && sessionId ? sessionId : null
+  } catch {
+    return null
   }
 }
 
@@ -181,6 +196,7 @@ export function App(): ReactElement {
   const [shellNotice, setShellNotice] = useState<string | null>(null)
   const [activeWorkbench, setActiveWorkbench] = useState<WorkbenchId>(readActiveWorkbench)
   const [devRoot, setDevRoot] = useState<string | null>(null)
+  const [devSessionId, setDevSessionId] = useState<string | null>(null)
   const [workbenchSwitching, setWorkbenchSwitching] = useState(false)
   const workbenchSessionsRef = useRef<WorkbenchSessions>(readWorkbenchSessions())
   const workbenchSeqRef = useRef(0)
@@ -536,10 +552,25 @@ export function App(): ReactElement {
   const handleDevRootChange = useCallback((root: string | null): void => {
     // 记忆页按当前项目隔离；即使开发页隐藏，也要保留上次打开的根目录。
     setDevRoot(root)
+    // 恢复该项目上次的开发会话；否则刷新停在记忆页时，提炼按钮会因为没有
+    // 打开开发 tab 而一直禁用（DevWorkbenchPane 的建会话 effect 只在开发 tab 跑）。
+    setDevSessionId(root ? devSessionForRoot(root) : null)
     if (!root || activeWorkbench !== 'dev') return
     const name = root.split(/[\\/]/).filter(Boolean).pop() ?? root
     recordActivity('dev', `打开工作区 ${name}`, root, 'dev.workspace')
   }, [activeWorkbench, recordActivity])
+
+  // 项目记忆注入由 DSH 插件的 agent/pre-step 完成；主进程需要先把当前项目的
+  // 只读快照推给插件。引擎可能比页面晚就绪，所以 port 变化时也补一次。
+  useEffect(() => {
+    if (!devRoot || !state?.port) return
+    void window.personWorkbench.memory.syncProject(devRoot).catch(() => undefined)
+  }, [devRoot, state?.port])
+
+  const handleDevSession = useCallback((sessionId: string): void => {
+    setDevSessionId(sessionId)
+    sendOpenSession(sessionId)
+  }, [sendOpenSession])
 
   useEffect(() => {
     try {
@@ -863,7 +894,7 @@ export function App(): ReactElement {
                 port={state?.port ?? null}
                 publishHost={publishHost}
                 active={activeWorkbench === 'dev'}
-                onOpenSession={sendOpenSession}
+                onOpenSession={handleDevSession}
                 onRootChange={handleDevRootChange}
                 devSideWidth={devSideWidth}
                 maxDevSideWidth={maxSide}
@@ -871,7 +902,7 @@ export function App(): ReactElement {
               />
             </section>
             {activeWorkbench === 'memory' ? (
-              <MemoryPane projectRoot={devRoot} />
+              <MemoryPane projectRoot={devRoot} sessionId={devSessionId} />
             ) : null}
             {activeWorkbench === 'design' ? <DesignPane /> : null}
             <div

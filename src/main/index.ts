@@ -176,9 +176,12 @@ if (!gotLock) {
     registerNetworkIpc()
     registerFilesIpc()
 
-    // 记忆页的读模型放在主进程：活动日志、memory-keeper 文件和壳内工作区目录
-    // 都由这里统一管理，渲染层只经 IPC 读，不直接碰用户目录。
-    workbenchService = new WorkbenchMemoryService(app.getPath('userData'))
+    // 记忆页的读模型放在主进程：活动日志、项目记忆文件和壳内工作区目录
+    // 都由这里统一管理，渲染层只经 IPC 读写，不直接碰用户目录。
+    workbenchService = new WorkbenchMemoryService(app.getPath('userData'), {
+      // 提炼请求走 DSH 插件：模型调用必须在宿主里完成，主进程只保存候选。
+      enginePort: () => engine?.state().port ?? null,
+    })
     registerWorkbenchIpc(workbenchService)
 
     screenshotService = new ScreenshotService({
@@ -216,13 +219,16 @@ if (!gotLock) {
     registerNotificationIpc(notificationService)
     taskWatcher = new TaskNotificationWatcher(
       () => engine?.state().port ?? null,
-      () => {
+      (sessionId) => {
         // 开发时留一行可见日志，便于确认 SSE 到提示音的整条链路；
         // 正式启动不输出，避免刷屏。
         if (process.env.PERSON_WORKBENCH_DEBUG) {
           console.log('[task-notification] DSH turn completed')
         }
         notificationService?.notifyTaskComplete()
+        // 自动记忆候选与提示音共用 turn end；服务内部会检查开关/冷却，
+        // 失败也不影响这一轮的提示音和输入框。
+        void workbenchService?.maybeAutoExtract(sessionId)
       },
     )
     taskWatcher.start()

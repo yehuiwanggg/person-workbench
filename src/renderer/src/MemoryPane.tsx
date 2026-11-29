@@ -4,8 +4,12 @@ import {
   workbenchLabel,
   type AppCapability,
   type MemoryOverview,
+  type ProjectMemoryCandidate,
+  type ProjectMemoryEvidence,
   type ProjectMemoryItem,
   type ProjectMemoryKind,
+  type ProjectMemoryProvenance,
+  type ProjectMemoryStatus,
   type WorkbenchArea,
 } from '../../shared/workbench'
 
@@ -13,18 +17,46 @@ type MemoryTab = 'all' | ProjectMemoryKind
 
 interface MemoryPaneProps {
   projectRoot: string | null
+  sessionId: string | null
 }
 
 const AREA_ORDER: WorkbenchArea[] = ['dev', 'design', 'memory', 'shell']
 const ACTIVITY_PAGE = 40
-const KIND_ORDER: ProjectMemoryKind[] = ['rule', 'decision', 'progress', 'note']
+const KIND_ORDER: ProjectMemoryKind[] = ['rule', 'decision', 'gotcha', 'progress', 'note']
 const KIND_LABEL: Record<ProjectMemoryKind, string> = {
   rule: '规则',
   decision: '决策',
+  gotcha: '坑',
   progress: '进度',
   note: '笔记',
 }
-const TAB_ORDER: MemoryTab[] = ['all', 'rule', 'decision', 'progress', 'note']
+const TAB_ORDER: MemoryTab[] = ['all', 'rule', 'decision', 'gotcha', 'progress', 'note']
+const PROVENANCE_LABEL: Record<ProjectMemoryProvenance, string> = {
+  explicit: '用户明确',
+  observed: '会话观察',
+  inferred: '模型推断',
+  legacy: '旧版迁移',
+}
+const STATUS_LABEL: Record<ProjectMemoryStatus, string> = {
+  active: '有效',
+  superseded: '已替代',
+  expired: '已过期',
+  deleted: '已删除',
+}
+
+function evidenceLabel(evidence: ProjectMemoryEvidence): string {
+  if (evidence.type === 'file') {
+    return `文件 ${evidence.path ?? ''}${evidence.line ? `:${evidence.line}` : ''}`.trim()
+  }
+  if (evidence.type === 'commit') return `提交 ${evidence.commit ?? ''}`.trim()
+  if (evidence.type === 'test') return `测试 ${evidence.command ?? ''}`.trim()
+  if (evidence.type === 'session') return '会话原话'
+  return '手动记录'
+}
+
+function evidenceBody(evidence: ProjectMemoryEvidence): string {
+  return evidence.quote ?? evidence.excerpt ?? evidence.path ?? evidence.command ?? evidence.commit ?? ''
+}
 
 function errorText(error: unknown): string {
   const text = error instanceof Error ? error.message : String(error)
@@ -58,7 +90,21 @@ function projectLabel(root: string | null): string {
   return root.split(/[\\/]/).filter(Boolean).pop() ?? root
 }
 
-export function MemoryPane({ projectRoot }: MemoryPaneProps): ReactElement {
+function EvidenceList({ evidence }: { evidence: ProjectMemoryEvidence[] }): ReactElement | null {
+  if (!evidence.length) return null
+  return (
+    <div className="project-memory-evidence">
+      {evidence.map((entry, index) => (
+        <div className="project-memory-evidence-row" key={`${entry.type}-${index}`} title={evidenceBody(entry)}>
+          <span className="project-memory-evidence-type">{evidenceLabel(entry)}</span>
+          <span className="project-memory-evidence-body">{evidenceBody(entry)}</span>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+export function MemoryPane({ projectRoot, sessionId }: MemoryPaneProps): ReactElement {
   const [overview, setOverview] = useState<MemoryOverview | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
@@ -76,6 +122,9 @@ export function MemoryPane({ projectRoot }: MemoryPaneProps): ReactElement {
   const [saving, setSaving] = useState(false)
   const [mutationError, setMutationError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
+  const [extracting, setExtracting] = useState(false)
+  const [autoSaving, setAutoSaving] = useState(false)
+  const [candidateBusyId, setCandidateBusyId] = useState<string | null>(null)
 
   const load = useCallback((): void => {
     setLoading(true)
@@ -97,6 +146,8 @@ export function MemoryPane({ projectRoot }: MemoryPaneProps): ReactElement {
     setEditingId(null)
     setMutationError(null)
     setNotice(null)
+    setExtracting(false)
+    setCandidateBusyId(null)
     setTab('all')
     setQuery('')
     void window.personWorkbench.memory
@@ -133,6 +184,17 @@ export function MemoryPane({ projectRoot }: MemoryPaneProps): ReactElement {
     setOverview(next)
     setMutationError(null)
     setNotice(message)
+  }
+
+  const toggleAutoExtract = (enabled: boolean): void => {
+    if (!projectRoot || autoSaving) return
+    setAutoSaving(true)
+    setMutationError(null)
+    void window.personWorkbench.memory
+      .setAutoExtract(projectRoot, enabled)
+      .then((next) => applyOverview(next, enabled ? '已开启自动提炼' : '已关闭自动提炼'))
+      .catch(showMutation)
+      .finally(() => setAutoSaving(false))
   }
 
   const addItem = (): void => {
@@ -209,14 +271,74 @@ export function MemoryPane({ projectRoot }: MemoryPaneProps): ReactElement {
       .finally(() => setSaving(false))
   }
 
+  const extractItems = (): void => {
+    if (!projectRoot || extracting) return
+    if (!sessionId) {
+      setMutationError('先在开发工作台打开一个会话，再提炼记忆')
+      setNotice(null)
+      return
+    }
+    const before = project?.candidates.length ?? 0
+    setExtracting(true)
+    setMutationError(null)
+    setNotice(null)
+    void window.personWorkbench.memory
+      .extractProjectItems(projectRoot, sessionId)
+      .then((next) => {
+        const added = next.project.candidates.length - before
+        applyOverview(next, added > 0 ? `已生成 ${added} 条候选` : '没有新的候选记忆')
+      })
+      .catch(showMutation)
+      .finally(() => setExtracting(false))
+  }
+
+  const acceptCandidate = (candidate: ProjectMemoryCandidate): void => {
+    if (!projectRoot || candidateBusyId) return
+    const conflicts = candidate.topic
+      ? (overview?.project.items ?? []).filter(item =>
+        item.status === 'active'
+        && item.topic
+        && item.topic.toLowerCase() === candidate.topic!.toLowerCase(),
+      )
+      : []
+    if (conflicts.length) {
+      const old = conflicts.map(item => item.text).join('；')
+      if (!window.confirm(`主题「${candidate.topic}」已有记忆：${old}\n\n用这条替代旧条目？`)) return
+    }
+    setCandidateBusyId(candidate.id)
+    setMutationError(null)
+    setNotice(null)
+    void window.personWorkbench.memory
+      .acceptProjectCandidate(projectRoot, candidate.id, { supersede: conflicts.length > 0 })
+      .then(next => applyOverview(next, conflicts.length ? '已替代旧记忆' : '已加入项目记忆'))
+      .catch(showMutation)
+      .finally(() => setCandidateBusyId(null))
+  }
+
+  const dismissCandidate = (candidate: ProjectMemoryCandidate): void => {
+    if (!projectRoot || candidateBusyId) return
+    setCandidateBusyId(candidate.id)
+    setMutationError(null)
+    setNotice(null)
+    void window.personWorkbench.memory
+      .dismissProjectCandidate(projectRoot, candidate.id)
+      .then(next => applyOverview(next, '已忽略候选'))
+      .catch(showMutation)
+      .finally(() => setCandidateBusyId(null))
+  }
+
   const needle = query.trim().toLowerCase()
   const project = overview?.project
-  const items = project?.items ?? []
+  const items = (project?.items ?? []).filter(item => item.status !== 'deleted')
+  const candidates = project?.candidates ?? []
   const filteredItems = useMemo<ProjectMemoryItem[]>(() => {
     const source = items.filter(item => tab === 'all' || item.kind === tab)
     if (!needle) return source
     return source.filter(item => {
-      const haystack = `${item.text} ${item.topic ?? ''} ${KIND_LABEL[item.kind]}`.toLowerCase()
+      const evidence = item.evidence
+        .map(entry => `${evidenceLabel(entry)} ${evidenceBody(entry)}`)
+        .join(' ')
+      const haystack = `${item.text} ${item.topic ?? ''} ${KIND_LABEL[item.kind]} ${PROVENANCE_LABEL[item.provenance]} ${evidence}`.toLowerCase()
       return haystack.includes(needle)
     })
   }, [items, needle, tab])
@@ -232,6 +354,7 @@ export function MemoryPane({ projectRoot }: MemoryPaneProps): ReactElement {
           <h1 className="memory-title">记忆</h1>
           <div className="memory-stats">
             能力 {capabilities.length} · 活动 {activity.length} · 项目记忆 {items.length}
+            {candidates.length ? ` · 待确认 ${candidates.length}` : ''}
           </div>
         </div>
         <button type="button" className="memory-refresh" onClick={load} disabled={loading} title="重新读取项目记忆">
@@ -262,6 +385,79 @@ export function MemoryPane({ projectRoot }: MemoryPaneProps): ReactElement {
             <div className="memory-empty">打开开发工作台的项目后，记忆会按项目保存</div>
           ) : (
             <>
+              <div className="project-memory-extract">
+                <button
+                  type="button"
+                  className="memory-action is-primary"
+                  onClick={extractItems}
+                  disabled={extracting || !sessionId}
+                  title={sessionId ? '会把这轮会话文本发给当前 DSH 模型，生成候选后由你确认' : '先在开发工作台打开一个会话'}
+                >
+                  {extracting ? '正在提炼…' : '从开发会话提炼'}
+                </button>
+                {candidates.length ? (
+                  <span className="project-memory-candidate-count">待确认 {candidates.length}</span>
+                ) : null}
+                <label className="project-memory-auto" title="每轮对话结束后自动生成待确认候选；不会直接写入记忆">
+                  <input
+                    type="checkbox"
+                    checked={project?.autoExtract === true}
+                    onChange={event => toggleAutoExtract(event.target.checked)}
+                    disabled={autoSaving}
+                  />
+                  自动提炼
+                </label>
+              </div>
+
+              {notice || mutationError ? (
+                <div className="project-memory-status" aria-live="polite">
+                  {notice ? <span className="memory-notice">{notice}</span> : null}
+                  {mutationError ? <span className="memory-notice is-error" role="alert">{mutationError}</span> : null}
+                </div>
+              ) : null}
+
+              {candidates.length ? (
+                <section className="project-memory-candidates" aria-label="待确认的记忆候选">
+                  <div className="project-memory-candidates-title">待确认候选</div>
+                  {candidates.map(candidate => (
+                    <article className={`project-memory-candidate kind-${candidate.kind}`} key={candidate.id}>
+                      <div className="project-memory-head">
+                        <span className={`project-memory-kind kind-${candidate.kind}`}>
+                          {KIND_LABEL[candidate.kind]}
+                        </span>
+                        {candidate.topic ? <span className="project-memory-topic-label">{candidate.topic}</span> : null}
+                        <time className="project-memory-time" dateTime={candidate.createdAt}>
+                          {dateText(candidate.createdAt)}
+                        </time>
+                      </div>
+                      <div className="project-memory-text">{candidate.text}</div>
+                      {candidate.reason ? (
+                        <div className="project-memory-candidate-reason">{candidate.reason}</div>
+                      ) : null}
+                      <EvidenceList evidence={candidate.evidence} />
+                      <div className="project-memory-row-actions">
+                        <button
+                          type="button"
+                          className="memory-action is-primary"
+                          onClick={() => acceptCandidate(candidate)}
+                          disabled={candidateBusyId !== null}
+                        >
+                          {candidateBusyId === candidate.id ? '加入中…' : '加入记忆'}
+                        </button>
+                        <button
+                          type="button"
+                          className="memory-action"
+                          onClick={() => dismissCandidate(candidate)}
+                          disabled={candidateBusyId !== null}
+                        >
+                          忽略
+                        </button>
+                      </div>
+                    </article>
+                  ))}
+                </section>
+              ) : null}
+
               <div className="project-memory-form">
                 <div className="project-memory-form-row">
                   <select
@@ -289,7 +485,7 @@ export function MemoryPane({ projectRoot }: MemoryPaneProps): ReactElement {
                   onChange={event => setNewText(event.target.value)}
                   maxLength={8000}
                   rows={3}
-                  placeholder="记录规则、决策、进度或笔记"
+                  placeholder="记录规则、决策、坑、进度或笔记"
                   aria-label="记忆内容"
                 />
                 <div className="project-memory-actions">
@@ -301,8 +497,6 @@ export function MemoryPane({ projectRoot }: MemoryPaneProps): ReactElement {
                   >
                     {adding ? '添加中…' : '添加'}
                   </button>
-                  {notice ? <span className="memory-notice" role="status">{notice}</span> : null}
-                  {mutationError ? <span className="memory-notice is-error" role="alert">{mutationError}</span> : null}
                 </div>
               </div>
 
@@ -335,14 +529,21 @@ export function MemoryPane({ projectRoot }: MemoryPaneProps): ReactElement {
               {project?.error ? <div className="long-term-note is-error" role="alert">{project.error}</div> : null}
               <div className="project-memory-list">
                 {filteredItems.map(item => (
-                  <article className={`project-memory-row kind-${item.kind}`} key={item.id}>
+                  <article
+                    className={`project-memory-row kind-${item.kind} status-${item.status}`}
+                    key={item.id}
+                  >
                     <div className="project-memory-head">
                       <span className={`project-memory-kind kind-${item.kind}`}>{KIND_LABEL[item.kind]}</span>
                       {item.topic ? <span className="project-memory-topic-label">{item.topic}</span> : null}
+                      <span className="project-memory-provenance">{PROVENANCE_LABEL[item.provenance]}</span>
+                      {item.status !== 'active' ? (
+                        <span className={`project-memory-status is-${item.status}`}>{STATUS_LABEL[item.status]}</span>
+                      ) : null}
                       <time className="project-memory-time" dateTime={item.updatedAt}>
                         {dateText(item.updatedAt || item.createdAt)}
                       </time>
-                      {editingId !== item.id ? (
+                      {item.status === 'active' && editingId !== item.id ? (
                         <div className="project-memory-row-actions">
                           <button type="button" className="memory-action" onClick={() => beginEdit(item)}>编辑</button>
                           <button
@@ -402,7 +603,15 @@ export function MemoryPane({ projectRoot }: MemoryPaneProps): ReactElement {
                         </div>
                       </div>
                     ) : (
-                      <div className="project-memory-text">{item.text}</div>
+                      <>
+                        <div className="project-memory-text">{item.text}</div>
+                        <EvidenceList evidence={item.evidence} />
+                        <div className="project-memory-meta-line">
+                          {item.validUntil ? `有效至 ${dateText(item.validUntil)}` : '长期有效'}
+                          {item.supersedes ? ' · 替代了旧条目' : ''}
+                          {item.revisions.length ? ` · ${item.revisions.length} 次修订` : ''}
+                        </div>
+                      </>
                     )}
                   </article>
                 ))}

@@ -25,7 +25,13 @@ import type { SystemSnapshot } from '../shared/system'
 import type { NetworkApi } from '../shared/network'
 import type { NotificationSettings, SettingsState } from '../shared/settings'
 import type { ShotActionReply, ShotOverlayPayload } from '../shared/screenshot'
-import type { ActivityInput, MemoryOverview, ProjectMemoryInput, ProjectMemoryUpdateInput } from '../shared/workbench'
+import type {
+  ActivityInput,
+  MemoryOverview,
+  ProjectMemoryAcceptOptions,
+  ProjectMemoryInput,
+  ProjectMemoryUpdateInput,
+} from '../shared/workbench'
 
 const api: PersonWorkbenchApi = {
   boot: {
@@ -164,12 +170,22 @@ const api: PersonWorkbenchApi = {
   memory: {
     overview: (root: string | null) =>
       ipcRenderer.invoke('memory:overview', root) as Promise<MemoryOverview>,
+    syncProject: (root: string) =>
+      ipcRenderer.invoke('memory:project:sync', root) as Promise<void>,
     addProjectItem: (input: ProjectMemoryInput) =>
       ipcRenderer.invoke('memory:project:add', input) as Promise<MemoryOverview>,
     updateProjectItem: (input: ProjectMemoryUpdateInput) =>
       ipcRenderer.invoke('memory:project:update', input) as Promise<MemoryOverview>,
     deleteProjectItem: (root: string, id: string) =>
       ipcRenderer.invoke('memory:project:delete', root, id) as Promise<MemoryOverview>,
+    extractProjectItems: (root: string, sessionId?: string | null) =>
+      ipcRenderer.invoke('memory:project:extract', root, sessionId ?? null) as Promise<MemoryOverview>,
+    setAutoExtract: (root: string, enabled: boolean) =>
+      ipcRenderer.invoke('memory:project:auto', root, enabled) as Promise<MemoryOverview>,
+    acceptProjectCandidate: (root: string, id: string, options?: ProjectMemoryAcceptOptions) =>
+      ipcRenderer.invoke('memory:project:accept', root, id, options ?? {}) as Promise<MemoryOverview>,
+    dismissProjectCandidate: (root: string, id: string) =>
+      ipcRenderer.invoke('memory:project:dismiss', root, id) as Promise<MemoryOverview>,
     record: (input: ActivityInput) => ipcRenderer.invoke('memory:record', input) as Promise<void>,
     onChanged: (callback) => {
       const listener = (_event: Electron.IpcRendererEvent, overview: MemoryOverview): void => {

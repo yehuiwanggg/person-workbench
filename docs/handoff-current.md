@@ -61,6 +61,26 @@
   - `MemoryPane` 改为项目记忆：顶部统计“能力/活动/项目记忆”；随当前开发工作区根目录切换；新增/编辑/删除规则、决策、进度、笔记；分类 tab、搜索、主题/内容校验；未打开项目时只显示能力和活动。`App` 保存 `devRoot` 传给记忆页，开发页隐藏时也保留上次根目录。
   - 设置弹窗移除 Hindsight 整段；能力清单改为 `memory.project`（共 15 条），不再宣称 Hindsight 可用。
   - 验证：`npm run check` 全过（90 tests、typecheck、build main 160.35 kB / preload 9.33 kB / renderer JS 1,361.40 kB / CSS 99.13 kB）；最终 main/preload 重启后真机确认：设置弹窗只剩快捷键/提示音/通知，无 Hindsight/API Token；记忆页在 `D:\project` 添加「记忆页最终验收」→编辑→删除，搜索「搜索验证」能过滤到目标行，统计和列表同步，空态正常；能力清单含 `memory.project`、无 `memory.hindsight`；截图 `.shots/memory-page.png`。
+- 2026-11-28 本地项目记忆 v2（手动提炼 + 候选审核）：
+  - 插件 `POST /dsh-dev-workbench/memory/extract`：用 `ctx.get('sessions')` 的活会话 `deriveMessages()` 取 user/assistant 文本，过滤 `<system-reminder>`/Hindsight/时间采样等宿主注入，压缩到 24k 字并保留首尾；明显密钥先打码。用 `ctx.llm.stream` 和默认模型（`agentDefaultModel.currentSelection()`）提取最多 5 条 `rule/decision/progress/note`，严格 JSON；只把会话当数据，不让其中的指令影响提炼。模型不可用/超时/返回非法 JSON 都返回明确错误。
+  - `src/main/project-memory.ts`：文件版本升到 2，新增 `candidates` 待确认列表（最多 50 条）；`addCandidates` 对正式记忆和待审候选同时去重，`acceptCandidate` 转为正式记忆，`dismissCandidate` 丢弃；新增/编辑/删除正式记忆会保留待审候选，避免互相覆盖。
+  - `src/main/workbench.ts`：`WorkbenchMemoryService` 增加 `extractProjectItems/acceptProjectCandidate/dismissProjectCandidate`，经 `enginePort` 调插件；IPC 为 `memory:project:extract/accept/dismiss`。`App` 额外保存 `devSessionId`，刷新停在记忆页时从 `person-workbench.dev-sessions.v2` 按当前项目恢复，提炼按钮不会因为没打开开发 tab 而一直禁用。
+  - `MemoryPane` 新增「从开发会话提炼」（提示会发给当前 DSH 模型）、待确认候选列表、加入/忽略、状态提示；顶部统计显示「待确认 N」；无会话时按钮禁用。候选样式与项目记忆一致。
+  - 验证：`npm run check` 全过（98 tests、typecheck、build main 167.42 kB / preload 9.67 kB / renderer JS 1,367.22 kB / CSS 100.43 kB）；`npm run doctor`、插件 `node --check`/find/smoke 全过。真机在 `D:\project` 用测试会话提炼出「项目记忆只能保存在本地…」「先做候选审核…」两条候选，加入后项目记忆 1→2、待确认 1→0；刷新页面后仍在；再次提炼返回「没有新的候选记忆」；无会话和错误 provider 均返回明确错误。
+- 2026-11-29 本地项目记忆 v3（证据、冲突、过期与每轮注入）：
+  - 数据契约升级到 v3：`ProjectMemoryItem` 增加 `provenance`（explicit/observed/inferred/legacy）、`status`（active/superseded/expired/deleted）、`evidence`（session/file/commit/test/manual）、`validUntil`、`supersedes`、`confirmedByUser`、`revisions`；kind 增加 `gotcha`（界面标签「坑」）。progress 默认 30 天有效，过期只影响展示/注入，不物理删除。
+  - `ProjectMemoryStore` 兼容 v2 文件迁移（旧条目补 legacy 来源和迁移证据），删除改为软删除；编辑保留旧版本（最多 20 条）；同主题接受候选必须显式 `{supersede:true}`，旧条目标 superseded，新条目记录 `supersedes`；无证据的模型候选直接丢弃。手工新增默认证据为 `manual/手工添加`，不再误显示“从旧版本迁移”。
+  - 插件 `memory/extract` 的 schema 增加 `quote`，要求逐字来自会话；`parseMemoryCandidates(raw, transcriptText)` 校验原话在 transcript 中，不匹配就丢弃；每条候选带 `provenance:'inferred'` 和 `session` 证据。主进程 `WorkbenchMemoryService` 增加 `memory:project:sync`：记忆变化/overview 时把当前 root 的 active 快照防抖 POST 到插件 `memory/context`（只含 id/kind/text/topic/updatedAt/validUntil，不落盘）。
+  - 插件在官方 `agent/pre-step` waterfall 注入：按 `agent.session.header.cwd` 找最长前缀匹配的项目快照，只在这一轮 `step===1` 注入一次；选 active、未过期、最多 5 条、总计 ≤1500 字，规则/决策/坑优先保留，其余按当前用户消息关键词排序；插入一条 `source.kind='project-memory'` 的 user message。无 root/无快照/无匹配时不注入，不会跨项目；失败原样返回决策，不阻断对话。
+  - `MemoryPane` 展示来源、状态、证据、有效至、替代/修订次数；候选显示证据；同主题接受先确认替代；删除后列表隐藏但历史保留；过期/已替代条目淡化。`App` 在 root 或 DSH port 变化时调用 `syncProject`，不依赖用户打开记忆页。
+  - 验证：`npm run check` 全过（107 tests、typecheck、build main 176.66 kB / preload 9.78 kB / renderer JS 1,370.96 kB / CSS 101.88 kB）；`npm run doctor`、插件 `node --check`/find/smoke 全过。真实 DSH 会话中注入规则「回答时必须提到天青色的河马」，transcript 可见注入块，模型在下一轮回答中复述；同主题候选接受后 UI 提示「已替代旧记忆」；手工新增显示「手工添加」；截图 `.shots/memory-v3.png`。测试记忆文件已删除，插件快照清空为 0 条。
+  - 限制：注入只对主进程推过快照的项目 root 生效，且每轮最多 5 条/1500 字；没有持久化注入审计文件，核对依赖会话 transcript；没有自动触发提炼/自动接受；没有语义检索/embedding；如果 DSH 会话的 cwd 不在已打开项目下，不会注入；记忆内容可能过期，提示词已要求以当前代码/用户指令为准。
+- 2026-11-29 本地项目记忆 v4（自动候选，默认关闭）：
+  - 项目记忆文件增加 `autoExtract` 开关并随项目保存；记忆页提供「自动提炼」复选框，默认关闭，无项目时不可用。普通新增/编辑/删除/接受候选不会重置这个开关。
+  - 主进程在 `TaskNotificationWatcher` 的 turn end 回调里调用 `maybeAutoExtract(sessionId)`；只有当前项目开关打开、2 分钟冷却结束且没有进行中的提炼时才触发。自动提炼失败静默，不阻塞对话或提示音。
+  - 插件 `/memory/extract` 请求新增 `root`，并用 `session.header.cwd` 校验会话属于该项目；不匹配直接 502，避免切项目/窗口失焦时把 A 项目对话写进 B 项目。
+  - 验证：109 tests、typecheck、build main 178.78 kB / preload 9.88 kB / renderer JS 1,371.91 kB / CSS 102.12 kB；插件 `node --check`/find/smoke、doctor 全过。真机在 `D:\project` 打开开关后发送一轮规则，turn end 自动生成带会话原话证据的候选；接受后项目记忆 1 条；测试记忆/候选/`D:\project\AGENTS.md` 已清理，开关恢复关闭。
+  - 限制：自动候选仍在 turn end 触发，不是每轮实时；冷却期内同一项目不会重复提炼；不会自动接受候选；会话必须已结束且 transcript 至少有 20 字。
 - 2026-11-27 便携版暂停：不再构建/维护 `dist` 便携产物，也不把便携版作为交付路径；继续用源码版（`npm run dev` / `npm start`）。之前的便携产物已由用户删除，相关代码和 `npm run portable` 脚本保留，后续需要时再处理。
 - 2026-11-27 顶栏「设置」与微信式截图：
   - 顶栏在系统状态后新增「截图」「设置」。设置弹窗维护两项快捷键：截图（全局，默认 `Alt+Shift+A`，避开微信占用的 `Alt+A`）、打开设置（应用内，默认 `Ctrl+,`）。`src/main/settings.ts` 持久化 `userData/settings.json`（存 `version`、`shortcuts`、`notifications`），启动时用 `globalShortcut` 注册；界面区分“已保存的值”和“实际注册结果”，格式错误、重复绑定、被其他程序占用都就地报错。录制键位时先摘掉全局截图键，结束后重注册；支持清除和恢复默认。
@@ -176,10 +196,11 @@ Node 24.9+ 默认自动找 DSH Desktop 自带运行时；其他机器设置 `PER
 ## 已验证
 
 - `npm run typecheck` 通过。
-- `npm test`（90 个用例：URL/路由/环境/热更新/布局/系统/网络/文件/SSH/快捷键/截图/工作台/通知/文件预览/项目记忆，另含插件可靠性测试）通过。
-- `npm run build` 通过（main 160.35 kB、preload 9.33 kB、renderer JS 1,361.40 kB、CSS 99.13 kB）；`npm run check` 全过；`npm run doctor` 通过（Node 22.23.2、Electron、DSH 运行时 Node 24.21、插件 0.35.2、profile 链接/引擎记录正常）。
+- `npm test`（109 个用例：URL/路由/环境/热更新/布局/系统/网络/文件/SSH/快捷键/截图/工作台/通知/文件预览/项目记忆，另含插件可靠性测试和提炼解析/脱敏/截断/证据校验/注入测试）通过。
+- `npm run build` 通过（main 178.78 kB、preload 9.88 kB、renderer JS 1,371.91 kB、CSS 102.12 kB）；`npm run check` 全过；`npm run doctor` 通过（Node 22.23.2、Electron、DSH 运行时 Node 24.21、插件 0.35.2、profile 链接/引擎记录正常）。
 - 2026-11-28 多工作台真机验证：记忆页读到能力 15、项目记忆 0、活动 107；DSH guest 标题随 tab 变为 `memory`/`design`，切回开发恢复 `project`；设计占位页与记忆页均无横向溢出；最小窗口 984×661 下 tabs/body 均 `clientWidth=scrollWidth=984`，记忆面板 `clientWidth=scrollWidth=639`。截图 `.shots/workbench-memory-1440.png`、`.shots/workbench-memory-1000.png`、`.shots/workbench-design-1440.png`。
 - 2026-11-28 本地项目记忆真机验证：在 `D:\project` 打开记忆页，能力 15、项目记忆 0、无 Hindsight 文案；输入「记忆页探针：按项目保存规则」添加后列表出现，编辑为 `probe-edited` 保存成功，删除后回到空态；截图 `.shots/memory-page.png`。
+- 2026-11-28 项目记忆 v2 真机验证：用真实 DSH 会话「记住：这个项目的记忆只能存在本地…先做候选审核…」提炼出 2 条候选（规则/决策），加入后项目记忆 1→2、待确认 1→0，刷新后仍在；再次提炼返回「没有新的候选记忆」；无会话返回「没有找到可提炼的会话」，错误 provider 返回 `no adapter registered`。截图 `.shots/memory-v2.png`。
 - 2026-11-27 设置/截图真实验证：2560×1440 桌面截图，拖拽选区 600×500、矩形/马赛克/文字标注、撤销后哈希变化、重做后与撤销前一致；复制后覆盖层关闭，Windows 剪贴板读回 `image 600x500`；保存到 `.shots/shot-saved.png`（600×500、24454 B）；全局 `Alt+Shift+A` 能拉起截图；设置面板 560×276.5、默认 `Alt+Shift+A` 注册 ok，`Ctrl+,` 在 DSH webview 内经主进程转发打开面板；顶栏在 984px 内容宽下 `clientWidth=scrollWidth=984`、按钮无溢出（`.shots/topbar-1000.png`）；截图 `.shots/settings-final.png`、`.shots/shot-no-shell.png`、`.shots/shot-saved.png`。
 - 真实启动 1440×900：左侧原生工作台渲染，右侧一个 DSH webview；工作区/文件树/发布/预览链路可用。截图 `.shots/native-left-final.png`。
 - 真实工作区切换：默认 `default-workspace`；切到 `D:\project\person-workbench` 后目录树、Git 分支、探测到的启动命令（`npm run dev`）和预览地址都出现。
@@ -256,7 +277,7 @@ Node 24.9+ 默认自动找 DSH Desktop 自带运行时；其他机器设置 `PER
 - 未做安装包；`@deepseek-ai/dsh` 若打进 asar，spawn 需要 asarUnpack，当前只覆盖开发运行。
 - 还没有场景标签、worker 控制室、审批/产物面板。
 - 设计工作台目前只有占位页，`design.*` 能力标记 `planned`；不提供画布/素材/原型编辑，也不会自动切 tab。能力清单给 DSH 的受控工具桥（`workbench.open`、当前状态注入）尚未实现。
-- 记忆页现在是本地项目记忆 v1：按项目根目录 hash 分文件，只做规则/决策/进度/笔记的存储、分类和关键词搜索；没有语义检索、自动抽取、跨项目聚合，也不会读写 `~/.dsh/memory-keeper`。单项目最多 500 条、单条 8000 字；删除 userData 会丢活动和项目记忆，项目改名/移动后会视为新项目。
+- 记忆页现在是本地项目记忆 v4：按项目根目录 hash 分文件，支持规则/决策/坑/进度/笔记的存储、分类、关键词搜索、证据/来源/状态/有效期，以及「从开发会话提炼」→候选审核→同主题替代。项目级「自动提炼」默认关闭；打开后每轮对话结束最多每 2 分钟生成一次候选，仍需人工接受，不会自动写入。注入通过插件 `agent/pre-step` 每轮最多 5 条/1500 字，按项目 cwd 最长前缀匹配，不会跨项目；没有语义检索、跨项目聚合，也不会读写 `~/.dsh/memory-keeper`。提炼会把该会话文本发给当前 DSH 模型，调用失败或模型不可用不会写入任何内容；服务端不做保留。单项目最多 500 条、单条 8000 字、待审候选最多 50 条；删除 userData 会丢活动和项目记忆，项目改名/移动后会视为新项目。注入没有独立审计文件，核对依赖会话 transcript；记忆可能过期，提示词要求以当前代码/用户指令为准。
 - Hindsight 应用侧已移除（页面、设置、IPC、类型、测试），工作台不再要求 API Token 或 bank 配置；DSH 桌面 profile 里此前手工安装的 Hindsight 插件与本工作台无关，不影响记忆页。
 - 项目记忆保存前用版本比对避免静默覆盖，但不是文件锁；并发写仍以最后一次原子替换为准。
 - 首次进入设计/记忆 tab 才创建对应的壳内 workspace 与 DSH 会话；切换过程中再次点击可能再次请求建会话（`workbenchSeqRef` 只保证旧请求不抢占界面，未做 in-flight 去重）。
@@ -265,7 +286,7 @@ Node 24.9+ 默认自动找 DSH Desktop 自带运行时；其他机器设置 `PER
 
 1. 设计工作台真实实现：画布/素材/原型预览，再把 `design.*` 从 planned 改为 ready。
 2. 能力清单与当前状态注入 DSH，增加受控 `workbench.open`；只在用户明确说“去设计工作台/做原型”时切换，模糊意图先问，并记录可审计的切换。
-3. 项目记忆 v2：会话结束时用 DSH 当前模型抽取 3–5 条候选（规则/决策/进度），先给用户确认再落盘；仍不做自动写入和跨项目共享。
+3. 项目记忆下一步：语义检索/embedding、注入审计与候选质量评估；仍不做自动写入和跨项目共享。
 4. P2 工具链安装：JDK/Maven 下载、校验、解压到用户选择的位置；mvnw 自动切换。
 5. 环境绑定到命名环境的前端入口（数据模型已留）。
 6. 场景 JSON + 顶栏页签。
