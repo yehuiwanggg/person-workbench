@@ -262,3 +262,70 @@ test('injectMemoryContext adds one user message on the first step and respects p
     decision,
   )
 })
+
+test('follow-up memory injection only adds related unseen items and records traces', () => {
+  const wb = new Workbench({}, {})
+  const now = Date.now()
+  const items = Array.from({ length: 6 }, (_, index) => ({
+    id: `r${index + 1}`,
+    kind: 'rule',
+    text: `第${index + 1}条规则 m${index + 1}`,
+    topic: '规则',
+    status: 'active',
+    updatedAt: new Date(now + index).toISOString(),
+    validUntil: null,
+  }))
+  assert.equal(wb.setMemoryContext({ root: 'D:\\project', items }), 6)
+
+  const agent = { session: { id: 'session-followup', header: { cwd: 'D:\\project\\app' } } }
+  const firstUser = { id: 'u1', role: 'user', content: [{ type: 'text', text: '先看一下项目约束' }] }
+  const first = wb.injectMemoryContext(
+    { agent, messages: [firstUser], step: 1 },
+    { kind: 'enter', messages: [firstUser] },
+  )
+  assert.equal(first.messages.length, 2)
+  assert.equal(wb.memoryInjectionStates.get('session-followup').injectedIds.size, 5)
+  assert.equal(wb.memoryInjectionTraces[0].mode, 'initial')
+  assert.equal(wb.memoryInjectionTraces[0].ids.length, 5)
+
+  const secondUser = { id: 'u2', role: 'user', content: [{ type: 'text', text: 'm1 怎么处理' }] }
+  const second = wb.injectMemoryContext(
+    { agent, messages: [secondUser], step: 1 },
+    { kind: 'enter', messages: [secondUser] },
+  )
+  assert.equal(second.messages.length, 2)
+  const secondText = second.messages[1].content[0].text
+  assert.match(secondText, /第1条规则/)
+  assert.doesNotMatch(secondText, /第6条规则/)
+  assert.equal(wb.memoryInjectionTraces[1].mode, 'followup')
+  assert.deepEqual(wb.memoryInjectionTraces[1].ids, ['r1'])
+
+  const thirdUser = { id: 'u3', role: 'user', content: [{ type: 'text', text: '完全无关的新问题' }] }
+  const third = wb.injectMemoryContext(
+    { agent, messages: [thirdUser], step: 1 },
+    { kind: 'enter', messages: [thirdUser] },
+  )
+  assert.equal(third.messages.length, 1)
+  assert.equal(wb.memoryInjectionTraces.length, 2)
+})
+
+test('memory selection options exclude ids and limit text size', () => {
+  const now = Date.now()
+  const context = {
+    items: [
+      { id: 'a', kind: 'note', text: 'alpha 记忆', status: 'active', updatedAt: new Date(now).toISOString() },
+      { id: 'b', kind: 'note', text: 'alpha 第二条', status: 'active', updatedAt: new Date(now).toISOString() },
+    ],
+  }
+  const selected = selectMemoryContext(context, 'alpha', now, [], {
+    limit: 1,
+    excludeIds: new Set(['a']),
+    relatedOnly: true,
+  })
+  assert.deepEqual(selected.map(item => item.id), ['b'])
+  const long = Array.from({ length: 8 }, (_, index) => ({
+    kind: 'note',
+    text: `很长的记忆 ${index} ${'内容'.repeat(200)}`,
+  }))
+  assert.ok(formatMemoryContext(long, 800).length <= 800)
+})

@@ -225,6 +225,10 @@ if (!gotLock) {
         if (process.env.PERSON_WORKBENCH_DEBUG) {
           console.log('[task-notification] DSH turn completed')
         }
+        // 渲染层用它点亮对应工作台 tab 的完成绿点；窗口最小化也保留提示音。
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send('task:turn-end', { sessionId, at: Date.now() })
+        }
         notificationService?.notifyTaskComplete()
         // 自动记忆候选与提示音共用 turn end；服务内部会检查开关/冷却，
         // 失败也不影响这一轮的提示音和输入框。

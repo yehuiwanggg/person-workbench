@@ -621,6 +621,32 @@ function samePath(left, right) {
   return process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b
 }
 
+/** 判断 target 是否等于 base 或位于 base 下面；用于把会话 cwd 归到项目/固定工作台。 */
+function isPathWithin(base, target) {
+  if (!base || !target) return false
+  const rel = relative(resolve(base), resolve(target))
+  return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel))
+}
+
+function contentText(content) {
+  if (!Array.isArray(content)) return ''
+  return content
+    .filter((block) => block && block.type === 'text' && typeof block.text === 'string')
+    .map((block) => block.text)
+    .join(' ')
+}
+
+function eventText(event) {
+  if (!event || !event.data) return ''
+  if (event.type === 'user/message') return contentText(event.data.content)
+  if (event.type === 'assistant/message') return contentText(event.data.message && event.data.message.content)
+  return ''
+}
+
+function cleanSummary(text) {
+  return String(text || '').replace(/\s+/g, ' ').trim().slice(0, 120)
+}
+
 async function readJsonSafe(file) {
   try {
     return JSON.parse(await readFile(file, 'utf8'))
@@ -1329,6 +1355,10 @@ export class Workbench {
      * 插件本身不读用户数据；没有快照就不注入，避免把非工作台项目也塞记忆。
      */
     this.memoryContexts = new Map()
+    /** sessionId → 已注入记忆 id/文本；同一会话后续轮只补增量，避免规则每轮重复。 */
+    this.memoryInjectionStates = new Map()
+    /** 最近注入 trace；只给诊断接口用，不落盘。 */
+    this.memoryInjectionTraces = []
     this.disposers = []
     this.logTimers = new Map()
     this.watchdog = null
@@ -2027,17 +2057,63 @@ export class Workbench {
     return selectMemoryContext(context, query, Date.now(), extraTerms)
   }
 
+  memoryInjectionState(key) {
+    let state = this.memoryInjectionStates.get(key)
+    if (!state) {
+      state = { injectedIds: new Set(), injectedTexts: new Set() }
+      this.memoryInjectionStates.set(key, state)
+      // 会话很多时只保留最近 100 个；旧会话再次进入会重新注入一次，不影响正确性。
+      while (this.memoryInjectionStates.size > 100) {
+        this.memoryInjectionStates.delete(this.memoryInjectionStates.keys().next().value)
+      }
+    }
+    return state
+  }
+
+  recordMemoryInjection(sessionId, mode, items, chars) {
+    this.memoryInjectionTraces.push({
+      sessionId,
+      mode,
+      ids: items.map(item => item.id).filter(Boolean),
+      chars,
+      at: Date.now(),
+    })
+    if (this.memoryInjectionTraces.length > MEMORY_INJECT_TRACE_MAX) {
+      this.memoryInjectionTraces.splice(0, this.memoryInjectionTraces.length - MEMORY_INJECT_TRACE_MAX)
+    }
+  }
+
   /**
    * 只在这一轮的第一步注入一次；工具续跑不重复塞同一段记忆。
+   * 首轮给稳定约束（最多 5 条/1500 字）；同一会话后续轮只补当前问题相关、
+   * 尚未注入过的增量（最多 3 条/800 字），避免规则每轮重复占窗口。
    * 返回新的 pre-step 决策，不修改宿主传入的数组。
    */
   injectMemoryContext({ agent, messages, step }, decision, extraTerms = []) {
     if (step !== 1 || !decision || decision.kind !== 'enter' || !decision.messages.length) return decision
     const context = this.memoryContextFor(agent)
     if (!context) return decision
+    const sessionId = String(agent?.session?.id || agent?.session?.header?.id || '')
+    const state = this.memoryInjectionState(sessionId || `root:${context.root}`)
+    const initial = state.injectedIds.size === 0
     const lastUser = [...messages].reverse().find(message => message?.role === 'user')
-    const text = formatMemoryContext(selectMemoryContext(context, memoryMessageText(lastUser), Date.now(), extraTerms))
+    const selected = selectMemoryContext(context, memoryMessageText(lastUser), Date.now(), extraTerms, {
+      excludeIds: state.injectedIds,
+      excludeTexts: state.injectedTexts,
+      limit: initial ? MEMORY_INJECT_MAX_ITEMS : MEMORY_INJECT_FOLLOWUP_MAX_ITEMS,
+      relatedOnly: !initial,
+    })
+    const text = formatMemoryContext(
+      selected,
+      initial ? MEMORY_INJECT_MAX_CHARS : MEMORY_INJECT_FOLLOWUP_MAX_CHARS,
+    )
     if (!text) return decision
+    for (const item of selected) {
+      if (item.id) state.injectedIds.add(item.id)
+      const key = memoryTextKey(item.text)
+      if (key) state.injectedTexts.add(key)
+    }
+    this.recordMemoryInjection(sessionId || context.root, initial ? 'initial' : 'followup', selected, text.length)
 
     // 这里不依赖 @deepseek-ai/dsh-llm 的 createUserMessage：插件包没有声明
     // 依赖，独立安装时不一定能解析到宿主包。字段与 UserMessage 对齐即可。
@@ -3519,6 +3595,9 @@ const MEMORY_CONTEXT_MAX_ROOTS = 20
 const MEMORY_CONTEXT_MAX_ITEMS = 200
 const MEMORY_INJECT_MAX_ITEMS = 5
 const MEMORY_INJECT_MAX_CHARS = 1500
+const MEMORY_INJECT_FOLLOWUP_MAX_ITEMS = 3
+const MEMORY_INJECT_FOLLOWUP_MAX_CHARS = 800
+const MEMORY_INJECT_TRACE_MAX = 60
 // 语义扩展只在记忆较多时调用模型；记忆很少时全量注入已经够用，不必多一次请求。
 const MEMORY_SEMANTIC_MIN_ITEMS = 5
 const MEMORY_SEMANTIC_TIMEOUT_MS = 1800
@@ -3553,6 +3632,10 @@ function memoryMessageText(message) {
     .map(block => block.text)
     .join('\n')
     .trim()
+}
+
+function memoryTextKey(text) {
+  return String(text || '').replace(/\s+/g, ' ').trim().toLowerCase()
 }
 
 function memoryQueryTerms(text) {
@@ -3649,27 +3732,40 @@ async function expandMemoryQuery(ctx, query) {
   }
 }
 
-function selectMemoryContext(context, query, now = Date.now(), extraTerms = []) {
+function selectMemoryContext(context, query, now = Date.now(), extraTerms = [], options = {}) {
   const terms = [...new Set([
     ...memoryQueryTerms(query),
     ...(Array.isArray(extraTerms) ? extraTerms : []),
   ])].slice(0, 60)
+  const limit = Number.isInteger(options.limit)
+    ? Math.max(1, Math.min(Number(options.limit), MEMORY_INJECT_MAX_ITEMS))
+    : MEMORY_INJECT_MAX_ITEMS
+  const excludeIds = options.excludeIds instanceof Set ? options.excludeIds : new Set()
+  const excludeTexts = options.excludeTexts instanceof Set ? options.excludeTexts : new Set()
   const items = (Array.isArray(context?.items) ? context.items : [])
     .filter(item => item && (item.status ?? 'active') === 'active')
     .filter(item => !item.validUntil || Date.parse(item.validUntil) > now)
+    .filter(item => !excludeIds.has(item.id) && !excludeTexts.has(memoryTextKey(item.text)))
     .map(item => {
       const haystack = `${item.kind || ''} ${item.topic || ''} ${item.text || ''}`.toLowerCase()
       const score = terms.reduce((sum, term) => sum + (haystack.includes(term) ? 1 : 0), 0)
       return { item, score, at: Date.parse(item.updatedAt) || 0 }
     })
     // 有明确查询词时，不把完全无关的进度/笔记塞进来；规则、决策和坑
-    // 属于长期约束，即使字面没命中也要保留给模型判断。
+    // 属于长期约束，即使字面没命中也要保留给模型判断。后续轮只补相关增量。
+    .filter(entry => !options.relatedOnly || entry.score > 0)
     .filter(entry => !terms.length || entry.score > 0 || ['rule', 'decision', 'gotcha'].includes(entry.item.kind))
-    .sort((left, right) => right.score - left.score || right.at - left.at)
-  return items.slice(0, MEMORY_INJECT_MAX_ITEMS).map(entry => entry.item)
+    .sort((left, right) => {
+      const leftStable = ['rule', 'decision', 'gotcha'].includes(left.item.kind) ? 1 : 0
+      const rightStable = ['rule', 'decision', 'gotcha'].includes(right.item.kind) ? 1 : 0
+      // 首轮必须优先把稳定约束放进去；后续轮已经用 relatedOnly 过滤，
+      // 这里再按相关度/时间排序，只补当前问题相关的增量。
+      return rightStable - leftStable || right.score - left.score || right.at - left.at
+    })
+  return items.slice(0, limit).map(entry => entry.item)
 }
 
-function formatMemoryContext(items) {
+function formatMemoryContext(items, maxChars = MEMORY_INJECT_MAX_CHARS) {
   if (!items.length) return ''
   const lines = []
   let size = MEMORY_INJECT_MARKER.length + 1
@@ -3679,7 +3775,7 @@ function formatMemoryContext(items) {
     let text = clip(String(item.text || '').replace(/\s+/g, ' ').trim(), 400)
     if (!text) continue
     const prefix = `- [${label}] `
-    const limit = MEMORY_INJECT_MAX_CHARS - size - prefix.length - topic.length - 1
+    const limit = maxChars - size - prefix.length - topic.length - 1
     if (limit < 20) break
     if (text.length > limit) text = `${text.slice(0, Math.max(0, limit - 1))}…`
     const line = `${prefix}${text}${topic}`
@@ -4075,6 +4171,98 @@ async function handleRequest(req, res, wb, ctx) {
       })
     }
 
+    if (method === 'GET' && route === '/sessions') {
+      // 工作台会话中心：读 DSH 的完整逻辑会话列表（live + 已落盘），按 cwd 归到开发/设计/记忆。
+      // 设计/记忆的固定目录由壳层传进来；开发工作台的 cwd 只用于分组，不限制项目数量。
+      const designPath = url.searchParams.get('designPath') || ''
+      const memoryPath = url.searchParams.get('memoryPath') || ''
+      const query = ctx.get('sessionQuery')
+      if (!query || typeof query.listSessions !== 'function') {
+        return sendError(res, 503, '会话查询服务不可用')
+      }
+      let records = []
+      try {
+        records = await query.listSessions()
+      } catch (failure) {
+        return sendError(res, 500, `读取会话失败：${failure instanceof Error ? failure.message : String(failure)}`)
+      }
+      const rows = (Array.isArray(records) ? records : [])
+        .filter((record) => record && record.header && typeof record.header.id === 'string')
+        .filter((record) => record.header.origin !== 'subagent' && !record.header.parentSession)
+        .filter((record) => typeof record.header.cwd === 'string' && record.header.cwd.trim())
+      const ids = rows.map((record) => record.header.id)
+      const titleById = new Map()
+      if (ids.length && typeof query.readTitleSnapshots === 'function') {
+        try {
+          const snapshots = await query.readTitleSnapshots(ids)
+          for (const item of snapshots || []) {
+            if (item && item.status === 'fulfilled' && item.value && item.value.title) {
+              titleById.set(item.sessionId, item.value.title)
+            }
+          }
+        } catch {
+          // 标题读取失败不影响列表；下面用未命名会话兜底。
+        }
+      }
+
+      const classify = (cwd) => {
+        if (designPath && isPathWithin(designPath, cwd)) return 'design'
+        if (memoryPath && isPathWithin(memoryPath, cwd)) return 'memory'
+        // 壳层的固定目录约定：即便调用方没传路径，也能把设计/记忆会话分出去。
+        const normalized = String(cwd).replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
+        if (/(^|\/)workbenches\/design$/.test(normalized)) return 'design'
+        if (/(^|\/)workbenches\/memory$/.test(normalized)) return 'memory'
+        return 'dev'
+      }
+
+      const mapped = rows.map((record) => {
+        const cwd = String(record.header.cwd)
+        const title = titleById.get(record.header.id)
+        const workbench = classify(cwd)
+        return {
+          id: record.header.id,
+          cwd,
+          workbench,
+          projectName: workbench === 'dev' ? baseName(cwd) || cwd : workbench === 'design' ? '设计' : '记忆',
+          title: title && title.title ? title.title : '未命名会话',
+          updatedAt: title && Number.isFinite(title.updatedAt) ? title.updatedAt : record.header.createdAt || 0,
+          summary: '',
+          live: record.live === true,
+        }
+      })
+      mapped.sort((left, right) => right.updatedAt - left.updatedAt)
+      const limited = mapped.slice(0, 80)
+
+      // 历史列表最多 80 条，摘要全部补齐；并发 6 个，单条失败只让该条
+      // 没有摘要，不影响列表。
+      if (typeof query.readSurface === 'function') {
+        let cursor = 0
+        const workers = Array.from({ length: Math.min(6, limited.length) }, async () => {
+          while (cursor < limited.length) {
+            const item = limited[cursor++]
+            try {
+              const surface = await query.readSurface(item.id)
+              const events = Array.isArray(surface && surface.events) ? surface.events : []
+              for (let index = events.length - 1; index >= 0; index -= 1) {
+                const text = cleanSummary(eventText(events[index]))
+                if (text) {
+                  item.summary = text
+                  if (Number.isFinite(events[index].time)) item.updatedAt = Math.max(item.updatedAt, events[index].time)
+                  break
+                }
+              }
+            } catch {
+              // 摘要失败保持空字符串；标题和时间仍然可用。
+            }
+          }
+        })
+        await Promise.all(workers)
+        limited.sort((left, right) => right.updatedAt - left.updatedAt)
+      }
+
+      return sendJson(res, 200, { ok: true, sessions: limited })
+    }
+
     if (method === 'GET' && route === '/context') {
       // 「当前会话在哪个文件夹」：工作台的跟随源。
       // 先问 workingDirectory —— 它才是这个会话“现在”在哪（在工作台里点文件夹改的就是它）；
@@ -4291,6 +4479,15 @@ async function handleRequest(req, res, wb, ctx) {
         at: context.at,
       }))
       return sendJson(res, 200, { ok: true, contexts })
+    }
+
+    if (method === 'GET' && route === '/memory/trace') {
+      // 注入 trace 只用于诊断「有没有注入、注入了多少」；不含记忆正文。
+      const sessionId = url.searchParams.get('sessionId') || ''
+      const traces = wb.memoryInjectionTraces
+        .filter(item => !sessionId || item.sessionId === sessionId)
+        .slice(-20)
+      return sendJson(res, 200, { ok: true, traces })
     }
 
     if (method === 'GET' && route === '/transcript') {

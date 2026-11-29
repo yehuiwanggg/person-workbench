@@ -25,6 +25,7 @@ import type { SystemSnapshot } from '../shared/system'
 import type { NetworkApi } from '../shared/network'
 import type { NotificationSettings, SettingsState } from '../shared/settings'
 import type { ShotActionReply, ShotOverlayPayload } from '../shared/screenshot'
+import type { TaskTurnEndEvent } from '../shared/task'
 import type {
   ActivityInput,
   MemoryOverview,
@@ -163,6 +164,15 @@ const api: PersonWorkbenchApi = {
       const listener = (): void => callback()
       ipcRenderer.on('shot:reset', listener)
       return () => ipcRenderer.removeListener('shot:reset', listener)
+    },
+  },
+  task: {
+    onTurnEnd: (callback) => {
+      const listener = (_event: Electron.IpcRendererEvent, payload: TaskTurnEndEvent): void => {
+        callback(payload)
+      }
+      ipcRenderer.on('task:turn-end', listener)
+      return () => ipcRenderer.removeListener('task:turn-end', listener)
     },
   },
   workbench: {

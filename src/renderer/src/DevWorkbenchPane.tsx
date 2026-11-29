@@ -24,6 +24,7 @@ import {
   toPhoneUrl,
 } from '../../shared/h5-devices'
 import { DEFAULT_LAYOUT, MIN_DEV_SIDE_WIDTH } from '../../shared/layout'
+import type { RootSwitchRequest } from '../../shared/session-center'
 
 import type { EnvironmentState } from '../../shared/environment'
 import type { HotReloadInspection, HotReloadStatus } from '../../shared/hot-reload'
@@ -337,6 +338,7 @@ interface Props {
   active: boolean
   onOpenSession: (sessionId: string) => void
   onRootChange: (root: string | null) => void
+  rootRequest: RootSwitchRequest | null
   devSideWidth: number
   maxDevSideWidth: number
   onDevSideWidthChange: (width: number) => void
@@ -348,11 +350,13 @@ export function DevWorkbenchPane({
   active,
   onOpenSession,
   onRootChange,
+  rootRequest,
   devSideWidth,
   maxDevSideWidth,
   onDevSideWidthChange,
 }: Props): ReactElement {
   const [root, setRoot] = useState<string | null>(null)
+  const handledRootRequestRef = useRef(0)
   const [recentRoots, setRecentRoots] = useState<string[]>(() => {
     try {
       const raw = localStorage.getItem(HISTORY_KEY)
@@ -668,6 +672,17 @@ export function DevWorkbenchPane({
   useEffect(() => {
     void loadEnvironment(activePath ?? root)
   }, [activePath, root, loadEnvironment])
+
+  // 会话中心可能在壳层直接改当前项目的映射（新建/打开历史会话）。Pane 内部缓存是
+  // 初始化时读的，不刷新就会在切回开发 tab 时把右栏抢回旧会话。
+  useEffect(() => {
+    if (!root) return
+    const key = sessionKey(root)
+    const stored = readSessionMap()[key]
+    if (stored && stored !== sessionMapRef.current[key]) {
+      sessionMapRef.current = { ...sessionMapRef.current, [key]: stored }
+    }
+  }, [active, root])
 
   // 左栏选中的工作区根目录才对应右侧聊天；预览目标（activePath）只是启动/构建的作用对象，
   // 不能因为它自动选到某个子目录就把聊天工作区也切过去。
@@ -1131,6 +1146,19 @@ export function DevWorkbenchPane({
     if (!fileEditing || !fileDirty) return true
     return window.confirm('文件有未保存的修改，确定放弃吗？')
   }, [fileDirty, fileEditing])
+
+  // 会话中心点开其他项目的会话时，由壳层发 rootRequest；这里像用户自己切项目一样
+  // 先处理未保存文件，再切 root。切完后的会话恢复交给上面的映射 effect。
+  useEffect(() => {
+    if (!rootRequest || rootRequest.seq === handledRootRequestRef.current) return
+    handledRootRequestRef.current = rootRequest.seq
+    if (!rootRequest.path || samePath(root, rootRequest.path)) return
+    if (!discardFileEdit()) {
+      setNotice({ tone: 'error', text: '已取消切换：文件有未保存修改' })
+      return
+    }
+    setRoot(rootRequest.path)
+  }, [discardFileEdit, root, rootRequest])
 
   const previewFile = useCallback(
     async (path: string): Promise<void> => {

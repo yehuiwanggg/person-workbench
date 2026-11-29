@@ -8,6 +8,7 @@ import type { ScreenshotApi } from './screenshot'
 import type { NotificationSettings, SettingsState, ShortcutAction } from './settings'
 import type { SshApi } from './ssh'
 import type { SystemApi } from './system'
+import type { TaskApi } from './task'
 import type { MemoryApi, WorkbenchApi } from './workbench'
 
 export type DshStatus = 'starting' | 'running' | 'error' | 'stopped'
@@ -51,6 +52,7 @@ export interface PersonWorkbenchApi {
   clipboard: ClipboardApi
   settings: SettingsApi
   screenshot: ScreenshotApi
+  task: TaskApi
   workbench: WorkbenchApi
   memory: MemoryApi
   ssh: SshApi

@@ -108,6 +108,20 @@
   - 根因有两层：`switchWorkbench('dev')` 只 `setActiveWorkbench` 后直接返回，完全依赖 `DevWorkbenchPane` 的 `active` effect 重新 `openSession`；快速切 tab 时该 effect 可能被 React 合并，右栏没有重新打开开发会话。另一个是 `sendOpenSession` 的 3 次重试（0/500/1000ms）没有序号保护，旧工作台的延迟事件可能晚于新会话到达，把右栏抢回去。
   - 修复：`switchWorkbench('dev')` 主动按 `devRoot` 的本地映射（`devSessionForRoot`，回退 `devSessionId`）调用 `sendOpenSession`；`sendOpenSession` 增加 `openSessionSeqRef`，每次打开递增，旧重试在发送前检查序号并失效。
   - 验证：复现修复前「开发→记忆→开发」快速切换，tab 已回开发但 `dsh.sessions.current` 仍是 memory 的 `session-90c1fa94…`；修复后同样操作 active=开发，current=`session-128a0d4a…`，右栏正文能看到两轮「111测试回复」记录。`npm run check` 全过（115 tests、typecheck、build main 192.73 kB / preload 10.21 kB / renderer 1,380.31 kB / CSS 103.10 kB）。
+- 2026-11-29 工作台会话中心（跨项目历史/新建/回显）：
+  - 插件新增 `GET /sessions?designPath=&memoryPath=`：用 `sessionQuery.listSessions()` 读 live+persisted 会话，过滤 subagent、无 cwd 和 parent 会话；按 design/memory 固定路径归类，开发按 cwd 归到项目。列表最多 80 条，标题/更新时间/最后消息摘要由 `readTitleSnapshots` + `readSurface` 补全，摘要并发 6；单条失败只留空摘要。70 条实测约 2.3 秒。
+  - 新增原生 `SessionCenter`（不是 DSH 侧栏）：按当前工作台过滤；开发默认按项目分组并把当前项目置顶；支持标题/项目/摘要搜索、新建会话、归档/取消归档（本机 `person-workbench.session-archive.v1`，默认隐藏已归档）、Esc/遮罩关闭。列表行显示标题、项目、更新时间、摘要和「当前」标记。
+  - `App` 增加会话入口和打开逻辑：同项目直接 `sendOpenSession`；跨项目先把目标项目映射写入 `dev-sessions.v2`，通过 `rootRequest` 让 `DevWorkbenchPane` 切项目，等 root 切完再按映射恢复历史会话；设计/记忆直接更新各自 session 映射。新建会话复用插件 `POST /session`，开发用当前项目，设计/记忆用固定 workspace。
+  - `DevWorkbenchPane` 新增 `rootRequest` 处理：切换前先走 `discardFileEdit()`，有未保存文件时按现有确认逻辑取消/继续；另有映射刷新 effect，避免壳层新建或切会话后被旧缓存抢回。
+  - 验证：真实 `/sessions` 返回 67→70 条，开发 54 条；同项目「测试回复功能」点击后右栏切换成功；跨项目点击 `D:\jipei` 的「排查缺少有效配置问题」后左侧 root、映射和右栏正文都切到该项目会话；新建会话创建后右栏进入空白项目会话；归档后行从默认列表消失，打开「显示已归档」后出现并可取消归档；`package.json` 改脏后点 jipei 会话并拒绝放弃修改时 root 仍为 `D:\project`、`dev-sessions.v2` 不变，确认放弃后才切换。截图 `.shots/session-center.png`。
+- 2026-11-29 后台任务完成绿点：
+  - `TaskNotificationWatcher` 的 turn end 已在主进程发出 `task:turn-end`（sessionId/at），preload 暴露 `task.onTurnEnd`；`App` 按 dev/design/memory 的当前 sessionId 映射到工作台，后台完成时在 tab 名称旁显示 `.workbench-tab-task-dot`，当前可见工作台不显示，切到该 tab 清除。提示音逻辑不动。
+  - 真机：在 `D:\project` 开发会话发送长文章任务，切到记忆工作台，完成后「开发」tab 出现绿点；切回开发后绿点消失。
+- 2026-11-29 记忆注入收敛：
+  - 首轮 `MEMORY_INJECT_MAX_ITEMS=5` / `MEMORY_INJECT_MAX_CHARS=1500`；同会话后续轮只选与当前用户消息相关的未注入增量，`3` 条 / `800` 字；按 id 和空白归一化文本去重；无命中不注入；`memoryInjectionTraces` 记录 sessionId/mode/ids/chars/at，`GET /memory/trace?sessionId=` 返回最近 20 条（不含正文）。
+  - 插件 `selectMemoryContext` 支持 `limit/excludeIds/excludeTexts/relatedOnly`；稳定规则/决策/坑优先；`formatMemoryContext` 支持后续 800 字上限。真实新会话验证：首轮 trace `initial`（1 条/64 字），加第二条记忆后下一轮 `followup`（1 条/66 字），无关第三轮不新增 trace；测试记忆删除后插件快照 count=0。
+  - 验证：`npm run check` 全过（117 tests、typecheck、build main 192.89 kB / preload 10.48 kB / renderer JS 1,395.24 kB / CSS 108.29 kB）；插件 `node --check`、`find`、`memory`（18）、`reliability` 全过。截图待补。
+  - 限制：会话摘要只来自宿主 surface，纯工具/空会话可能没有摘要；归档只是本机列表偏好，不删除 DSH 会话；绿点只覆盖当前 dev/design/memory 映射会话，历史里的旧会话完成不会点亮；注入 trace 只在内存，DSH 重启清空；续轮语义扩展在项目快照 ≥5 条时仍可能多一次小模型调用。
 - 2026-11-27 便携版暂停：不再构建/维护 `dist` 便携产物，也不把便携版作为交付路径；继续用源码版（`npm run dev` / `npm start`）。之前的便携产物已由用户删除，相关代码和 `npm run portable` 脚本保留，后续需要时再处理。
 - 2026-11-27 顶栏「设置」与微信式截图：
   - 顶栏在系统状态后新增「截图」「设置」。设置弹窗维护两项快捷键：截图（全局，默认 `Alt+Shift+A`，避开微信占用的 `Alt+A`）、打开设置（应用内，默认 `Ctrl+,`）。`src/main/settings.ts` 持久化 `userData/settings.json`（存 `version`、`shortcuts`、`notifications`），启动时用 `globalShortcut` 注册；界面区分“已保存的值”和“实际注册结果”，格式错误、重复绑定、被其他程序占用都就地报错。录制键位时先摘掉全局截图键，结束后重注册；支持清除和恢复默认。
@@ -223,8 +237,8 @@ Node 24.9+ 默认自动找 DSH Desktop 自带运行时；其他机器设置 `PER
 ## 已验证
 
 - `npm run typecheck` 通过。
-- `npm test`（115 个用例：URL/路由/环境/热更新/布局/系统/网络/文件/SSH/快捷键/截图/工作台/通知/文件预览/项目记忆/语义检索/自动写入，另含插件可靠性测试和提炼解析/脱敏/截断/证据校验/注入测试）通过。
-- `npm run build` 通过（main 192.73 kB、preload 10.21 kB、renderer JS 1,380.01 kB、CSS 103.10 kB）；`npm run check` 全过；`npm run doctor` 通过（Node 22.23.2、Electron、DSH 运行时 Node 24.21、插件 0.35.2、profile 链接/引擎记录正常）。
+- `npm test`（117 个用例：URL/路由/环境/热更新/布局/系统/网络/文件/SSH/快捷键/截图/工作台/通知/文件预览/项目记忆/语义检索/自动写入，另含插件可靠性测试和提炼解析/脱敏/截断/证据校验/注入测试）通过。
+- `npm run build` 通过（main 192.89 kB、preload 10.48 kB、renderer JS 1,395.24 kB、CSS 108.29 kB）；`npm run check` 全过；`npm run doctor` 通过（Node 22.23.2、Electron、DSH 运行时 Node 24.21、插件 0.36.0、profile 链接/引擎记录正常）。
 - 2026-11-28 多工作台真机验证：记忆页读到能力 15、项目记忆 0、活动 107；DSH guest 标题随 tab 变为 `memory`/`design`，切回开发恢复 `project`；设计占位页与记忆页均无横向溢出；最小窗口 984×661 下 tabs/body 均 `clientWidth=scrollWidth=984`，记忆面板 `clientWidth=scrollWidth=639`。截图 `.shots/workbench-memory-1440.png`、`.shots/workbench-memory-1000.png`、`.shots/workbench-design-1440.png`。
 - 2026-11-28 本地项目记忆真机验证：在 `D:\project` 打开记忆页，能力 15、项目记忆 0、无 Hindsight 文案；输入「记忆页探针：按项目保存规则」添加后列表出现，编辑为 `probe-edited` 保存成功，删除后回到空态；截图 `.shots/memory-page.png`。
 - 2026-11-28 项目记忆 v2 真机验证：用真实 DSH 会话「记住：这个项目的记忆只能存在本地…先做候选审核…」提炼出 2 条候选（规则/决策），加入后项目记忆 1→2、待确认 1→0，刷新后仍在；再次提炼返回「没有新的候选记忆」；无会话返回「没有找到可提炼的会话」，错误 provider 返回 `no adapter registered`。截图 `.shots/memory-v2.png`。
@@ -304,7 +318,7 @@ Node 24.9+ 默认自动找 DSH Desktop 自带运行时；其他机器设置 `PER
 - 未做安装包；`@deepseek-ai/dsh` 若打进 asar，spawn 需要 asarUnpack，当前只覆盖开发运行。
 - 还没有场景标签、worker 控制室、审批/产物面板。
 - 设计工作台目前只有占位页，`design.*` 能力标记 `planned`；不提供画布/素材/原型编辑，也不会自动切 tab。能力清单给 DSH 的受控工具桥（`workbench.open`、当前状态注入）尚未实现。
-- 记忆页现在是本地项目记忆 v7：按项目根目录 hash 分文件，支持规则/决策/坑/进度/笔记的存储、分类、关键词搜索、证据/来源/状态/有效期，以及「从开发会话提炼」→候选编辑/审核→同主题替代。项目级「自动提炼」默认关闭；打开后每轮对话结束最多每 2 分钟生成一次候选，默认仍需人工接受。再打开「自动写入」后，自动提炼的候选会直接成为 active 记忆（保留会话证据、标记为模型推断/未确认）；无证据、重复和同主题冲突会跳过，不自动替代旧结论；手动提炼始终进入候选审核。注入通过插件 `agent/pre-step` 每轮最多 5 条/1500 字，按项目 cwd 最长前缀匹配，不会跨项目。语义检索不是 embedding：页面「语义」和注入前的查询扩展依赖当前 DSH 模型，模型不可用/超时退化为字面检索；页面语义搜索会额外调用一次小模型，注入仅对 ≥5 条记忆的项目调用。没有跨项目聚合，也不会读写 `~/.dsh/memory-keeper`。提炼会把该会话文本发给当前 DSH 模型，调用失败或模型不可用不会写入任何内容；服务端不做保留。单项目最多 500 条、单条 8000 字、待审候选最多 50 条；删除 userData 会丢活动和项目记忆，项目改名/移动后会视为新项目。注入没有独立审计文件，核对依赖会话 transcript；记忆可能过期，提示词要求以当前代码/用户指令为准。
+- 记忆页现在是本地项目记忆 v7：按项目根目录 hash 分文件，支持规则/决策/坑/进度/笔记的存储、分类、关键词搜索、证据/来源/状态/有效期，以及「从开发会话提炼」→候选编辑/审核→同主题替代。项目级「自动提炼」默认关闭；打开后每轮对话结束最多每 2 分钟生成一次候选，默认仍需人工接受。再打开「自动写入」后，自动提炼的候选会直接成为 active 记忆（保留会话证据、标记为模型推断/未确认）；无证据、重复和同主题冲突会跳过，不自动替代旧结论；手动提炼始终进入候选审核。注入通过插件 `agent/pre-step` 按项目 cwd 最长前缀匹配，不会跨项目：首轮最多 5 条/1500 字，同一会话后续只补与当前问题相关的未注入增量，最多 3 条/800 字；同一会话按 id/文本去重，无命中不注入。`GET /memory/trace` 只保留最近 20 条内存 trace，DSH 重启清空；核对完整注入仍依赖会话 transcript。语义检索不是 embedding：页面「语义」和注入前的查询扩展依赖当前 DSH 模型，模型不可用/超时退化为字面检索；页面语义搜索会额外调用一次小模型，注入仅对 ≥5 条记忆的项目调用。没有跨项目聚合，也不会读写 `~/.dsh/memory-keeper`。提炼会把该会话文本发给当前 DSH 模型，调用失败或模型不可用不会写入任何内容；服务端不做保留。单项目最多 500 条、单条 8000 字、待审候选最多 50 条；删除 userData 会丢活动和项目记忆，项目改名/移动后会视为新项目。工作台会话中心只列宿主 `sessionQuery` 能读到的会话，列表最多 80 条；归档是本机显示偏好，不删除 DSH 会话；绿点只覆盖当前 dev/design/memory 映射会话，历史里的旧会话完成不会点亮。
 - Hindsight 应用侧已移除（页面、设置、IPC、类型、测试），工作台不再要求 API Token 或 bank 配置；DSH 桌面 profile 里此前手工安装的 Hindsight 插件与本工作台无关，不影响记忆页。
 - 项目记忆保存前用版本比对避免静默覆盖，但不是文件锁；并发写仍以最后一次原子替换为准。
 - 首次进入设计/记忆 tab 才创建对应的壳内 workspace 与 DSH 会话；切换过程中再次点击可能再次请求建会话（`workbenchSeqRef` 只保证旧请求不抢占界面，未做 in-flight 去重）。

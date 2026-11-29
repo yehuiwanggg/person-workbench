@@ -16,6 +16,10 @@ import { matchesAccelerator } from '../../shared/settings'
 import type { SettingsState } from '../../shared/settings'
 import type { DshState } from '../../shared/types'
 import type { DevSessionCreateResponse } from '../../shared/dev-workbench'
+import type {
+  RootSwitchRequest,
+  WorkbenchSessionSummary,
+} from '../../shared/session-center'
 import {
   parseWorkbenchId,
   WORKBENCHES,
@@ -26,6 +30,7 @@ import { DesignPane } from './DesignPane'
 import { DevWorkbenchPane } from './DevWorkbenchPane'
 import { LaunchScreen } from './LaunchScreen'
 import { MemoryPane } from './MemoryPane'
+import { SessionCenter } from './SessionCenter'
 import { SettingsDialog } from './SettingsDialog'
 import { SystemBadge } from './SystemBadge'
 
@@ -94,6 +99,25 @@ function devSessionForRoot(root: string): string | null {
     return typeof sessionId === 'string' && sessionId ? sessionId : null
   } catch {
     return null
+  }
+}
+
+function devSessionKey(root: string): string {
+  return root.trim().replace(/[\\/]+/g, '\\').replace(/\\+$/, '').toLowerCase()
+}
+
+/** 会话中心跨项目打开时，先写映射；DevWorkbenchPane 切换 root 后会用它恢复会话。 */
+function setDevSessionForRoot(root: string, sessionId: string): void {
+  try {
+    const raw = localStorage.getItem(DEV_SESSIONS_KEY)
+    const parsed: unknown = raw ? JSON.parse(raw) : null
+    const map = parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? { ...(parsed as Record<string, unknown>) }
+      : {}
+    map[devSessionKey(root)] = sessionId
+    localStorage.setItem(DEV_SESSIONS_KEY, JSON.stringify(map))
+  } catch {
+    // 映射只是恢复加速；写失败时退化为重新建会话。
   }
 }
 
@@ -200,6 +224,12 @@ export function App(): ReactElement {
   // 每次打开会话递增；旧会话的延迟重试必须失效，否则快速切 tab 后会被旧事件抢回去。
   const openSessionSeqRef = useRef(0)
   const [workbenchSwitching, setWorkbenchSwitching] = useState(false)
+  const [sessionCenterOpen, setSessionCenterOpen] = useState(false)
+  const [rootRequest, setRootRequest] = useState<RootSwitchRequest | null>(null)
+  const [taskDots, setTaskDots] = useState<Partial<Record<WorkbenchId, boolean>>>({})
+  const rootRequestSeqRef = useRef(0)
+  const activeWorkbenchRef = useRef(activeWorkbench)
+  const devSessionIdRef = useRef<string | null>(null)
   const workbenchSessionsRef = useRef<WorkbenchSessions>(readWorkbenchSessions())
   const workbenchSeqRef = useRef(0)
   const workbenchRestoredRef = useRef(false)
@@ -581,6 +611,78 @@ export function App(): ReactElement {
     sendOpenSession(sessionId)
   }, [sendOpenSession])
 
+  const openHistorySession = useCallback(async (session: WorkbenchSessionSummary): Promise<void> => {
+    setSessionCenterOpen(false)
+    if (session.workbench === 'dev') {
+      // 先把目标项目的映射写好；DevWorkbenchPane 切 root 后按映射恢复，
+      // 避免右栏开了历史会话、左栏却仍停在旧项目。devSessionId 要等 root
+      // 真正切成功后再由 handleDevRootChange 更新；否则用户取消未保存文件
+      // 切换时，左栏还在旧项目、壳层却已经记成新项目的会话。
+      setDevSessionForRoot(session.cwd, session.id)
+      if (devRoot && devSessionKey(devRoot) === devSessionKey(session.cwd)) {
+        setDevSessionId(session.id)
+        sendOpenSession(session.id)
+        return
+      }
+      setRootRequest({ path: session.cwd, seq: ++rootRequestSeqRef.current })
+      return
+    }
+    const next = { ...workbenchSessionsRef.current, [session.workbench]: session.id }
+    workbenchSessionsRef.current = next
+    writeWorkbenchSessions(next)
+    sendOpenSession(session.id)
+  }, [devRoot, sendOpenSession])
+
+  useEffect(() => {
+    activeWorkbenchRef.current = activeWorkbench
+    // 切到某个工作台就表示用户看到了它，完成绿点立即消失。
+    setTaskDots((current) => current[activeWorkbench] ? { ...current, [activeWorkbench]: false } : current)
+  }, [activeWorkbench])
+
+  useEffect(() => {
+    devSessionIdRef.current = devSessionId
+  }, [devSessionId])
+
+  useEffect(() => {
+    return window.personWorkbench.task.onTurnEnd(({ sessionId }) => {
+      const owner: WorkbenchId | null = sessionId === devSessionIdRef.current
+        ? 'dev'
+        : sessionId === workbenchSessionsRef.current.design
+          ? 'design'
+          : sessionId === workbenchSessionsRef.current.memory
+            ? 'memory'
+            : null
+      // 只点亮后台工作台；当前可见的工作台结束时不打扰。
+      if (!owner || owner === activeWorkbenchRef.current) return
+      setTaskDots((current) => current[owner] ? current : { ...current, [owner]: true })
+    })
+  }, [])
+
+  const createHistorySession = useCallback(async (): Promise<void> => {
+    if (!state?.port) throw new Error('DSH 还没有启动')
+    if (activeWorkbench === 'dev' && !devRoot) throw new Error('请先在左侧选择一个项目')
+    const path = activeWorkbench === 'dev'
+      ? devRoot
+      : await window.personWorkbench.workbench.ensureWorkspace(activeWorkbench)
+    if (!path) throw new Error('没有可用的工作区')
+    const created = await window.personWorkbench.devWorkbench.request<DevSessionCreateResponse>(
+      '/session',
+      'POST',
+      { path },
+    )
+    if (!created?.sessionId) throw new Error('DSH 没有返回会话')
+    if (activeWorkbench === 'dev') {
+      setDevSessionForRoot(path, created.sessionId)
+      setDevSessionId(created.sessionId)
+    } else {
+      const next = { ...workbenchSessionsRef.current, [activeWorkbench]: created.sessionId }
+      workbenchSessionsRef.current = next
+      writeWorkbenchSessions(next)
+    }
+    sendOpenSession(created.sessionId)
+    setSessionCenterOpen(false)
+  }, [activeWorkbench, devRoot, sendOpenSession, state?.port])
+
   useEffect(() => {
     try {
       localStorage.setItem(WORKBENCH_STORAGE_KEY, activeWorkbench)
@@ -843,6 +945,10 @@ export function App(): ReactElement {
     reload()
   }
 
+  const currentSessionId = activeWorkbench === 'dev'
+    ? devSessionId
+    : workbenchSessionsRef.current[activeWorkbench] ?? null
+
   return (
     <div className="app">
       <header className="topbar">
@@ -890,9 +996,19 @@ export function App(): ReactElement {
           >
             <span>{item.label}</span>
             {item.status === 'planned' ? <small>规划中</small> : null}
+            {taskDots[item.id] ? <span className="workbench-tab-task-dot" title="后台会话已完成" /> : null}
             {workbenchSwitching && activeWorkbench === item.id ? <span className="workbench-tab-dot" /> : null}
           </button>
         ))}
+        <button
+          type="button"
+          className="workbench-session-trigger"
+          onClick={() => setSessionCenterOpen(true)}
+          disabled={!url}
+          title="新建或查找当前工作台的会话"
+        >
+          会话
+        </button>
       </nav>
 
       <main className="stage">
@@ -905,6 +1021,7 @@ export function App(): ReactElement {
                 active={activeWorkbench === 'dev'}
                 onOpenSession={handleDevSession}
                 onRootChange={handleDevRootChange}
+                rootRequest={rootRequest}
                 devSideWidth={devSideWidth}
                 maxDevSideWidth={maxSide}
                 onDevSideWidthChange={setDevSideWidth}
@@ -1014,6 +1131,16 @@ export function App(): ReactElement {
           leaving={splashLeaving}
           port={state?.port ?? null}
           onRetry={retrySplash}
+        />
+      ) : null}
+      {sessionCenterOpen ? (
+        <SessionCenter
+          activeWorkbench={activeWorkbench}
+          devRoot={devRoot}
+          activeSessionId={currentSessionId}
+          onClose={() => setSessionCenterOpen(false)}
+          onOpen={openHistorySession}
+          onCreate={createHistorySession}
         />
       ) : null}
       <SettingsDialog
