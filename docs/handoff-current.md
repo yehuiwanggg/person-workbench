@@ -99,6 +99,11 @@
   - 手动「从开发会话提炼」不受自动写入影响，仍进入候选审核。`setAutoWrite` / `memory:project:auto-write` 负责开关；记忆页新增「自动写入」复选框和条目「自动」徽标。
   - 验证：115 tests、typecheck、build main 186.63 kB / preload 10.21 kB / renderer JS 1,380.01 kB / CSS 103.10 kB；真机 `D:\project` 打开自动提炼+自动写入后发一轮 pnpm 规则，turn end 直接写入 1 条 active 记忆，界面显示「模型推断 / 自动」及会话原话证据；同主题冲突跳过由单测覆盖；测试记忆与开关已清理，截图 `.shots/memory-autowrite.png`。
   - 限制：自动写入仍只在 turn end、2 分钟冷却内触发一次；不做自动替代、跨项目写入或失败回滚；模型可能写入错误记忆，用户需在记忆页编辑/删除；自动条目未确认（`confirmedByUser=false`），不会因此被排除注入。
+- 2026-11-29 DSH 侧移除工作台视图（方案 1：只留会话桥）：
+  - `plugins/dsh-dev-workbench/lib/client.js` 从 6234 行的 React 工作台客户端缩成最小 bridge（0.36.0）：不再注册 `conversation.view`、侧栏入口、右侧停靠、开发态外壳，也不 require React；只监听 `person-workbench:open-session`，通过 `uiWorkspace.openSession(sessionId)` 切换右侧官方 DSH 会话，并补开 `window.__personWorkbenchLastSession`。`package.json` 版本同步到 0.36.0，保留 `exports["./client"]` 和 `dsh.client.immediately`，否则 bridge 不会被加载。
+  - 删除只测旧 UI 的 `test/smoke.mjs`、`test/mini.mjs`；插件 README 改成 Host API + 最小 bridge 说明；`AGENTS.md` 和 `docs/full-test-cases.md` 的检查命令同步。
+  - 验证：插件 `node --check index.js lib/client.js`、`find`、`memory`（16）、`reliability`（5）、`session-status`、`port-claim` 全过；根目录 `npm run check` 115 tests/typecheck/build main 192.73 kB / preload 10.21 kB / renderer 1,380.01 kB / CSS 103.10 kB；`npm run doctor` 显示插件 0.36.0。重启 DSH 后 webview 内 `开发工作台` HTML/按钮/view 槽均为 0；派发 `person-workbench:open-session` 后 `dsh.sessions.current` 从 `session-128a0d4a…` 切到目标 `session-45d3e8fa…`，再切到 `D:\project` 的干净会话 `session-4f87b667…`，证明会话桥未回归。
+  - 限制：bridge 依赖官方 `uiWorkspace` 服务；DSH 升级若改这个服务需要重新适配。DSH 侧不再有工作台 UI，工作台入口只在 Electron 左栏。
 - 2026-11-27 便携版暂停：不再构建/维护 `dist` 便携产物，也不把便携版作为交付路径；继续用源码版（`npm run dev` / `npm start`）。之前的便携产物已由用户删除，相关代码和 `npm run portable` 脚本保留，后续需要时再处理。
 - 2026-11-27 顶栏「设置」与微信式截图：
   - 顶栏在系统状态后新增「截图」「设置」。设置弹窗维护两项快捷键：截图（全局，默认 `Alt+Shift+A`，避开微信占用的 `Alt+A`）、打开设置（应用内，默认 `Ctrl+,`）。`src/main/settings.ts` 持久化 `userData/settings.json`（存 `version`、`shortcuts`、`notifications`），启动时用 `globalShortcut` 注册；界面区分“已保存的值”和“实际注册结果”，格式错误、重复绑定、被其他程序占用都就地报错。录制键位时先摘掉全局截图键，结束后重注册；支持清除和恢复默认。
@@ -243,7 +248,7 @@ Node 24.9+ 默认自动找 DSH Desktop 自带运行时；其他机器设置 `PER
 - 2026-11-27 Git 三个按钮交给 DSH（已由 2026-11-28 Git P0 取代，现为弹窗内直接执行）：`提交/推送/拉取` 的 `title` 均为「交给 DSH」，点击不再直接调用 `/git/action` 或 `gitCommit`，而是把含项目路径/分支/远端的安全提示词追加到右侧 Lexical 输入框；只预填、不自动发送。composer 换行会被 Lexical 折叠，提示词用中文分号保持一段；有草稿时以「；」追加，不覆盖。真实点击提交/推送验证 composer 文本和 input 未发送；测试草稿已清空。`npm run check` 33 测试全过（renderer 783.92 kB）。
 - 2026-11-27 Git 缺失检测：点击提交/推送/拉取先用 `environment.getState(path, true)` 强制检测；没有 Git 时弹「未检测到 Git」，提供「交给 DSH 安装 / 自己安装 / 重新检测」，不预填 Git 动作。检测到后提示词带 `git.exe` 绝对路径，兼容安装后 DSH 进程 PATH 未刷新。`findGitExecutable()` 兜底常见 Git 安装位置，不依赖 `where` 的新 PATH。环境弹窗默认环境区增加 Git 版本/路径行和「检测」按钮。已验证有 Git 时提示词路径为 `D:\Git\cmd\git.exe`、强制缺失态弹窗、重新检测后关闭弹窗并预填提交提示词；最终恢复正常态无弹窗。
 - 2026-11-27 顶栏/左栏按钮 hover 说明：重载「重新加载右侧 DSH 页面，不重启引擎」；DSH设置「打开 DSH 原生设置：账号、模型、插件」；DevTools「打开右侧 DSH 页面的开发者工具」；重启 DSH「重启本地 DSH 引擎；登录状态和会话文件保留」；打开文件夹「选择一个本地文件夹作为工作区」；刷新「重新读取目录树、Git 信息和运行状态」；环境「环境设置：检测/配置 JDK、Maven、本地仓库和 Git」。CDP 验证 7 个按钮 `title` 均存在。
-- 插件侧验证：`node --check index.js lib/client.js`、`test/find.mjs`、`test/smoke.mjs` 全过；插件版本 0.35.2。
+- 插件侧验证：`node --check index.js lib/client.js`、`test/find.mjs`、`test/memory.test.mjs`、`test/reliability.test.mjs`、`test/session-status.test.mjs`、`test/port-claim.test.mjs` 全过；当前插件版本 0.36.0（DSH 侧已无工作台视图，只保留会话桥）。
 - 环境管理验证（2026-11-26）：
   - 默认工具链检测到 JDK 17.0.19、Maven 3.9.16、Node 22.23.2、Git 2.54；默认环境空槽会自动回填。
   - 临时 Maven 项目检测为 Spring Boot 3.3.2 / Java 17；未设本地仓库时 `blocking` 阻止启动；设置 `D:\maven-repository` 后仓库解析正确。

@@ -1,7 +1,7 @@
 {
 	"name": "dsh-dev-workbench",
-	"version": "0.35.2",
-	"description": "开发模式与个人开发工作台：在侧栏底部切换「正常 / 开发」模式；开发模式下集中管理项目、启动本地服务并用内置浏览器预览、实时查看 AI 的思考与文件改动与子 agent 编排、一键走 Gitee / Jenkins / WSL / HBuilderX 发布，并把进度推到微信机器人。",
+	"version": "0.36.0",
+	"description": "person-workbench 的 DSH 宿主插件：提供项目、服务、构建、发布、Git、项目记忆等 Host API，并保留最小会话切换 bridge；工作台界面在 Electron 左栏，DSH 侧不再注册工作台视图。",
 	"type": "module",
 	"main": "index.js",
 	"exports": {

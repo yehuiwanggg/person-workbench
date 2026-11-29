@@ -32,7 +32,7 @@ npm run dev
 
 左侧原生工作台通过主进程 IPC 调 `dsh-dev-workbench` 插件的 Host API，不再加载第二个 DSH webview。
 
-右侧 DSH 只保留对话：壳在 `dom-ready` 后注入 CSS，隐藏原生侧栏、会话标题栏、「对话 / 工作台 / 轨迹」view tab 条，以及侧栏收起后左上角残留的浮层「打开侧边栏」按钮，聊天流和输入框保留。工作台入口在左栏；这是对官方 DOM 的轻量裁剪，DSH 升级后若选择器失效，这些导航会恢复显示，不影响聊天功能。
+右侧 DSH 只保留对话：壳在 `dom-ready` 后注入 CSS，隐藏原生侧栏、会话标题栏和 view tab 条，以及侧栏收起后左上角残留的浮层「打开侧边栏」按钮，聊天流和输入框保留。DSH 侧不再注册工作台视图/侧栏入口，插件只保留会话切换 bridge；工作台入口只在左栏。这是对官方 DOM 的轻量裁剪，DSH 升级后若选择器失效，这些导航会恢复显示，不影响聊天功能。
 
 顶栏「DSH设置」按钮打开 DSH 原生设置（默认落在账号与余额页，可切通用设置、模型、内置插件、Agent 预设），供应商、API Key 和模型列表都由 DSH 自己管理，壳不另存一份。这个入口依赖 DSH 侧栏账号菜单和设置页的 DOM/文案，升级后可能需要适配。
 
@@ -192,7 +192,7 @@ src/shared/network.ts       局域网地址选择
 src/renderer/src/EnvironmentDialog.tsx  环境设置弹窗
 src/renderer/src/SshPanel.tsx           服务器/文件/终端面板
 src/renderer/src/SystemBadge.tsx        顶栏系统状态与详情弹窗
-plugins/dsh-dev-workbench/ 随仓库的开发工作台插件（Host + client）
+plugins/dsh-dev-workbench/ 随仓库的开发工作台插件（Host API + 最小会话桥，不含 DSH 侧界面）
 scripts/link-dev-workbench.mjs  把插件链进独立 DSH profile
 scripts/build-portable.mjs     生成免安装便携目录
 scripts/doctor.mjs             安装与运行时自检

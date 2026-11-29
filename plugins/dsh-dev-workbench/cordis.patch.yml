@@ -5,8 +5,8 @@
 # 因此无论包被装进哪个 node_modules 子目录（npm、file: 链接、pnpm store），
 # 都会加载本包自己的 index.js，而不会去猜一个与目录名耦合的包名。
 #
-# 不在这里挂客户端半边：客户端由 `dsh.client` 声明，构建产物 lib/client.js
-# 由 Web 侧按 manifest 自动加载。
+# 不在这里挂浏览器半边：manifest 的 `dsh.client` 会加载 lib/client.js。
+# 那是最小会话切换 bridge，不再注册任何工作台视图/侧栏入口。
 - insert:
     - id: dev-workbench
       name: './index.js'

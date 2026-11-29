@@ -634,7 +634,9 @@ npm run doctor
   node --check index.js
   node --check lib/client.js
   node test/find.mjs
-  node test/smoke.mjs
+  node test/memory.test.mjs
+  node test/reliability.test.mjs
+  node test/session-status.test.mjs
   ```
 - 以上任何失败都不得进入“发布可用”。
 
