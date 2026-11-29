@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactElement } from 'react'
 import {
   workbenchLabel,
@@ -194,6 +194,8 @@ export function MemoryPane({ projectRoot, sessionId }: MemoryPaneProps): ReactEl
   const [candidateSaving, setCandidateSaving] = useState(false)
   const [candidateBusyId, setCandidateBusyId] = useState<string | null>(null)
   const [view, setView] = useState<MemoryView>(() => readMemoryView(projectRoot))
+  const graphShellRef = useRef<HTMLDivElement>(null)
+  const graphScrollKeyRef = useRef('')
   const [showHistory, setShowHistory] = useState(false)
   const [range, setRange] = useState<MemoryRange>('all')
   const [selectedId, setSelectedId] = useState<string | null>(null)
@@ -559,6 +561,41 @@ export function MemoryPane({ projectRoot, sessionId }: MemoryPaneProps): ReactEl
     if (selectedId && !graphVisibleIds.has(selectedId)) setSelectedId(null)
   }, [graphVisibleIds, selectedId])
 
+  useEffect(() => {
+    // 切到星图时把它滚进视口：加高后的画布在 1440×900 下会超出首屏，不滚就只能看到上半截。
+    // 不依赖 graph：数据是异步回来的，把 graph 放进依赖会让数据到达时清掉这里的定时器，
+    // 反而只滚到“加载中”的空画布；进入视图后固定补两次，覆盖首帧和布局稳定。
+    if (view !== 'graph') {
+      graphScrollKeyRef.current = ''
+      return
+    }
+    const key = `${projectRoot ?? ''}|graph`
+    if (graphScrollKeyRef.current === key) return
+    graphScrollKeyRef.current = key
+    const scrollToGraph = (): void => {
+      const shell = graphShellRef.current
+      if (!shell) return
+      let parent = shell.parentElement
+      while (parent) {
+        const style = window.getComputedStyle(parent)
+        if ((style.overflowY === 'auto' || style.overflowY === 'scroll') && parent.scrollHeight > parent.clientHeight) {
+          // 只补画布底部超出容器的那一段，不能直接跳容器最底（下面还有能力清单和活动）。
+          const delta = shell.getBoundingClientRect().bottom - parent.getBoundingClientRect().bottom
+          if (delta > 0) parent.scrollTop += delta
+          return
+        }
+        parent = parent.parentElement
+      }
+      shell.scrollIntoView({ block: 'end' })
+    }
+    const first = window.setTimeout(scrollToGraph, 240)
+    const settle = window.setTimeout(scrollToGraph, 900)
+    return () => {
+      window.clearTimeout(first)
+      window.clearTimeout(settle)
+    }
+  }, [view, projectRoot])
+
   const focusRow = useCallback((id: string): void => {
     requestAnimationFrame(() => {
       requestAnimationFrame(() => {
@@ -901,7 +938,7 @@ export function MemoryPane({ projectRoot, sessionId }: MemoryPaneProps): ReactEl
                     <div className="memory-empty">还没有项目记忆</div>
                   ) : (
                     <>
-                      <div className="memory-graph-shell">
+                      <div className="memory-graph-shell" ref={graphShellRef}>
                         <Suspense fallback={<div className="memory-graph-loading">加载星图…</div>}>
                           <MemoryGraph3D
                             graph={graph}

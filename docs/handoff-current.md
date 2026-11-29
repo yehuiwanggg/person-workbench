@@ -178,6 +178,11 @@
   - `GitDialog.tsx` 删除 10 秒轮询；窗口重新聚焦时只静默同步工作区状态，不递增提交图 `version`。显式「刷新」、提交/推送/拉取等操作完成后仍重载提交图。文件没变化时 `refresh` 保留原 selection 对象，diff 预览不再因静默刷新重新拉取而闪一下。
   - `GitHistory.tsx` 在版本刷新时保留现有提交列表、选中提交、详情面板和滚动位置，只有切换仓库/页签才清空；已加载多页时按当前条数重新请求，刷新后选中的提交仍存在就继续显示详情，被 rebase/amend 掉才退回列表。
   - 验证：1440×900 视口下弹窗 `1344×813`，提交图区 993×216；选中历史提交并把列表滚到 140px，等待 11.5 秒、再触发一次窗口 focus，选中提交、详情和滚动位置都不变。截图 `.shots/git-dialog-large-1424.png`。
+- 2026-11-29 记忆星图加高、聚焦与自动滚动：
+  - `styles.css` 把 `.memory-graph-shell` 从 420px 加高到 560px（窄屏 360→420），1424×861 下 canvas 968×558；`.memory-graph-cluster-label` 可点击/可聚焦。
+  - `MemoryGraph3D.tsx` 新增 `focusCluster(key)`：保持当前视线方向，把相机和 `controls.target` 用 520ms ease-out 插值到簇中心和 `min(maxDistance,max(minDistance,max(4.2,radius*3.2+2.2)))` 的距离；簇标签 click/Enter/Space、双击节点都触发，双击空白或「重置视角」动画复位。
+  - `MemoryPane.tsx` 进入星图后把最近滚动容器（`.memory-body`）只补画布底部超出的那一段，240ms/900ms 各补一次；定时器不依赖异步 `graph`，避免数据到达时把滚动清掉。
+  - 验证：1424×861、scrollTop 0→141、画布 bottom 861；点「验收甲」标签后标签 214→279、另一簇 297→520 并隐藏，双击空白恢复 214/297；临时记忆已清理（active 0），无 console 异常；`npm run check` 138 tests、typecheck 0、test:native 320×240 pngBytes 12424、build main 193.38 kB / preload 10.42 kB / renderer 1,425.46 kB / CSS 114.08 kB。截图 `.shots/memory-graph-tall.png`、`.shots/memory-graph-focus.png`。
 - 2026-11-27 便携版暂停：不再构建/维护 `dist` 便携产物，也不把便携版作为交付路径；继续用源码版（`npm run dev` / `npm start`）。之前的便携产物已由用户删除，相关代码和 `npm run portable` 脚本保留，后续需要时再处理。
 - 2026-11-27 顶栏「设置」与微信式截图：
   - 顶栏在系统状态后新增「截图」「设置」。设置弹窗维护两项快捷键：截图（全局，默认 `Alt+Shift+A`，避开微信占用的 `Alt+A`）、打开设置（应用内，默认 `Ctrl+,`）。`src/main/settings.ts` 持久化 `userData/settings.json`（存 `version`、`shortcuts`、`notifications`），启动时用 `globalShortcut` 注册；界面区分“已保存的值”和“实际注册结果”，格式错误、重复绑定、被其他程序占用都就地报错。录制键位时先摘掉全局截图键，结束后重注册；支持清除和恢复默认。

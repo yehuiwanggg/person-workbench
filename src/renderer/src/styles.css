@@ -4218,7 +4218,7 @@ body.dragging-side * {
 
 .memory-graph-shell {
   position: relative;
-  height: 420px;
+  height: 560px;
   border: 1px solid #1f2c25;
   border-radius: 10px;
   overflow: hidden;
@@ -4255,7 +4255,15 @@ body.dragging-side * {
   letter-spacing: 0.08em;
   white-space: nowrap;
   opacity: 0.62;
+  pointer-events: auto;
+  cursor: pointer;
   text-shadow: 0 1px 6px #000000;
+}
+
+.memory-graph-cluster-label:hover,
+.memory-graph-cluster-label:focus-visible {
+  opacity: 1;
+  outline: none;
 }
 
 .memory-graph-axis {
@@ -4461,7 +4469,7 @@ body.dragging-side * {
 
 @media (max-width: 760px) {
   .memory-graph-shell {
-    height: 360px;
+    height: 420px;
   }
 
   .memory-graph-detail {

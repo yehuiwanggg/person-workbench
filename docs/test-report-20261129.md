@@ -181,3 +181,13 @@ npm run doctor
 - 复测：10 秒 **200.05fps**、p50 5.0 / p95 5.1 / p99 5.2 / max 5.2ms、0 帧 >22ms；16 个标签可见 / 4 个隐藏且无重叠；「其他」约 200px 云团、无连线。截图 `.shots/memory-graph-500-fixed.png`。
 - 环境：1440×900、canvas 968×418、DPR 1、ANGLE D3D11、RTX 5060 Laptop（独显）、约 200Hz。未测集显、390 窄屏和长时间 soak。
 - 回归：`test/memory-graph.test.ts` 11 条；`npm run check` 138 tests、typecheck、test:native 320×240、build main 193.38 / preload 10.42 / renderer 1,422.50 / CSS 113.53 kB。
+
+## 14. 记忆星图加高、聚焦与自动滚动（2026-11-29 21:06）
+
+- `styles.css`：`.memory-graph-shell` 420→560px（窄屏 360→420），簇标签可点击/可聚焦。
+- `MemoryGraph3D.tsx`：新增 `focusCluster(key)` 与 520ms ease-out 相机/目标插值；簇标签 click/Enter/Space、双击节点触发聚焦，双击空白或「重置视角」复位。
+- `MemoryPane.tsx`：进入星图自动把 `.memory-body` 只补画布底部超出的距离，240ms/900ms 各一次；不依赖异步 `graph`，避免数据到达时取消滚动。
+- 真机（1424×861）：scrollTop 0→141、画布 bottom 861；点「验收甲」后标签 214→279、另一簇隐藏，双击空白恢复 214/297；canvas 968×558。
+- `npm run check`：138 tests / 138 pass / 0 fail；typecheck 0；test:native 320×240 `pngBytes: 12424`；build main 193.38 kB / preload 10.42 kB / renderer JS 1,425.46 kB / CSS 114.08 kB。
+- 未验证：390 窄屏聚焦、WebGL2 回退、触控板手势。
+- 截图：`.shots/memory-graph-tall.png`、`.shots/memory-graph-focus.png`。

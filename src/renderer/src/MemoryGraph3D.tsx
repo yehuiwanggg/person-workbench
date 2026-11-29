@@ -8,6 +8,7 @@ import type {
   Sprite,
   SpriteMaterial,
   Texture,
+  Vector3,
   WebGLRenderer,
 } from 'three'
 import type { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
@@ -50,6 +51,7 @@ interface GraphRuntime {
     selected: string | null,
   ) => void
   resetView: () => void
+  focusCluster: (key: string) => void
   updateLabels: () => void
   start: () => void
   stop: () => void
@@ -526,10 +528,20 @@ export function MemoryGraph3D({
         if (Math.hypot(event.clientX - downX, event.clientY - downY) > 4) return
         selectRef.current(hovered)
       }
+      const onDoubleClick = (event: MouseEvent): void => {
+        const id = findHovered(event.clientX, event.clientY)
+        if (!id) {
+          resetView()
+          return
+        }
+        const node = graph.nodes.find(entry => entry.id === id)
+        if (node) focusCluster(node.cluster)
+      }
       renderer.domElement.addEventListener('pointermove', onPointerMove)
       renderer.domElement.addEventListener('pointerleave', onPointerLeave)
       renderer.domElement.addEventListener('pointerdown', onPointerDown)
       renderer.domElement.addEventListener('click', onClick)
+      renderer.domElement.addEventListener('dblclick', onDoubleClick)
 
       const resize = (): void => {
         const width = host.clientWidth
@@ -547,9 +559,36 @@ export function MemoryGraph3D({
 
       let frame = 0
       let running = false
+      // 双击聚焦用两段插值：相机位置和观察目标同时过渡，避免瞬间跳过去。
+      type ViewTween = {
+        fromPosition: Vector3
+        toPosition: Vector3
+        fromTarget: Vector3
+        toTarget: Vector3
+        startedAt: number
+        duration: number
+      }
+      let viewTween: ViewTween | null = null
+      const startViewTween = (toPosition: Vector3, toTarget: Vector3): void => {
+        viewTween = {
+          fromPosition: camera.position.clone(),
+          toPosition,
+          fromTarget: controls.target.clone(),
+          toTarget,
+          startedAt: performance.now(),
+          duration: 520,
+        }
+      }
       const tick = (): void => {
         if (!running) return
         frame = requestAnimationFrame(tick)
+        if (viewTween) {
+          const progress = Math.min(1, (performance.now() - viewTween.startedAt) / viewTween.duration)
+          const eased = 1 - Math.pow(1 - progress, 3)
+          camera.position.lerpVectors(viewTween.fromPosition, viewTween.toPosition, eased)
+          controls.target.lerpVectors(viewTween.fromTarget, viewTween.toTarget, eased)
+          if (progress >= 1) viewTween = null
+        }
         controls.update()
         renderer.render(scene, camera)
       }
@@ -571,10 +610,26 @@ export function MemoryGraph3D({
       start()
 
       const resetView = (): void => {
-        camera.position.set(home.x, home.y, home.z)
-        controls.target.set(0, 0, 0)
-        controls.update()
-        updateLabels()
+        startViewTween(new THREE.Vector3(home.x, home.y, home.z), new THREE.Vector3(0, 0, 0))
+      }
+      const focusCluster = (key: string): void => {
+        const cluster = graph.clusters.find(entry => entry.key === key)
+        if (!cluster) return
+        const target = new THREE.Vector3(cluster.x, cluster.y, cluster.z)
+        let radius = 0.8
+        for (const node of graph.nodes) {
+          if (node.cluster !== key) continue
+          radius = Math.max(radius, Math.hypot(node.x - cluster.x, node.y - cluster.y, node.z - cluster.z))
+        }
+        // 星团半径决定拉近到什么距离；同时受 OrbitControls 的最近/最远限制约束。
+        const focusDistance = Math.min(
+          controls.maxDistance,
+          Math.max(controls.minDistance, Math.max(4.2, radius * 3.2 + 2.2)),
+        )
+        const direction = camera.position.clone().sub(controls.target)
+        if (direction.lengthSq() < 1e-6) direction.set(0, 0, 1)
+        direction.normalize()
+        startViewTween(target.clone().add(direction.multiplyScalar(focusDistance)), target)
       }
 
       runtime = {
@@ -592,6 +647,7 @@ export function MemoryGraph3D({
         selectionTexture,
         applyState,
         resetView,
+        focusCluster,
         updateLabels,
         start,
         stop,
@@ -604,6 +660,7 @@ export function MemoryGraph3D({
           renderer.domElement.removeEventListener('pointerleave', onPointerLeave)
           renderer.domElement.removeEventListener('pointerdown', onPointerDown)
           renderer.domElement.removeEventListener('click', onClick)
+          renderer.domElement.removeEventListener('dblclick', onDoubleClick)
           controls.dispose()
           selectionTexture.dispose()
           selectionMaterial.dispose()
@@ -654,13 +711,23 @@ export function MemoryGraph3D({
         className="memory-graph-canvas"
         ref={hostRef}
         role="img"
-        aria-label="记忆星图：拖动旋转，滚轮缩放，点击节点查看详情"
+        aria-label="记忆星图：拖动旋转，滚轮缩放，点击节点查看详情，双击星团聚焦"
       />
       <div className="memory-graph-labels">
         {graph.clusters.map(cluster => (
           <div
             className="memory-graph-cluster-label"
             key={cluster.key}
+            role="button"
+            tabIndex={0}
+            title="聚焦到这个星团"
+            onClick={() => runtimeRef.current?.focusCluster(cluster.key)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' || event.key === ' ') {
+                event.preventDefault()
+                runtimeRef.current?.focusCluster(cluster.key)
+              }
+            }}
             ref={(element) => {
               if (element) clusterElsRef.current.set(cluster.key, element)
               else clusterElsRef.current.delete(cluster.key)
