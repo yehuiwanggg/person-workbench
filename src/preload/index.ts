@@ -61,7 +61,8 @@ const api: PersonWorkbenchApi = {
   devWorkbench: {
     request: <T = unknown>(path: string, method?: 'GET' | 'POST', body?: unknown) =>
       ipcRenderer.invoke('devwb:request', { path, method, body }) as Promise<T>,
-    openPath: (path: string) => ipcRenderer.invoke('devwb:openPath', path) as Promise<void>,
+    openPath: (path: string, root: string) =>
+      ipcRenderer.invoke('devwb:openPath', { path, root }) as Promise<void>,
     pickFolder: () => ipcRenderer.invoke('devwb:pickFolder') as Promise<string | null>,
   },
   files: {
@@ -95,7 +96,6 @@ const api: PersonWorkbenchApi = {
       ipcRenderer.invoke('env:pick-toolchain', kind) as Promise<Toolchain | null>,
     pickFolder: (title?: string) =>
       ipcRenderer.invoke('env:pick-folder', title ?? '选择目录') as Promise<string | null>,
-    openPath: (path: string) => ipcRenderer.invoke('env:open-path', path) as Promise<void>,
   },
   hotReload: {
     inspect: (path: string) =>

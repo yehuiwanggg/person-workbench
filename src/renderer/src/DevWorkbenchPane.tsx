@@ -1207,12 +1207,13 @@ export function DevWorkbenchPane({
   }, [discardFileEdit])
 
   const openExternalFile = useCallback(async (path: string): Promise<void> => {
+    if (!root) return
     try {
-      await api().openPath(path)
+      await api().openPath(path, root)
     } catch (error) {
       setNotice({ tone: 'error', text: errorText(error) })
     }
-  }, [])
+  }, [root])
 
   const startFileEditing = useCallback((): void => {
     if (!filePreview || filePreview.kind !== 'text' || !filePreview.editable) return

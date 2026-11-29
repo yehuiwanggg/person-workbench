@@ -143,6 +143,12 @@
   - `docs/test-report-20261129.md` 保留 11:48 首轮快照，末尾追加第 9 节增量复测：b71f476、125 tests、build 体积、test:native pngBytes 6827、新增自动化范围、未执行项（会话中心真机/UI-03/运行中 3180 仍是旧插件代码）。
   - 插件 `README.md` 增加「访问限制」（loopback、Host 白名单+端口、JSON-only 256 KiB、无 CORS、ALLOW_REMOTE 旁路、DNS rebinding 原因），测试段改为 `npm run check` 已含本目录用例。
   - 本轮只改文档，无代码改动；提交前用 `git diff --stat` 复核。
+- 2026-11-29 安全收尾（审计第 5 项，便携版排除在外）：
+  - 渲染层 CSP：`src/renderer/index.html` 加 `__CSP__` 占位，`electron.vite.config.ts` 的 `cspPlugin` 只在转换 `index.html` 时替换。开发模式允许 Vite 的 inline/eval 脚本和 `ws://localhost:*`/`ws://127.0.0.1:*`；生产 `script-src 'self'`、`connect-src 'none'`；两者都允许 `style-src 'unsafe-inline'`（React 内联样式）、`img-src data: blob:`、`frame-src` 仅本机 http 端口，并禁用 object/base-uri/form-action。
+  - `src/main/settings.ts` 的 `persist()` 改为同目录随机临时文件（0600）写入后 `rename` 原子替换，失败删除临时文件并 rethrow；避免崩溃或断电留下半个 JSON，导致下次启动快捷键回默认。
+  - `devwb:openPath` 不再接受任意绝对路径：新增 `src/main/open-path.ts` 的 `resolveOpenTarget(path, root)`，对根和目标都做 realpath，`isPathInside` 确认在根内，且目标必须是普通文件；`shared/dev-workbench.ts`、preload、`DevWorkbenchPane.openExternalFile` 都改为传 root。删除未使用的 `env:open-path`、`EnvironmentApi.openPath` 类型和 handler。
+  - 验证：`npm run check` 全过（127 tests、typecheck、test:native 返回 width 320/height 240/pngBytes 6827、build main 193.38 kB / preload 10.42 kB / renderer JS 1,396.36 kB / CSS 108.29 kB）；新增 `test/open-path.test.ts` 2 条（区内文件放行；区外、`..`、目录、不存在、相对路径拒绝）。用 Electron 加载构建产物 `out/renderer/index.html`，标题与脚本执行正常、无 CSP 拦截日志（无 preload，DOM 内容未验证）。
+  - 未做：便携版 native helper（用户明确排除）；`npm audit --omit=dev` 的 75 个漏洞来自 DSH 传递依赖，需升级 DSH；ESLint/CI 本轮未引入（仓库没有现成 lint 配置，避免硬塞依赖和噪声基线）。
 - 2026-11-27 便携版暂停：不再构建/维护 `dist` 便携产物，也不把便携版作为交付路径；继续用源码版（`npm run dev` / `npm start`）。之前的便携产物已由用户删除，相关代码和 `npm run portable` 脚本保留，后续需要时再处理。
 - 2026-11-27 顶栏「设置」与微信式截图：
   - 顶栏在系统状态后新增「截图」「设置」。设置弹窗维护两项快捷键：截图（全局，默认 `Alt+Shift+A`，避开微信占用的 `Alt+A`）、打开设置（应用内，默认 `Ctrl+,`）。`src/main/settings.ts` 持久化 `userData/settings.json`（存 `version`、`shortcuts`、`notifications`），启动时用 `globalShortcut` 注册；界面区分“已保存的值”和“实际注册结果”，格式错误、重复绑定、被其他程序占用都就地报错。录制键位时先摘掉全局截图键，结束后重注册；支持清除和恢复默认。

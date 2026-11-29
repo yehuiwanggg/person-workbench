@@ -144,3 +144,12 @@ npm run doctor
 - 新增自动化：`host-guard.test.mjs`（放行 `127.0.0.1`/`localhost`/`::1`，拒绝外部域名、仿冒前缀、端口不符、缺 Host，以及 `ALLOW_REMOTE=1` 旁路）、`find.mjs`、`port-claim.test.mjs`、`session-status.test.mjs` 已进入 `npm run check`。
 - 未执行：会话中心跨工作台真机点击、UI-03、第 4 节其余人工用例；Host 校验只在本机测试服务器上验证，运行中的 3180 引擎仍是旧插件代码，需重启 DSH 后才生效。
 - 结论：自动化门禁从 115 增到 125，本轮修复有单测/协议冒烟覆盖；会话切 tab 的 GUI 链路仍按第 8 节待补。
+
+## 10. 审计第 5 项安全收尾（2026-11-29 17:22）
+
+- 代码（本轮未提交前）：渲染层 CSP、`settings.json` 原子写、`devwb:openPath` 限工作区、删除未使用的 `env:open-path`。
+- `npm run check`：127 tests / 127 pass / 0 fail；typecheck 0；test:native 返回 `pngBytes: 6827`；build main 193.38 kB / preload 10.42 kB / renderer JS 1,396.36 kB / CSS 108.29 kB。
+- 新增 `test/open-path.test.ts` 2 条：工作区内普通文件放行；工作区外、`..`、目录、不存在、相对路径、空根目录均拒绝。
+- CSP：构建产物为生产策略；Electron 直接加载 `out/renderer/index.html`，标题和脚本执行正常，无 CSP 拦截日志。探针没有 preload，页面 DOM 未渲染，属于协议级验证，不是完整界面回归。
+- `settings.json`：改为临时文件 + rename；未做崩溃/断电注入测试。
+- 未解决：`npm audit --omit=dev` 仍 75 个（74 moderate、1 high，DSH 传递依赖）；ESLint/CI 未引入；便携版 native helper 按用户要求排除。

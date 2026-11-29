@@ -1,5 +1,6 @@
 import { BrowserWindow, globalShortcut, ipcMain } from 'electron'
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
+import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { SettingsState, ShortcutAction } from '../shared/settings'
 import {
@@ -207,7 +208,21 @@ export class SettingsService {
       shortcuts: this.state.shortcuts,
       notifications: this.state.notifications,
     }
-    writeFileSync(this.file, `${JSON.stringify(payload, null, 2)}\n`, 'utf8')
+    const text = `${JSON.stringify(payload, null, 2)}\n`
+    const temp = `${this.file}.${randomUUID()}.tmp`
+    try {
+      // 直接覆盖 settings.json 时如果进程崩溃，会留下空文件或半个 JSON，
+      // 下次启动全部快捷键回默认。先写同目录临时文件，再原子替换。
+      writeFileSync(temp, text, { encoding: 'utf8', mode: 0o600 })
+      renameSync(temp, this.file)
+    } catch (error) {
+      try {
+        rmSync(temp, { force: true })
+      } catch {
+        // 临时文件清理失败不应掩盖真正的写入错误。
+      }
+      throw error
+    }
   }
 
   private broadcast(): void {

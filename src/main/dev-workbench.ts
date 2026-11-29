@@ -1,22 +1,14 @@
 import { dialog, ipcMain, shell, type BrowserWindow } from 'electron'
-import { stat } from 'node:fs/promises'
-import { isAbsolute } from 'node:path'
 import { isSafeHostRoute } from '../shared/dev-workbench-route'
+import { resolveOpenTarget } from './open-path'
 
 const PREFIX = '/dsh-dev-workbench'
 
 interface RequestInput {
   path?: unknown
+  root?: unknown
   method?: unknown
   body?: unknown
-}
-
-async function assertPath(value: unknown): Promise<string> {
-  const path = typeof value === 'string' ? value.trim() : ''
-  if (!path || !isAbsolute(path)) throw new Error('路径无效')
-  const info = await stat(path).catch(() => null)
-  if (!info) throw new Error('路径不存在')
-  return path
 }
 
 function hostError(data: unknown, status: number): string {
@@ -67,8 +59,9 @@ export function registerDevWorkbenchIpc(
     return data
   })
 
-  ipcMain.handle('devwb:openPath', async (_event, value: unknown) => {
-    const path = await assertPath(value)
+  ipcMain.handle('devwb:openPath', async (_event, input: unknown) => {
+    const request = (input ?? {}) as RequestInput
+    const path = await resolveOpenTarget(request.path, request.root)
     const error = await shell.openPath(path)
     if (error) throw new Error(error)
     return null

@@ -645,7 +645,7 @@ npm run doctor
 ```
 
 **预期**
-- `npm run check`：typecheck、测试、原生抓屏冒烟、build 全过；当前基线 125 tests。
+- `npm run check`：typecheck、测试、原生抓屏冒烟、build 全过；当前基线 127 tests（含 `test/open-path.test.ts`）。
 - `npm run doctor`：全部 `[ok]`。
 - `npm run check` 已包含插件 `host-guard`、`find`、`port-claim`、`session-status`、`memory`、`reliability` 用例；需要单独定位插件问题时再跑：
   ```

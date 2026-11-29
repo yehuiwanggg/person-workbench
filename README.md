@@ -137,7 +137,7 @@ P1 范围是 Windows 本机、只检测和选择，不做工具链下载/解压/
 
 ## 已知限制
 
-- 本地单机应用；有便携目录但没有安装器、代码签名和自动更新。主进程信任渲染层传入的路径（`openPath`/`gitCommit`），只适合本机可信代码。
+- 本地单机应用；有便携目录但没有安装器、代码签名和自动更新。主进程仍信任渲染层传入的 `gitCommit` 路径；`openPath` 已限制为当前工作区内的普通文件。
 - 环境管理 P1 不做工具链下载/安装；`mvnw` 目前只展示，不会自动替换启动命令。
 - 除 JDK/Maven 外，Node/Git 只做检测并注入 `NODE_HOME`/前置 PATH，不提供 per-project 选择界面；Git 不随应用打包，需要系统安装，提交/推送前会检测并给出安装入口。
 - Java 热更新只覆盖 Maven + Spring Boot + DevTools，是热重启而非 JVM 类替换；Gradle、JRebel、HotswapAgent、DCEVM 未接。
@@ -145,6 +145,7 @@ P1 范围是 Windows 本机、只检测和选择，不做工具链下载/解压/
 - 聊天联动是单向的：左栏选目录会切右侧会话；右侧手动切换不会反推左栏。
 - 文件操作只支持单选：没有拖拽移动、批量选择、永久删除；运行中或已打开 tab 的目录不能删除，需先停止并关闭。
 - `npm audit --omit=dev` 的生产依赖漏洞来自 DSH 传递依赖（含 `undici` high）；升级 DSH 才能消除，未做 `npm audit fix --force`。
+- 渲染层有 CSP：生产 `script-src 'self'`、`connect-src 'none'`，开发放宽到 Vite 的 inline/eval 和本地 `ws`；预览 iframe 只允许本机 http 端口。
 - 系统状态只做监控，不做磁盘清理/进程列表；Windows 磁盘枚举依赖 PowerShell，卷标不显示（避免控制台编码乱码）。
 
 ## 热更新

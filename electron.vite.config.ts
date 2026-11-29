@@ -1,6 +1,33 @@
 import { resolve } from 'node:path'
 import react from '@vitejs/plugin-react'
 import { defineConfig, externalizeDepsPlugin } from 'electron-vite'
+import type { Plugin } from 'vite'
+
+/**
+ * 开发态由 Vite/React refresh 注入内联脚本，HMR 还要连 ws；生产构建不包含这些。
+ * 因此按模式生成两套 CSP，生产环境尽量收紧，开发环境只放宽必要的脚本和连接。
+ */
+function cspPlugin(): Plugin {
+  return {
+    name: 'person-workbench-csp',
+    transformIndexHtml(html, ctx) {
+      const dev = Boolean(ctx.server)
+      const policy = [
+        "default-src 'self'",
+        dev ? "script-src 'self' 'unsafe-inline' 'unsafe-eval'" : "script-src 'self'",
+        "style-src 'self' 'unsafe-inline'",
+        "img-src 'self' data: blob:",
+        "font-src 'self' data:",
+        dev ? "connect-src 'self' ws://localhost:* ws://127.0.0.1:*" : "connect-src 'none'",
+        "frame-src http://localhost:* http://127.0.0.1:*",
+        "object-src 'none'",
+        "base-uri 'none'",
+        "form-action 'none'",
+      ].join('; ')
+      return html.replace('__CSP__', policy)
+    },
+  }
+}
 
 export default defineConfig({
   main: {
@@ -21,7 +48,7 @@ export default defineConfig({
   },
   renderer: {
     root: resolve(__dirname, 'src/renderer'),
-    plugins: [react()],
+    plugins: [react(), cspPlugin()],
     build: {
       rollupOptions: {
         input: resolve(__dirname, 'src/renderer/index.html')

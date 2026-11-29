@@ -102,7 +102,6 @@ export interface EnvironmentApi {
   ) => Promise<EnvironmentState>
   pickToolchain: (kind: ToolchainKind) => Promise<Toolchain | null>
   pickFolder: (title?: string) => Promise<string | null>
-  openPath: (path: string) => Promise<void>
 }
 
 export const DEFAULT_ENVIRONMENT_ID = 'env-default'

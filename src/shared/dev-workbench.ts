@@ -201,6 +201,6 @@ export interface DevSessionCreateResponse {
 
 export interface DevWorkbenchApi {
   request: <T = unknown>(path: string, method?: 'GET' | 'POST', body?: unknown) => Promise<T>
-  openPath: (path: string) => Promise<void>
+  openPath: (path: string, root: string) => Promise<void>
   pickFolder: () => Promise<string | null>
 }

@@ -1,4 +1,4 @@
-import { dialog, ipcMain, shell, type BrowserWindow } from 'electron'
+import { dialog, ipcMain, type BrowserWindow } from 'electron'
 import { execFile } from 'node:child_process'
 import { mkdir, readFile, readdir, rename, stat, writeFile } from 'node:fs/promises'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
@@ -547,13 +547,6 @@ export function registerEnvironmentIpc(
   ipcMain.handle('env:pick-folder', (_event, title: unknown) =>
     service.chooseFolder(getWindow(), typeof title === 'string' ? title : '选择目录'),
   )
-  ipcMain.handle('env:open-path', async (_event, value: unknown) => {
-    const target = typeof value === 'string' ? value.trim() : ''
-    if (!target || !isAbsolute(target)) throw new Error('路径无效')
-    const error = await shell.openPath(target)
-    if (error) throw new Error(error)
-    return null
-  })
 }
 
 export type { EnvironmentProfile, ResolvedEnvironment }
