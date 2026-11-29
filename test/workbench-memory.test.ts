@@ -84,17 +84,29 @@ test('项目记忆拒绝重复内容、未知类型和越界文本', () => {
   }
 })
 
-test('项目记忆自动提炼开关按项目持久化，普通写操作不会关闭它', () => {
+test('项目记忆自动提炼和自动写入开关按项目持久化，普通写操作不会重置', () => {
   const fixture = createStore()
   try {
     assert.equal(fixture.store.read(fixture.root).autoExtract, false)
+    assert.equal(fixture.store.read(fixture.root).autoWrite, false)
     assert.equal(fixture.store.setAutoExtract(fixture.root, true).autoExtract, true)
+    assert.equal(fixture.store.setAutoWrite(fixture.root, true).autoWrite, true)
     fixture.store.add({ root: fixture.root, kind: 'note', text: '开关不应被写记忆重置' })
-    assert.equal(fixture.store.read(fixture.root).autoExtract, true)
+    const afterAdd = fixture.store.read(fixture.root)
+    assert.equal(afterAdd.autoExtract, true)
+    assert.equal(afterAdd.autoWrite, true)
     const otherRoot = join(fixture.dir, 'other-auto')
     mkdirSync(otherRoot)
     assert.equal(fixture.store.read(otherRoot).autoExtract, false)
-    assert.equal(fixture.store.setAutoExtract(fixture.root, false).autoExtract, false)
+    assert.equal(fixture.store.read(otherRoot).autoWrite, false)
+    // 关掉自动提炼必须同时关掉自动写入，避免下次打开时悄悄恢复无审核写入。
+    const disabled = fixture.store.setAutoExtract(fixture.root, false)
+    assert.equal(disabled.autoExtract, false)
+    assert.equal(disabled.autoWrite, false)
+    assert.throws(
+      () => fixture.store.setAutoWrite(fixture.root, true),
+      /请先开启自动提炼/,
+    )
   } finally {
     fixture.cleanup()
   }
@@ -281,6 +293,149 @@ test('更新会保留旧版本，接受同主题候选要求显式替代', () =>
     assert.equal(next?.status, 'active')
     assert.equal(next?.supersedes, first.items[0].id)
   } finally {
+    fixture.cleanup()
+  }
+})
+
+test('候选可以在接受前修改，修改后的内容才写入正式记忆', () => {
+  const fixture = createStore()
+  try {
+    const pending = fixture.store.addCandidates(fixture.root, [{
+      kind: 'note',
+      topic: '旧主题',
+      text: '模型原始措辞',
+      evidence: [sessionEvidence('模型原始措辞')],
+    }])
+    const id = pending.candidates[0].id
+    const edited = fixture.store.updateCandidate({
+      root: fixture.root,
+      id,
+      kind: 'rule',
+      topic: '项目规则',
+      text: '用户改过的正式规则',
+    })
+    assert.equal(edited.candidates[0].kind, 'rule')
+    assert.equal(edited.candidates[0].topic, '项目规则')
+    assert.equal(edited.candidates[0].text, '用户改过的正式规则')
+    assert.throws(
+      () => fixture.store.updateCandidate({ root: fixture.root, id, text: '   ' }),
+      /记忆内容不能为空/,
+    )
+    const accepted = fixture.store.acceptCandidate(fixture.root, id)
+    assert.equal(accepted.items[0].kind, 'rule')
+    assert.equal(accepted.items[0].text, '用户改过的正式规则')
+    assert.equal(accepted.items[0].topic, '项目规则')
+
+    const second = fixture.store.addCandidates(fixture.root, [{
+      kind: 'rule',
+      text: '第二条候选',
+      evidence: [sessionEvidence('第二条候选')],
+    }])
+    assert.throws(
+      () => fixture.store.updateCandidate({
+        root: fixture.root,
+        id: second.candidates[0].id,
+        text: '用户改过的正式规则',
+      }),
+      /已存在相同内容的记忆/,
+    )
+  } finally {
+    fixture.cleanup()
+  }
+})
+
+test('自动写入直接成为正式记忆，但跳过无证据、重复和同主题冲突', () => {
+  const fixture = createStore()
+  try {
+    fixture.store.setAutoExtract(fixture.root, true)
+    fixture.store.setAutoWrite(fixture.root, true)
+    fixture.store.add({
+      root: fixture.root,
+      kind: 'decision',
+      topic: '构建',
+      text: '构建统一使用 pnpm',
+    })
+    const next = fixture.store.addAutoItems(fixture.root, [
+      {
+        kind: 'rule',
+        topic: '依赖',
+        text: '本项目使用 pnpm 9 管理依赖',
+        evidence: [sessionEvidence('本项目使用 pnpm 9 管理依赖')],
+      },
+      { kind: 'note', text: '无证据的自动候选' },
+      {
+        kind: 'decision',
+        topic: '构建',
+        text: '构建统一使用 pnpm',
+        evidence: [sessionEvidence('构建统一使用 pnpm')],
+      },
+      {
+        kind: 'decision',
+        topic: '构建',
+        text: '构建改用 npm',
+        evidence: [sessionEvidence('构建改用 npm')],
+      },
+      {
+        kind: 'gotcha',
+        text: 'Windows PowerShell 5.1 不认中文弯引号',
+        evidence: [sessionEvidence('Windows PowerShell 5.1 不认中文弯引号')],
+      },
+    ])
+    assert.equal(next.items.length, 3)
+    assert.equal(next.candidates.length, 0)
+    assert.equal(next.autoWrite, true)
+    const inferred = next.items.find(item => item.text === '本项目使用 pnpm 9 管理依赖')
+    assert.equal(inferred?.provenance, 'inferred')
+    assert.equal(inferred?.confirmedByUser, false)
+    assert.equal(inferred?.status, 'active')
+    assert.equal(inferred?.evidence[0].quote, '本项目使用 pnpm 9 管理依赖')
+    assert.equal(next.items.some(item => item.text === '构建改用 npm'), false)
+    assert.equal(next.items.some(item => item.text === '无证据的自动候选'), false)
+  } finally {
+    fixture.cleanup()
+  }
+})
+
+test('自动提炼开启自动写入时，turn end 直接把候选写成正式记忆', async () => {
+  const fixture = createStore()
+  const storeDir = join(fixture.dir, 'service-auto-store')
+  const server = createServer((request, response) => {
+    response.writeHead(200, { 'content-type': 'application/json' })
+    if (request.url?.endsWith('/memory/extract')) {
+      response.end(JSON.stringify({
+        ok: true,
+        sessionId: 'session-auto',
+        candidates: [{
+          kind: 'rule',
+          text: '自动写入也要保留会话证据',
+          topic: '自动',
+          reason: '测试',
+          evidence: [sessionEvidence('自动写入也要保留会话证据')],
+        }],
+      }))
+      return
+    }
+    response.end(JSON.stringify({ ok: true }))
+  })
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const address = server.address()
+  const port = typeof address === 'object' && address ? address.port : 0
+  const service = new WorkbenchMemoryService(fixture.dir, {
+    projectMemoryDir: storeDir,
+    enginePort: () => port,
+  })
+  try {
+    service.syncProjectContext(fixture.root)
+    service.setAutoExtract(fixture.root, true)
+    service.setAutoWrite(fixture.root, true)
+    await service.maybeAutoExtract('session-auto')
+    const project = new ProjectMemoryStore(storeDir).read(fixture.root)
+    assert.equal(project.items.length, 1)
+    assert.equal(project.candidates.length, 0)
+    assert.equal(project.items[0].confirmedByUser, false)
+    assert.equal(project.items[0].evidence[0].quote, '自动写入也要保留会话证据')
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()))
     fixture.cleanup()
   }
 })

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { memoryTranscript, parseMemoryCandidates, redactMemorySecrets, selectMemoryContext, formatMemoryContext, memoryPathInside, Workbench } from '../index.js'
+import { memoryTranscript, parseMemoryCandidates, parseMemorySemanticTerms, redactMemorySecrets, selectMemoryContext, formatMemoryContext, memoryPathInside, Workbench } from '../index.js'
 
 function sessionWith(messages) {
   return {
@@ -155,6 +155,27 @@ test('selectMemoryContext ranks matching active memory and drops expired entries
   assert.equal(formatMemoryContext(selected).includes('本地记忆'), true)
 })
 
+test('parseMemorySemanticTerms keeps clean short terms and ignores malformed output', () => {
+  const raw = `\`\`\`json\n${JSON.stringify(['pnpm', '依赖安装', ' pnpm ', 'npm', '长'.repeat(30)])}\n\`\`\``
+  assert.deepEqual(parseMemorySemanticTerms(raw), ['pnpm', '依赖安装', 'npm'])
+  assert.deepEqual(parseMemorySemanticTerms('不是数组'), [])
+  assert.deepEqual(parseMemorySemanticTerms('{"terms":["x"]}'), [])
+})
+
+test('selectMemoryContext uses semantic terms when the query has no literal overlap', () => {
+  const now = Date.now()
+  const context = {
+    items: [
+      { id: 'pnpm', kind: 'note', text: '项目统一使用 pnpm 9，不要执行 npm install', topic: '依赖', status: 'active', updatedAt: new Date(now).toISOString(), validUntil: null },
+      { id: 'other', kind: 'note', text: '首页配色使用米白', topic: '设计', status: 'active', updatedAt: new Date(now).toISOString(), validUntil: null },
+    ],
+  }
+  const literal = selectMemoryContext(context, '装包命令是什么')
+  assert.equal(literal.some(item => item.id === 'pnpm'), false)
+  const semantic = selectMemoryContext(context, '装包命令是什么', now, ['pnpm', 'npm', '安装', '依赖'])
+  assert.equal(semantic[0].id, 'pnpm')
+})
+
 test('formatMemoryContext caps the injected text', () => {
   const items = Array.from({ length: 8 }, (_, index) => ({
     kind: 'note',
@@ -167,6 +188,45 @@ test('formatMemoryContext caps the injected text', () => {
   const text = formatMemoryContext(items)
   assert.ok(text.length <= 1500)
   assert.match(text, /项目记忆（自动注入/)
+})
+
+test('injectMemoryContextSemantic injects a semantically matched memory', async () => {
+  const ctx = {
+    get(name) {
+      if (name === 'agentDefaultModel') {
+        return { currentSelection: () => ({ provider: 'test', model: 'test' }) }
+      }
+      if (name === 'llm') {
+        return {
+          stream: () => (async function* () {
+            yield { type: 'text-delta', text: '["pnpm","依赖安装","安装","npm"]' }
+            yield { type: 'finish', reason: { kind: 'stop' } }
+          })(),
+        }
+      }
+      return null
+    },
+  }
+  const wb = new Workbench(ctx, {})
+  const items = [
+    { id: 'pnpm', kind: 'note', text: '项目统一使用 pnpm 9，不要执行 npm install', topic: '依赖', status: 'active', updatedAt: new Date().toISOString(), validUntil: null },
+    { id: 'b', kind: 'note', text: '首页背景使用米白色', topic: '设计', status: 'active', updatedAt: new Date().toISOString(), validUntil: null },
+    { id: 'c', kind: 'note', text: '登录页已经完成', topic: '进度', status: 'active', updatedAt: new Date().toISOString(), validUntil: null },
+    { id: 'd', kind: 'note', text: '使用 SQLite 保存本地数据', topic: '存储', status: 'active', updatedAt: new Date().toISOString(), validUntil: null },
+    { id: 'e', kind: 'note', text: '提交前先跑检查', topic: '流程', status: 'active', updatedAt: new Date().toISOString(), validUntil: null },
+  ]
+  assert.equal(wb.setMemoryContext({ root: 'D:\\project', items }), 5)
+  const original = { id: 'u1', role: 'user', content: [{ type: 'text', text: '装包命令是什么？' }] }
+  const payload = {
+    agent: { session: { header: { cwd: 'D:\\project\\person-workbench' } } },
+    messages: [original],
+    step: 1,
+  }
+  const decision = { kind: 'enter', messages: [original] }
+  const injected = await wb.injectMemoryContextSemantic(payload, decision)
+  assert.equal(injected.messages.length, 2)
+  assert.match(injected.messages[1].content[0].text, /pnpm 9/)
+  assert.match(injected.messages[1].content[0].text, /项目记忆（自动注入/)
 })
 
 test('injectMemoryContext adds one user message on the first step and respects project roots', () => {

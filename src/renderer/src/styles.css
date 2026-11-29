@@ -3267,9 +3267,16 @@ body.dragging-side * {
   box-shadow: 0 1px 2px #1f232112;
 }
 
-.memory-search {
-  width: 180px;
+.memory-search-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
   max-width: 45%;
+}
+
+.memory-search {
+  width: 150px;
+  min-width: 0;
   height: 26px;
   padding: 0 8px;
   border: 1px solid #d8ded9;
@@ -3278,6 +3285,43 @@ body.dragging-side * {
   color: #2a332e;
   font: inherit;
   font-size: 11px;
+}
+
+.memory-search-submit {
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid #cfdbd3;
+  border-radius: 6px;
+  background: #f7faf8;
+  color: #40594c;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.memory-search-submit:hover:not(:disabled) {
+  background: #eef5f1;
+  border-color: #9db4a8;
+}
+
+.memory-search-submit:disabled {
+  opacity: .5;
+}
+
+.memory-semantic-note {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+  color: #68766d;
+  font-size: 11px;
+}
+
+.memory-semantic-note button {
+  border: 0;
+  background: transparent;
+  color: #2f5d50;
+  font-size: 11px;
+  padding: 0;
 }
 
 .memory-search:focus {
@@ -3381,6 +3425,11 @@ body.dragging-side * {
 .project-memory-auto input {
   margin: 0;
   accent-color: #2f6f57;
+}
+
+.project-memory-auto:has(input:disabled) {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 .project-memory-status {
@@ -3627,6 +3676,14 @@ body.dragging-side * {
 
 .project-memory-provenance {
   color: #8b968f;
+  font-size: 10px;
+}
+
+.project-memory-auto-badge {
+  padding: 1px 5px;
+  border-radius: 8px;
+  background: #eef5f0;
+  color: #39745a;
   font-size: 10px;
 }
 

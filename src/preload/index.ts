@@ -29,7 +29,9 @@ import type {
   ActivityInput,
   MemoryOverview,
   ProjectMemoryAcceptOptions,
+  ProjectMemoryCandidateUpdateInput,
   ProjectMemoryInput,
+  ProjectMemoryItem,
   ProjectMemoryUpdateInput,
 } from '../shared/workbench'
 
@@ -180,8 +182,14 @@ const api: PersonWorkbenchApi = {
       ipcRenderer.invoke('memory:project:delete', root, id) as Promise<MemoryOverview>,
     extractProjectItems: (root: string, sessionId?: string | null) =>
       ipcRenderer.invoke('memory:project:extract', root, sessionId ?? null) as Promise<MemoryOverview>,
+    searchProject: (root: string, query: string) =>
+      ipcRenderer.invoke('memory:project:search', root, query) as Promise<ProjectMemoryItem[]>,
     setAutoExtract: (root: string, enabled: boolean) =>
       ipcRenderer.invoke('memory:project:auto', root, enabled) as Promise<MemoryOverview>,
+    setAutoWrite: (root: string, enabled: boolean) =>
+      ipcRenderer.invoke('memory:project:auto-write', root, enabled) as Promise<MemoryOverview>,
+    updateProjectCandidate: (input: ProjectMemoryCandidateUpdateInput) =>
+      ipcRenderer.invoke('memory:project:candidate:update', input) as Promise<MemoryOverview>,
     acceptProjectCandidate: (root: string, id: string, options?: ProjectMemoryAcceptOptions) =>
       ipcRenderer.invoke('memory:project:accept', root, id, options ?? {}) as Promise<MemoryOverview>,
     dismissProjectCandidate: (root: string, id: string) =>

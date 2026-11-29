@@ -290,6 +290,8 @@ export interface ProjectMemory {
   candidates: ProjectMemoryCandidate[]
   /** 项目级开关：一轮对话结束后自动提炼候选；默认关闭。 */
   autoExtract: boolean
+  /** 自动提炼后直接写入正式记忆；默认关闭，依赖 autoExtract 开启。 */
+  autoWrite: boolean
   error?: string
 }
 
@@ -310,6 +312,15 @@ export interface ProjectMemoryUpdateInput {
   text?: string
   topic?: string | null
   validUntil?: string | null
+}
+
+/** 候选确认前允许用户修改模型生成的措辞/分类，避免只能“原样接受”。 */
+export interface ProjectMemoryCandidateUpdateInput {
+  root: string
+  id: string
+  kind?: ProjectMemoryKind
+  text?: string
+  topic?: string | null
 }
 
 /** 同主题已有 active 条目时，接受候选必须显式确认是否替代旧条。 */
@@ -335,7 +346,10 @@ export interface MemoryApi {
   updateProjectItem: (input: ProjectMemoryUpdateInput) => Promise<MemoryOverview>
   deleteProjectItem: (root: string, id: string) => Promise<MemoryOverview>
   extractProjectItems: (root: string, sessionId?: string | null) => Promise<MemoryOverview>
+  searchProject: (root: string, query: string) => Promise<ProjectMemoryItem[]>
   setAutoExtract: (root: string, enabled: boolean) => Promise<MemoryOverview>
+  setAutoWrite: (root: string, enabled: boolean) => Promise<MemoryOverview>
+  updateProjectCandidate: (input: ProjectMemoryCandidateUpdateInput) => Promise<MemoryOverview>
   acceptProjectCandidate: (
     root: string,
     id: string,

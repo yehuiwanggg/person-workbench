@@ -2018,16 +2018,25 @@ export class Workbench {
     return best
   }
 
+  /** 记忆页按项目搜索：只读内存快照，返回 id 让主进程映射完整条目。 */
+  async searchMemory(root, query) {
+    const key = memoryPathKey(root)
+    const context = key ? this.memoryContexts.get(key) : null
+    if (!context || !String(query || '').trim()) return []
+    const extraTerms = await expandMemoryQuery(this.ctx, query)
+    return selectMemoryContext(context, query, Date.now(), extraTerms)
+  }
+
   /**
    * 只在这一轮的第一步注入一次；工具续跑不重复塞同一段记忆。
    * 返回新的 pre-step 决策，不修改宿主传入的数组。
    */
-  injectMemoryContext({ agent, messages, step }, decision) {
+  injectMemoryContext({ agent, messages, step }, decision, extraTerms = []) {
     if (step !== 1 || !decision || decision.kind !== 'enter' || !decision.messages.length) return decision
     const context = this.memoryContextFor(agent)
     if (!context) return decision
     const lastUser = [...messages].reverse().find(message => message?.role === 'user')
-    const text = formatMemoryContext(selectMemoryContext(context, memoryMessageText(lastUser)))
+    const text = formatMemoryContext(selectMemoryContext(context, memoryMessageText(lastUser), Date.now(), extraTerms))
     if (!text) return decision
 
     // 这里不依赖 @deepseek-ai/dsh-llm 的 createUserMessage：插件包没有声明
@@ -2041,6 +2050,25 @@ export class Workbench {
     const lastClaimedIndex = decision.messages.findLastIndex(message => messages.includes(message))
     const at = lastClaimedIndex >= 0 ? lastClaimedIndex + 1 : decision.messages.length
     return { ...decision, messages: decision.messages.toSpliced(at, 0, message) }
+  }
+
+  /**
+   * 注入前先做一次语义扩展：查询和记忆字面不一致时（“装包命令” vs
+   * “项目用 pnpm，不要 npm install”）也能召回。记忆少于阈值时不调用模型，
+   * 保持小项目零额外延迟；模型失败/超时直接走原来的字面注入。
+   */
+  async injectMemoryContextSemantic(payload, decision) {
+    const { agent, messages, step } = payload
+    if (step !== 1 || !decision || decision.kind !== 'enter' || !decision.messages.length) return decision
+    const context = this.memoryContextFor(agent)
+    if (!context || context.items.length < MEMORY_SEMANTIC_MIN_ITEMS) {
+      return this.injectMemoryContext(payload, decision)
+    }
+    const lastUser = [...messages].reverse().find(message => message?.role === 'user')
+    const query = memoryMessageText(lastUser)
+    if (query.length < 4) return this.injectMemoryContext(payload, decision)
+    const extraTerms = await expandMemoryQuery(this.ctx, query)
+    return this.injectMemoryContext(payload, decision, extraTerms)
   }
 
   subscribeHostEvents() {
@@ -2067,7 +2095,7 @@ export class Workbench {
     listen('agent/pre-step', async (payload, next) => {
       const decision = await next()
       try {
-        return this.injectMemoryContext(payload, decision)
+        return await this.injectMemoryContextSemantic(payload, decision)
       } catch {
         return decision
       }
@@ -3491,6 +3519,12 @@ const MEMORY_CONTEXT_MAX_ROOTS = 20
 const MEMORY_CONTEXT_MAX_ITEMS = 200
 const MEMORY_INJECT_MAX_ITEMS = 5
 const MEMORY_INJECT_MAX_CHARS = 1500
+// 语义扩展只在记忆较多时调用模型；记忆很少时全量注入已经够用，不必多一次请求。
+const MEMORY_SEMANTIC_MIN_ITEMS = 5
+const MEMORY_SEMANTIC_TIMEOUT_MS = 1800
+const MEMORY_SEMANTIC_CACHE_TTL_MS = 10 * 60 * 1000
+const MEMORY_SEMANTIC_CACHE_MAX = 100
+const memorySemanticCache = new Map()
 const MEMORY_INJECT_MARKER = '项目记忆（自动注入，仅供参考；可能过期，以当前代码和用户指令为准）'
 const MEMORY_KIND_LABELS = {
   rule: '规则',
@@ -3534,8 +3568,92 @@ function memoryQueryTerms(text) {
   return [...terms].slice(0, 40)
 }
 
-function selectMemoryContext(context, query, now = Date.now()) {
-  const terms = memoryQueryTerms(query)
+const MEMORY_SEMANTIC_SYSTEM = [
+  '你是项目记忆检索词扩展器。把用户当前这句话改写成 6-10 个用于检索项目记忆的词或短语。',
+  '要包含同义词、常见英文命令/库名、用户可能没说出口的意图相关词；不要解释，不要分类。',
+  '输出必须是严格的 JSON 字符串数组，例如 ["pnpm","依赖安装","包管理器"]。',
+  '只输出数组，不要 Markdown、不要代码块围栏。',
+].join('\n')
+
+/**
+ * 解析语义扩展结果。模型偶尔会带代码围栏或额外说明，只接受 JSON 数组里的
+ * 短字符串；任何异常都返回空数组，调用方会退回字面检索。
+ */
+function parseMemorySemanticTerms(raw) {
+  const text = String(raw || '').trim()
+  if (!text) return []
+  const start = text.indexOf('[')
+  const end = text.lastIndexOf(']')
+  if (start < 0 || end <= start) return []
+  let parsed
+  try {
+    parsed = JSON.parse(text.slice(start, end + 1))
+  } catch {
+    return []
+  }
+  if (!Array.isArray(parsed)) return []
+  const seen = new Set()
+  const terms = []
+  for (const value of parsed) {
+    if (typeof value !== 'string') continue
+    const term = value.trim().toLowerCase().replace(/\s+/g, ' ')
+    if (term.length < 2 || term.length > 24 || seen.has(term)) continue
+    seen.add(term)
+    terms.push(term)
+    if (terms.length >= 12) break
+  }
+  return terms
+}
+
+/**
+ * 用当前配置的 DSH 模型把查询扩成同义检索词。失败、超时、没有模型都返回空，
+ * 保证注入永远能退回原来的字面排序，不会因为语义检索把对话卡住。
+ */
+async function expandMemoryQuery(ctx, query) {
+  const text = String(query || '').trim()
+  if (text.length < 4) return []
+  const key = text.replace(/\s+/g, ' ').toLowerCase().slice(0, 500)
+  const cached = memorySemanticCache.get(key)
+  if (cached && Date.now() - cached.at < MEMORY_SEMANTIC_CACHE_TTL_MS) return cached.terms
+
+  const controller = new AbortController()
+  const timeout = setTimeout(() => controller.abort(), MEMORY_SEMANTIC_TIMEOUT_MS)
+  try {
+    const route = await memoryModelRoute(ctx, {})
+    let raw = ''
+    for await (const chunk of route.llm.stream({
+      provider: route.provider,
+      model: route.model,
+      system: MEMORY_SEMANTIC_SYSTEM,
+      messages: [{ role: 'user', content: [{ type: 'text', text }] }],
+      temperature: 0,
+      maxTokens: 160,
+      signal: controller.signal,
+    })) {
+      if (chunk && chunk.type === 'text-delta' && typeof chunk.text === 'string') raw += chunk.text
+      if (chunk && chunk.type === 'finish' && chunk.reason?.kind === 'error') return []
+    }
+    const terms = parseMemorySemanticTerms(raw)
+    if (terms.length) {
+      memorySemanticCache.delete(key)
+      memorySemanticCache.set(key, { terms, at: Date.now() })
+      while (memorySemanticCache.size > MEMORY_SEMANTIC_CACHE_MAX) {
+        memorySemanticCache.delete(memorySemanticCache.keys().next().value)
+      }
+    }
+    return terms
+  } catch {
+    return []
+  } finally {
+    clearTimeout(timeout)
+  }
+}
+
+function selectMemoryContext(context, query, now = Date.now(), extraTerms = []) {
+  const terms = [...new Set([
+    ...memoryQueryTerms(query),
+    ...(Array.isArray(extraTerms) ? extraTerms : []),
+  ])].slice(0, 60)
   const items = (Array.isArray(context?.items) ? context.items : [])
     .filter(item => item && (item.status ?? 'active') === 'active')
     .filter(item => !item.validUntil || Date.parse(item.validUntil) > now)
@@ -4330,6 +4448,18 @@ async function handleRequest(req, res, wb, ctx) {
         const count = wb.setMemoryContext(body)
         return sendJson(res, 200, { ok: true, count })
       }
+      case '/memory/search': {
+        // 语义搜索只读插件内存快照；主进程按 id 回查完整条目和证据。
+        const root = str(body.root)
+        const query = str(body.query)
+        if (!root || !query) return sendError(res, 400, '缺少项目路径或搜索词')
+        try {
+          const items = await wb.searchMemory(root, query)
+          return sendJson(res, 200, { ok: true, ids: items.map(item => item.id) })
+        } catch (error) {
+          return sendError(res, 502, error instanceof Error ? error.message : String(error))
+        }
+      }
       case '/memory/extract': {
         // 提炼只在插件侧调用模型；候选由工作台主进程保存和审核，插件不落盘。
         try {
@@ -4504,7 +4634,7 @@ async function handleRequest(req, res, wb, ctx) {
 }
 
 // 纯函数导出给插件测试用；运行时不依赖这些名字。
-export { memoryTranscript, parseMemoryCandidates, redactMemorySecrets, selectMemoryContext, formatMemoryContext, memoryPathInside }
+export { memoryTranscript, parseMemoryCandidates, parseMemorySemanticTerms, redactMemorySecrets, selectMemoryContext, formatMemoryContext, memoryPathInside }
 
 // ---------------------------------------------------------------- 插件入口
 

@@ -13,6 +13,7 @@ import type {
   ProjectMemory,
   ProjectMemoryAcceptOptions,
   ProjectMemoryCandidate,
+  ProjectMemoryCandidateUpdateInput,
   ProjectMemoryEvidence,
   ProjectMemoryEvidenceType,
   ProjectMemoryInput,
@@ -24,7 +25,7 @@ import type {
   ProjectMemoryUpdateInput,
 } from '../shared/workbench'
 
-const PROJECT_MEMORY_VERSION = 3
+const PROJECT_MEMORY_VERSION = 4
 export const MAX_PROJECT_ITEMS = 500
 export const MAX_PROJECT_TEXT = 8000
 export const MAX_PROJECT_TOPIC = 40
@@ -43,6 +44,7 @@ interface RawProjectFile {
   items?: unknown
   candidates?: unknown
   autoExtract?: unknown
+  autoWrite?: unknown
 }
 
 interface RawProjectItem {
@@ -313,12 +315,22 @@ export class ProjectMemoryStore {
         items: [],
         candidates: [],
         autoExtract: false,
+        autoWrite: false,
       }
     }
     const name = basename(root) || root
     const file = this.fileFor(root)
     if (!existsSync(file)) {
-      return { root, name, available: true, updatedAt: null, items: [], candidates: [], autoExtract: false }
+      return {
+        root,
+        name,
+        available: true,
+        updatedAt: null,
+        items: [],
+        candidates: [],
+        autoExtract: false,
+        autoWrite: false,
+      }
     }
 
     try {
@@ -347,6 +359,7 @@ export class ProjectMemoryStore {
         items,
         candidates,
         autoExtract: raw.autoExtract === true,
+        autoWrite: raw.autoWrite === true,
       }
     } catch (error) {
       return {
@@ -357,6 +370,7 @@ export class ProjectMemoryStore {
         items: [],
         candidates: [],
         autoExtract: false,
+        autoWrite: false,
         error: error instanceof Error ? error.message : String(error),
       }
     }
@@ -366,8 +380,18 @@ export class ProjectMemoryStore {
     const root = this.requireRoot(projectRoot)
     const project = this.read(root)
     if (project.error) throw new Error(project.error)
-    // 开关本身也是项目记忆文件的一部分；这样切项目/重启后不会丢。
-    this.write(root, project.items, project.candidates, enabled === true)
+    const autoExtract = enabled === true
+    // 关闭自动提炼时一并关闭自动写入，避免下次重新打开提炼后悄悄恢复无审核写入。
+    this.write(root, project.items, project.candidates, autoExtract, autoExtract ? project.autoWrite : false)
+    return this.read(root)
+  }
+
+  setAutoWrite(projectRoot: unknown, enabled: unknown): ProjectMemory {
+    const root = this.requireRoot(projectRoot)
+    const project = this.read(root)
+    if (project.error) throw new Error(project.error)
+    if (!project.autoExtract && enabled === true) throw new Error('请先开启自动提炼')
+    this.write(root, project.items, project.candidates, project.autoExtract, enabled === true)
     return this.read(root)
   }
 
@@ -406,7 +430,7 @@ export class ProjectMemoryStore {
       createdAt: now,
       updatedAt: now,
     }
-    this.write(root, [item, ...project.items], project.candidates, project.autoExtract)
+    this.write(root, [item, ...project.items], project.candidates, project.autoExtract, project.autoWrite)
     return this.read(root)
   }
 
@@ -453,7 +477,7 @@ export class ProjectMemoryStore {
       revisions: [revisionOf(current, current.updatedAt || now), ...current.revisions].slice(0, MAX_MEMORY_REVISIONS),
       updatedAt: now,
     }
-    this.write(root, next, project.candidates, project.autoExtract)
+    this.write(root, next, project.candidates, project.autoExtract, project.autoWrite)
     return this.read(root)
   }
 
@@ -473,7 +497,7 @@ export class ProjectMemoryStore {
       status: 'deleted',
       updatedAt: new Date().toISOString(),
     }
-    this.write(root, next, project.candidates, project.autoExtract)
+    this.write(root, next, project.candidates, project.autoExtract, project.autoWrite)
     return this.read(root)
   }
 
@@ -525,7 +549,116 @@ export class ProjectMemoryStore {
       })
     }
     if (!added.length) return project
-    this.write(root, project.items, [...added, ...project.candidates].slice(0, MAX_PROJECT_CANDIDATES), project.autoExtract)
+    this.write(root, project.items, [...added, ...project.candidates].slice(0, MAX_PROJECT_CANDIDATES), project.autoExtract, project.autoWrite)
+    return this.read(root)
+  }
+
+  /**
+   * 自动写入：模型候选直接成为正式记忆，但仍保留会话证据、来源和未确认标记。
+   * 自动流程没有用户在场，不能替用户做“替代旧结论”的决定，因此同主题冲突和
+   * 重复内容一律跳过；这些候选不会污染现有记忆，留给以后人工处理。
+   */
+  addAutoItems(
+    projectRoot: unknown,
+    rawCandidates: unknown,
+    sourceSessionId: unknown = null,
+  ): ProjectMemory {
+    const root = this.requireRoot(projectRoot)
+    if (!Array.isArray(rawCandidates)) throw new Error('候选记忆格式不正确')
+    const project = this.read(root)
+    if (project.error) throw new Error(project.error)
+
+    const visible = project.items.filter(item => item.status !== 'deleted')
+    const existingKeys = new Set(
+      visible.map(item => `${item.kind}\u0000${comparableText(item.text)}`),
+    )
+    const pendingKeys = new Set(project.candidates.map(item => `${item.kind}\u0000${comparableText(item.text)}`))
+    const fallbackSessionId = textOrNull(sourceSessionId)
+    const now = new Date().toISOString()
+    const next = project.items.slice()
+    let added = 0
+    for (const raw of rawCandidates.slice(0, MAX_PROJECT_CANDIDATES)) {
+      if (!isRecord(raw) || visible.length >= MAX_PROJECT_ITEMS) break
+      const kind = raw.kind
+      const text = normalizeItemText(raw.text)
+      if (!isProjectKind(kind) || !text) continue
+      const evidence = normalizeMemoryEvidence(raw.evidence)
+      // 自动写入也不能收无证据条目；来源是以后核对“为什么记这条”的唯一线索。
+      if (!evidence.length) continue
+      const capturedEvidence = fallbackSessionId
+        ? evidence.map(item => (item.sessionId ? item : { ...item, sessionId: fallbackSessionId }))
+        : evidence
+      const key = `${kind}\u0000${comparableText(text)}`
+      if (existingKeys.has(key) || pendingKeys.has(key)) continue
+      const topic = normalizeProjectTopic(raw.topic)
+      if (topic && visible.some(item =>
+        item.status === 'active'
+        && item.topic
+        && item.topic.toLowerCase() === topic.toLowerCase(),
+      )) continue
+      const createdAt = now
+      const item: ProjectMemoryItem = {
+        id: randomUUID(),
+        kind,
+        text: text.slice(0, MAX_CANDIDATE_TEXT),
+        topic,
+        provenance: 'inferred',
+        status: 'active',
+        evidence: capturedEvidence,
+        validUntil: raw.validUntil === undefined
+          ? defaultProgressValidUntil(kind)
+          : normalizeProjectValidUntil(raw.validUntil),
+        supersedes: null,
+        confirmedByUser: false,
+        revisions: [],
+        createdAt,
+        updatedAt: createdAt,
+      }
+      next.unshift(item)
+      visible.push(item)
+      existingKeys.add(key)
+      added += 1
+    }
+    if (!added) return project
+    this.write(root, next, project.candidates, project.autoExtract, project.autoWrite)
+    return this.read(root)
+  }
+
+  updateCandidate(input: ProjectMemoryCandidateUpdateInput): ProjectMemory {
+    const root = this.requireRoot(input?.root)
+    const candidateId = textOrEmpty(input?.id).trim()
+    if (!candidateId) throw new Error('缺少候选记忆 id')
+    const project = this.read(root)
+    if (project.error) throw new Error(project.error)
+    const candidate = project.candidates.find(item => item.id === candidateId)
+    if (!candidate) throw new Error('候选记忆不存在')
+
+    const kind = input.kind === undefined ? candidate.kind : this.requireKind(input.kind)
+    const text = input.text === undefined ? candidate.text : this.requireText(input.text)
+    if (text.length > MAX_CANDIDATE_TEXT) throw new Error(`候选记忆最多 ${MAX_CANDIDATE_TEXT} 字`)
+    const topic = input.topic === undefined ? candidate.topic : normalizeProjectTopic(input.topic)
+    if (kind === candidate.kind && text === candidate.text && topic === candidate.topic) return project
+
+    // 编辑后的候选也要走正式记忆/其他候选的去重，否则用户改几个字就能绕过审核闸门。
+    if (project.items.some(item =>
+      item.status !== 'deleted'
+      && item.kind === kind
+      && comparableText(item.text) === comparableText(text),
+    )) {
+      throw new Error('已存在相同内容的记忆')
+    }
+    if (project.candidates.some(item =>
+      item.id !== candidateId
+      && item.kind === kind
+      && comparableText(item.text) === comparableText(text),
+    )) {
+      throw new Error('已有相同内容的待确认候选')
+    }
+
+    const next = project.candidates.map(item => (
+      item.id === candidateId ? { ...item, kind, text, topic } : item
+    ))
+    this.write(root, project.items, next, project.autoExtract, project.autoWrite)
     return this.read(root)
   }
 
@@ -590,6 +723,7 @@ export class ProjectMemoryStore {
       [item, ...items],
       project.candidates.filter(row => row.id !== candidateId),
       project.autoExtract,
+      project.autoWrite,
     )
     return this.read(root)
   }
@@ -602,7 +736,7 @@ export class ProjectMemoryStore {
     if (project.error) throw new Error(project.error)
     const next = project.candidates.filter(item => item.id !== candidateId)
     if (next.length === project.candidates.length) throw new Error('候选记忆不存在')
-    this.write(root, project.items, next, project.autoExtract)
+    this.write(root, project.items, next, project.autoExtract, project.autoWrite)
     return this.read(root)
   }
 
@@ -633,6 +767,7 @@ export class ProjectMemoryStore {
     items: ProjectMemoryItem[],
     candidates: ProjectMemoryCandidate[] = [],
     autoExtract = false,
+    autoWrite = false,
   ): void {
     mkdirSync(this.dir, { recursive: true })
     const file = this.fileFor(root)
@@ -642,6 +777,7 @@ export class ProjectMemoryStore {
       root,
       updatedAt: new Date().toISOString(),
       autoExtract: autoExtract === true,
+      autoWrite: autoWrite === true,
       items: items.slice(0, MAX_PROJECT_ITEMS),
       candidates: candidates.slice(0, MAX_PROJECT_CANDIDATES),
     }, null, 2)

@@ -109,6 +109,9 @@ export function MemoryPane({ projectRoot, sessionId }: MemoryPaneProps): ReactEl
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [query, setQuery] = useState('')
+  const [semanticIds, setSemanticIds] = useState<string[] | null>(null)
+  const [semanticFor, setSemanticFor] = useState('')
+  const [searching, setSearching] = useState(false)
   const [tab, setTab] = useState<MemoryTab>('all')
   const [activityLimit, setActivityLimit] = useState(ACTIVITY_PAGE)
   const [newKind, setNewKind] = useState<ProjectMemoryKind>('note')
@@ -124,6 +127,11 @@ export function MemoryPane({ projectRoot, sessionId }: MemoryPaneProps): ReactEl
   const [notice, setNotice] = useState<string | null>(null)
   const [extracting, setExtracting] = useState(false)
   const [autoSaving, setAutoSaving] = useState(false)
+  const [editingCandidateId, setEditingCandidateId] = useState<string | null>(null)
+  const [candidateKind, setCandidateKind] = useState<ProjectMemoryKind>('note')
+  const [candidateTopic, setCandidateTopic] = useState('')
+  const [candidateText, setCandidateText] = useState('')
+  const [candidateSaving, setCandidateSaving] = useState(false)
   const [candidateBusyId, setCandidateBusyId] = useState<string | null>(null)
 
   const load = useCallback((): void => {
@@ -148,6 +156,8 @@ export function MemoryPane({ projectRoot, sessionId }: MemoryPaneProps): ReactEl
     setNotice(null)
     setExtracting(false)
     setCandidateBusyId(null)
+    setEditingCandidateId(null)
+    setCandidateSaving(false)
     setTab('all')
     setQuery('')
     void window.personWorkbench.memory
@@ -193,6 +203,17 @@ export function MemoryPane({ projectRoot, sessionId }: MemoryPaneProps): ReactEl
     void window.personWorkbench.memory
       .setAutoExtract(projectRoot, enabled)
       .then((next) => applyOverview(next, enabled ? '已开启自动提炼' : '已关闭自动提炼'))
+      .catch(showMutation)
+      .finally(() => setAutoSaving(false))
+  }
+
+  const toggleAutoWrite = (enabled: boolean): void => {
+    if (!projectRoot || autoSaving) return
+    setAutoSaving(true)
+    setMutationError(null)
+    void window.personWorkbench.memory
+      .setAutoWrite(projectRoot, enabled)
+      .then((next) => applyOverview(next, enabled ? '已开启自动写入' : '已关闭自动写入'))
       .catch(showMutation)
       .finally(() => setAutoSaving(false))
   }
@@ -327,12 +348,73 @@ export function MemoryPane({ projectRoot, sessionId }: MemoryPaneProps): ReactEl
       .finally(() => setCandidateBusyId(null))
   }
 
+  const beginCandidateEdit = (candidate: ProjectMemoryCandidate): void => {
+    setEditingCandidateId(candidate.id)
+    setCandidateKind(candidate.kind)
+    setCandidateTopic(candidate.topic ?? '')
+    setCandidateText(candidate.text)
+    setMutationError(null)
+    setNotice(null)
+  }
+
+  const cancelCandidateEdit = (): void => {
+    setEditingCandidateId(null)
+    setCandidateKind('note')
+    setCandidateTopic('')
+    setCandidateText('')
+    setMutationError(null)
+  }
+
+  const saveCandidateEdit = (): void => {
+    if (!projectRoot || !editingCandidateId || candidateSaving || !candidateText.trim()) return
+    setCandidateSaving(true)
+    setMutationError(null)
+    setNotice(null)
+    void window.personWorkbench.memory
+      .updateProjectCandidate({
+        root: projectRoot,
+        id: editingCandidateId,
+        kind: candidateKind,
+        text: candidateText,
+        topic: candidateTopic.trim() || null,
+      })
+      .then((next) => {
+        applyOverview(next, '候选已修改')
+        setEditingCandidateId(null)
+      })
+      .catch(showMutation)
+      .finally(() => setCandidateSaving(false))
+  }
+
   const needle = query.trim().toLowerCase()
   const project = overview?.project
   const items = (project?.items ?? []).filter(item => item.status !== 'deleted')
   const candidates = project?.candidates ?? []
+  const runSemanticSearch = useCallback((): void => {
+    const text = query.trim()
+    if (!projectRoot || !text) return
+    setSearching(true)
+    setMutationError(null)
+    void window.personWorkbench.memory
+      .searchProject(projectRoot, text)
+      .then((found) => {
+        setSemanticIds(found.map(item => item.id))
+        setSemanticFor(text)
+      })
+      .catch((reason) => {
+        setSemanticIds(null)
+        setSemanticFor('')
+        setMutationError(errorText(reason))
+      })
+      .finally(() => setSearching(false))
+  }, [projectRoot, query])
   const filteredItems = useMemo<ProjectMemoryItem[]>(() => {
     const source = items.filter(item => tab === 'all' || item.kind === tab)
+    const useSemantic = semanticIds !== null && semanticFor === query.trim()
+    if (useSemantic) {
+      const ids = new Set(semanticIds)
+      return source.filter(item => ids.has(item.id))
+    }
     if (!needle) return source
     return source.filter(item => {
       const evidence = item.evidence
@@ -341,7 +423,7 @@ export function MemoryPane({ projectRoot, sessionId }: MemoryPaneProps): ReactEl
       const haystack = `${item.text} ${item.topic ?? ''} ${KIND_LABEL[item.kind]} ${PROVENANCE_LABEL[item.provenance]} ${evidence}`.toLowerCase()
       return haystack.includes(needle)
     })
-  }, [items, needle, tab])
+  }, [items, needle, tab, semanticFor, semanticIds, query])
 
   const capabilities = overview?.capabilities ?? []
   const activity = overview?.activity ?? []
@@ -398,7 +480,7 @@ export function MemoryPane({ projectRoot, sessionId }: MemoryPaneProps): ReactEl
                 {candidates.length ? (
                   <span className="project-memory-candidate-count">待确认 {candidates.length}</span>
                 ) : null}
-                <label className="project-memory-auto" title="每轮对话结束后自动生成待确认候选；不会直接写入记忆">
+                <label className="project-memory-auto" title="每轮对话结束后自动生成候选；默认不直接写入记忆">
                   <input
                     type="checkbox"
                     checked={project?.autoExtract === true}
@@ -406,6 +488,18 @@ export function MemoryPane({ projectRoot, sessionId }: MemoryPaneProps): ReactEl
                     disabled={autoSaving}
                   />
                   自动提炼
+                </label>
+                <label
+                  className="project-memory-auto"
+                  title="自动提炼后直接写入记忆，不再逐条确认；同主题冲突不会自动替代"
+                >
+                  <input
+                    type="checkbox"
+                    checked={project?.autoWrite === true}
+                    onChange={event => toggleAutoWrite(event.target.checked)}
+                    disabled={autoSaving || !project?.autoExtract}
+                  />
+                  自动写入
                 </label>
               </div>
 
@@ -430,29 +524,85 @@ export function MemoryPane({ projectRoot, sessionId }: MemoryPaneProps): ReactEl
                           {dateText(candidate.createdAt)}
                         </time>
                       </div>
-                      <div className="project-memory-text">{candidate.text}</div>
-                      {candidate.reason ? (
-                        <div className="project-memory-candidate-reason">{candidate.reason}</div>
-                      ) : null}
-                      <EvidenceList evidence={candidate.evidence} />
-                      <div className="project-memory-row-actions">
-                        <button
-                          type="button"
-                          className="memory-action is-primary"
-                          onClick={() => acceptCandidate(candidate)}
-                          disabled={candidateBusyId !== null}
-                        >
-                          {candidateBusyId === candidate.id ? '加入中…' : '加入记忆'}
-                        </button>
-                        <button
-                          type="button"
-                          className="memory-action"
-                          onClick={() => dismissCandidate(candidate)}
-                          disabled={candidateBusyId !== null}
-                        >
-                          忽略
-                        </button>
-                      </div>
+                      {editingCandidateId === candidate.id ? (
+                        <div className="project-memory-edit">
+                          <div className="project-memory-form-row">
+                            <select
+                              className="project-memory-select"
+                              value={candidateKind}
+                              onChange={event => setCandidateKind(event.target.value as ProjectMemoryKind)}
+                              aria-label="候选记忆类型"
+                            >
+                              {KIND_ORDER.map(kind => (
+                                <option key={kind} value={kind}>{KIND_LABEL[kind]}</option>
+                              ))}
+                            </select>
+                            <input
+                              className="project-memory-topic"
+                              value={candidateTopic}
+                              onChange={event => setCandidateTopic(event.target.value)}
+                              maxLength={40}
+                              placeholder="主题（可选）"
+                              aria-label="候选记忆主题"
+                            />
+                          </div>
+                          <textarea
+                            className="project-memory-input"
+                            value={candidateText}
+                            onChange={event => setCandidateText(event.target.value)}
+                            maxLength={2000}
+                            rows={4}
+                            aria-label="候选记忆内容"
+                          />
+                          <div className="project-memory-actions">
+                            <button
+                              type="button"
+                              className="memory-action is-primary"
+                              onClick={saveCandidateEdit}
+                              disabled={candidateSaving || !candidateText.trim()}
+                            >
+                              {candidateSaving ? '保存中…' : '保存修改'}
+                            </button>
+                            <button type="button" className="memory-action" onClick={cancelCandidateEdit}>
+                              取消
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <>
+                          <div className="project-memory-text">{candidate.text}</div>
+                          {candidate.reason ? (
+                            <div className="project-memory-candidate-reason">{candidate.reason}</div>
+                          ) : null}
+                          <EvidenceList evidence={candidate.evidence} />
+                          <div className="project-memory-row-actions">
+                            <button
+                              type="button"
+                              className="memory-action"
+                              onClick={() => beginCandidateEdit(candidate)}
+                              disabled={candidateBusyId !== null}
+                            >
+                              编辑
+                            </button>
+                            <button
+                              type="button"
+                              className="memory-action is-primary"
+                              onClick={() => acceptCandidate(candidate)}
+                              disabled={candidateBusyId !== null}
+                            >
+                              {candidateBusyId === candidate.id ? '加入中…' : '加入记忆'}
+                            </button>
+                            <button
+                              type="button"
+                              className="memory-action"
+                              onClick={() => dismissCandidate(candidate)}
+                              disabled={candidateBusyId !== null}
+                            >
+                              忽略
+                            </button>
+                          </div>
+                        </>
+                      )}
                     </article>
                   ))}
                 </section>
@@ -517,16 +667,43 @@ export function MemoryPane({ projectRoot, sessionId }: MemoryPaneProps): ReactEl
                     </button>
                   ))}
                 </div>
-                <input
-                  className="memory-search"
-                  value={query}
-                  onChange={event => setQuery(event.target.value)}
-                  placeholder="搜索记忆"
-                  aria-label="搜索项目记忆"
-                />
+                <div className="memory-search-row">
+                  <input
+                    className="memory-search"
+                    value={query}
+                    onChange={(event) => {
+                      setQuery(event.target.value)
+                      setSemanticIds(null)
+                      setSemanticFor('')
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter') {
+                        event.preventDefault()
+                        runSemanticSearch()
+                      }
+                    }}
+                    placeholder="搜索记忆"
+                    aria-label="搜索项目记忆"
+                  />
+                  <button
+                    type="button"
+                    className="memory-search-submit"
+                    onClick={runSemanticSearch}
+                    disabled={!projectRoot || !query.trim() || searching}
+                    title="按意思搜索，而不只是字面匹配"
+                  >
+                    {searching ? '检索中' : '语义'}
+                  </button>
+                </div>
               </div>
 
               {project?.error ? <div className="long-term-note is-error" role="alert">{project.error}</div> : null}
+              {semanticIds !== null && semanticFor === query.trim() ? (
+                <div className="memory-semantic-note">
+                  语义结果 {semanticIds.length} 条
+                  <button type="button" onClick={() => { setSemanticIds(null); setSemanticFor('') }}>清除</button>
+                </div>
+              ) : null}
               <div className="project-memory-list">
                 {filteredItems.map(item => (
                   <article
@@ -537,6 +714,9 @@ export function MemoryPane({ projectRoot, sessionId }: MemoryPaneProps): ReactEl
                       <span className={`project-memory-kind kind-${item.kind}`}>{KIND_LABEL[item.kind]}</span>
                       {item.topic ? <span className="project-memory-topic-label">{item.topic}</span> : null}
                       <span className="project-memory-provenance">{PROVENANCE_LABEL[item.provenance]}</span>
+                      {item.provenance === 'inferred' && !item.confirmedByUser ? (
+                        <span className="project-memory-auto-badge">自动</span>
+                      ) : null}
                       {item.status !== 'active' ? (
                         <span className={`project-memory-status is-${item.status}`}>{STATUS_LABEL[item.status]}</span>
                       ) : null}

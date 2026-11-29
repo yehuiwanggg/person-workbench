@@ -9,7 +9,9 @@ import {
   type ActivityInput,
   type MemoryOverview,
   type ProjectMemoryAcceptOptions,
+  type ProjectMemoryCandidateUpdateInput,
   type ProjectMemoryInput,
+  type ProjectMemoryItem,
   type ProjectMemoryUpdateInput,
 } from '../shared/workbench'
 import { normalizeProjectRoot, ProjectMemoryStore } from './project-memory'
@@ -104,6 +106,14 @@ export class WorkbenchMemoryService {
     return this.getOverview(project.root)
   }
 
+  /** 自动写入开关；只在项目已开启自动提炼时可打开。 */
+  setAutoWrite(projectRoot: unknown, enabled: unknown): MemoryOverview {
+    const project = this.projectMemory.setAutoWrite(projectRoot, enabled === true)
+    this.activeProjectRoot = project.root
+    this.broadcast(project.root)
+    return this.getOverview(project.root)
+  }
+
   /**
    * 一轮对话结束后由主进程调用。自动提炼是尽力而为：没开开关、没有活动项目、
    * 冷却中或已有请求在跑都直接返回；失败只记日志，不能影响用户正常对话。
@@ -120,9 +130,12 @@ export class WorkbenchMemoryService {
     this.autoExtractInFlight.add(root)
     this.autoExtractLastAt.set(root, now)
     try {
-      await this.extractProjectItems(root, id)
-    } catch {
+      await this.extractProjectItems(root, id, { autoWrite: project.autoWrite })
+    } catch (error) {
       // 自动提炼失败不弹错：下一轮 turn end 冷却后会再试。
+      if (process.env.PERSON_WORKBENCH_DEBUG) {
+        console.log(`[memory-auto] failed: ${error instanceof Error ? error.message : String(error)}`)
+      }
     } finally {
       this.autoExtractInFlight.delete(root)
     }
@@ -181,7 +194,11 @@ export class WorkbenchMemoryService {
     return this.getOverview(project.root)
   }
 
-  async extractProjectItems(projectRoot: unknown, sessionId: unknown = null): Promise<MemoryOverview> {
+  async extractProjectItems(
+    projectRoot: unknown,
+    sessionId: unknown = null,
+    options: { autoWrite?: boolean } = {},
+  ): Promise<MemoryOverview> {
     const root = normalizeProjectRoot(projectRoot)
     if (!root) throw new Error('项目路径无效')
     const project = this.projectMemory.read(root)
@@ -234,9 +251,67 @@ export class WorkbenchMemoryService {
       ? payload.candidates
       : []
     const sourceSessionId = isRecord(payload) ? payload.sessionId : null
-    const next = this.projectMemory.addCandidates(root, candidates, sourceSessionId)
+    // 自动提炼返回时用户可能已经关了开关；以落盘状态为准，不能因为请求发起时
+    // 是开启状态就绕过审核。
+    const current = this.projectMemory.read(root)
+    const autoWrite = options.autoWrite === true && current.autoExtract && current.autoWrite
+    const next = autoWrite
+      ? this.projectMemory.addAutoItems(root, candidates, sourceSessionId)
+      : this.projectMemory.addCandidates(root, candidates, sourceSessionId)
     this.broadcast(next.root)
     return this.getOverview(next.root)
+  }
+
+  /** 记忆页的语义搜索：插件按查询扩展后返回 id，主进程再补全完整条目/证据。 */
+  async searchProject(projectRoot: unknown, query: unknown): Promise<ProjectMemoryItem[]> {
+    const root = normalizeProjectRoot(projectRoot)
+    const text = typeof query === 'string' ? query.trim() : ''
+    if (!root) throw new Error('项目路径无效')
+    if (!text) return []
+    const project = this.projectMemory.read(root)
+    if (project.error) throw new Error(project.error)
+    const port = this.enginePort()
+    if (!port) throw new Error('DSH 还没有启动，暂时无法语义检索')
+
+    const controller = new AbortController()
+    const timeout = setTimeout(() => controller.abort(), 15_000)
+    let payload: unknown
+    try {
+      const response = await fetch(`http://127.0.0.1:${port}/dsh-dev-workbench/memory/search`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ root, query: text }),
+        signal: controller.signal,
+      })
+      const body = await response.text()
+      try {
+        payload = JSON.parse(body)
+      } catch {
+        throw new Error('搜索接口返回了无法解析的内容')
+      }
+      if (!response.ok) {
+        const message = isRecord(payload) ? textOrEmpty(payload.error) : ''
+        throw new Error(message || `语义搜索失败（HTTP ${response.status}）`)
+      }
+    } catch (error) {
+      if (error instanceof Error && error.name === 'AbortError') {
+        throw new Error('语义搜索超时，请稍后重试')
+      }
+      throw error
+    } finally {
+      clearTimeout(timeout)
+    }
+    const ids = isRecord(payload) && Array.isArray(payload.ids)
+      ? payload.ids.filter((id): id is string => typeof id === 'string')
+      : []
+    const byId = new Map(project.items.map(item => [item.id, item]))
+    return ids.map(id => byId.get(id)).filter((item): item is ProjectMemoryItem => Boolean(item))
+  }
+
+  updateProjectCandidate(input: ProjectMemoryCandidateUpdateInput): MemoryOverview {
+    const project = this.projectMemory.updateCandidate(input)
+    this.broadcast(project.root)
+    return this.getOverview(project.root)
   }
 
   acceptProjectCandidate(
@@ -378,10 +453,18 @@ export function registerWorkbenchIpc(service: WorkbenchMemoryService): void {
   ipcMain.handle('memory:project:auto', (_event, root: unknown, enabled: unknown) => (
     service.setAutoExtract(root, enabled)
   ))
+  ipcMain.handle('memory:project:auto-write', (_event, root: unknown, enabled: unknown) => (
+    service.setAutoWrite(root, enabled)
+  ))
   ipcMain.handle('memory:project:add', (_event, input: ProjectMemoryInput) => service.addProjectItem(input))
   ipcMain.handle('memory:project:update', (_event, input: ProjectMemoryUpdateInput) => service.updateProjectItem(input))
   ipcMain.handle('memory:project:delete', (_event, root: unknown, id: unknown) => service.deleteProjectItem(root, id))
   ipcMain.handle('memory:project:extract', (_event, root: unknown, sessionId: unknown) => service.extractProjectItems(root, sessionId))
+  ipcMain.handle('memory:project:search', (_event, root: unknown, query: unknown) => service.searchProject(root, query))
+  ipcMain.handle(
+    'memory:project:candidate:update',
+    (_event, input: ProjectMemoryCandidateUpdateInput) => service.updateProjectCandidate(input),
+  )
   ipcMain.handle(
     'memory:project:accept',
     (_event, root: unknown, id: unknown, options: ProjectMemoryAcceptOptions) => (

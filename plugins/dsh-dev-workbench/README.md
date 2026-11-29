@@ -139,6 +139,7 @@ plugin_manager install_bundle  .\plugins\dsh-dev-workbench
 | GET | `/transcript?sessionId=&limit=` | 对话记录（界面不再使用，留给自定义集成）：`ctx.sessions.get()` → `session.deriveMessages()`，只投影 user/assistant 的正文与工具名；`sessionId` 省略时用最近有动静的会话。不返回工具输出正文（常常几千字） |
 | POST | `/memory/extract` | 项目记忆提炼：body `{sessionId?, existing?, root?}`；读取会话 user/assistant 文本（过滤宿主注入、脱敏、截断到 24k 字），用 `ctx.llm.stream` 和当前默认模型生成最多 5 条 `rule/decision/gotcha/progress/note` 候选，每条带 `quote` 和会话证据；quote 必须逐字出现在 transcript，否则丢弃。传 `root` 时校验会话 cwd 在该项目内，防止自动提炼串项目。只返回候选，不写文件。模型错误/超时/非法 JSON 返回 502 |
 | POST | `/memory/context` | Electron 主进程推送的项目记忆快照：body `{root, items}`；插件只按会话 cwd 最长前缀匹配后注入，不落盘。GET 同路径只返回缓存根/条数，便于诊断 |
+| POST | `/memory/search` | 项目记忆语义搜索：body `{root, query}`；用当前 DSH 模型扩展查询词后与关键词评分合并，返回选中的 `ids`。模型不可用/超时/无快照时退回字面检索；不返回记忆全文，主进程按 id 回查 |
 | GET | `/diff?sessionId=&seq=&index=` | 改动文件的逐行差异：转调宿主 `workspaceChanges.diff`，`index` 是 `summary.files` 下标（活动流里已带）；十秒超时，失败回 `{ok:false, error}` |
 | GET | `/diag` | 诊断口：列出收到的会话事件类型、会话日志里的事件类型、最近的 `workspace/changes` 序号与宿主能力。客户端时间线突然少了某类条目时先看这里 |
 | GET | `/workspaces` | 宿主已登记的 DSH 工作区列表（`{id, path, title, sessions}`） |
