@@ -4159,3 +4159,300 @@ body.dragging-side * {
     animation: none;
   }
 }
+
+.project-memory-row,
+.project-memory-candidate {
+  scroll-margin: 18px;
+}
+
+.memory-view-switch {
+  display: flex;
+  gap: 2px;
+  margin-left: auto;
+  padding: 2px;
+  border-radius: 6px;
+  background: #eef1ef;
+}
+
+.memory-view-switch button {
+  height: 24px;
+  padding: 0 10px;
+  border: 0;
+  background: transparent;
+  color: #68766d;
+  font-size: 11px;
+}
+
+.memory-view-switch button.is-active {
+  background: #ffffff;
+  color: #25322b;
+  box-shadow: 0 1px 2px #1f232112;
+}
+
+.memory-graph-block {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.memory-graph-shell {
+  position: relative;
+  height: 420px;
+  border: 1px solid #1f2c25;
+  border-radius: 10px;
+  overflow: hidden;
+  background: radial-gradient(120% 90% at 50% 20%, #16211c 0%, #0d1410 58%, #080c0a 100%);
+}
+
+.memory-graph-stage {
+  position: absolute;
+  inset: 0;
+}
+
+.memory-graph-canvas {
+  position: absolute;
+  inset: 0;
+}
+
+.memory-graph-canvas-element {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.memory-graph-labels {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.memory-graph-cluster-label {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  color: #a9c1b4;
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+  opacity: 0.62;
+  text-shadow: 0 1px 6px #000000;
+}
+
+.memory-graph-axis {
+  position: absolute;
+  top: 12px;
+  bottom: 12px;
+  left: 10px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  color: #7f978a;
+  font-size: 10px;
+  pointer-events: none;
+  text-shadow: 0 1px 4px #000000;
+}
+
+.memory-graph-reset {
+  position: absolute;
+  top: 10px;
+  right: 12px;
+  height: 24px;
+  border-color: #ffffff1f;
+  background: #0b100dc7;
+  color: #dbe6df;
+  font-size: 11px;
+}
+
+.memory-graph-reset:hover:not(:disabled) {
+  background: #16211cd9;
+}
+
+.memory-graph-legend {
+  position: absolute;
+  right: 12px;
+  bottom: 10px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px 10px;
+  max-width: 72%;
+  color: #a8bdb1;
+  font-size: 10px;
+  pointer-events: none;
+}
+
+.memory-graph-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.memory-graph-legend-item i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  box-shadow: 0 0 6px currentColor;
+}
+
+.memory-graph-hover {
+  position: absolute;
+  transform: translate(-50%, calc(-100% - 10px));
+  display: flex;
+  gap: 6px;
+  max-width: 300px;
+  padding: 4px 7px;
+  border: 1px solid #ffffff1c;
+  border-radius: 5px;
+  background: #0b100de8;
+  color: #e2ebe5;
+  font-size: 11px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.memory-graph-hover span:nth-child(2) {
+  overflow: hidden;
+  color: #b9cec1;
+  text-overflow: ellipsis;
+}
+
+.memory-graph-hover time {
+  color: #8fa69a;
+}
+
+.memory-graph-loading,
+.memory-graph-empty {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: #080c0aaa;
+  color: #b7c9be;
+  font-size: 12px;
+}
+
+.memory-graph-empty {
+  background: #080c0a66;
+  pointer-events: none;
+}
+
+.memory-graph-detail {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  width: 290px;
+  max-height: calc(100% - 24px);
+  overflow: auto;
+  padding: 12px;
+  border: 1px solid #d8ded9;
+  border-radius: 8px;
+  background: #fbfcfb;
+  box-shadow: 0 16px 36px #00000073;
+}
+
+.memory-graph-detail-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.memory-graph-detail-close {
+  width: 24px;
+  height: 24px;
+  margin-left: auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #7b887f;
+  font-size: 16px;
+  line-height: 1;
+}
+
+.memory-graph-detail-close:hover {
+  background: #eef1ef;
+  color: #25322b;
+}
+
+.memory-graph-detail-text {
+  max-height: 190px;
+  margin-top: 7px;
+  overflow: auto;
+  color: #39463f;
+  font-size: 12px;
+  line-height: 1.65;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.memory-graph-detail .project-memory-evidence {
+  margin-top: 8px;
+}
+
+.memory-graph-detail-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 9px;
+  padding-top: 8px;
+  border-top: 1px solid #e7ece8;
+}
+
+.memory-graph-footer {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: #5f6d64;
+  font-size: 11px;
+}
+
+.memory-graph-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.memory-graph-range {
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 6px;
+  background: #eef1ef;
+}
+
+.memory-graph-range button {
+  height: 22px;
+  padding: 0 8px;
+  border: 0;
+  background: transparent;
+  color: #68766d;
+  font-size: 11px;
+}
+
+.memory-graph-range button.is-active {
+  background: #ffffff;
+  color: #25322b;
+  box-shadow: 0 1px 2px #1f232112;
+}
+
+.memory-graph-count {
+  margin-left: auto;
+  color: #8a978f;
+}
+
+@media (max-width: 760px) {
+  .memory-graph-shell {
+    height: 360px;
+  }
+
+  .memory-graph-detail {
+    top: auto;
+    right: 10px;
+    bottom: 10px;
+    left: 10px;
+    width: auto;
+    max-height: 64%;
+  }
+
+  .memory-graph-legend {
+    display: none;
+  }
+}

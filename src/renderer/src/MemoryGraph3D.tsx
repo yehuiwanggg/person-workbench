@@ -1,0 +1,665 @@
+import { useEffect, useRef, useState } from 'react'
+import type { ReactElement } from 'react'
+import type {
+  BufferGeometry,
+  LineSegments,
+  PerspectiveCamera,
+  Scene,
+  Sprite,
+  SpriteMaterial,
+  Texture,
+  WebGLRenderer,
+} from 'three'
+import type { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
+import type { MemoryGraph, MemoryGraphEdgeKind, MemoryGraphNode } from './memory-graph'
+import type { ProjectMemoryKind } from '../../shared/workbench'
+
+interface MemoryGraph3DProps {
+  graph: MemoryGraph
+  selectedId: string | null
+  visibleIds: ReadonlySet<string>
+  highlightIds: ReadonlySet<string> | null
+  kindLabels: Record<ProjectMemoryKind, string>
+  reducedMotion: boolean
+  onSelect: (id: string | null) => void
+  onUnavailable: () => void
+}
+
+interface HoverState {
+  id: string
+  x: number
+  y: number
+}
+
+interface GraphRuntime {
+  THREE: typeof import('three')
+  renderer: WebGLRenderer
+  scene: Scene
+  camera: PerspectiveCamera
+  controls: OrbitControls
+  nodeGeometry: BufferGeometry
+  nodes: MemoryGraphNode[]
+  nodeIndex: Map<string, number>
+  edgeLines: Record<MemoryGraphEdgeKind, LineSegments>
+  selection: Sprite
+  selectionMaterial: SpriteMaterial
+  selectionTexture: Texture
+  applyState: (
+    visible: ReadonlySet<string>,
+    highlight: ReadonlySet<string> | null,
+    selected: string | null,
+  ) => void
+  resetView: () => void
+  updateLabels: () => void
+  start: () => void
+  stop: () => void
+  dispose: () => void
+}
+
+const KIND_COLOR: Record<ProjectMemoryKind, string> = {
+  rule: '#8fc7a8',
+  decision: '#9fb1d9',
+  gotcha: '#d08a73',
+  progress: '#d8b184',
+  note: '#b9c4bd',
+}
+
+const CANDIDATE_COLOR = '#e6bd86'
+
+const VERTEX_SHADER = `
+  uniform float uPixelRatio;
+  uniform float uSizeScale;
+  attribute vec3 aColor;
+  attribute float aSize;
+  attribute float aAlpha;
+  attribute float aRing;
+  varying vec3 vColor;
+  varying float vAlpha;
+  varying float vRing;
+
+  void main() {
+    vColor = aColor;
+    vAlpha = aAlpha;
+    vRing = aRing;
+    vec4 view = modelViewMatrix * vec4(position, 1.0);
+    gl_PointSize = clamp(aSize * uSizeScale * uPixelRatio / max(0.2, -view.z), 2.0, 34.0);
+    gl_Position = projectionMatrix * view;
+  }
+`
+
+const FRAGMENT_SHADER = `
+  uniform float uAlpha;
+  varying vec3 vColor;
+  varying float vAlpha;
+  varying float vRing;
+
+  void main() {
+    vec2 point = gl_PointCoord - vec2(0.5);
+    float distanceToCenter = length(point) * 2.0;
+    if (distanceToCenter > 1.0) discard;
+    if (vRing > 0.5) {
+      // 候选记忆画成空心环，和已确认的实心节点区分开。
+      float band = smoothstep(0.58, 0.72, distanceToCenter) * smoothstep(1.0, 0.84, distanceToCenter);
+      if (band < 0.02) discard;
+      gl_FragColor = vec4(vColor, band * vAlpha * uAlpha);
+    } else {
+      float core = pow(max(0.0, 1.0 - distanceToCenter), 1.8);
+      gl_FragColor = vec4(vColor, vAlpha * uAlpha * (0.35 + 0.65 * core));
+    }
+  }
+`
+
+function dateTick(time: number): string {
+  if (!time) return ''
+  const date = new Date(time)
+  return `${String(date.getMonth() + 1).padStart(2, '0')}/${String(date.getDate()).padStart(2, '0')}`
+}
+
+function seededRandom(seed: number): () => number {
+  let value = seed >>> 0
+  return () => {
+    value = (Math.imul(value, 1664525) + 1013904223) >>> 0
+    return value / 4294967296
+  }
+}
+
+function ringTexture(THREE: typeof import('three')): Texture {
+  const canvas = document.createElement('canvas')
+  canvas.width = 128
+  canvas.height = 128
+  const context = canvas.getContext('2d')
+  if (context) {
+    context.strokeStyle = '#e8f2ec'
+    context.lineWidth = 5
+    context.beginPath()
+    context.arc(64, 64, 48, 0, Math.PI * 2)
+    context.stroke()
+    context.strokeStyle = '#e8f2ec66'
+    context.lineWidth = 10
+    context.beginPath()
+    context.arc(64, 64, 48, 0, Math.PI * 2)
+    context.stroke()
+  }
+  const texture = new THREE.CanvasTexture(canvas)
+  texture.colorSpace = THREE.SRGBColorSpace
+  return texture
+}
+
+export function MemoryGraph3D({
+  graph,
+  selectedId,
+  visibleIds,
+  highlightIds,
+  kindLabels,
+  reducedMotion,
+  onSelect,
+  onUnavailable,
+}: MemoryGraph3DProps): ReactElement {
+  const hostRef = useRef<HTMLDivElement | null>(null)
+  const runtimeRef = useRef<GraphRuntime | null>(null)
+  const clusterElsRef = useRef(new Map<string, HTMLDivElement>())
+  const visibleRef = useRef(visibleIds)
+  const highlightRef = useRef(highlightIds)
+  const selectedRef = useRef(selectedId)
+  const selectRef = useRef(onSelect)
+  const unavailableRef = useRef(onUnavailable)
+  const reducedRef = useRef(reducedMotion)
+  const [ready, setReady] = useState(false)
+  const [hover, setHover] = useState<HoverState | null>(null)
+
+  visibleRef.current = visibleIds
+  highlightRef.current = highlightIds
+  selectedRef.current = selectedId
+  selectRef.current = onSelect
+  unavailableRef.current = onUnavailable
+  reducedRef.current = reducedMotion
+
+  useEffect(() => {
+    const host = hostRef.current
+    if (!host) return
+    let cancelled = false
+    let runtime: GraphRuntime | null = null
+
+    const boot = async (): Promise<void> => {
+      const THREE = await import('three')
+      const { OrbitControls } = await import('three/examples/jsm/controls/OrbitControls.js')
+      if (cancelled) return
+
+      const probe = document.createElement('canvas')
+      if (!probe.getContext('webgl2')) {
+        unavailableRef.current()
+        return
+      }
+
+      setReady(false)
+      const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' })
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
+      renderer.setClearColor(0x0b100d, 1)
+      renderer.outputColorSpace = THREE.SRGBColorSpace
+      host.replaceChildren(renderer.domElement)
+      renderer.domElement.className = 'memory-graph-canvas-element'
+
+      const scene = new THREE.Scene()
+      scene.fog = new THREE.Fog(0x0b100d, 12, 34)
+      const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 120)
+      const extent = Math.max(
+        3.4,
+        graph.clusters.reduce((max, cluster) => Math.max(max, Math.hypot(cluster.x, cluster.z)), 0) + 1.4,
+      )
+      const distance = Math.max(8.5, extent * 1.7)
+      const home = { x: 0, y: extent * 0.5, z: distance }
+      camera.position.set(home.x, home.y, home.z)
+      camera.lookAt(0, 0, 0)
+      const controls = new OrbitControls(camera, renderer.domElement)
+      controls.target.set(0, 0, 0)
+      controls.enableDamping = !reducedRef.current
+      controls.dampingFactor = 0.075
+      controls.enablePan = false
+      controls.minDistance = Math.max(3.5, distance * 0.35)
+      controls.maxDistance = distance * 2.4
+      controls.minPolarAngle = Math.PI * 0.06
+      controls.maxPolarAngle = Math.PI * 0.88
+      controls.autoRotate = false
+      controls.update()
+
+      const nodeGeometry = new THREE.BufferGeometry()
+      const count = graph.nodes.length
+      const positions = new Float32Array(count * 3)
+      const colors = new Float32Array(count * 3)
+      const sizes = new Float32Array(count)
+      const alphas = new Float32Array(count)
+      const rings = new Float32Array(count)
+      const nodeIndex = new Map<string, number>()
+      const color = new THREE.Color()
+      graph.nodes.forEach((node, index) => {
+        positions[index * 3] = node.x
+        positions[index * 3 + 1] = node.y
+        positions[index * 3 + 2] = node.z
+        color.set(node.candidate ? CANDIDATE_COLOR : KIND_COLOR[node.kind])
+        colors[index * 3] = color.r
+        colors[index * 3 + 1] = color.g
+        colors[index * 3 + 2] = color.b
+        sizes[index] = node.radius
+        alphas[index] = node.opacity
+        rings[index] = node.candidate ? 1 : 0
+        nodeIndex.set(node.id, index)
+      })
+      nodeGeometry.setAttribute('position', new THREE.BufferAttribute(positions, 3))
+      nodeGeometry.setAttribute('aColor', new THREE.BufferAttribute(colors, 3))
+      nodeGeometry.setAttribute('aSize', new THREE.BufferAttribute(sizes, 1))
+      nodeGeometry.setAttribute('aAlpha', new THREE.BufferAttribute(alphas, 1))
+      nodeGeometry.setAttribute('aRing', new THREE.BufferAttribute(rings, 1))
+
+      const uniforms = {
+        uPixelRatio: { value: renderer.getPixelRatio() },
+        uSizeScale: { value: 2400 },
+        uAlpha: { value: 1 },
+      }
+      const nodeMaterial = new THREE.ShaderMaterial({
+        uniforms,
+        vertexShader: VERTEX_SHADER,
+        fragmentShader: FRAGMENT_SHADER,
+        transparent: true,
+        depthWrite: false,
+      })
+      const nodePoints = new THREE.Points(nodeGeometry, nodeMaterial)
+      nodePoints.frustumCulled = false
+
+      const haloMaterial = new THREE.ShaderMaterial({
+        uniforms: {
+          uPixelRatio: { value: renderer.getPixelRatio() },
+          uSizeScale: { value: 5600 },
+          uAlpha: { value: 0.16 },
+        },
+        vertexShader: VERTEX_SHADER,
+        fragmentShader: FRAGMENT_SHADER,
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      })
+      const haloPoints = new THREE.Points(nodeGeometry, haloMaterial)
+      haloPoints.frustumCulled = false
+
+      const group = new THREE.Group()
+      group.add(haloPoints, nodePoints)
+      scene.add(group)
+
+      const starRandom = seededRandom(20261129)
+      const starPositions = new Float32Array(680 * 3)
+      for (let index = 0; index < 680; index += 1) {
+        const theta = starRandom() * Math.PI * 2
+        const phi = Math.acos(starRandom() * 2 - 1)
+        const radius = 14 + starRandom() * 12
+        starPositions[index * 3] = radius * Math.sin(phi) * Math.cos(theta)
+        starPositions[index * 3 + 1] = radius * Math.cos(phi) * 0.7
+        starPositions[index * 3 + 2] = radius * Math.sin(phi) * Math.sin(theta)
+      }
+      const starGeometry = new THREE.BufferGeometry()
+      starGeometry.setAttribute('position', new THREE.BufferAttribute(starPositions, 3))
+      const starMaterial = new THREE.PointsMaterial({
+        color: 0x8fa69a,
+        size: 0.035,
+        transparent: true,
+        opacity: 0.5,
+        depthWrite: false,
+      })
+      scene.add(new THREE.Points(starGeometry, starMaterial))
+
+      for (const ringY of [-1.7, 0, 1.7]) {
+        const points = Array.from({ length: 96 }, (_, index) => {
+          const angle = (index / 96) * Math.PI * 2
+          return new THREE.Vector3(Math.cos(angle) * extent * 0.92, ringY, Math.sin(angle) * extent * 0.92)
+        })
+        const ringGeometry = new THREE.BufferGeometry().setFromPoints(points)
+        const ringMaterial = new THREE.LineBasicMaterial({
+          color: 0x2a3d33,
+          transparent: true,
+          opacity: 0.42,
+          depthWrite: false,
+        })
+        scene.add(new THREE.LineLoop(ringGeometry, ringMaterial))
+      }
+
+      const edgeMaterial = (colorValue: number, opacity: number) => new THREE.LineBasicMaterial({
+        color: colorValue,
+        transparent: true,
+        opacity,
+        depthWrite: false,
+      })
+      const edgeLines = {
+        topic: new THREE.LineSegments(new THREE.BufferGeometry(), edgeMaterial(0x6f8a7d, 0.22)),
+        supersedes: new THREE.LineSegments(new THREE.BufferGeometry(), edgeMaterial(0xd8b184, 0.55)),
+        evidence: new THREE.LineSegments(new THREE.BufferGeometry(), edgeMaterial(0x8fa4c8, 0.16)),
+      }
+      for (const line of Object.values(edgeLines)) {
+        line.frustumCulled = false
+        scene.add(line)
+      }
+
+      const selectionTexture = ringTexture(THREE)
+      const selectionMaterial = new THREE.SpriteMaterial({
+        map: selectionTexture,
+        color: 0xeaf4ef,
+        transparent: true,
+        depthTest: false,
+        opacity: 0.95,
+      })
+      const selection = new THREE.Sprite(selectionMaterial)
+      selection.visible = false
+      scene.add(selection)
+
+      const rebuildEdges = (
+        visible: ReadonlySet<string>,
+        highlight: ReadonlySet<string> | null,
+      ): void => {
+        const buffers: Record<MemoryGraphEdgeKind, number[]> = {
+          topic: [],
+          supersedes: [],
+          evidence: [],
+        }
+        const indexById = nodeIndex
+        for (const edge of graph.edges) {
+          const from = indexById.get(edge.from)
+          const to = indexById.get(edge.to)
+          if (from === undefined || to === undefined) continue
+          if (!visible.has(edge.from) || !visible.has(edge.to)) continue
+          // 搜索时只保留和命中节点相连的线，避免背景仍是一团亮线。
+          if (highlight && !highlight.has(edge.from) && !highlight.has(edge.to)) continue
+          const buffer = buffers[edge.kind]
+          buffer.push(
+            positions[from * 3], positions[from * 3 + 1], positions[from * 3 + 2],
+            positions[to * 3], positions[to * 3 + 1], positions[to * 3 + 2],
+          )
+        }
+        for (const kind of Object.keys(edgeLines) as MemoryGraphEdgeKind[]) {
+          const values = buffers[kind]
+          const line = edgeLines[kind]
+          line.geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(values), 3))
+          line.geometry.setDrawRange(0, values.length / 3)
+        }
+      }
+
+      const applyState = (
+        visible: ReadonlySet<string>,
+        highlight: ReadonlySet<string> | null,
+        selected: string | null,
+      ): void => {
+        const sizeAttribute = nodeGeometry.getAttribute('aSize')
+        const alphaAttribute = nodeGeometry.getAttribute('aAlpha')
+        const visibleCount = new Map<string, number>()
+        graph.nodes.forEach((node, index) => {
+          const isVisible = visible.has(node.id)
+          if (isVisible) visibleCount.set(node.cluster, (visibleCount.get(node.cluster) ?? 0) + 1)
+          const dim = !isVisible ? 0.04 : highlight && !highlight.has(node.id) ? 0.16 : 1
+          const selectedBoost = node.id === selected ? 1.4 : 1
+          const highlightBoost = highlight?.has(node.id) ? 1.15 : 1
+          sizes[index] = node.radius * selectedBoost * highlightBoost
+          alphas[index] = node.opacity * dim * (node.id === selected ? 1.15 : 1)
+        })
+        sizeAttribute.needsUpdate = true
+        alphaAttribute.needsUpdate = true
+        rebuildEdges(visible, highlight)
+        for (const cluster of graph.clusters) {
+          const element = clusterElsRef.current.get(cluster.key)
+          if (element) element.style.display = (visibleCount.get(cluster.key) ?? 0) > 0 ? '' : 'none'
+        }
+        const index = selected ? nodeIndex.get(selected) : undefined
+        if (index === undefined) {
+          selection.visible = false
+        } else {
+          const node = graph.nodes[index]
+          selection.position.set(node.x, node.y, node.z)
+          selection.scale.setScalar(Math.max(0.42, node.radius * 7.5))
+          selection.visible = true
+        }
+      }
+
+      const updateLabels = (): void => {
+        const width = renderer.domElement.clientWidth
+        const height = renderer.domElement.clientHeight
+        if (!width || !height) return
+        camera.updateMatrixWorld()
+        for (const cluster of graph.clusters) {
+          const element = clusterElsRef.current.get(cluster.key)
+          if (!element) continue
+          const projected = new THREE.Vector3(cluster.x, cluster.y, cluster.z).project(camera)
+          if (projected.z < -1 || projected.z > 1) {
+            element.style.opacity = '0'
+            continue
+          }
+          element.style.opacity = ''
+          element.style.left = `${(projected.x * 0.5 + 0.5) * width}px`
+          element.style.top = `${(-projected.y * 0.5 + 0.5) * height}px`
+        }
+      }
+
+      const findHovered = (clientX: number, clientY: number): string | null => {
+        const rect = renderer.domElement.getBoundingClientRect()
+        if (!rect.width || !rect.height) return null
+        const x = clientX - rect.left
+        const y = clientY - rect.top
+        camera.updateMatrixWorld()
+        const projected = new THREE.Vector3()
+        let best: string | null = null
+        let bestDistance = 18
+        for (const node of graph.nodes) {
+          const index = nodeIndex.get(node.id)
+          if (index === undefined || alphas[index] < 0.05) continue
+          projected.set(node.x, node.y, node.z).project(camera)
+          if (projected.z < -1 || projected.z > 1) continue
+          const screenX = (projected.x * 0.5 + 0.5) * rect.width
+          const screenY = (-projected.y * 0.5 + 0.5) * rect.height
+          const distance = Math.hypot(screenX - x, screenY - y)
+          if (distance < bestDistance) {
+            bestDistance = distance
+            best = node.id
+          }
+        }
+        return best
+      }
+
+      let hovered: string | null = null
+      let downX = 0
+      let downY = 0
+      const onPointerMove = (event: PointerEvent): void => {
+        const id = findHovered(event.clientX, event.clientY)
+        hovered = id
+        renderer.domElement.style.cursor = id ? 'pointer' : 'grab'
+        if (!id) {
+          setHover(null)
+          return
+        }
+        const rect = renderer.domElement.getBoundingClientRect()
+        setHover({ id, x: event.clientX - rect.left, y: event.clientY - rect.top })
+      }
+      const onPointerLeave = (): void => {
+        hovered = null
+        setHover(null)
+        renderer.domElement.style.cursor = 'grab'
+      }
+      const onPointerDown = (event: PointerEvent): void => {
+        downX = event.clientX
+        downY = event.clientY
+      }
+      const onClick = (event: MouseEvent): void => {
+        if (Math.hypot(event.clientX - downX, event.clientY - downY) > 4) return
+        selectRef.current(hovered)
+      }
+      renderer.domElement.addEventListener('pointermove', onPointerMove)
+      renderer.domElement.addEventListener('pointerleave', onPointerLeave)
+      renderer.domElement.addEventListener('pointerdown', onPointerDown)
+      renderer.domElement.addEventListener('click', onClick)
+
+      const resize = (): void => {
+        const width = host.clientWidth
+        const height = host.clientHeight
+        if (!width || !height) return
+        renderer.setSize(width, height, false)
+        camera.aspect = width / height
+        camera.updateProjectionMatrix()
+        uniforms.uPixelRatio.value = renderer.getPixelRatio()
+        updateLabels()
+      }
+      const observer = new ResizeObserver(resize)
+      observer.observe(host)
+      resize()
+
+      let frame = 0
+      let running = false
+      const tick = (): void => {
+        if (!running) return
+        frame = requestAnimationFrame(tick)
+        controls.update()
+        renderer.render(scene, camera)
+      }
+      const start = (): void => {
+        if (running) return
+        running = true
+        frame = requestAnimationFrame(tick)
+      }
+      const stop = (): void => {
+        running = false
+        cancelAnimationFrame(frame)
+      }
+      const onVisibility = (): void => {
+        if (document.hidden) stop()
+        else start()
+      }
+      document.addEventListener('visibilitychange', onVisibility)
+      controls.addEventListener('change', updateLabels)
+      start()
+
+      const resetView = (): void => {
+        camera.position.set(home.x, home.y, home.z)
+        controls.target.set(0, 0, 0)
+        controls.update()
+        updateLabels()
+      }
+
+      runtime = {
+        THREE,
+        renderer,
+        scene,
+        camera,
+        controls,
+        nodeGeometry,
+        nodes: graph.nodes,
+        nodeIndex,
+        edgeLines,
+        selection,
+        selectionMaterial,
+        selectionTexture,
+        applyState,
+        resetView,
+        updateLabels,
+        start,
+        stop,
+        dispose: () => {
+          stop()
+          document.removeEventListener('visibilitychange', onVisibility)
+          controls.removeEventListener('change', updateLabels)
+          observer.disconnect()
+          renderer.domElement.removeEventListener('pointermove', onPointerMove)
+          renderer.domElement.removeEventListener('pointerleave', onPointerLeave)
+          renderer.domElement.removeEventListener('pointerdown', onPointerDown)
+          renderer.domElement.removeEventListener('click', onClick)
+          controls.dispose()
+          selectionTexture.dispose()
+          selectionMaterial.dispose()
+          scene.traverse((object) => {
+            const mesh = object as { geometry?: BufferGeometry; material?: { dispose?: () => void } | { dispose?: () => void }[] }
+            mesh.geometry?.dispose()
+            const material = mesh.material
+            if (Array.isArray(material)) material.forEach(entry => entry.dispose?.())
+            else material?.dispose?.()
+          })
+          renderer.dispose()
+          renderer.forceContextLoss()
+          renderer.domElement.remove()
+        },
+      }
+      runtimeRef.current = runtime
+      applyState(visibleRef.current, highlightRef.current, selectedRef.current)
+      updateLabels()
+      setReady(true)
+    }
+
+    void boot().catch(() => {
+      if (!cancelled) unavailableRef.current()
+    })
+
+    return () => {
+      cancelled = true
+      runtime?.dispose()
+      runtimeRef.current = null
+    }
+  }, [graph])
+
+  useEffect(() => {
+    const runtime = runtimeRef.current
+    if (!runtime) return
+    runtime.applyState(visibleIds, highlightIds, selectedId)
+    setHover(previous => (previous && visibleIds.has(previous.id) ? previous : null))
+  }, [graph, visibleIds, highlightIds, selectedId])
+
+  const hoveredNode = hover ? graph.nodes.find(node => node.id === hover.id) : undefined
+  const topTick = dateTick(graph.timeMax)
+  const middleTick = dateTick((graph.timeMin + graph.timeMax) / 2)
+  const bottomTick = dateTick(graph.timeMin)
+
+  return (
+    <div className="memory-graph-stage">
+      <div
+        className="memory-graph-canvas"
+        ref={hostRef}
+        role="img"
+        aria-label="记忆星图：拖动旋转，滚轮缩放，点击节点查看详情"
+      />
+      <div className="memory-graph-labels">
+        {graph.clusters.map(cluster => (
+          <div
+            className="memory-graph-cluster-label"
+            key={cluster.key}
+            ref={(element) => {
+              if (element) clusterElsRef.current.set(cluster.key, element)
+              else clusterElsRef.current.delete(cluster.key)
+            }}
+          >
+            {cluster.label}
+          </div>
+        ))}
+      </div>
+      {graph.timeMax ? (
+        <div className="memory-graph-axis" aria-hidden="true">
+          <span>{topTick}</span>
+          <span>{middleTick}</span>
+          <span>{bottomTick}</span>
+        </div>
+      ) : null}
+      <button
+        type="button"
+        className="memory-graph-reset"
+        onClick={() => runtimeRef.current?.resetView()}
+        title="恢复初始视角"
+      >
+        重置视角
+      </button>
+      <div className="memory-graph-legend" aria-label="记忆类型图例">
+        {(Object.keys(kindLabels) as ProjectMemoryKind[]).map(kind => (
+          <span className="memory-graph-legend-item" key={kind}>
+            <i style={{ background: KIND_COLOR[kind] }} />
+            {kindLabels[kind]}
+          </span>
+        ))}
+      </div>
+      {!ready ? <div className="memory-graph-loading">加载星图…</div> : null}
+      {hover && hoveredNode ? (
+        <div className="memory-graph-hover" style={{ left: hover.x, top: hover.y }}>
+          <span>{kindLabels[hoveredNode.kind]}</span>
+          <span>{hoveredNode.topic}</span>
+          <time>{dateTick(Date.parse(hoveredNode.at))}</time>
+        </div>
+      ) : null}
+    </div>
+  )
+}

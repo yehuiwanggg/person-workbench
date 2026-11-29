@@ -154,6 +154,14 @@
   - `package.json` 增加 `overrides`：DSH 子树 `undici: 8.12.2`、`fflate: 0.8.3`；全局 `@modelcontextprotocol/client: 2.3.0`（当前只有 DSH 使用）。Electron 自带的 undici 7.30.2 保持不动，避免影响 Electron 下载器。
   - 验证：`npm audit --omit=dev` 为 0；`npm ls` 确认 8.12.2 / 2.3.0 / 0.8.3；Node 导入 `Client`、`StreamableHTTPClientTransport`、`specTypeSchemas`、`unzipSync` 正常；最小 stdio MCP probe 完成真实握手（initialize / tools/list / tools/call，返回 `tools=[echo]`、`echo:hello`）；隔离 DSH 引擎（3199）启动后页面 200；通过应用内 `restartDsh` 重启真实引擎（pid 19228），页面 200、`/dsh-dev-workbench/state` 200、`/sessions` 70 条、`Host: evil.example` 返回 403；`npm run check` 127 tests、test:native pngBytes 6827、build 体积不变；`npm run doctor` 通过。
   - 限制：MCP 握手用的是最小自写 stdio server，未验证真实第三方 MCP 服务端与 HTTP+OAuth 传输；这些 override 是本机依赖树补丁，DSH 升级时需重新评估，失效后删除；`npm install` 仍会出现 EBADENGINE（构建 Node 22 / DSH 要求 24.9，运行时 Node 24 正常）。
+- 2026-11-29 记忆星图（3D 可视化）：
+  - 记忆页项目记忆区新增「列表 / 星图」切换；列表仍是默认视图和编辑/候选审核入口，视图按项目存在 `localStorage['person-workbench.memory-view.v1']`。
+  - 新增 `src/renderer/src/memory-graph.ts` 纯函数 `buildMemoryGraph(items, candidates)`：主题成团（超过 20 个主题合并「其他」，无主题「未分组」），按等角铺开；时间作 Y 轴、同一天按顺序铺开；类型着色、状态透明度（历史 0.32）、证据/修订决定节点大小、候选 id 前缀 `candidate:` 并画空心环；连线按 supersedes → 同主题 → 同会话证据，每节点最多 4 条。
+  - 新增 `src/renderer/src/MemoryGraph3D.tsx`：懒加载 `three@0.187.0` + OrbitControls，WebGL2 预检；Points + ShaderMaterial（光晕、候选空心环）、LineSegments、星尘、时间环、簇标签/时间轴/悬停标签/详情卡；拖动阈值 4px、ResizeObserver、页面隐藏暂停、`prefers-reduced-motion` 关闭阻尼、WebGL 失败回退列表。
+  - `MemoryPane.tsx` 接入分类/搜索/语义搜索/7·30 天/历史的可见集合与高亮，详情卡支持编辑（切列表并定位）、删除、候选加入/忽略；样式在 `styles.css`。
+  - 验证：`npm run check` 全过（137 tests、typecheck、test:native pngBytes 6827、build main 193.38 kB / preload 10.42 kB / renderer JS 1,421.22 kB / CSS 113.53 kB；three chunk 1,707.21 kB 仅星图懒加载）。真机 CDP 重载后临时造 9 条记忆（3 个主题 + 未分组），星图 canvas 968×418、footer 9/9、4 个簇标签；悬停标签、点击详情卡、编辑回列表定位均验证；临时记忆已清理（软删除），项目记忆回到 0。截图 `.shots/memory-graph-4.png`、`.shots/memory-graph-detail.png`。
+  - 修复：首版渲染循环 `running` 初始为 true，`start()` 直接返回导致 rAF 从未启动、画布全黑；改为 false。主题从黄金角改为等角铺开（半径 3.2+0.35√i），相机距离改为 `extent×1.7`，节点半径 0.07–0.17。
+  - 限制：固定投影、不做力导向；时间范围只过滤不改坐标；20 个主题且窄屏时簇标签可能拥挤；未做 500 条性能实测；WebGL2 不可用只回退列表。
 - 2026-11-27 便携版暂停：不再构建/维护 `dist` 便携产物，也不把便携版作为交付路径；继续用源码版（`npm run dev` / `npm start`）。之前的便携产物已由用户删除，相关代码和 `npm run portable` 脚本保留，后续需要时再处理。
 - 2026-11-27 顶栏「设置」与微信式截图：
   - 顶栏在系统状态后新增「截图」「设置」。设置弹窗维护两项快捷键：截图（全局，默认 `Alt+Shift+A`，避开微信占用的 `Alt+A`）、打开设置（应用内，默认 `Ctrl+,`）。`src/main/settings.ts` 持久化 `userData/settings.json`（存 `version`、`shortcuts`、`notifications`），启动时用 `globalShortcut` 注册；界面区分“已保存的值”和“实际注册结果”，格式错误、重复绑定、被其他程序占用都就地报错。录制键位时先摘掉全局截图键，结束后重注册；支持清除和恢复默认。

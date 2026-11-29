@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import type { ReactElement } from 'react'
 import {
   workbenchLabel,
@@ -12,8 +12,22 @@ import {
   type ProjectMemoryStatus,
   type WorkbenchArea,
 } from '../../shared/workbench'
+import { buildMemoryGraph, memoryNodeIdOfCandidate } from './memory-graph'
+
+const MemoryGraph3D = lazy(() =>
+  import('./MemoryGraph3D').then(module => ({ default: module.MemoryGraph3D })),
+)
 
 type MemoryTab = 'all' | ProjectMemoryKind
+type MemoryView = 'list' | 'graph'
+type MemoryRange = '7' | '30' | 'all'
+
+const MEMORY_VIEW_KEY = 'person-workbench.memory-view.v1'
+const RANGE_LABEL: Record<MemoryRange, string> = {
+  '7': '近 7 天',
+  '30': '近 30 天',
+  all: '全部',
+}
 
 interface MemoryPaneProps {
   projectRoot: string | null
@@ -90,6 +104,52 @@ function projectLabel(root: string | null): string {
   return root.split(/[\\/]/).filter(Boolean).pop() ?? root
 }
 
+function readMemoryView(root: string | null): MemoryView {
+  try {
+    const raw = localStorage.getItem(MEMORY_VIEW_KEY)
+    if (!raw) return 'list'
+    const stored = JSON.parse(raw) as Record<string, unknown>
+    return stored[(root ?? '').toLowerCase()] === 'graph' ? 'graph' : 'list'
+  } catch {
+    return 'list'
+  }
+}
+
+function writeMemoryView(root: string | null, view: MemoryView): void {
+  try {
+    const raw = localStorage.getItem(MEMORY_VIEW_KEY)
+    const stored = raw ? JSON.parse(raw) as Record<string, unknown> : {}
+    stored[(root ?? '').toLowerCase()] = view
+    localStorage.setItem(MEMORY_VIEW_KEY, JSON.stringify(stored))
+  } catch {
+    // 视图偏好只是显示状态，损坏时退回列表，不影响任何记忆数据。
+  }
+}
+
+function itemSearchText(item: ProjectMemoryItem): string {
+  const evidence = item.evidence
+    .map(entry => `${evidenceLabel(entry)} ${evidenceBody(entry)}`)
+    .join(' ')
+  return `${item.text} ${item.topic ?? ''} ${KIND_LABEL[item.kind]} ${PROVENANCE_LABEL[item.provenance]} ${evidence}`.toLowerCase()
+}
+
+function candidateSearchText(candidate: ProjectMemoryCandidate): string {
+  return `${candidate.text} ${candidate.topic ?? ''} ${candidate.reason} ${KIND_LABEL[candidate.kind]}`.toLowerCase()
+}
+
+function useReducedMotion(): boolean {
+  const [reduced, setReduced] = useState(() =>
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+  )
+  useEffect(() => {
+    const query = window.matchMedia('(prefers-reduced-motion: reduce)')
+    const update = (): void => setReduced(query.matches)
+    query.addEventListener('change', update)
+    return () => query.removeEventListener('change', update)
+  }, [])
+  return reduced
+}
+
 function EvidenceList({ evidence }: { evidence: ProjectMemoryEvidence[] }): ReactElement | null {
   if (!evidence.length) return null
   return (
@@ -133,6 +193,11 @@ export function MemoryPane({ projectRoot, sessionId }: MemoryPaneProps): ReactEl
   const [candidateText, setCandidateText] = useState('')
   const [candidateSaving, setCandidateSaving] = useState(false)
   const [candidateBusyId, setCandidateBusyId] = useState<string | null>(null)
+  const [view, setView] = useState<MemoryView>(() => readMemoryView(projectRoot))
+  const [showHistory, setShowHistory] = useState(false)
+  const [range, setRange] = useState<MemoryRange>('all')
+  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const reducedMotion = useReducedMotion()
 
   const load = useCallback((): void => {
     setLoading(true)
@@ -184,6 +249,18 @@ export function MemoryPane({ projectRoot, sessionId }: MemoryPaneProps): ReactEl
       off()
     }
   }, [projectRoot])
+
+  useEffect(() => {
+    // 视图偏好按项目保存；切换项目时恢复该项目上次用的列表/星图。
+    setView(readMemoryView(projectRoot))
+    setShowHistory(false)
+    setRange('all')
+    setSelectedId(null)
+  }, [projectRoot])
+
+  useEffect(() => {
+    writeMemoryView(projectRoot, view)
+  }, [projectRoot, view])
 
   const showMutation = (reason: unknown): void => {
     setMutationError(errorText(reason))
@@ -388,8 +465,13 @@ export function MemoryPane({ projectRoot, sessionId }: MemoryPaneProps): ReactEl
 
   const needle = query.trim().toLowerCase()
   const project = overview?.project
-  const items = (project?.items ?? []).filter(item => item.status !== 'deleted')
-  const candidates = project?.candidates ?? []
+  const projectItems = project?.items
+  const projectCandidates = project?.candidates
+  const items = useMemo(
+    () => (projectItems ?? []).filter(item => item.status !== 'deleted'),
+    [projectItems],
+  )
+  const candidates = useMemo(() => projectCandidates ?? [], [projectCandidates])
   const runSemanticSearch = useCallback((): void => {
     const text = query.trim()
     if (!projectRoot || !text) return
@@ -416,14 +498,90 @@ export function MemoryPane({ projectRoot, sessionId }: MemoryPaneProps): ReactEl
       return source.filter(item => ids.has(item.id))
     }
     if (!needle) return source
-    return source.filter(item => {
-      const evidence = item.evidence
-        .map(entry => `${evidenceLabel(entry)} ${evidenceBody(entry)}`)
-        .join(' ')
-      const haystack = `${item.text} ${item.topic ?? ''} ${KIND_LABEL[item.kind]} ${PROVENANCE_LABEL[item.provenance]} ${evidence}`.toLowerCase()
-      return haystack.includes(needle)
-    })
+    return source.filter(item => itemSearchText(item).includes(needle))
   }, [items, needle, tab, semanticFor, semanticIds, query])
+
+  const graph = useMemo(() => buildMemoryGraph(items, candidates), [items, candidates])
+  const graphVisibleIds = useMemo<Set<string>>(() => {
+    const ids = new Set<string>()
+    const cutoff = range === 'all' ? 0 : Date.now() - Number(range) * 86_400_000
+    for (const item of items) {
+      if (!showHistory && item.status !== 'active') continue
+      if (tab !== 'all' && item.kind !== tab) continue
+      if (cutoff && Date.parse(item.updatedAt || item.createdAt) < cutoff) continue
+      ids.add(item.id)
+    }
+    for (const candidate of candidates) {
+      if (tab !== 'all' && candidate.kind !== tab) continue
+      if (cutoff && Date.parse(candidate.createdAt) < cutoff) continue
+      ids.add(memoryNodeIdOfCandidate(candidate.id))
+    }
+    return ids
+  }, [items, candidates, tab, showHistory, range])
+  const graphHighlightIds = useMemo<Set<string> | null>(() => {
+    const useSemantic = semanticIds !== null && semanticFor === query.trim()
+    if (!needle && !useSemantic) return null
+    const ids = new Set<string>()
+    if (useSemantic) {
+      for (const id of semanticIds ?? []) ids.add(id)
+    } else {
+      for (const item of items) {
+        if (itemSearchText(item).includes(needle)) ids.add(item.id)
+      }
+    }
+    for (const candidate of candidates) {
+      if (useSemantic) continue
+      if (candidateSearchText(candidate).includes(needle)) {
+        ids.add(memoryNodeIdOfCandidate(candidate.id))
+      }
+    }
+    return ids
+  }, [items, candidates, needle, semanticIds, semanticFor, query])
+  const visibleGraphCount = useMemo(
+    () => graph.nodes.filter(node => graphVisibleIds.has(node.id)).length,
+    [graph, graphVisibleIds],
+  )
+  const selectedNode = selectedId ? graph.nodes.find(node => node.id === selectedId) : undefined
+  const selectedItem = selectedNode && !selectedNode.candidate
+    ? items.find(item => item.id === selectedNode.id)
+    : undefined
+  const selectedCandidate = selectedNode?.candidate
+    ? candidates.find(candidate => memoryNodeIdOfCandidate(candidate.id) === selectedNode.id)
+    : undefined
+
+  useEffect(() => {
+    // 数据被删除/替代后，详情卡不能继续显示已经不存在的条目。
+    if (selectedId && !graph.nodes.some(node => node.id === selectedId)) setSelectedId(null)
+  }, [graph, selectedId])
+
+  useEffect(() => {
+    if (selectedId && !graphVisibleIds.has(selectedId)) setSelectedId(null)
+  }, [graphVisibleIds, selectedId])
+
+  const focusRow = useCallback((id: string): void => {
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        document.getElementById(id)?.scrollIntoView({ block: 'center' })
+      })
+    })
+  }, [])
+
+  const editItemFromGraph = (item: ProjectMemoryItem): void => {
+    setView('list')
+    beginEdit(item)
+    focusRow(`memory-item-${item.id}`)
+  }
+
+  const editCandidateFromGraph = (candidate: ProjectMemoryCandidate): void => {
+    setView('list')
+    beginCandidateEdit(candidate)
+    focusRow(`memory-candidate-${candidate.id}`)
+  }
+
+  const handleGraphUnavailable = useCallback((): void => {
+    setView('list')
+    setNotice('当前环境不支持 3D，已切回列表')
+  }, [])
 
   const capabilities = overview?.capabilities ?? []
   const activity = overview?.activity ?? []
@@ -514,7 +672,11 @@ export function MemoryPane({ projectRoot, sessionId }: MemoryPaneProps): ReactEl
                 <section className="project-memory-candidates" aria-label="待确认的记忆候选">
                   <div className="project-memory-candidates-title">待确认候选</div>
                   {candidates.map(candidate => (
-                    <article className={`project-memory-candidate kind-${candidate.kind}`} key={candidate.id}>
+                    <article
+                      className={`project-memory-candidate kind-${candidate.kind}`}
+                      id={`memory-candidate-${candidate.id}`}
+                      key={candidate.id}
+                    >
                       <div className="project-memory-head">
                         <span className={`project-memory-kind kind-${candidate.kind}`}>
                           {KIND_LABEL[candidate.kind]}
@@ -695,6 +857,24 @@ export function MemoryPane({ projectRoot, sessionId }: MemoryPaneProps): ReactEl
                     {searching ? '检索中' : '语义'}
                   </button>
                 </div>
+                <div className="memory-view-switch" role="group" aria-label="项目记忆显示方式">
+                  <button
+                    type="button"
+                    className={view === 'list' ? 'is-active' : ''}
+                    aria-pressed={view === 'list'}
+                    onClick={() => setView('list')}
+                  >
+                    列表
+                  </button>
+                  <button
+                    type="button"
+                    className={view === 'graph' ? 'is-active' : ''}
+                    aria-pressed={view === 'graph'}
+                    onClick={() => setView('graph')}
+                  >
+                    星图
+                  </button>
+                </div>
               </div>
 
               {project?.error ? <div className="long-term-note is-error" role="alert">{project.error}</div> : null}
@@ -704,10 +884,149 @@ export function MemoryPane({ projectRoot, sessionId }: MemoryPaneProps): ReactEl
                   <button type="button" onClick={() => { setSemanticIds(null); setSemanticFor('') }}>清除</button>
                 </div>
               ) : null}
-              <div className="project-memory-list">
+              {view === 'graph' ? (
+                <div className="memory-graph-block">
+                  {graph.nodes.length === 0 ? (
+                    <div className="memory-empty">还没有项目记忆</div>
+                  ) : (
+                    <>
+                      <div className="memory-graph-shell">
+                        <Suspense fallback={<div className="memory-graph-loading">加载星图…</div>}>
+                          <MemoryGraph3D
+                            graph={graph}
+                            selectedId={selectedId}
+                            visibleIds={graphVisibleIds}
+                            highlightIds={graphHighlightIds}
+                            kindLabels={KIND_LABEL}
+                            reducedMotion={reducedMotion}
+                            onSelect={setSelectedId}
+                            onUnavailable={handleGraphUnavailable}
+                          />
+                        </Suspense>
+                        {!visibleGraphCount ? (
+                          <div className="memory-graph-empty">没有匹配的记忆</div>
+                        ) : null}
+                        {selectedNode ? (
+                          <aside className="memory-graph-detail" aria-label="记忆详情">
+                            <header className="memory-graph-detail-head">
+                              <span className={`project-memory-kind kind-${selectedNode.kind}`}>
+                                {KIND_LABEL[selectedNode.kind]}
+                              </span>
+                              {selectedNode.topic !== '未分组' ? (
+                                <span className="project-memory-topic-label">{selectedNode.topic}</span>
+                              ) : null}
+                              {selectedNode.status !== 'active' && !selectedNode.candidate ? (
+                                <span className={`project-memory-status is-${selectedNode.status}`}>
+                                  {STATUS_LABEL[selectedNode.status]}
+                                </span>
+                              ) : null}
+                              <button
+                                type="button"
+                                className="memory-graph-detail-close"
+                                onClick={() => setSelectedId(null)}
+                                title="关闭"
+                              >
+                                ×
+                              </button>
+                            </header>
+                            <div className="memory-graph-detail-text">{selectedNode.text}</div>
+                            {selectedCandidate?.reason ? (
+                              <div className="project-memory-candidate-reason">{selectedCandidate.reason}</div>
+                            ) : null}
+                            {selectedItem ? <EvidenceList evidence={selectedItem.evidence} /> : null}
+                            {selectedCandidate ? <EvidenceList evidence={selectedCandidate.evidence} /> : null}
+                            <div className="project-memory-meta-line">
+                              {selectedItem
+                                ? `${dateText(selectedItem.updatedAt)} · ${selectedItem.evidence.length} 条证据 · ${selectedItem.revisions.length} 次修订`
+                                : `${dateText(selectedCandidate?.createdAt)} · 候选待确认`}
+                            </div>
+                            <div className="memory-graph-detail-actions">
+                              {selectedItem ? (
+                                <>
+                                  <button
+                                    type="button"
+                                    className="memory-action"
+                                    onClick={() => { if (selectedItem) editItemFromGraph(selectedItem) }}
+                                  >
+                                    编辑
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="memory-action is-danger"
+                                    onClick={() => { if (selectedItem) removeItem(selectedItem) }}
+                                    disabled={saving}
+                                  >
+                                    删除
+                                  </button>
+                                </>
+                              ) : null}
+                              {selectedCandidate ? (
+                                <>
+                                  <button
+                                    type="button"
+                                    className="memory-action"
+                                    onClick={() => { if (selectedCandidate) editCandidateFromGraph(selectedCandidate) }}
+                                    disabled={candidateBusyId !== null}
+                                  >
+                                    编辑
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="memory-action is-primary"
+                                    onClick={() => { if (selectedCandidate) acceptCandidate(selectedCandidate) }}
+                                    disabled={candidateBusyId !== null}
+                                  >
+                                    {candidateBusyId === selectedCandidate?.id ? '加入中…' : '加入记忆'}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="memory-action"
+                                    onClick={() => { if (selectedCandidate) dismissCandidate(selectedCandidate) }}
+                                    disabled={candidateBusyId !== null}
+                                  >
+                                    忽略
+                                  </button>
+                                </>
+                              ) : null}
+                            </div>
+                          </aside>
+                        ) : null}
+                      </div>
+                      <div className="memory-graph-footer">
+                        <label className="memory-graph-check">
+                          <input
+                            type="checkbox"
+                            checked={showHistory}
+                            onChange={event => setShowHistory(event.target.checked)}
+                          />
+                          历史
+                        </label>
+                        <div className="memory-graph-range" role="group" aria-label="时间范围">
+                          {(['7', '30', 'all'] as MemoryRange[]).map(value => (
+                            <button
+                              key={value}
+                              type="button"
+                              className={range === value ? 'is-active' : ''}
+                              aria-pressed={range === value}
+                              onClick={() => setRange(value)}
+                            >
+                              {RANGE_LABEL[value]}
+                            </button>
+                          ))}
+                        </div>
+                        <span className="memory-graph-count">
+                          {visibleGraphCount} / {graph.nodes.length}
+                        </span>
+                      </div>
+                    </>
+                  )}
+                </div>
+              ) : (
+                <div className="project-memory-list">
                 {filteredItems.map(item => (
                   <article
                     className={`project-memory-row kind-${item.kind} status-${item.status}`}
+                    id={`memory-item-${item.id}`}
                     key={item.id}
                   >
                     <div className="project-memory-head">
@@ -800,7 +1119,8 @@ export function MemoryPane({ projectRoot, sessionId }: MemoryPaneProps): ReactEl
                     {items.length ? '没有匹配的记忆' : '还没有项目记忆'}
                   </div>
                 ) : null}
-              </div>
+                </div>
+              )}
             </>
           )}
         </section>

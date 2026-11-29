@@ -161,3 +161,13 @@ npm run doctor
 - 验证：`npm audit --omit=dev` 0 漏洞；`npm run check` 127/127、test:native pngBytes 6827、build 体积不变；`npm run doctor` 通过；隔离 DSH 引擎页面 200；应用内重启真实引擎（pid 19228）后页面 200、插件 `/state` 200、`/sessions` 70 条、伪造 Host 返回 403。
 - 已验证：最小 stdio MCP probe 完成真实握手（initialize / tools/list / tools/call，返回 `tools=[echo]`、`echo:hello`），确认 `@modelcontextprotocol/client` 2.3.0 的协议链路可用。
 - 未验证：真实第三方 MCP 服务端、HTTP+OAuth 传输；DSH 升级后 override 的兼容性。
+
+## 12. 记忆星图（2026-11-29 17:56）
+
+- 新增 `src/renderer/src/memory-graph.ts`（纯函数固定投影）与 `MemoryGraph3D.tsx`（懒加载 `three@0.187.0`），`MemoryPane` 增加「列表 / 星图」切换。
+- `test/memory-graph.test.ts` 10 条：空图、同主题成团且坐标稳定、时间高度、同时间铺开、supersedes 边、候选前缀/空心、删除排除与历史透明度、>20 主题合并、每节点≤4 边、状态字段稳定。
+- `npm run check`：137 tests / 137 pass / 0 fail；typecheck 0；test:native 返回 `pngBytes: 6827`；build main 193.38 kB / preload 10.42 kB / renderer JS 1,421.22 kB / CSS 113.53 kB；three chunk 1,707.21 kB 只在星图懒加载。
+- 真机：CDP 重载主窗口，临时在 `D:\project` 造 9 条记忆（构建/发布/测试三主题 + 1 条无主题），星图 canvas 968×418、footer 9/9、4 个簇标签；悬停出「进度…」标签，点击出详情卡（决策/主题/正文/日期/证据/修订），「编辑」切回列表并定位；临时记忆已软删除，项目记忆回到 0。
+- 修复：首版 `running` 初始 true 使 `start()` 直接返回、rAF 未启动（画布全黑）；主题改为等角铺开、相机距离 `extent×1.7`、节点半径 0.07–0.17。
+- 未验证：500 条/50 主题 ≥45fps、WebGL2 不可用回退、390 窄屏、真实候选数据、长时间运行。
+- 截图：`.shots/memory-graph-4.png`、`.shots/memory-graph-detail.png`。
