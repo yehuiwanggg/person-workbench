@@ -2,6 +2,12 @@
 
 ## 当前状态（2026-11-30）
 
+- 2026-11-30 审计 P1（第十一批）：项目派生视图收敛到 `useWorkbenchProjects`：
+  - 新增 `src/renderer/src/hooks/useWorkbenchProjects.ts`，收进 rootProject/activeProject/targetOptions/activeTarget/server/serverForPath/projectByPath/projectForPath/serverStatusForPath/activeEntry/isMiniprogram/activeBuildCommand/targets/running/starting。
+  - `DevWorkbenchPane.tsx` 1,948→1,877 行；启停/构建/部署/配置保存动作仍留在面板，等下一批 `useWorkbenchActions`。
+  - 验证：`npm run ci` 171/171、lint 0、typecheck 0、build renderer 1,460.60 kB；真机重载 17 个顶层目录、5 个项目图标，外部启动 tradeBeacon/frontend 后 tab 显示「运行中」。
+  - 限制：项目动作与 root/activePath 选择尚未进 hook。
+
 - 2026-11-30 审计 P1（第十批）：`/state`、`/scan` 与 SSE 刷新收敛到 `useWorkbenchState`：
   - 新增 `src/renderer/src/hooks/useWorkbenchState.ts`，收进 snapshot/scan、`refreshState`、`scheduleStateRefresh`（120ms 合并）、`/events` 订阅（state/server/builds/jobs/deploys 触发刷新，logs/connected 通过 `refreshLogsRef` 拉日志）；`serverIdRef` 由面板维护。
   - `DevWorkbenchPane.tsx` 1,988→1,948 行；根目录加载、项目映射与启停动作仍留在面板，等下一批 `useWorkbenchProjects`。

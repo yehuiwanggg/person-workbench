@@ -383,3 +383,11 @@ npm run doctor
 - 验证：`npm run ci` 171/171、lint 0、typecheck 0、build renderer 1,459.96 kB。
 - 真机：重载后 17 个顶层目录、4 个项目图标；外部启动 tradeBeacon/frontend 后 tab 显示「运行中」，停止后恢复。
 - 未验证：高并发状态事件下的合并行为、SSE 断线重连补拉。
+
+## 37. 审计 P1（第十一批）：项目派生视图收敛到 hook（2026-11-30 21:34）
+
+- 新增 `src/renderer/src/hooks/useWorkbenchProjects.ts`：rootProject/activeProject/targetOptions/activeTarget/server/serverForPath/projectByPath/projectForPath/serverStatusForPath/activeEntry/isMiniprogram/activeBuildCommand/targets/running/starting。
+- `DevWorkbenchPane.tsx` 1,948→1,877 行；启停/构建/部署/配置保存动作仍在面板。
+- 验证：`npm run ci` 171/171、lint 0、typecheck 0、build renderer 1,460.60 kB。
+- 真机：重载后 17 个顶层目录、5 个项目图标；外部启动 tradeBeacon/frontend 后 tab 显示「运行中」。
+- 未验证：项目动作（启动/停止/构建/部署/配置保存）在下一批 hook 后需重测。
