@@ -2,12 +2,15 @@
 import { readFile, stat } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, relative, resolve } from 'node:path'
 import { homedir } from 'node:os'
-import { sourceControl } from './source-control.js'
-import { baseName, clip, isPathWithin, str } from './shared.js'
+import { baseName, isPathWithin, str } from './shared.js'
 import { FILE_PREVIEW_BYTES, findFiles, readTree } from './tree.js'
 import { isAllowedHost, isLoopback, readJsonBody, sendError, sendJson } from './http.js'
-import { extractMemoryCandidates } from './memory-api.js'
 import { collectProjects, detectAt, detectWorkspace } from './detect.js'
+import { handleServerRoute } from './routes/server.js'
+import { handleMemoryRoute } from './routes/memory.js'
+import { handleSessionRoute } from './routes/sessions.js'
+import { handleGitRoute } from './routes/git.js'
+import { handleWorkspaceRoute } from './routes/workspace.js'
 
 export async function handleRequest(req, res, wb, ctx, deps = {}) {
   const {
@@ -18,7 +21,6 @@ export async function handleRequest(req, res, wb, ctx, deps = {}) {
     listArtifactSnapshots,
     listDirectories,
     listRoots,
-    sanitizeEnv,
     userMessageText,
   } = deps
   const url = new URL(req.url || '/', 'http://localhost')
@@ -590,243 +592,12 @@ export async function handleRequest(req, res, wb, ctx, deps = {}) {
 
     const body = await readJsonBody(req)
 
-    switch (route) {
-      case '/session': {
-        // 壳层左栏选中目录后，为它准备一个 DSH workspace 再建会话。
-        // 本来 session.create 支持只传 cwd，但当前官方 Web UI 不能直接打开 ungrouped
-        // 会话（会停在“选择工作区”页），所以这里自动登记/复用 workspace——用户仍然
-        // 不需要在 DSH 里手动建一遍；workspace 只是项目分组，不改变目录权限。
-        const rawPath = str(body.path)
-        if (!rawPath || !isAbsolute(rawPath)) {
-          return sendError(res, 400, '会话目录必须是绝对路径')
-        }
-        const target = resolve(rawPath)
-        try {
-          const info = await stat(target)
-          if (!info.isDirectory()) return sendError(res, 400, '会话目录不是文件夹')
-        } catch {
-          return sendError(res, 400, '会话目录不存在')
-        }
-        let sessions = null
-        try {
-          // 不能直接读 ctx.sessionController：Cordis 会要求先 inject；get 是服务查询，
-          // 拿不到就返回空，这里按 503 处理。
-          sessions = typeof ctx.get === 'function' ? ctx.get('sessionController') : null
-        } catch {
-          sessions = null
-        }
-        if (!sessions || typeof sessions.create !== 'function') {
-          return sendError(res, 503, '会话服务不可用')
-        }
-        let registry = null
-        try {
-          registry = typeof ctx.get === 'function' ? ctx.get('workspaceRegistry') : null
-        } catch {
-          registry = null
-        }
-        if (!registry || typeof registry.resolveByPath !== 'function' || typeof registry.create !== 'function') {
-          return sendError(res, 503, '工作区服务不可用')
-        }
-        try {
-          const existing = await registry.resolveByPath(target)
-          const workspace = existing ?? (await registry.create(target))
-          // 传 workspaceId 让会话进入该 workspace；cwd 由 workspace.path 决定，
-          // 与左栏选中的目录一致，但 UI 能正常打开它。
-          const created = await sessions.create({ workspaceId: workspace.id })
-          return sendJson(res, 200, {
-            ok: true,
-            sessionId: created.sessionId,
-            workspaceId: workspace.id,
-            cwd: workspace.path,
-          })
-        } catch (error) {
-          return sendError(res, 500, `创建会话失败：${error instanceof Error ? error.message : String(error)}`)
-        }
-      }
-      case '/memory/context': {
-        // Electron 主进程推送的只读快照；不落盘，插件退出即忘。
-        const count = wb.setMemoryContext(body)
-        return sendJson(res, 200, { ok: true, count })
-      }
-      case '/memory/search': {
-        // 语义搜索只读插件内存快照；主进程按 id 回查完整条目和证据。
-        const root = str(body.root)
-        const query = str(body.query)
-        if (!root || !query) return sendError(res, 400, '缺少项目路径或搜索词')
-        try {
-          const items = await wb.searchMemory(root, query)
-          return sendJson(res, 200, { ok: true, ids: items.map(item => item.id) })
-        } catch (error) {
-          return sendError(res, 502, error instanceof Error ? error.message : String(error))
-        }
-      }
-      case '/memory/extract': {
-        // 提炼只在插件侧调用模型；候选由工作台主进程保存和审核，插件不落盘。
-        try {
-          return sendJson(res, 200, await extractMemoryCandidates(ctx, wb, body))
-        } catch (error) {
-          return sendError(res, 502, error instanceof Error ? error.message : String(error))
-        }
-      }
-      case '/build': {
-        // 只构建、不启动：产物检查 / CI 前先跑一遍都走这里。
-        const wanted = str(body.id)
-        const project = wanted ? wb.project(wanted) : await wb.ensureProject(str(body.path))
-        if (!project) return sendError(res, 400, '项目不存在')
-        const job = await wb.build(project.id, sanitizeEnv(body.env))
-        return sendJson(res, 202, { ok: true, job })
-      }
-      case '/deploy': {
-        // 构建 + 部署串行：失败就停，别把半成品推出去。
-        const wanted = str(body.id)
-        const project = wanted ? wb.project(wanted) : await wb.ensureProject(str(body.path))
-        if (!project) return sendError(res, 400, '项目不存在')
-        const target = str(body.target) || 'ssh-deploy'
-        const record = await wb.deploy(
-          project.id,
-          target,
-          { skipBuild: body.skipBuild === true },
-          sanitizeEnv(body.env),
-        )
-        return sendJson(res, 202, { ok: true, deploy: record })
-      }
-      case '/snapshots': {
-        // 只读：给界面显示“能回到哪一份产物”，不回传磁盘路径
-        const project = wb.project(str(body.id)) || (await wb.ensureProject(str(body.path)))
-        if (!project) return sendError(res, 400, '项目不存在')
-        const list = await listArtifactSnapshots(project.path)
-        return sendJson(res, 200, { ok: true, snapshots: list })
-      }
-      case '/rollback': {
-        const project = wb.project(str(body.id)) || (await wb.ensureProject(str(body.path)))
-        if (!project) return sendError(res, 400, '项目不存在')
-        const record = await wb.rollback(project.id, {
-          snapshotId: str(body.snapshotId),
-          target: str(body.target),
-        })
-        return sendJson(res, 202, { ok: true, deploy: record })
-      }
-      case '/mode': {
-        const mode = await wb.setMode(str(body.mode))
-        return sendJson(res, 200, { ok: true, mode })
-      }
-      case '/git/source-control': return sendJson(res, 200, await sourceControl(body))
-      case '/git': {
-        // 手动配置 Git 远端：没仓库时先 git init，再 add/set-url。
-        const project = wb.project(str(body.id)) || (await wb.ensureProject(str(body.path)))
-        if (!project) return sendError(res, 400, '项目不存在')
-        const git = await wb.configureGitRemote(project.path, body.remote)
-        return sendJson(res, 200, { ok: true, git })
-      }
-      case '/git/action': {
-        // push / pull 在后端用 Windows git 执行：WSL 里的 git 读不到 GCM 凭据，
-        // 交给 AI 选工具会卡在鉴权；这里直接跑，失败也能把原因带回界面。
-        const project = wb.project(str(body.id)) || (await wb.ensureProject(str(body.path)))
-        if (!project) return sendError(res, 400, '项目不存在')
-        const result = await wb.gitAction(project.id, str(body.action))
-        return sendJson(res, 200, result)
-      }
-      case '/workspace': {
-        if (body.action === 'add') {
-          const project = await wb.addWorkspace(str(body.path), body.patch)
-          return sendJson(res, 200, { ok: true, project })
-        }
-        if (body.action === 'update') {
-          const project = await wb.updateWorkspace(str(body.id), body.patch || body.project)
-          return sendJson(res, 200, { ok: true, project })
-        }
-        if (body.action === 'delete') {
-          await wb.deleteProject(str(body.id))
-          return sendJson(res, 200, { ok: true })
-        }
-        return sendError(res, 400, '未知的工作区操作')
-      }
-      case '/project': {
-        // 旧接口保留成别名：早期版本的面板还挂在 /project 上，不能让它点了报 404。
-        if (body.action === 'delete') {
-          await wb.deleteProject(str(body.id))
-          return sendJson(res, 200, { ok: true })
-        }
-        const raw = body.project && typeof body.project === 'object' ? body.project : {}
-        if (!str(raw.id)) {
-          const project = await wb.addWorkspace(str(raw.path), raw)
-          return sendJson(res, 200, { ok: true, project })
-        }
-        const project = await wb.updateWorkspace(str(raw.id), raw)
-        return sendJson(res, 200, { ok: true, project })
-      }
-      case '/active': {
-        await wb.setActiveProject(str(body.id))
-        return sendJson(res, 200, { ok: true })
-      }
-      case '/server': {
-        // id 与 path 二选一：树里的行只有路径，旧调用方仍可以传 id。
-        const wanted = str(body.path).trim()
-        const resolvedProject = wanted ? await wb.ensureProject(wanted) : null
-        const id = resolvedProject ? resolvedProject.id : str(body.id)
-        if (body.action === 'start') {
-          return sendJson(res, 200, {
-            ok: true,
-            server: await wb.startServer(id, sanitizeEnv(body.env)),
-          })
-        }
-        if (body.action === 'stop') {
-          await wb.stopServer(id)
-          return sendJson(res, 200, { ok: true, server: wb.serverState(id) })
-        }
-        if (body.action === 'test') {
-          return sendJson(res, 200, {
-            ok: true,
-            result: await wb.test(id, sanitizeEnv(body.env)),
-          })
-        }
-        if (body.action === 'clear') return sendJson(res, 200, { ok: true, cleared: await wb.clearLogs(id) })
-        return sendError(res, 400, '未知的服务操作')
-      }
-      case '/select': {
-        const target = resolve(str(body.path).trim())
-        const info = await stat(target).catch(() => null)
-        if (!info || !info.isDirectory()) return sendError(res, 400, '不是一个文件夹')
-        const sessionId = str(body.sessionId).trim()
-        const candidates = sessionId
-          ? Array.from(new Set([sessionId, sessionId.replace(/^session-/, ''), 'session-' + sessionId.replace(/^session-/, '')]))
-          : []
-        const agents = ctx.get('agents')
-        const wd = ctx.get('workingDirectory')
-        const agent =
-          candidates.length && agents && typeof agents.get === 'function'
-            ? candidates.map((id) => agents.get(id)).find(Boolean)
-            : undefined
-        if (!agent || !wd || typeof wd.set !== 'function') {
-          return sendError(res, 400, '当前会话不在运行，没法切换目录')
-        }
-        const canonical = await wd.set(agent, target)
-        const rootKey = candidates[0] || sessionId || 'default'
-        if (!wb.sessionRoots.get(rootKey)) wb.sessionRoots.set(rootKey, canonical)
-        return sendJson(res, 200, {
-          ok: true,
-          directory: canonical,
-          root: wb.sessionRoots.get(rootKey) || canonical,
-          source: 'session',
-        })
-      }
-      case '/notify': {
-        const webhook = str(body.webhook).trim()
-        if (webhook || body.enabled !== undefined) await wb.setNotify(webhook, body.enabled)
-        if (body.text) {
-          const result = await wb.sendWecom(webhook || wb.state.notify.webhook, str(body.text))
-          wb.pushActivity({ kind: 'notify', title: '已发送微信通知', detail: clip(str(body.text), 200) })
-          return sendJson(res, 200, { ok: true, result })
-        }
-        return sendJson(res, 200, { ok: true, notify: wb.state.notify })
-      }
-      case '/publish': {
-        const result = await wb.publish(str(body.id), str(body.target))
-        return sendJson(res, 200, { ok: true, result })
-      }
-      default:
-        return sendError(res, 404, '没有这个接口')
-    }
+    if (await handleServerRoute({ route, body, res, wb, deps })) return
+    if (await handleMemoryRoute({ route, body, res, wb, ctx })) return
+    if (await handleSessionRoute({ route, body, res, wb, ctx })) return
+    if (await handleGitRoute({ route, body, res, wb })) return
+    if (await handleWorkspaceRoute({ route, body, res, wb })) return
+    return sendError(res, 404, '没有这个接口')
   } catch (error) {
     const message = error && error.message ? error.message : String(error)
     return sendError(res, 400, message)

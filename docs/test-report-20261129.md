@@ -472,3 +472,9 @@ npm run doctor
 - `index.js` 3,323→2,547 行（本轮累计 3,822→2,547）。
 - 验证：`npm run ci` 171/171、lint 0、typecheck 0；tree-port/host-guard/session-status/reliability/memory(18)/find 全过；重启 DSH 后 /state、/sessions、/tree、/scan、/memory/trace 200，/server start/stop 200。
 - 未完成：router.js 仍是一个 805 行文件，下一步按 /server、/memory、/sessions、/git 分组拆 `lib/routes/*.js`。
+
+## 48. 审计 P1（第二十二批）：路由按功能分组（2026-11-30 23:05）
+
+- 新增 `lib/routes/server.js`（运行/构建/部署/产物/发布/通知）、`memory.js`（上下文/搜索/提炼）、`sessions.js`（建会话/切目录）、`git.js`（源码管理/远端/推送拉取）、`workspace.js`（工作区增删改与 active）。
+- `lib/router.js` 从 805 行降到 576 行，只保留 HTTP 闸门、GET 只读接口、参数读取与分发。
+- 验证：`npm run ci` 171/171、lint 0、typecheck 0；插件 6 组测试全过；重启 DSH 后 /state、/sessions、/tree、/scan、/memory/trace 200；/server start/stop 200。

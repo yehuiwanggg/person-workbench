@@ -2,6 +2,11 @@
 
 ## 当前状态（2026-11-30）
 
+- 2026-11-30 审计 P1（第二十二批）：插件路由按功能分组：
+  - 新增 `lib/routes/server.js`（/server /build /deploy /snapshots /rollback /publish /notify /mode）、`memory.js`、`sessions.js`、`git.js`、`workspace.js`。
+  - `lib/router.js` 805→576 行，只留 HTTP 闸门、GET 只读接口、body 读取和分发。
+  - 验证：`npm run ci` 171/171、lint 0、typecheck 0；插件 6 组测试全过；重启 DSH 后 /state、/sessions、/tree、/scan、/memory/trace 200，/server start/stop 200。
+
 - 2026-11-30 审计 P1（第二十一批）：插件 HTTP 路由下沉：
   - 新增 `lib/router.js`（805 行）：`handleRequest` 与全部路由分支；仅把 9 个 index 本地 helper（PREFIX、cleanSummary、crumbsOf、eventText、listArtifactSnapshots、listDirectories、listRoots、sanitizeEnv、userMessageText）通过 `deps` 注入，避免循环依赖。
   - `index.js` 3,323→2,547 行；HTTP 层、记忆 API、路由都已独立。
