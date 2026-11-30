@@ -2,6 +2,15 @@
 
 ## 当前状态（2026-11-30）
 
+- 2026-11-30 桌面 DSH 模型配置单向同步到 Person Workbench。工作台启动时同步桌面 profile 的自定义模型提供商和它们引用的凭据，运行时监听桌面配置及凭据文件的保存。提供商 ID 相同时以桌面配置为准。会话、登录态、默认模型和工作台插件继续由各自的 profile 管理。同步凭据使用独立引用，日志只记录固定错误信息。
+- `npm run check` 149 项通过，含类型检查、原生抓屏与构建。`npm run doctor` 通过。临时 profile 验证了原子保存后的自动同步，本机运行中的工作台在同步后热加载，并在聊天下拉中显示 Magpie。此次验证覆盖模型目录，未向 Magpie 发送实际请求。
+
+- 2026-11-30 文件树截断修复：
+  - 根因：`readTree` 的 `walk` 一边展开子目录一边扣父目录预算。`D:\project\dy` 下 `ai-company`、`docs` 两个大目录先把名额吃完，后面的 `scripts`、`测试.txt`、docx/pdf、`README.md` 整块消失；与 tree-merge 无关。
+  - 修复：先为本层所有直接子项建行并各扣一个名额，再把剩余预算按目录均分给它们的子项展开；这样兄弟项一定先出现，前几个大目录不会挤掉后面的文件。顶层 40 条与 `more` 行为不变。
+  - 验证：`tree-port` 7 条（新增“先列全兄弟再展开子目录”）；重启 DSH 后 `/tree?path=D:\project&depth=3` 的 `dy` 子项为 ai-company、docs、scripts、测试.txt、两个 docx/pdf、README.md；真实左栏点刷新并展开 `dy` 后同样完整。`npm run check` 158/158、typecheck 0、test:native 320×240 `pngBytes 7967`、build main 205.11 kB / preload 11.52 kB / renderer 1,432.60 kB / CSS 114.22 kB。
+  - 说明：实时文件监听（`tree-watch`/`tree-merge`）已接线并有 8 条单测，但运行中的应用仍是旧主进程，需重启 Electron 后验证；本轮先落库截断修复，监听改动继续留在工作树。
+
 - 2026-11-28 Git 弹窗 P0（直接操作与 diff 改造）：
   - 提交/推送/拉取不再预填 DSH：提交走插件 `/git/source-control {action:'commit'}`（message 作为独立 argv，可选 amend，90s 超时），推送/拉取走 `/git/action`；弹窗里显示运行中/成功/失败条，成功或失败后都刷新状态。提交按钮在没有说明或存在冲突时禁用，只提交已暂存内容。
   - `refresh()` 不再清空 revision、不再强制选第一个文件，按 path+staged 保留选中；窗口 focus 和 10 秒定时各刷新一次，busy/未保存的合并草稿跳过。`draftReady`/DSH 草稿横幅和 `chatSurface` 已删除。
@@ -198,6 +207,10 @@
 - 2026-11-30 移除工具栏「测试」按钮：
   - 按用户要求去掉开发工作台启动栏里的「测试」入口（它原本在服务运行时执行 `testCommand`，结果只写最近活动，不进日志）。`DevWorkbenchPane.tsx` 删除 `testServer` 与按钮；插件 `/server {action:'test'}` 与 `wb.test` 保留为 API 能力，但界面不再有入口。
   - 验证：`npm run typecheck`、`npm run build` 通过，`npm run test` 138/138；重载后工具栏不再有「测试」，console 无异常。
+- 2026-11-30 开发工作台运行状态与日志改用事件更新：
+  - 左栏 `/tree` 直接读取选定的本地目录。界面保留最近一次读取的目录列表，切换工作区、手动刷新和工作台文件操作会重新读取。
+  - 移除渲染层的 `/state` 和 `/logs` 定时轮询。主进程订阅插件 `/events`，状态事件触发合并读取，日志事件按游标串行增量读取。SSE 建连和恢复后补取状态与当前日志。
+  - 真机通过临时项目验证启动事件、10 条逐步产生的日志无重复、进程退出后运行页签自动更新。测试项目及临时配置已清理。`npm run check` 148 项全过，类型检查、原生抓屏与构建通过。
 - 2026-11-30 左栏目录树截断与端口探测修复：
   - 左栏目录树：`readTree` 原来是全局 400 节点预算，前几个大目录的子节点把预算吃光后，后面的顶层目录整块消失（`D:\project` 实际 17 个目录只回 14 个）。改为顶层固定先取 40 条、子目录按剩余顶层目录均分子预算，互不挤占；超过 40 条时最后一行带 `more`（…）。
   - 端口探测：`portHint` 原来只匹配 `port: 数字`，遇到 `port: Number(env.VITE_APP_PORT)` 就回退默认 5173，用户改了 `.env` 端口仍提示端口占用。现在读 `.env`/`.env.local`/`.env.development`/`.env.development.local`，解析数字、`Number(env.X)`、`process.env.X`；优先 `server`/`devServer` 块，避开 `preview.port`；补充 `manifest.json` 的 `devServer.port` 和 `package.json` 脚本 `--port`；解析不到时返回 0 交给启动日志认领，不再猜默认端口误报。

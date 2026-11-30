@@ -47,7 +47,9 @@ import type {
   DevWorkspace,
   DevWorkspacesResponse,
   DevContextResponse,
+  DevWorkbenchEvent,
 } from '../../shared/dev-workbench'
+import { mergeTreeEntries, replaceTreeDir } from '../../shared/tree-merge'
 
 // common 包已包含大部分前端/后端语言，这里补常见但不在 common 里的几种。
 hljs.registerLanguage('powershell', powershell)
@@ -422,6 +424,10 @@ export function DevWorkbenchPane({
   const [notice, setNotice] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null)
   const [view, setView] = useState<'preview' | 'logs'>('preview')
   const [logsByPath, setLogsByPath] = useState<Record<string, string[]>>({})
+  // SSE 事件只做“该刷新了”的提醒，真正的状态仍以 /state、/logs 的返回为准。
+  const serverIdRef = useRef<string | null>(null)
+  const loadLogsRef = useRef<(() => void) | null>(null)
+  const stateRefreshTimerRef = useRef<number | null>(null)
   // 日志跟随：用户在底部时自动追新，往上翻看旧日志时不抢滚动位置。
   const logsRef = useRef<HTMLPreElement | null>(null)
   const logsStickRef = useRef(true)
@@ -614,26 +620,6 @@ export function DevWorkbenchPane({
       alive = false
     }
   }, [root, port, reloadKey])
-
-  useEffect(() => {
-    if (!root || !port) return
-    let alive = true
-    let timer: number
-    const tick = async (): Promise<void> => {
-      try {
-        const next = await api().request<DevStateSnapshot>('/state')
-        if (alive) setSnapshot(next)
-      } catch {
-        // 引擎重启的几秒里会连续失败，保留上一份状态，下一次轮询会自己恢复。
-      }
-      if (alive) timer = window.setTimeout(tick, 3000)
-    }
-    timer = window.setTimeout(tick, 3000)
-    return () => {
-      alive = false
-      window.clearTimeout(timer)
-    }
-  }, [root, port])
 
   useEffect(() => {
     if (!port) return
@@ -1049,9 +1035,7 @@ export function DevWorkbenchPane({
     const path = activePath
     const key = sessionKey(path)
     let alive = true
-    let timer: number
     let cursorQuery = ''
-    const terminal = server.status === 'error' || server.status === 'exited'
     const load = async (): Promise<void> => {
       try {
         const result = await api().request<DevLogsResponse>(
@@ -1076,12 +1060,31 @@ export function DevWorkbenchPane({
       } catch {
         // 日志是辅助信息，打不开就保持上一份，不打断预览。
       }
-      if (alive && !terminal) timer = window.setTimeout(load, 1500)
     }
-    void load()
+    // 插件每次写日志都会广播 logs 事件，这里只按事件增量拉取，不再定时轮询。
+    let timer: number | undefined
+    let loading = false
+    let pending = false
+    const trigger = (): void => {
+      pending = true
+      if (loading || timer !== undefined) return
+      // 同一批日志合并读取，且上一批写完游标后才读下一批，避免重复追加。
+      timer = window.setTimeout(() => {
+        timer = undefined
+        pending = false
+        loading = true
+        void load().finally(() => {
+          loading = false
+          if (alive && pending) trigger()
+        })
+      }, 100)
+    }
+    loadLogsRef.current = trigger
+    trigger()
     return () => {
       alive = false
       window.clearTimeout(timer)
+      if (loadLogsRef.current === trigger) loadLogsRef.current = null
     }
   }, [activePath, server?.id, server?.status, port])
 
@@ -1096,9 +1099,65 @@ export function DevWorkbenchPane({
     try {
       setSnapshot(await api().request<DevStateSnapshot>('/state'))
     } catch {
-      // 保留上一份状态，轮询会继续尝试。
+      // 保留上一份状态；下一次动作或 SSE 事件会再触发。
     }
   }, [port])
+
+  // 启动/停止会在短时间内连发多条 server/state 事件，合并成一次 /state 读取。
+  const scheduleStateRefresh = useCallback((): void => {
+    if (stateRefreshTimerRef.current !== null) return
+    stateRefreshTimerRef.current = window.setTimeout(() => {
+      stateRefreshTimerRef.current = null
+      void refreshState()
+    }, 120)
+  }, [refreshState])
+
+  useEffect(() => {
+    return () => {
+      if (stateRefreshTimerRef.current !== null) {
+        window.clearTimeout(stateRefreshTimerRef.current)
+        stateRefreshTimerRef.current = null
+      }
+    }
+  }, [])
+
+  useEffect(() => {
+    serverIdRef.current = server?.id ?? null
+  }, [server?.id])
+
+  // 插件 /events 已经推送 server/state/logs，渲染层不再定时轮询；
+  // 断线重连后主动补一次 /state，避免错过重连期间的完成/退出事件。
+  useEffect(() => {
+    if (!port) return
+    const off = window.personWorkbench.devWorkbench.onEvent((event: DevWorkbenchEvent) => {
+      if (event.type === 'connected') loadLogsRef.current?.()
+      if (['connected', 'state', 'server', 'builds', 'jobs', 'deploys'].includes(event.type)) {
+        scheduleStateRefresh()
+        return
+      }
+      if (event.type === 'logs' && event.id && event.id === serverIdRef.current) {
+        loadLogsRef.current?.()
+      }
+    })
+    scheduleStateRefresh()
+    return off
+  }, [port, scheduleStateRefresh])
+
+  // 文件树跟随磁盘：让壳监听当前根目录，变化时只重读受影响的目录。
+  // 通过 ref 调最新实现，避免把刷新函数写进依赖导致反复重订阅。
+  const refreshTreeDirsRef = useRef<(dirs: string[]) => Promise<void>>(async () => {})
+  useEffect(() => {
+    if (!root) return
+    window.personWorkbench.devWorkbench.watchTree(root)
+    const off = window.personWorkbench.devWorkbench.onTreeChange((event) => {
+      if (!samePath(event.root, root)) return
+      void refreshTreeDirsRef.current(event.dirs)
+    })
+    return () => {
+      off()
+      window.personWorkbench.devWorkbench.watchTree(null)
+    }
+  }, [root])
 
   const refreshTree = useCallback(async (): Promise<void> => {
     if (!root || !port) return
@@ -1106,12 +1165,40 @@ export function DevWorkbenchPane({
       const result = await api().request<DevTreeResponse>(
         `/tree?path=${encodeURIComponent(root)}&depth=3`,
       )
-      setTree(result.tree.entries)
+      // 整体刷新也走合并：节点引用稳定，界面不会整棵重建。
+      setTree((current) => mergeTreeEntries(current ?? [], result.tree.entries))
       setTreeError(null)
     } catch (error) {
       setTreeError(errorText(error))
     }
   }, [root, port])
+
+  /**
+   * 磁盘变化（外部编辑器保存、DSH 写文件）后只重读受影响的目录。
+   * 没变化就什么都不做——不 setTree、不切 loading，界面完全无感。
+   */
+  const refreshTreeDirs = useCallback(
+    async (dirs: string[]): Promise<void> => {
+      if (!root || !port) return
+      const unique = [...new Set(dirs.map(pathKey))]
+      // 串行读取：一次保存通常只涉及一两个目录，串行不会慢，还能避免
+      // 父目录与子目录同时读时后到的旧结果覆盖新结果。
+      for (const key of unique) {
+        try {
+          const result = await api().request<DevTreeResponse>(
+            `/tree?path=${encodeURIComponent(key)}&depth=1`,
+          )
+          setTree((current) =>
+            current ? replaceTreeDir(current, root, key, result.tree.entries)[0] : current,
+          )
+        } catch {
+          // 目录在两次读之间被删掉是正常竞态，下一次事件会带回新状态。
+        }
+      }
+    },
+    [root, port],
+  )
+  refreshTreeDirsRef.current = refreshTreeDirs
 
   const runAction = useCallback(
     async (key: string, task: () => Promise<unknown>, okText: string): Promise<boolean> => {

@@ -199,8 +199,25 @@ export interface DevSessionCreateResponse {
   cwd?: string
 }
 
+export interface DevWorkbenchEvent {
+  type: string
+  id?: string
+  [key: string]: unknown
+}
+
+/** 文件树变化：由壳监听根目录后推送，只带目录，不带整棵树。 */
+export interface TreeChangeEvent {
+  root: string
+  dirs: string[]
+  at: number
+}
+
 export interface DevWorkbenchApi {
   request: <T = unknown>(path: string, method?: 'GET' | 'POST', body?: unknown) => Promise<T>
   openPath: (path: string, root: string) => Promise<void>
   pickFolder: () => Promise<string | null>
+  onEvent: (callback: (event: DevWorkbenchEvent) => void) => () => void
+  /** 让壳开始监听某个根目录；传 null 停止监听。 */
+  watchTree: (root: string | null) => void
+  onTreeChange: (callback: (event: TreeChangeEvent) => void) => () => void
 }

@@ -1,8 +1,134 @@
-import { dialog, ipcMain, shell, type BrowserWindow } from 'electron'
+import { dialog, ipcMain, shell, type BrowserWindow, type WebContents } from 'electron'
+import { get as httpGet, type ClientRequest } from 'node:http'
 import { isSafeHostRoute } from '../shared/dev-workbench-route'
+import { consumeSseChunk, sseFrameData } from '../shared/sse'
 import { resolveOpenTarget } from './open-path'
+import { WorkbenchTreeWatcher } from './tree-watch'
 
 const PREFIX = '/dsh-dev-workbench'
+
+/**
+ * 工作台的运行状态本来就由插件 SSE 推送（server/state/logs），
+ * 渲染层早期却每 3 秒拉一次 /state、每 1.5 秒拉一次 /logs。
+ * 这里由主进程持有一条 SSE 连接再转给渲染层：文件树仍是每次现读磁盘，
+ * 轮询只用于运行状态，去掉后状态由事件驱动更新。
+ */
+class WorkbenchEventStream {
+  private readonly senders = new Map<WebContents, () => void>()
+  private request: ClientRequest | null = null
+  private retry: NodeJS.Timeout | null = null
+
+  constructor(private readonly getPort: () => number | null) {}
+
+  add(sender: WebContents): void {
+    if (this.senders.has(sender)) return
+    const onDestroyed = (): void => this.remove(sender)
+    this.senders.set(sender, onDestroyed)
+    sender.once('destroyed', onDestroyed)
+    if (this.senders.size === 1) this.connect()
+  }
+
+  remove(sender: WebContents): void {
+    const onDestroyed = this.senders.get(sender)
+    if (!onDestroyed) return
+    this.senders.delete(sender)
+    if (!sender.isDestroyed()) sender.removeListener('destroyed', onDestroyed)
+    if (this.senders.size === 0) this.stop()
+  }
+
+  private connect(): void {
+    if (this.request || this.retry || this.senders.size === 0) return
+    const port = this.getPort()
+    if (!port) {
+      this.scheduleRetry()
+      return
+    }
+    try {
+      // 旧连接关闭时不能清掉重订阅建立的新连接。
+      const disconnected = (): void => {
+        if (this.request !== request) return
+        this.request = null
+        this.scheduleRetry()
+      }
+      const request = httpGet(
+        {
+          host: '127.0.0.1',
+          port,
+          path: `${PREFIX}/events`,
+          headers: { accept: 'text/event-stream' },
+        },
+        (response) => {
+          response.on('close', disconnected)
+          response.on('error', disconnected)
+          if (response.statusCode !== 200) {
+            response.destroy()
+            disconnected()
+            return
+          }
+          let buffer = ''
+          response.setEncoding('utf8')
+          response.on('data', (chunk: string) => {
+            if (this.request !== request) return
+            const parsed = consumeSseChunk(buffer, chunk)
+            buffer = parsed.buffer
+            for (const frame of parsed.frames) this.handleFrame(frame)
+          })
+          // 首次连接和断线恢复时补取快照，覆盖订阅尚未建立时错过的变化。
+          if (this.request === request) this.send({ type: 'connected' })
+        },
+      )
+      request.on('error', disconnected)
+      this.request = request
+    } catch {
+      this.request = null
+      this.scheduleRetry()
+    }
+  }
+
+  private handleFrame(frame: string): void {
+    const data = sseFrameData(frame)
+    if (!data) return
+    try {
+      const payload = JSON.parse(data) as { type?: unknown }
+      if (!payload || typeof payload.type !== 'string') return
+      if (['server', 'state', 'logs', 'builds', 'jobs', 'deploys'].includes(payload.type)) {
+        this.send(payload)
+      }
+    } catch {
+      // 注释帧/心跳不是 JSON，直接忽略。
+    }
+  }
+
+  private send(payload: { type?: unknown }): void {
+    for (const sender of this.senders.keys()) {
+      if (sender.isDestroyed()) this.remove(sender)
+      else sender.send('devwb:event', payload)
+    }
+  }
+
+  private scheduleRetry(): void {
+    if (this.retry || this.senders.size === 0) return
+    this.retry = setTimeout(() => {
+      this.retry = null
+      this.connect()
+    }, 1200)
+    if (typeof this.retry.unref === 'function') this.retry.unref()
+  }
+
+  private stop(): void {
+    if (this.retry) clearTimeout(this.retry)
+    this.retry = null
+    const request = this.request
+    this.request = null
+    if (request) {
+      try {
+        request.destroy()
+      } catch {
+        // 已经断开的连接不用再报错。
+      }
+    }
+  }
+}
 
 interface RequestInput {
   path?: unknown
@@ -23,10 +149,52 @@ function hostError(data: unknown, status: number): string {
  * 只有壳自己知道 DSH 的端口，所以浏览器侧不直接访问 3180：
  * 主进程按“固定前缀 + 仅本机端口”代理，避免渲染层拿到 token 或去连任意地址。
  */
+let disposeTreeWatcher: (() => void) | null = null
+
+export function disposeDevWorkbenchIpc(): void {
+  disposeTreeWatcher?.()
+  disposeTreeWatcher = null
+}
+
 export function registerDevWorkbenchIpc(
   getPort: () => number | null,
   getWindow: () => BrowserWindow | null,
 ): void {
+  const events = new WorkbenchEventStream(getPort)
+  // 文件树实时刷新：每个渲染层只能监听自己当前打开的根目录，
+  // 所以按 sender 记录根目录，只有最后一个订阅者离开才停掉监听。
+  const treeWatcher = new WorkbenchTreeWatcher()
+  const treeRoots = new Map<WebContents, string>()
+  disposeTreeWatcher = () => {
+    treeRoots.clear()
+    treeWatcher.dispose()
+  }
+
+  ipcMain.on('devwb:tree-watch', (event, input: unknown) => {
+    const root = (input as { root?: unknown } | null)?.root
+    if (typeof root === 'string' && root) {
+      treeRoots.set(event.sender, root)
+      treeWatcher.add(event.sender)
+      treeWatcher.watch(root)
+    } else {
+      treeRoots.delete(event.sender)
+      treeWatcher.remove(event.sender)
+      // 还剩别人订阅时换回他的根目录，避免窗口重载后树失去监听。
+      const remaining = [...treeRoots.values()].pop() ?? null
+      treeWatcher.watch(remaining)
+    }
+  })
+
+  ipcMain.handle('devwb:events:subscribe', (event) => {
+    events.add(event.sender)
+    return null
+  })
+
+  ipcMain.handle('devwb:events:unsubscribe', (event) => {
+    events.remove(event.sender)
+    return null
+  })
+
   ipcMain.handle('devwb:request', async (_event, input: unknown) => {
     const request = (input ?? {}) as RequestInput
     const route = typeof request.path === 'string' ? request.path : ''

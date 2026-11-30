@@ -16,7 +16,7 @@
     "test:native": "node native/screenshot-capture/test-helper.mjs",
     "start": "node scripts/electron-vite.mjs preview",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
-    "test": "tsx --test test/dsh-url.test.ts test/dev-workbench-route.test.ts test/environment.test.ts test/hot-reload.test.ts test/layout.test.ts test/system.test.ts test/h5-devices.test.ts test/network.test.ts test/file-ops.test.ts test/open-path.test.ts test/ssh.test.ts test/shortcuts.test.ts test/screenshot.test.ts test/workbench.test.ts test/notifications.test.ts test/file-preview.test.ts test/workbench-memory.test.ts test/memory-graph.test.ts plugins/dsh-dev-workbench/test/reliability.test.mjs plugins/dsh-dev-workbench/test/memory.test.mjs plugins/dsh-dev-workbench/test/host-guard.test.mjs plugins/dsh-dev-workbench/test/find.mjs plugins/dsh-dev-workbench/test/port-claim.test.mjs plugins/dsh-dev-workbench/test/session-status.test.mjs plugins/dsh-dev-workbench/test/tree-port.test.mjs",
+    "test": "tsx --test test/dsh-url.test.ts test/dsh-model-sync.test.ts test/dev-workbench-route.test.ts test/environment.test.ts test/hot-reload.test.ts test/layout.test.ts test/system.test.ts test/h5-devices.test.ts test/network.test.ts test/file-ops.test.ts test/open-path.test.ts test/ssh.test.ts test/shortcuts.test.ts test/screenshot.test.ts test/workbench.test.ts test/notifications.test.ts test/file-preview.test.ts test/workbench-memory.test.ts test/memory-graph.test.ts test/tree-merge.test.ts test/tree-watch.test.ts test/sse.test.ts plugins/dsh-dev-workbench/test/reliability.test.mjs plugins/dsh-dev-workbench/test/memory.test.mjs plugins/dsh-dev-workbench/test/host-guard.test.mjs plugins/dsh-dev-workbench/test/find.mjs plugins/dsh-dev-workbench/test/port-claim.test.mjs plugins/dsh-dev-workbench/test/session-status.test.mjs plugins/dsh-dev-workbench/test/tree-port.test.mjs",
     "link:dev-workbench": "node scripts/link-dev-workbench.mjs",
     "doctor": "node scripts/doctor.mjs",
     "portable": "node scripts/build-portable.mjs",
@@ -24,6 +24,7 @@
   },
   "dependencies": {
     "@deepseek-ai/dsh": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-atomic-write": "0.2.2-rc.5",
     "@xterm/addon-fit": "^0.11.0",
     "@xterm/xterm": "^6.0.0",
     "highlight.js": "^11.11.1",
@@ -31,7 +32,8 @@
     "react": "18.3.1",
     "react-dom": "18.3.1",
     "ssh2": "^1.17.0",
-    "three": "^0.187.0"
+    "three": "^0.187.0",
+    "yaml": "2.9.1"
   },
   "devDependencies": {
     "@types/node": "22.15.0",

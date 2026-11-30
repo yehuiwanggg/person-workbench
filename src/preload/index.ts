@@ -23,6 +23,7 @@ import type { HotReloadAddResult, HotReloadInspection, HotReloadStatus } from '.
 import type { FilePreviewResult, FileWriteResult } from '../shared/file-preview'
 import type { SystemSnapshot } from '../shared/system'
 import type { NetworkApi } from '../shared/network'
+import type { DevWorkbenchEvent, TreeChangeEvent } from '../shared/dev-workbench'
 import type { NotificationSettings, SettingsState } from '../shared/settings'
 import type { ShotActionReply, ShotOverlayPayload, ShotWindow } from '../shared/screenshot'
 import type { TaskTurnEndEvent } from '../shared/task'
@@ -64,6 +65,29 @@ const api: PersonWorkbenchApi = {
     openPath: (path: string, root: string) =>
       ipcRenderer.invoke('devwb:openPath', { path, root }) as Promise<void>,
     pickFolder: () => ipcRenderer.invoke('devwb:pickFolder') as Promise<string | null>,
+    onEvent: (callback) => {
+      const listener = (_event: Electron.IpcRendererEvent, payload: DevWorkbenchEvent): void => {
+        callback(payload)
+      }
+      ipcRenderer.on('devwb:event', listener)
+      void ipcRenderer.invoke('devwb:events:subscribe')
+      return () => {
+        ipcRenderer.removeListener('devwb:event', listener)
+        void ipcRenderer.invoke('devwb:events:unsubscribe')
+      }
+    },
+    watchTree: (root) => {
+      ipcRenderer.send('devwb:tree-watch', { root })
+    },
+    onTreeChange: (callback) => {
+      const listener = (_event: Electron.IpcRendererEvent, payload: TreeChangeEvent): void => {
+        callback(payload)
+      }
+      ipcRenderer.on('devwb:tree-changed', listener)
+      return () => {
+        ipcRenderer.removeListener('devwb:tree-changed', listener)
+      }
+    },
   },
   files: {
     createFile: (root: string, parent: string, name: string) =>

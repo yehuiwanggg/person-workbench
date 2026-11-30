@@ -212,3 +212,13 @@ npm run doctor
 - 真实链路：重启 DSH 后 `/tree?path=D:\project` 返回 17 条；临时项目 `.env` 端口 5188→5189 后 `/inspect` 立即返回 5189；`yurun-zc-admin` 解析出 5173。
 - 回归：`npm run check` 144/144、typecheck 0、test:native 320×240 `pngBytes 6748`、build main 190.78 kB / preload 10.72 kB / renderer 1,428.22 kB / CSS 114.22 kB。
 - 未验证：端口写在自定义 JS/远程配置里的项目；40 条以上的顶层目录在界面上的“…”展示。
+
+## 17. 左栏目录树兄弟项被截断（2026-11-30 14:20）
+
+- 问题：用户在工作台创建 `测试.txt` 后，左栏 `dy` 下只看到 `ai-company`、`docs`，`scripts`、`测试.txt`、docx/pdf、`README.md` 都不显示。
+- 根因：第 16 节的修复只保证顶层目录不被挤掉；`readTree.walk` 在目录内部仍是“边展开子目录边扣预算”，`ai-company`/`docs` 先消耗完 `dy` 的 20 个名额，后面的同级文件与目录整块消失。
+- 修复：`walk` 改成两阶段——先列出本层所有直接子项并各扣一个名额，再把剩余预算按目录均分展开子项；兄弟项优先于孙辈。
+- 自动化：`tree-port.test.mjs` 新增第 7 条（21 个顶层目录 + `dy` 下两个 12 文件的大目录 + `scripts`/`测试.txt`/`文档`/`README.md`），断言 `dy` 的所有直接子项都存在。
+- 真实链路：重启 DSH 后 `/tree?path=D:\project&depth=3` 的 `dy` 子项完整；运行中的左栏点刷新并展开 `dy`，7 个直接子项全部可见（截图 `.shots/tree-fixed.png`）。
+- 回归：`npm run check` 158/158、typecheck 0、test:native 320×240 `pngBytes 7967`、build main 205.11 kB / preload 11.52 kB / renderer 1,432.60 kB / CSS 114.22 kB。
+- 仍未验证：树在外部编辑保存后自动增量刷新（`tree-watch` 接线完成、单测通过，但需重启 Electron 主进程才能真实跑通）。

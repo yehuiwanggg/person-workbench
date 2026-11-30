@@ -2,7 +2,9 @@ import { app } from 'electron'
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
+import { homedir } from 'node:os'
 import { join } from 'node:path'
+import { DshModelSync } from './dsh-model-sync'
 import { parseDshUrl } from '../shared/dsh-url'
 import type { BootEvent } from '../shared/boot'
 import type { DshState, DshStatus } from '../shared/types'
@@ -30,6 +32,7 @@ export class DshEngine {
   private stopping = false
   private readonly dshHome: string
   private readonly recordPath: string
+  private readonly modelSync: DshModelSync
   private readonly onState: (state: DshState) => void
   private readonly onBoot: (event: BootEvent) => void
 
@@ -38,6 +41,7 @@ export class DshEngine {
     this.onBoot = onBoot
     this.dshHome = process.env.PERSON_WORKBENCH_DSH_HOME || join(app.getPath('userData'), 'dsh')
     this.recordPath = join(app.getPath('userData'), 'dsh-engine.json')
+    this.modelSync = new DshModelSync(join(homedir(), '.dsh'), this.dshHome)
   }
 
   state(): DshState {
@@ -81,6 +85,7 @@ export class DshEngine {
    */
   stop(killReused = false): void {
     this.stopping = true
+    this.modelSync.dispose()
     const child = this.child
     this.child = null
     if (child?.pid) killTree(child.pid)
@@ -107,6 +112,8 @@ export class DshEngine {
       label: '检查本地引擎',
       detail: '正在查找可复用的 DSH 进程',
     })
+    await this.modelSync.start()
+    if (this.stopping) return this.state()
     if (await this.tryReuse()) return this.state()
 
     this.setStatus('starting')

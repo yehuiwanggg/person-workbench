@@ -3,7 +3,7 @@ import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node
 import { dirname, join } from 'node:path'
 import { BootTracker } from './boot'
 import { DshEngine } from './dsh-engine'
-import { registerDevWorkbenchIpc } from './dev-workbench'
+import { disposeDevWorkbenchIpc, registerDevWorkbenchIpc } from './dev-workbench'
 import { EnvironmentService, registerEnvironmentIpc } from './environment'
 import { HotReloadService } from './hot-reload'
 import { registerHotReloadIpc } from './hot-reload-ipc'
@@ -158,6 +158,8 @@ if (!gotLock) {
       () => engine?.state().port ?? null,
       () => mainWindow,
     )
+    // 窗口关闭后目录监听没有意义，一起释放（单实例锁和进程都靠 before-quit 收尾）。
+    app.once('before-quit', () => disposeDevWorkbenchIpc())
     // 环境配置独立于 DSH 端口：即使引擎没起来，用户也能先选本地仓库/工具链。
     const environmentService = new EnvironmentService(app.getPath('userData'))
     registerEnvironmentIpc(environmentService, () => mainWindow)
