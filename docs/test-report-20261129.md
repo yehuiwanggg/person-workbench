@@ -375,3 +375,11 @@ npm run doctor
 - 验证：`npm run ci` 171/171、lint 0、typecheck 0、build renderer 1,459.46 kB。
 - 真机：启动 tradeBeacon/frontend，日志页 33 行、Vite ready 文案正常；点「清空」后清空；停止服务后日志保留。
 - 未验证：超过一屏的跟随/翻页、长时间运行日志量增长。
+
+## 36. 审计 P1（第十批）：状态刷新收敛到 hook（2026-11-30 21:24）
+
+- 新增 `src/renderer/src/hooks/useWorkbenchState.ts`：snapshot/scan、refreshState、scheduleStateRefresh（120ms）、/events 订阅（state/server/builds/jobs/deploys；logs/connected 走 refreshLogsRef）。
+- `DevWorkbenchPane.tsx` 1,988→1,948 行；根目录加载与启停动作暂留面板。
+- 验证：`npm run ci` 171/171、lint 0、typecheck 0、build renderer 1,459.96 kB。
+- 真机：重载后 17 个顶层目录、4 个项目图标；外部启动 tradeBeacon/frontend 后 tab 显示「运行中」，停止后恢复。
+- 未验证：高并发状态事件下的合并行为、SSE 断线重连补拉。

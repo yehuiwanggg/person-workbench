@@ -2,6 +2,12 @@
 
 ## 当前状态（2026-11-30）
 
+- 2026-11-30 审计 P1（第十批）：`/state`、`/scan` 与 SSE 刷新收敛到 `useWorkbenchState`：
+  - 新增 `src/renderer/src/hooks/useWorkbenchState.ts`，收进 snapshot/scan、`refreshState`、`scheduleStateRefresh`（120ms 合并）、`/events` 订阅（state/server/builds/jobs/deploys 触发刷新，logs/connected 通过 `refreshLogsRef` 拉日志）；`serverIdRef` 由面板维护。
+  - `DevWorkbenchPane.tsx` 1,988→1,948 行；根目录加载、项目映射与启停动作仍留在面板，等下一批 `useWorkbenchProjects`。
+  - 验证：`npm run ci` 171/171、lint 0、typecheck 0、build renderer 1,459.96 kB；真机重载后 17 个顶层目录、4 个项目启动图标；从外部启动 tradeBeacon/frontend 后 tab 通过 SSE 更新为「运行中」，停止后恢复。
+  - 限制：状态刷新仍是 120ms 合并；项目启停/构建/配置保存尚未收进 hook。
+
 - 2026-11-30 审计 P1（第九批）：日志流收敛到 `useWorkbenchLogs`：
   - 新增 `src/renderer/src/hooks/useWorkbenchLogs.ts`，收进 logsByPath、logsRef、跟随底部判断、`onLogsScroll`、`resetFollow`、`refreshLogs`、`clearLogs`；保留 generation/cursor 增量读取、100ms 合并、停止后不覆盖最后一份日志。
   - `DevWorkbenchPane.tsx` 2,064→1,988 行；SSE `connected/logs` 事件改为调 `refreshLogs`。

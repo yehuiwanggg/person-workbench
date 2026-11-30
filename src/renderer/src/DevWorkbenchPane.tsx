@@ -38,7 +38,6 @@ import type {
   DevWorkspace,
   DevWorkspacesResponse,
   DevContextResponse,
-  DevWorkbenchEvent,
 } from '../../shared/dev-workbench'
 
 
@@ -91,6 +90,7 @@ import { useWorkbenchPreview } from './hooks/useWorkbenchPreview'
 import { useWorkbenchTree } from './hooks/useWorkbenchTree'
 import { useWorkbenchFiles } from './hooks/useWorkbenchFiles'
 import { useWorkbenchLogs } from './hooks/useWorkbenchLogs'
+import { useWorkbenchState } from './hooks/useWorkbenchState'
 
 
 interface Props {
@@ -129,11 +129,14 @@ export function DevWorkbenchPane({
     }
   })
   const [workspaces, setWorkspaces] = useState<DevWorkspace[]>([])
-  const [snapshot, setSnapshot] = useState<DevStateSnapshot | null>(null)
+  // SSE 事件只做“该刷新了”的提醒，真正的状态仍以 /state、/logs 的返回为准。
+  const serverIdRef = useRef<string | null>(null)
+  const refreshLogsRef = useRef<() => void>(() => {})
+  const { snapshot, setSnapshot, scan, setScan, refreshState } =
+    useWorkbenchState(port, serverIdRef, refreshLogsRef)
   const [environment, setEnvironment] = useState<EnvironmentState | null>(null)
   const [envOpen, setEnvOpen] = useState(false)
   const [gitPath, setGitPath] = useState<string | null>(null)
-  const [scan, setScan] = useState<DevScanResponse | null>(null)
   const [activePath, setActivePath] = useState<string | null>(() => {
     // 先恢复上次选中的运行目标；否则首帧 activePath=null 的 effect 会先清掉
     // localStorage，随后 root 初始化只能退回第一个 tab，刷新后选中项会丢。
@@ -201,9 +204,6 @@ export function DevWorkbenchPane({
     saveFileEdits,
   } = useWorkbenchFiles({ root, setSelected, setPreviewTab, setNotice })
   const [view, setView] = useState<'preview' | 'logs'>('preview')
-  // SSE 事件只做“该刷新了”的提醒，真正的状态仍以 /state、/logs 的返回为准。
-  const serverIdRef = useRef<string | null>(null)
-  const stateRefreshTimerRef = useRef<number | null>(null)
   // 启动时还没有预览地址的项目先停在日志页，等 Host 报出 URL 再切预览。
   const autoPreviewPathRef = useRef<string | null>(null)
   const [skipBuild, setSkipBuild] = useState(false)
@@ -308,7 +308,7 @@ export function DevWorkbenchPane({
     return () => {
       alive = false
     }
-  }, [port, setTree, setTreeError])
+  }, [port, setTree, setTreeError, setSnapshot])
 
   useEffect(() => {
     if (!root || !port) return
@@ -375,7 +375,7 @@ export function DevWorkbenchPane({
     return () => {
       alive = false
     }
-  }, [root, port, reloadKey, resetTree, setTree, setTreeError])
+  }, [root, port, reloadKey, resetTree, setTree, setTreeError, setSnapshot, setScan])
 
   useEffect(() => {
     if (!port) return
@@ -395,7 +395,7 @@ export function DevWorkbenchPane({
     return () => {
       alive = false
     }
-  }, [activePath, port])
+  }, [activePath, port, setSnapshot])
 
   const loadEnvironment = useCallback(
     async (path: string | null, force = false): Promise<EnvironmentState | null> => {
@@ -551,6 +551,7 @@ export function DevWorkbenchPane({
     resetFollow,
     refreshLogs,
   } = useWorkbenchLogs(activePath, server, port, view)
+  refreshLogsRef.current = refreshLogs
   // 树行图标只认“已识别的项目”：项目记录（含用户覆盖的启动命令）+ /scan 的两层结果。
   // 更深目录在展开时再按需 /inspect，不在这里对每个文件夹跑完整探测。
   const projectByPath = useMemo(() => {
@@ -781,54 +782,10 @@ export function DevWorkbenchPane({
     return () => window.clearTimeout(timer)
   }, [notice])
 
-  const refreshState = useCallback(async (): Promise<void> => {
-    if (!port) return
-    try {
-      setSnapshot(await api().request<DevStateSnapshot>('/state'))
-    } catch {
-      // 保留上一份状态；下一次动作或 SSE 事件会再触发。
-    }
-  }, [port])
-
-  // 启动/停止会在短时间内连发多条 server/state 事件，合并成一次 /state 读取。
-  const scheduleStateRefresh = useCallback((): void => {
-    if (stateRefreshTimerRef.current !== null) return
-    stateRefreshTimerRef.current = window.setTimeout(() => {
-      stateRefreshTimerRef.current = null
-      void refreshState()
-    }, 120)
-  }, [refreshState])
-
-  useEffect(() => {
-    return () => {
-      if (stateRefreshTimerRef.current !== null) {
-        window.clearTimeout(stateRefreshTimerRef.current)
-        stateRefreshTimerRef.current = null
-      }
-    }
-  }, [])
-
   useEffect(() => {
     serverIdRef.current = server?.id ?? null
   }, [server?.id])
 
-  // 插件 /events 已经推送 server/state/logs，渲染层不再定时轮询；
-  // 断线重连后主动补一次 /state，避免错过重连期间的完成/退出事件。
-  useEffect(() => {
-    if (!port) return
-    const off = window.personWorkbench.devWorkbench.onEvent((event: DevWorkbenchEvent) => {
-      if (event.type === 'connected') refreshLogs()
-      if (['connected', 'state', 'server', 'builds', 'jobs', 'deploys'].includes(event.type)) {
-        scheduleStateRefresh()
-        return
-      }
-      if (event.type === 'logs' && event.id && event.id === serverIdRef.current) {
-        refreshLogs()
-      }
-    })
-    scheduleStateRefresh()
-    return off
-  }, [port, scheduleStateRefresh, refreshLogs])
 
   // 文件树跟随磁盘：让壳监听当前根目录，变化时只重读受影响的目录。
   const runAction = useCallback(
@@ -997,7 +954,7 @@ export function DevWorkbenchPane({
     } finally {
       setProjectSaving(false)
     }
-  }, [projectConfig, projectSaving, refreshState, root])
+  }, [projectConfig, projectSaving, refreshState, root, setScan])
 
   // 会话中心点开其他项目的会话时，由壳层发 rootRequest；这里像用户自己切项目一样
   // 先处理未保存文件，再切 root。切完后的会话恢复交给上面的映射 effect。
