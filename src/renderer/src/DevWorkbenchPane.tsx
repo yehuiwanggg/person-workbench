@@ -384,6 +384,13 @@ function TreeRow(props: TreeRowProps): ReactElement {
         }}
       >
         <span className="tree-caret">{entry.dir ? (open ? '▾' : '▸') : ''}</span>
+        {entry.dir ? (
+          <svg className={`tree-folder${open ? ' is-open' : ''}`} viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+            <path d="M1.6 3.4c0-.7.5-1.2 1.2-1.2h3.1l1.5 1.5h5.8c.7 0 1.2.5 1.2 1.2v1H1.6v-2.5Z" fill="#d9a521" />
+            <path d="M1.6 4.9h12.8v7.5c0 .7-.5 1.2-1.2 1.2H2.8c-.7 0-1.2-.5-1.2-1.2V4.9Z" fill="#f0c24b" />
+            <path d="M1.6 4.9h12.8v1.1H1.6V4.9Z" fill="#f7d878" />
+          </svg>
+        ) : null}
         <span className={`tree-name${entry.dir ? ' is-dir' : ''}`}>{entry.name}</span>
         {project ? (
           <span

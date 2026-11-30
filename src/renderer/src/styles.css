@@ -827,6 +827,18 @@ body.dragging-side * {
   font-size: 10px;
 }
 
+.tree-folder {
+  flex: 0 0 14px;
+  width: 14px;
+  height: 14px;
+  margin-right: 5px;
+  opacity: 0.95;
+}
+
+.tree-folder.is-open {
+  opacity: 1;
+}
+
 .tree-name {
   flex: 1;
   min-width: 0;
