@@ -2,6 +2,12 @@
 
 ## 当前状态（2026-11-30）
 
+- 2026-11-30 审计 P1（第十六批）：工作台顶栏拆成 `WorkbenchHead`：
+  - 新增 `src/renderer/src/components/WorkbenchHead.tsx`（标题、工作区下拉、打开文件夹/刷新/环境按钮）；切根确认仍由面板 `changeRoot` 处理。
+  - `DevWorkbenchPane.tsx` 1,639→1,616 行。
+  - 验证：`npm run ci` 171/171、lint 0、typecheck 0、build renderer 1,463.20 kB；真机 10 个工作区选项、17 个目录、环境弹窗正常打开。
+  - 限制：环境弹窗关闭/取消路径未逐项点测。
+
 - 2026-11-30 审计 P1（第十五批）：文件搜索收敛到 `useWorkbenchSearch`：
   - 新增 `src/renderer/src/hooks/useWorkbenchSearch.ts`，收进 query/results/searching、220ms 防抖、根目录/端口变化时取消上一轮。
   - `DevWorkbenchPane.tsx` 1,670→1,639 行（Measure-Object 计数）。

@@ -423,3 +423,11 @@ npm run doctor
 - 验证：`npm run ci` 171/171、lint 0、typecheck 0、build renderer 1,462.84 kB。
 - 真机：搜索 `README` 返回 40 条 `.tree-result`。
 - 未验证：无结果/搜索失败的提示路径。
+
+## 42. 审计 P1（第十六批）：工作台顶栏组件化（2026-11-30 22:08）
+
+- 新增 `src/renderer/src/components/WorkbenchHead.tsx`：标题、工作区下拉、打开文件夹/刷新/环境按钮；切根确认留在面板 `changeRoot`。
+- `DevWorkbenchPane.tsx` 1,639→1,616 行。
+- 验证：`npm run ci` 171/171、lint 0、typecheck 0、build renderer 1,463.20 kB。
+- 真机：10 个工作区选项、17 个目录，环境弹窗可打开。
+- 未验证：环境弹窗 Esc/遮罩关闭。
