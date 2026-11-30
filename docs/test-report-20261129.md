@@ -272,3 +272,12 @@ npm run doctor
 - 真机：`/inspect?path=D:\project\water_app` 返回 `kind=miniprogram/framework=mp-weixin/runnable=false`；树行 `▣`，工具栏只剩「构建小程序」禁用态（无构建命令），tabs 只有日志。
 - 端到端：临时 `D:\project\pw-mini-test`（带注释 manifest、无 build 脚本）点 `▣` 打开「构建配置 · pw-mini-test」，保存 `node build.mjs` 后按钮启用；点击后 job success，output 含 `mini build ok`，产物 `unpackage/dist/build/mp-weixin/app.json` 生成；测试后临时项目与 workspace 记录已删除。
 - 未验证/限制：未自动发现/打开微信开发者工具；390 窄屏未复测；`--version` 不校验版本兼容；小程序构建仍会先跑 `npm install`（autoInstall 默认开）。
+
+## 23. 预览改为主窗口内嵌 webview（2026-11-30 17:48）
+
+- 需求：独立预览窗口不美观、挡住工作台，改回主窗口内嵌小浏览器，同时保留 DevTools 与 H5 设备视口。
+- 主进程：`will-attach-webview` 只对 `person-workbench-preview` partition 放行回环 http(s)；`did-attach-webview` 的 `will-navigate` 只允许回环，站外 http(s) 交给系统浏览器；新增 `preview:set-embedded-device`，校验 guest 属于当前窗口，调用 `enableDeviceEmulation`，并只在真正开过模拟时 disable（Electron 43 未开过模拟时 disable 会退出主进程）。
+- 渲染层：删除独立窗口 launcher 与自动打开；`EmbeddedPreview` 用 `<webview>` 嵌在预览面板，`dom-ready` 后取 `getWebContentsId()`；H5 按设备逻辑尺寸渲染，外层 ResizeObserver 缩放；工具条提供刷新预览、DevTools、浏览器。
+- 自动化：`npm run check` 172/172、typecheck 0、test:native 320×240 `pngBytes 7476`、build main 216.77 kB / preload 12.43 kB / renderer 1,455.70 kB / CSS 117.88 kB。
+- 真机：tradeBeacon frontend（localhost:5173）Web 预览 576×609；切 H5 后 guest `innerWidth=393 / innerHeight=852 / DPR=3`；Web↔H5 连续 3 轮无崩溃；DevTools 出现独立 `devtools://` target；截图 `.shots/embedded-preview-final.png`、`.shots/embedded-h5.png`。
+- 未验证/限制：390 窄屏、旋转、触屏手势未复测；DevTools 仍是独立窗口；旧 `preview-window.ts` 仍保留但 UI 不再调用。

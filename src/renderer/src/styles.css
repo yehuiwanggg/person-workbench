@@ -1602,6 +1602,67 @@ body.dragging-side * {
   background: #ffffff;
 }
 
+.dev-preview-stage {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+  overflow: hidden;
+  background: #eef1ef;
+}
+
+.dev-preview-stage.is-h5 {
+  background: #e7ebe8;
+}
+
+.dev-preview-webview {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: #ffffff;
+}
+
+.dev-preview-stage > .dev-preview-webview {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+.dev-preview-phone {
+  position: relative;
+  flex: 0 0 auto;
+  overflow: hidden;
+  border-radius: 18px;
+  background: #ffffff;
+  box-shadow:
+    0 12px 32px rgba(20, 32, 26, 0.18),
+    0 0 0 1px rgba(20, 32, 26, 0.12);
+}
+
+.dev-preview-phone-inner {
+  transform-origin: top left;
+}
+
+.dev-preview-phone-inner .dev-preview-webview {
+  width: 100%;
+  height: 100%;
+}
+
+.dev-preview-error {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 12px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(180, 35, 24, 0.92);
+  color: #ffffff;
+  font-size: 12px;
+}
+
 .dev-preview-surface {
   position: absolute;
   inset: 0;

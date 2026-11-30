@@ -8,6 +8,7 @@ import dockerfile from 'highlight.js/lib/languages/dockerfile'
 import groovy from 'highlight.js/lib/languages/groovy'
 import type {
   MouseEvent as ReactMouseEvent,
+  MutableRefObject,
   PointerEvent as ReactPointerEvent,
   ReactElement,
   ReactNode,
@@ -51,7 +52,9 @@ import type {
   DevWorkbenchEvent,
 } from '../../shared/dev-workbench'
 import { mergeTreeEntries, replaceTreeDir } from '../../shared/tree-merge'
-import type { PreviewWindowState } from '../../shared/preview'
+import type { EmbeddedPreviewDevice } from '../../shared/preview'
+import { PREVIEW_PARTITION } from '../../shared/preview'
+import type { WebviewElement } from './webview'
 
 // common 包已包含大部分前端/后端语言，这里补常见但不在 common 里的几种。
 hljs.registerLanguage('powershell', powershell)
@@ -458,6 +461,53 @@ interface Props {
   onDevSideWidthChange: (width: number) => void
 }
 
+interface EmbeddedPreviewProps {
+  url: string
+  webviewRef: MutableRefObject<WebviewElement | null>
+  onGuest: (id: number | null) => void
+  onError: (message: string) => void
+}
+
+// 内嵌预览用 <webview> 而不是 iframe：它有自己的 DevTools 目标和真实的
+// 浏览上下文，同时仍然留在工作台面板里，不需要再开一个独立窗口。
+function EmbeddedPreview({ url, webviewRef, onGuest, onError }: EmbeddedPreviewProps) {
+  useEffect(() => {
+    const element = webviewRef.current
+    if (!element) return
+    const ready = (): void => {
+      onError('')
+      const id = element.getWebContentsId?.()
+      if (id) onGuest(id)
+    }
+    const failed = (event: Event): void => {
+      const detail = event as Event & { errorCode?: number; errorDescription?: string }
+      if (detail.errorCode === -3) return
+      onError(detail.errorDescription || '预览页面加载失败')
+    }
+    element.addEventListener('dom-ready', ready)
+    element.addEventListener('did-fail-load', failed)
+    return () => {
+      element.removeEventListener('dom-ready', ready)
+      element.removeEventListener('did-fail-load', failed)
+      onGuest(null)
+    }
+  }, [webviewRef, onGuest, onError])
+
+  useEffect(() => {
+    const element = webviewRef.current
+    if (element && url && element.src !== url) element.src = url
+  }, [url, webviewRef])
+
+  return (
+    <webview
+      ref={webviewRef as never}
+      className="dev-preview-webview"
+      src={url}
+      partition={PREVIEW_PARTITION}
+    />
+  )
+}
+
 export function DevWorkbenchPane({
   port,
   publishHost,
@@ -500,13 +550,11 @@ export function DevWorkbenchPane({
   const [previewModes, setPreviewModes] = useState<Record<string, PreviewMode>>(readPreviewModes)
   // 设备也按应用记：同一个项目下次切回 H5 还是上次选的机型。
   const [deviceModes, setDeviceModes] = useState<Record<string, string>>(readDeviceModes)
-  const [previewWindow, setPreviewWindow] = useState<PreviewWindowState>({
-    open: false,
-    url: null,
-    deviceId: null,
-    loading: false,
-    error: null,
-  })
+  const [previewGuestId, setPreviewGuestId] = useState<number | null>(null)
+  const [previewError, setPreviewError] = useState('')
+  const [previewStage, setPreviewStage] = useState({ width: 0, height: 0 })
+  const previewWebviewRef = useRef<WebviewElement | null>(null)
+  const previewStageRef = useRef<HTMLDivElement | null>(null)
   const [qrOpen, setQrOpen] = useState(false)
   const [qrUrl, setQrUrl] = useState('')
   const [qrImage, setQrImage] = useState('')
@@ -1073,83 +1121,61 @@ export function DevWorkbenchPane({
     },
     [activePath],
   )
-  const previewDeviceId = previewMode === 'h5' ? h5Device.id : null
+  const h5PreviewScale =
+    previewMode === 'h5'
+      ? Math.max(
+          0.2,
+          Math.min(
+            1,
+            previewStage.width > 0 ? (previewStage.width - 24) / h5Device.width : 1,
+            previewStage.height > 0 ? (previewStage.height - 24) / h5Device.height : 1,
+          ),
+        )
+      : 1
+  // H5 只缩显示比例，逻辑视口始终等于设备宽度；webview 的 CSS 尺寸
+  // 保持设备逻辑尺寸，外层再套一个缩放后的盒子。
+  const h5FrameWidth = Math.round(h5Device.width * h5PreviewScale)
+  const h5FrameHeight = Math.round(h5Device.height * h5PreviewScale)
 
-  // 预览窗口由主进程持有；这里只同步它的开关、地址与设备，不渲染页面本身。
-  useEffect(() => {
-    let alive = true
-    void window.personWorkbench.preview.getState().then((state) => {
-      if (alive) setPreviewWindow(state)
-    })
-    const off = window.personWorkbench.preview.onState(setPreviewWindow)
-    return () => {
-      alive = false
-      off()
-    }
+  const handlePreviewGuest = useCallback((id: number | null): void => {
+    setPreviewGuestId(id)
   }, [])
 
-  useEffect(() => {
-    if (!previewWindow.open) return
-    void window.personWorkbench.preview
-      .setDevice(previewDeviceId)
-      .then(setPreviewWindow)
-      .catch((error) => setNotice({ tone: 'error', text: errorText(error) }))
-  }, [previewDeviceId, previewWindow.open])
+  const handlePreviewError = useCallback((message: string): void => {
+    setPreviewError(message)
+  }, [])
 
-  // 服务重启后端口/地址可能变化；只跟随“这个窗口当初打开的项目地址”，
-// 不把用户手动打开的调试页面拽回当前项目。
-  const followedPreviewUrlRef = useRef<string | null>(null)
+  // 设备档案变化时重新下发模拟参数；webview 保留当前页面，不重新加载。
   useEffect(() => {
-    if (!previewWindow.open || !previewUrl || previewWindow.url === previewUrl) return
-    if (followedPreviewUrlRef.current !== previewWindow.url) return
-    followedPreviewUrlRef.current = previewUrl
-    const title = activePath ? `${baseName(activePath)} · 预览` : '预览'
+    if (!previewGuestId) return
+    const device: EmbeddedPreviewDevice | null =
+      previewMode === 'h5'
+        ? { width: h5Device.width, height: h5Device.height, dpr: h5Device.dpr }
+        : null
     void window.personWorkbench.preview
-      .open({ url: previewUrl, title, deviceId: previewDeviceId })
-      .then(setPreviewWindow)
-      .catch((error) => setNotice({ tone: 'error', text: errorText(error) }))
-  }, [previewUrl, previewWindow.open, previewWindow.url, previewDeviceId, activePath])
+      .setEmbeddedDevice(previewGuestId, device)
+      .then(() => setPreviewError(''))
+      .catch((error) => setPreviewError(errorText(error)))
+  }, [previewGuestId, previewMode, h5Device])
 
-  // 页面重载后窗口可能已经开着；地址与当前项目一致时恢复“跟随”关系。
+  // 预览区尺寸变化时重算 H5 缩放，逻辑视口保持设备宽度，不被压扁。
   useEffect(() => {
-    if (previewWindow.open && previewUrl && previewWindow.url === previewUrl) {
-      followedPreviewUrlRef.current = previewUrl
-    }
-  }, [previewWindow.open, previewWindow.url, previewUrl])
-
-  const openPreviewWindow = useCallback((): void => {
-    if (!previewUrl) return
-    followedPreviewUrlRef.current = previewUrl
-    const title = activePath ? `${baseName(activePath)} · 预览` : '预览'
-    void window.personWorkbench.preview
-      .open({ url: previewUrl, title, deviceId: previewDeviceId })
-      .then(setPreviewWindow)
-      .catch((error) => setNotice({ tone: 'error', text: errorText(error) }))
-  }, [previewUrl, activePath, previewDeviceId])
+    const element = previewStageRef.current
+    if (!element) return
+    const observer = new ResizeObserver((entries) => {
+      const rect = entries[0]?.contentRect
+      if (rect) setPreviewStage({ width: rect.width, height: rect.height })
+    })
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [hasPreview, view])
 
   const refreshPreview = useCallback((): void => {
-    if (!previewWindow.open) {
-      openPreviewWindow()
-      return
-    }
-    void window.personWorkbench.preview
-      .reload()
-      .then(setPreviewWindow)
-      .catch((error) => setNotice({ tone: 'error', text: errorText(error) }))
-  }, [previewWindow.open, openPreviewWindow])
-
-  const closePreviewWindow = useCallback((): void => {
-    void window.personWorkbench.preview
-      .close()
-      .then(setPreviewWindow)
-      .catch((error) => setNotice({ tone: 'error', text: errorText(error) }))
+    previewWebviewRef.current?.reload?.()
   }, [])
 
   const openPreviewDevtools = useCallback((): void => {
-    void window.personWorkbench.preview
-      .devtools()
-      .then(setPreviewWindow)
-      .catch((error) => setNotice({ tone: 'error', text: errorText(error) }))
+    previewWebviewRef.current?.openDevTools?.()
   }, [])
 
   const openPreviewExternal = useCallback((): void => {
@@ -2604,14 +2630,24 @@ export function DevWorkbenchPane({
             ) : null}
             <div className="dev-actions">
               {view === 'preview' && !isMiniprogram ? (
-                <button
-                  type="button"
-                  onClick={refreshPreview}
-                  disabled={!hasPreview}
-                  title="刷新预览页面"
-                >
-                  刷新预览
-                </button>
+                <>
+                  <button
+                    type="button"
+                    onClick={refreshPreview}
+                    disabled={!hasPreview}
+                    title="刷新预览页面"
+                  >
+                    刷新预览
+                  </button>
+                  <button
+                    type="button"
+                    onClick={openPreviewDevtools}
+                    disabled={!hasPreview}
+                    title="打开预览的 DevTools"
+                  >
+                    DevTools
+                  </button>
+                </>
               ) : null}
               {isMiniprogram ? (
                 <button
@@ -2654,7 +2690,7 @@ export function DevWorkbenchPane({
               {!isMiniprogram ? (
                 <button
                   type="button"
-                  onClick={() => previewUrl && window.open(previewUrl, '_blank')}
+                  onClick={openPreviewExternal}
                   disabled={!previewUrl}
                 >
                   浏览器
@@ -2719,50 +2755,40 @@ export function DevWorkbenchPane({
               </div>
             ) : null}
             {view === 'preview' && hasPreview ? (
-              <div className="dev-preview-launcher">
-                <div className="dev-preview-launcher-head">
-                  <span className={`dev-dot ${previewWindow.open ? 'running' : 'stopped'}`} />
-                  <span>{previewWindow.open ? '预览窗口已打开' : '预览窗口未打开'}</span>
-                  <span className="dev-spacer" />
-                  <span className="dev-muted">
-                    {previewMode === 'h5' ? h5DeviceLabel(h5Device) : 'Web'}
-                  </span>
-                </div>
-                <div className="dev-preview-url">{previewUrl}</div>
-                <div className="dev-preview-launcher-actions">
-                  <button
-                    type="button"
-                    className="primary"
-                    onClick={openPreviewWindow}
-                    disabled={!previewUrl}
+              <div
+                className={`dev-preview-stage${previewMode === 'h5' ? ' is-h5' : ''}`}
+                ref={previewStageRef}
+              >
+                {previewMode === 'h5' ? (
+                  <div
+                    className="dev-preview-phone"
+                    style={{ width: h5FrameWidth, height: h5FrameHeight }}
                   >
-                    {previewWindow.open ? '重新加载预览窗口' : '打开预览窗口'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={closePreviewWindow}
-                    disabled={!previewWindow.open}
-                  >
-                    关闭
-                  </button>
-                  <button
-                    type="button"
-                    onClick={openPreviewDevtools}
-                    disabled={!previewWindow.open}
-                  >
-                    DevTools
-                  </button>
-                  <button
-                    type="button"
-                    onClick={openPreviewExternal}
-                    disabled={!previewUrl}
-                  >
-                    在浏览器打开
-                  </button>
-                </div>
-                {previewWindow.error ? (
-                  <div className="dev-preview-error">{previewWindow.error}</div>
-                ) : null}
+                    <div
+                      className="dev-preview-phone-inner"
+                      style={{
+                        width: h5Device.width,
+                        height: h5Device.height,
+                        transform: `scale(${h5PreviewScale})`,
+                      }}
+                    >
+                      <EmbeddedPreview
+                        url={previewUrl ?? ''}
+                        webviewRef={previewWebviewRef}
+                        onGuest={handlePreviewGuest}
+                        onError={handlePreviewError}
+                      />
+                    </div>
+                  </div>
+                ) : (
+                  <EmbeddedPreview
+                    url={previewUrl ?? ''}
+                    webviewRef={previewWebviewRef}
+                    onGuest={handlePreviewGuest}
+                    onError={handlePreviewError}
+                  />
+                )}
+                {previewError ? <div className="dev-preview-error">{previewError}</div> : null}
               </div>
             ) : null}
             {view === 'logs' || (!hasPreview && logs.length > 0) ? (

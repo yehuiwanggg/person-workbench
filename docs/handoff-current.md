@@ -2,6 +2,13 @@
 
 ## 当前状态（2026-11-30）
 
+- 2026-11-30 预览改为主窗口内嵌 `<webview>`：
+  - 主进程：`will-attach-webview` 对 `person-workbench-preview` partition 额外放行回环 http(s)（DSH webview 仍只允许引擎端口）；`did-attach-webview` 里 `will-navigate` 只允许回环，站外 http(s) 交给系统浏览器；新增 `preview:set-embedded-device`，校验 webContents 属于当前窗口且已加载回环地址，用 `enableDeviceEmulation` 设置设备逻辑视口/DPR/触摸；只对真正开过模拟的 guest 调 `disableDeviceEmulation`（Electron 43 对未开过的 guest 调用会杀主进程）。
+  - 渲染层：删除独立预览窗口的 launcher 与自动打开逻辑；新增 `EmbeddedPreview` 组件，`<webview partition="person-workbench-preview">` 直接嵌在预览面板，`dom-ready` 后取 `getWebContentsId()` 并下发设备参数；H5 用 393×852 等逻辑尺寸 + 外层 ResizeObserver 缩放，Web 填满面板；工具条「刷新预览」「DevTools」「浏览器」分别 reload、`webview.openDevTools()`、回环外链；移除 `+ 新应用` 之外未再引入新入口。
+  - 预览不再自动弹独立窗口；`src/main/preview-window.ts` 仍保留旧窗口管理器与 IPC，但当前 UI 不再调用，后续可删。
+  - 验证：`npm run check` 172/172、typecheck 0、test:native 320×240 `pngBytes 7476`、build main 216.77 kB / preload 12.43 kB / renderer 1,455.70 kB / CSS 117.88 kB；真机 Web 576×609，H5 `innerWidth=393 / innerHeight=852 / DPR=3`，Web↔H5 连续 3 轮不崩，DevTools 出现独立 `devtools://` 目标；截图 `.shots/embedded-preview-final.png`、`.shots/embedded-h5.png`。
+  - 限制：390 窄屏与旋转未复测；DevTools 仍是独立窗口（不是内嵌面板）；预览只放行回环地址，外部链接走系统浏览器。
+
 - 2026-11-30 微信小程序识别与包管理器回退：
   - 包管理器：`choosePackageManager` 先 `packageManager`，再四个锁文件里 mtime 最新者，兜底 npm；`resolvePackageManager` 对非 npm 执行 `--version`（4s），不可执行回退 npm 并返回 `requested/fallback`；`detectAt`、`ecosystemOf`、`publishHints` 统一使用最终 manager。
   - 小程序：`readJsonLoose` 去掉 `manifest.json` 的块/行注释和尾逗号；含 `mp-weixin` 且没有可用 H5 dev 脚本时 `kind='miniprogram'`、`framework='mp-weixin'`、`runnable=false`、`miniprogram=true`；`collectProjects` 收录，`/scan.projects` 带出。

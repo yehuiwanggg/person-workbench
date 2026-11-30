@@ -7,6 +7,16 @@ import type { H5Device } from './h5-devices'
 
 export type PreviewDevice = Pick<H5Device, 'id' | 'name' | 'width' | 'height' | 'dpr' | 'platform'>
 
+// 主窗口内嵌预览用独立 partition：will-attach-webview 只对这个 partition
+// 放行回环 http(s)，DSH 自己的 webview 仍然只能连引擎端口。
+export const PREVIEW_PARTITION = 'person-workbench-preview'
+
+export interface EmbeddedPreviewDevice {
+  width: number
+  height: number
+  dpr: number
+}
+
 export interface PreviewOpenInput {
   url: string
   title?: string
@@ -85,6 +95,7 @@ export interface PreviewApi {
   devtools: () => Promise<PreviewWindowState>
   external: (url: string) => Promise<void>
   setDevice: (deviceId: string | null) => Promise<PreviewWindowState>
+  setEmbeddedDevice: (webContentsId: number, device: EmbeddedPreviewDevice | null) => Promise<void>
   getState: () => Promise<PreviewWindowState>
   onState: (callback: (state: PreviewWindowState) => void) => () => void
 }

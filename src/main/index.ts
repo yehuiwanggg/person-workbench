@@ -13,6 +13,7 @@ import { ScreenshotService, registerScreenshotIpc } from './screenshot'
 import { SettingsService, registerSettingsIpc } from './settings'
 import { NotificationSoundService, registerNotificationIpc } from './notifications'
 import { PreviewWindowManager, registerPreviewIpc } from './preview-window'
+import { PREVIEW_PARTITION } from '../shared/preview'
 import { TaskNotificationWatcher } from './task-notifications'
 import { SshService } from './ssh'
 import { registerSshIpc } from './ssh-ipc'
@@ -42,6 +43,18 @@ let previewManager: PreviewWindowManager | null = null
  * 普通开发版靠 link:dev-workbench 把插件 junction 进 profile；便携包没有仓库外路径，
  * 所以这里直接复制插件，并补齐 bundle 声明。已存在的 profile 只做合并，不覆盖会话/登录。
  */
+function isLoopbackHttpUrl(raw: string): boolean {
+  try {
+    const url = new URL(raw)
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return false
+    if (url.username || url.password) return false
+    const host = url.hostname.replace(/^\[|\]$/g, '').toLowerCase()
+    return host === '127.0.0.1' || host === 'localhost' || host === '::1'
+  } catch {
+    return false
+  }
+}
+
 function preparePortableProfile(): void {
   if (!portableMode) return
   const dshHome = process.env.PERSON_WORKBENCH_DSH_HOME || join(portableData, 'dsh')
@@ -399,6 +412,13 @@ async function createWindow(): Promise<void> {
   // DSH 在 webview 里时，快捷键事件不会冒泡到壳页面；设置键由主进程转给壳一次。
   // 只监听 guest，不监听主窗口，避免录制快捷键时被主进程提前拦截。
   mainWindow.webContents.on('did-attach-webview', (_event, contents) => {
+    // 页面内导航也只允许回环地址：预览页里的外部链接交给系统浏览器，
+    // 避免内嵌页被导航到任意站点后仍留在应用窗口里。
+    contents.on('will-navigate', (event, url) => {
+      if (isLoopbackHttpUrl(url)) return
+      event.preventDefault()
+      if (/^https?:\/\//i.test(url)) void shell.openExternal(url)
+    })
     contents.on('before-input-event', (event, input) => {
       if (input.type !== 'keyDown') return
       const accelerator = settingsService?.getState().shortcuts.openSettings
@@ -424,16 +444,18 @@ async function createWindow(): Promise<void> {
     webPreferences.nodeIntegration = false
     webPreferences.contextIsolation = true
     webPreferences.sandbox = true
-    // 只允许嵌本次拉起的 DSH 端口，避免页面把任意本机服务装进 webview。
+    // DSH 只允许嵌本次拉起的引擎端口；项目预览 webview 用独立 partition，
+    // 额外放行回环 http(s)，仍然拒绝外部站点和带凭据的地址。
     const port = engine?.state().port ?? null
     const source = params.src ?? ''
-    const allowed =
+    const engineAllowed =
       port !== null &&
       (source.startsWith(`http://127.0.0.1:${port}/`) ||
         source === `http://127.0.0.1:${port}` ||
         source.startsWith(`http://localhost:${port}/`) ||
         source === `http://localhost:${port}`)
-    if (!allowed) event.preventDefault()
+    const previewAllowed = params.partition === PREVIEW_PARTITION && isLoopbackHttpUrl(source)
+    if (!engineAllowed && !previewAllowed) event.preventDefault()
   })
 
   if (isDev && process.env.ELECTRON_RENDERER_URL) {

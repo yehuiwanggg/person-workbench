@@ -4,6 +4,10 @@ type WebviewElement = HTMLElement & {
   src: string
   reload?: () => void
   openDevTools?: () => void
+  closeDevTools?: () => void
+  isDevToolsOpened?: () => boolean
+  getWebContentsId?: () => number
+  stop?: () => void
   executeJavaScript?: (code: string) => Promise<unknown>
   insertCSS?: (css: string) => Promise<string>
 }
@@ -24,4 +28,5 @@ declare module 'react' {
   }
 }
 
+export type { WebviewElement }
 export {}
