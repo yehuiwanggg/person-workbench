@@ -2,6 +2,12 @@
 
 ## 当前状态（2026-11-30）
 
+- 2026-11-30 审计 P1（第十五批）：文件搜索收敛到 `useWorkbenchSearch`：
+  - 新增 `src/renderer/src/hooks/useWorkbenchSearch.ts`，收进 query/results/searching、220ms 防抖、根目录/端口变化时取消上一轮。
+  - `DevWorkbenchPane.tsx` 1,670→1,639 行（Measure-Object 计数）。
+  - 验证：`npm run ci` 171/171、lint 0、typecheck 0、build renderer 1,462.84 kB；真机搜索 `README` 返回 40 条结果。
+  - 限制：搜索无分页/回车立即搜索，仍是输入防抖。
+
 - 2026-11-30 审计 P1（第十四批）：预览/日志正文拆成 `WorkbenchPreviewBody`：
   - 新增 `src/renderer/src/components/WorkbenchPreviewBody.tsx`，收进 H5 手机框/Web 预览、guest 尺寸、带色日志、空态与小程序提示；webview 生命周期仍在 hook。
   - `DevWorkbenchPane.tsx` 1,716→1,670 行。

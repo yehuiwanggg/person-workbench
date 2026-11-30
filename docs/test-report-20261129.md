@@ -415,3 +415,11 @@ npm run doctor
 - 验证：`npm run ci` 171/171、lint 0、typecheck 0、build renderer 1,462.62 kB。
 - 真机：启动 tradeBeacon/frontend 后预览出现；切「日志」看到 33 行；停止正常。
 - 未验证：H5 切换、预览错误态、日志空态。
+
+## 41. 审计 P1（第十五批）：文件搜索收敛到 hook（2026-11-30 22:02）
+
+- 新增 `src/renderer/src/hooks/useWorkbenchSearch.ts`：query/results/searching、220ms 防抖、根目录/端口变化取消。
+- `DevWorkbenchPane.tsx` 1,670→1,639 行（Measure-Object 计数）。
+- 验证：`npm run ci` 171/171、lint 0、typecheck 0、build renderer 1,462.84 kB。
+- 真机：搜索 `README` 返回 40 条 `.tree-result`。
+- 未验证：无结果/搜索失败的提示路径。

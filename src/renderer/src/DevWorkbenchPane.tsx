@@ -23,8 +23,6 @@ import type { HotReloadInspection, HotReloadStatus } from '../../shared/hot-relo
 import { syntaxLanguageFor } from '../../shared/file-preview'
 import type {
   DevDeploy,
-  DevFindItem,
-  DevFindResponse,
   DevJob,
   DevRunnable,
   DevScanResponse,
@@ -87,6 +85,7 @@ import { useWorkbenchState } from './hooks/useWorkbenchState'
 import { useWorkbenchProjects } from './hooks/useWorkbenchProjects'
 import { useWorkbenchActions } from './hooks/useWorkbenchActions'
 import { useWorkbenchWorkspace } from './hooks/useWorkbenchWorkspace'
+import { useWorkbenchSearch } from './hooks/useWorkbenchSearch'
 
 
 interface Props {
@@ -159,9 +158,7 @@ export function DevWorkbenchPane({
   const [fileMenu, setFileMenu] = useState<FileMenuState | null>(null)
   const [filePrompt, setFilePrompt] = useState<FilePromptState | null>(null)
   const [fileBusy, setFileBusy] = useState(false)
-  const [query, setQuery] = useState('')
-  const [results, setResults] = useState<DevFindItem[] | null>(null)
-  const [searching, setSearching] = useState(false)
+  const { query, setQuery, results, setResults, searching } = useWorkbenchSearch(root, port)
   const [reloadKey, setReloadKey] = useState(0)
   const [notice, setNotice] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null)
   const {
@@ -350,7 +347,7 @@ export function DevWorkbenchPane({
     return () => {
       alive = false
     }
-  }, [root, port, reloadKey, resetTree, setTree, setTreeError, setSnapshot, setScan, openPathsRef, setActivePath, setRecentRoots])
+  }, [root, port, reloadKey, resetTree, setTree, setTreeError, setSnapshot, setScan, openPathsRef, setActivePath, setRecentRoots, setQuery, setResults])
 
   useEffect(() => {
     if (!port) return
@@ -449,34 +446,6 @@ export function DevWorkbenchPane({
     }
   }, [root, port, active])
 
-  useEffect(() => {
-    const text = query.trim()
-    if (!root || !text) {
-      setResults(null)
-      setSearching(false)
-      return
-    }
-    let alive = true
-    setSearching(true)
-    const timer = window.setTimeout(() => {
-      void (async () => {
-        try {
-          const result = await api().request<DevFindResponse>(
-            `/find?path=${encodeURIComponent(root)}&q=${encodeURIComponent(text)}&limit=40`,
-          )
-          if (alive) setResults(result.items)
-        } catch {
-          if (alive) setResults([])
-        } finally {
-          if (alive) setSearching(false)
-        }
-      })()
-    }, 220)
-    return () => {
-      alive = false
-      window.clearTimeout(timer)
-    }
-  }, [query, root, port])
 
   const {
     activeProject,
