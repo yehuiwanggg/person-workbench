@@ -291,3 +291,12 @@ npm run doctor
 - 验证：1440×900 下 webview 576×609、guest `innerHeight=609`；窗口缩到 1280×820 后 webview 576×529、guest `innerHeight=529`；H5 仍 393×852/DPR 3；截图 `.shots/preview-height-fixed.png`。
 - 回归：`npm run check` 172/172、typecheck 0、test:native 320×240 `pngBytes 13710`、build main 216.77 kB / preload 12.43 kB / renderer 1,456.30 kB / CSS 118.14 kB。
 - 未验证/限制：窗口最小化或被遮挡时 ResizeObserver/rAF 暂停，预览尺寸要等窗口重新可见后才更新。
+
+## 25. 审计 P0：插件拆分、探测缓存并发与预览死路径清理（2026-11-30 19:15）
+
+- 结构：插件拆成 `index.js`（路由/服务/活动）+ `lib/shared.js`（通用工具、`mapLimit`、`stripAnsi`）+ `lib/detect.js`（包管理器/框架/端口/小程序识别）+ `lib/tree.js`（目录树/文件搜索）；`index.js` 从约 5,200 行 / 230 KB 降到约 4,045 行 / 179 KB，旧导入路径通过 re-export 保持兼容。
+- 性能：`managerRuns` 加模块级缓存（成功 5 分钟、失败 30 秒）；`collectProjects` 与 `Workbench.snapshot()` 最多 4 路并发且保序。实测 `/state` 冷 40ms / 热 8ms、`/scan` 冷 204ms / 热 184ms、`/tree` 14ms；审计前分别为 440/67ms、218/222ms、9ms。
+- 预览：删除独立 BrowserWindow 管理器与 open/close/reload/devtools/setDevice/getState/onState，只保留内嵌 webview 的 `set-embedded-device` 与 `external`；删除 `test/preview.test.ts`。
+- 回归修复：拆分漏搬 `stripAnsi`/`ANSI_PATTERN`，项目第一条日志触发 `ReferenceError` 并杀死 DSH 宿主；已放回 `lib/shared.js` 并新增 `test/shared.test.mjs`（2 条）。前台 DSH + 应用引擎均实测启动 `tradeBeacon/frontend`，服务 running、日志 34 行、宿主存活，停止后 5173 释放。
+- 自动化：`npm run check` 170/170、typecheck 0、test:native 320×240 `pngBytes 7511`、build main 207.97 kB / preload 11.74 kB / renderer 1,456.30 kB / CSS 118.14 kB。
+- 未做：P1 拆 `DevWorkbenchPane`/样式/共享类型；P2 ESLint/CI/测试文件自动发现；`readTree` 仍为同步预算模型。

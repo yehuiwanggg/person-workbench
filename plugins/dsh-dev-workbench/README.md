@@ -6,7 +6,10 @@ DSH 侧只保留一个很小的浏览器 bridge：壳层切换项目/会话时�
 
 ## 组成
 
-- `index.js`：Host 路由。项目/服务/构建/发布/会话/记忆等能力都在这里，供 `person-workbench` 主进程通过 `http://127.0.0.1:<enginePort>/dsh-dev-workbench/*` 调用。
+- `index.js`：Host 路由与服务/活动/发布能力，供 `person-workbench` 主进程通过 `http://127.0.0.1:<enginePort>/dsh-dev-workbench/*` 调用。
+- `lib/detect.js`：包管理器选择与验证、框架/端口/小程序识别、`detectAt`/`collectProjects`。
+- `lib/tree.js`：目录树读取与文件名搜索。
+- `lib/shared.js`：通用工具（路径判断、JSON/文本读取、受控并发 `mapLimit`、`stripAnsi` 等）。
 - `lib/client.js`：唯一保留的 DSH 浏览器代码。监听 `person-workbench:open-session`，调用 `uiWorkspace.openSession(sessionId)`；不注册任何视图、侧栏或槽位。
 - `lib/*.js`：文件/Git/合并/记忆等纯 Node 辅助模块。
 
@@ -92,14 +95,19 @@ Host 路由由 DSH 的 `webServer` 注册，另有三层限制：
 ```bash
 node --check index.js
 node --check lib/client.js
+node --check lib/detect.js
+node --check lib/tree.js
+node --check lib/shared.js
 node test/find.mjs
 node test/memory.test.mjs
 node test/reliability.test.mjs
 node test/session-status.test.mjs
 node test/port-claim.test.mjs
+node test/tree-port.test.mjs
+node test/shared.test.mjs
 ```
 
-`person-workbench` 根目录的 `npm run check` 会跑 typecheck、主程序测试、本目录的 host-guard/find/port-claim/session-status/memory/reliability 测试、原生抓屏冒烟和 build。
+`person-workbench` 根目录的 `npm run check` 会跑 typecheck、主程序测试、本目录的 host-guard/find/port-claim/session-status/memory/reliability/tree-port/shared 测试、原生抓屏冒烟和 build。
 
 ## 限制
 

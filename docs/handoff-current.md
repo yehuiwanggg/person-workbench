@@ -2,6 +2,14 @@
 
 ## 当前状态（2026-11-30）
 
+- 2026-11-30 审计 P0：插件拆分、探测缓存并发、预览死路径清理：
+  - 插件从单文件拆成 `index.js`（路由/服务/活动，约 4,045 行）+ `lib/shared.js`（通用工具与 `mapLimit`）+ `lib/detect.js`（包管理器/框架/端口/小程序识别）+ `lib/tree.js`（目录树/文件搜索）；`index.js` 保留 re-export，测试与调用方路径不变。原文件约 5,200 行 / 230 KB，拆分后 index 约 179 KB。
+  - 探测性能：`managerRuns` 加模块级缓存（成功 5 分钟、失败 30 秒）；`collectProjects` 同层最多 4 路并发且保序；`Workbench.snapshot()` 项目探测最多 4 路并发。重启后 `/state` 冷 40ms / 热 8ms、`/scan` 冷 204ms / 热 184ms、`/tree` 14ms（审计前分别 440/67、218/222、9ms）。
+  - 预览死路径：`src/main/preview-window.ts` 从 278 行缩到约 63 行，只保留内嵌 webview 的设备模拟与“系统浏览器打开”两个 IPC；删除独立预览窗口管理器、状态广播与 open/close/reload/devtools/setDevice/getState/onState；共享契约同步收敛，删除 `test/preview.test.ts`。
+  - 回归：拆分时漏搬 `stripAnsi`/`ANSI_PATTERN`，项目第一条日志触发 `ReferenceError` 并杀死整个 DSH 宿主；已把两者放回 `lib/shared.js` 并由 `index.js` 导入，新增 `test/shared.test.mjs` 锁住 ANSI/null 输入。
+  - 验证：`npm run check` 170/170、typecheck 0、test:native 320×240 `pngBytes 7511`、build main 207.97 kB / preload 11.74 kB / renderer 1,456.30 kB / CSS 118.14 kB；前台 DSH 与运行中的应用引擎均实测启动 `tradeBeacon/frontend`，服务 `running`、日志 34 行、宿主未退出；停服务后 5173 释放。
+  - 限制：P1（拆 `DevWorkbenchPane`/样式/共享类型）与 P2（ESLint/CI/测试文件自动发现）未做；`readTree` 仍为同步预算模型。
+
 - 2026-11-30 内嵌预览只显示顶部 150px 修复：
   - 症状：Web 预览的 webview 元素已 576×609，页面 guest 的 `innerHeight` 仍是 150，页面被截在顶部。
   - 根因一：`.dev-preview-webview` 的 `display:block` 覆盖了 webview shadow DOM 里的 `:host { display:flex }`，内部 iframe 的 `flex:1 1 auto` 失去高度来源，退到默认 150px。

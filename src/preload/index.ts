@@ -23,7 +23,7 @@ import type { HotReloadAddResult, HotReloadInspection, HotReloadStatus } from '.
 import type { FilePreviewResult, FileWriteResult } from '../shared/file-preview'
 import type { SystemSnapshot } from '../shared/system'
 import type { NetworkApi } from '../shared/network'
-import type { EmbeddedPreviewDevice, PreviewOpenInput, PreviewWindowState } from '../shared/preview'
+import type { EmbeddedPreviewDevice } from '../shared/preview'
 import type { DevWorkbenchEvent, TreeChangeEvent } from '../shared/dev-workbench'
 import type { NotificationSettings, SettingsState } from '../shared/settings'
 import type { ShotActionReply, ShotOverlayPayload, ShotWindow } from '../shared/screenshot'
@@ -144,24 +144,9 @@ const api: PersonWorkbenchApi = {
     lanAddress: () => ipcRenderer.invoke('network:lan') as Promise<string | null>,
   } satisfies NetworkApi,
   preview: {
-    open: (input: PreviewOpenInput) =>
-      ipcRenderer.invoke('preview:open', input) as Promise<PreviewWindowState>,
-    close: () => ipcRenderer.invoke('preview:close') as Promise<PreviewWindowState>,
-    reload: () => ipcRenderer.invoke('preview:reload') as Promise<PreviewWindowState>,
-    devtools: () => ipcRenderer.invoke('preview:devtools') as Promise<PreviewWindowState>,
     external: (url: string) => ipcRenderer.invoke('preview:external', url) as Promise<void>,
-    setDevice: (deviceId: string | null) =>
-      ipcRenderer.invoke('preview:set-device', deviceId) as Promise<PreviewWindowState>,
     setEmbeddedDevice: (webContentsId: number, device: EmbeddedPreviewDevice | null) =>
       ipcRenderer.invoke('preview:set-embedded-device', webContentsId, device) as Promise<void>,
-    getState: () => ipcRenderer.invoke('preview:get-state') as Promise<PreviewWindowState>,
-    onState: (callback) => {
-      const listener = (_event: Electron.IpcRendererEvent, state: PreviewWindowState): void => {
-        callback(state)
-      }
-      ipcRenderer.on('preview:state', listener)
-      return () => ipcRenderer.removeListener('preview:state', listener)
-    },
   },
   clipboard: {
     writeText: (text: string) => ipcRenderer.invoke('clipboard:write', text) as Promise<void>,

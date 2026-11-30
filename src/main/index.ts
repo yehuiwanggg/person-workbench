@@ -12,8 +12,8 @@ import { registerNetworkIpc } from './network'
 import { ScreenshotService, registerScreenshotIpc } from './screenshot'
 import { SettingsService, registerSettingsIpc } from './settings'
 import { NotificationSoundService, registerNotificationIpc } from './notifications'
-import { PreviewWindowManager, registerPreviewIpc } from './preview-window'
-import { PREVIEW_PARTITION } from '../shared/preview'
+import { registerPreviewIpc } from './preview-window'
+import { PREVIEW_PARTITION, isLoopbackHttpUrl } from '../shared/preview'
 import { TaskNotificationWatcher } from './task-notifications'
 import { SshService } from './ssh'
 import { registerSshIpc } from './ssh-ipc'
@@ -35,7 +35,6 @@ let secondInstancePending = false
 let windowPromise: Promise<void> | null = null
 let notificationService: NotificationSoundService | null = null
 let taskWatcher: TaskNotificationWatcher | null = null
-let previewManager: PreviewWindowManager | null = null
 
 /**
  * 便携版首次启动时准备一个干净 DSH profile。
@@ -43,18 +42,6 @@ let previewManager: PreviewWindowManager | null = null
  * 普通开发版靠 link:dev-workbench 把插件 junction 进 profile；便携包没有仓库外路径，
  * 所以这里直接复制插件，并补齐 bundle 声明。已存在的 profile 只做合并，不覆盖会话/登录。
  */
-function isLoopbackHttpUrl(raw: string): boolean {
-  try {
-    const url = new URL(raw)
-    if (url.protocol !== 'http:' && url.protocol !== 'https:') return false
-    if (url.username || url.password) return false
-    const host = url.hostname.replace(/^\[|\]$/g, '').toLowerCase()
-    return host === '127.0.0.1' || host === 'localhost' || host === '::1'
-  } catch {
-    return false
-  }
-}
-
 function preparePortableProfile(): void {
   if (!portableMode) return
   const dshHome = process.env.PERSON_WORKBENCH_DSH_HOME || join(portableData, 'dsh')
@@ -252,13 +239,8 @@ if (!gotLock) {
       },
     )
     taskWatcher.start()
-    // 预览窗口的页面由 Chromium 自己承载，DevTools 直接可开；主窗只发状态。
-    previewManager = new PreviewWindowManager((state) => {
-      if (mainWindow && !mainWindow.isDestroyed()) {
-        mainWindow.webContents.send('preview:state', state)
-      }
-    })
-    registerPreviewIpc(previewManager)
+    // 预览只剩设备模拟与系统浏览器两个 IPC；窗口生命周期不再由主进程维护。
+    registerPreviewIpc()
     // 手机访问地址需要在点击后复制；走主进程剪贴板，避免 file:// 页面
     // 因窗口未聚焦时 navigator.clipboard 被浏览器拒绝。
     ipcMain.handle('clipboard:write', (_event, text: unknown) => {
@@ -292,7 +274,6 @@ if (!gotLock) {
 
   app.on('before-quit', () => {
     engine?.stop(true)
-    previewManager?.dispose()
     hotReloadService?.dispose()
     sshService?.dispose()
     taskWatcher?.stop()
@@ -308,7 +289,6 @@ if (!gotLock) {
       return
     }
     engine?.stop(true)
-    previewManager?.dispose()
     hotReloadService?.dispose()
     taskWatcher?.stop()
     notificationService?.dispose()
@@ -392,7 +372,6 @@ async function createWindow(): Promise<void> {
     // 截图覆盖窗是隐藏窗，不会触发 window-all-closed；不显式清理的话，
     // 关掉主窗后进程还占着单实例锁，下次双击启动器会静默无反应。
     if (process.platform !== 'darwin') {
-      previewManager?.dispose()
       screenshotService?.dispose()
       app.quit()
     }
