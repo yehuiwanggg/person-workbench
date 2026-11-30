@@ -407,3 +407,11 @@ npm run doctor
 - 验证：`npm run ci` 171/171、lint 0、typecheck 0、build renderer 1,462.44 kB。
 - 真机：重载恢复上次 active tab、17 个顶层目录；切到 tradeBeacon/frontend 后刷新仍保持该 tab。
 - 未验证：切换根目录后的默认 active tab 选择、rootRequest 跨项目切换。
+
+## 40. 审计 P1（第十四批）：预览/日志正文组件化（2026-11-30 21:58）
+
+- 新增 `src/renderer/src/components/WorkbenchPreviewBody.tsx`：H5 手机框/Web 预览、guest 尺寸、带色日志、空态与小程序提示。
+- `DevWorkbenchPane.tsx` 1,716→1,670 行；webview 生命周期仍在 `useWorkbenchPreview`。
+- 验证：`npm run ci` 171/171、lint 0、typecheck 0、build renderer 1,462.62 kB。
+- 真机：启动 tradeBeacon/frontend 后预览出现；切「日志」看到 33 行；停止正常。
+- 未验证：H5 切换、预览错误态、日志空态。

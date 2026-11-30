@@ -2,6 +2,12 @@
 
 ## 当前状态（2026-11-30）
 
+- 2026-11-30 审计 P1（第十四批）：预览/日志正文拆成 `WorkbenchPreviewBody`：
+  - 新增 `src/renderer/src/components/WorkbenchPreviewBody.tsx`，收进 H5 手机框/Web 预览、guest 尺寸、带色日志、空态与小程序提示；webview 生命周期仍在 hook。
+  - `DevWorkbenchPane.tsx` 1,716→1,670 行。
+  - 验证：`npm run ci` 171/171、lint 0、typecheck 0、build renderer 1,462.62 kB；真机启动 frontend 后预览出现，切「日志」见 33 行，停止正常。
+  - 限制：运行 tab、服务器状态行、工具栏仍在面板。
+
 - 2026-11-30 审计 P1（第十三批）：工作区选择收敛到 `useWorkbenchWorkspace`：
   - 新增 `src/renderer/src/hooks/useWorkbenchWorkspace.ts`，收进 root/recentRoots/activePath/openPaths、TABS_KEY/ACTIVE_KEY 持久化、openPathsRef、addTab/closeTab。
   - `DevWorkbenchPane.tsx` 1,751→1,716 行；根目录加载（tree/state/scan）仍由面板编排。

@@ -21,7 +21,6 @@ import type { RootSwitchRequest } from '../../shared/session-center'
 import type { EnvironmentState } from '../../shared/environment'
 import type { HotReloadInspection, HotReloadStatus } from '../../shared/hot-reload'
 import { syntaxLanguageFor } from '../../shared/file-preview'
-import { logLineTone } from '../../shared/log-line'
 import type {
   DevDeploy,
   DevFindItem,
@@ -48,7 +47,7 @@ hljs.registerLanguage('groovy', groovy)
 import { TreeRow } from './components/TreeRow'
 import { PublishPanel } from './components/PublishPanel'
 import { FileContextMenu, FileTabMenu } from './components/ContextMenu'
-import { EmbeddedPreview } from './components/EmbeddedPreview'
+import { WorkbenchPreviewBody } from './components/WorkbenchPreviewBody'
 import { FilePreview } from './components/FilePreview'
 import { FileTabs } from './components/FileTabs'
 import { ProjectConfigDialog } from './components/ProjectConfigDialog'
@@ -1507,73 +1506,27 @@ export function DevWorkbenchPane({
             <span className="dev-muted">{isMiniprogram ? '微信小程序 · mp-weixin' : previewUrl}</span>
           </div>
 
-          <div className="dev-preview-body">
-            {isMiniprogram ? (
-              <div className="dev-note">
-                微信小程序不能网页预览；构建后在微信开发者工具里打开 unpackage/dist/build/mp-weixin。
-              </div>
-            ) : null}
-            {view === 'preview' && hasPreview ? (
-              <div
-                className={`dev-preview-stage${previewMode === 'h5' ? ' is-h5' : ''}`}
-                ref={previewStageRef}
-              >
-                {previewMode === 'h5' ? (
-                  <div
-                    className="dev-preview-phone"
-                    style={{ width: h5FrameWidth, height: h5FrameHeight }}
-                  >
-                    <div
-                      className="dev-preview-phone-inner"
-                      style={{
-                        width: h5Device.width,
-                        height: h5Device.height,
-                        transform: `scale(${h5PreviewScale})`,
-                      }}
-                    >
-                      <EmbeddedPreview
-                        url={previewUrl ?? ''}
-                        width={h5Device.width}
-                        height={h5Device.height}
-                        webviewRef={previewWebviewRef}
-                        onGuest={handlePreviewGuest}
-                        onError={handlePreviewError}
-                      />
-                    </div>
-                  </div>
-                ) : previewStage.width > 0 && previewStage.height > 0 ? (
-                  <EmbeddedPreview
-                    url={previewUrl ?? ''}
-                    width={Math.round(previewStage.width)}
-                    height={Math.round(previewStage.height)}
-                    webviewRef={previewWebviewRef}
-                    onGuest={handlePreviewGuest}
-                    onError={handlePreviewError}
-                  />
-                ) : null}
-                {previewError ? <div className="dev-preview-error">{previewError}</div> : null}
-              </div>
-            ) : null}
-            {view === 'logs' || (!hasPreview && logs.length > 0) ? (
-              <pre className="dev-logs" ref={logsRef} onScroll={onLogsScroll}>{logs.length ? logs.map((line, index) => {
-                const tone = logLineTone(line)
-                return (
-                  <span key={index} className={tone ? `log-line log-${tone}` : 'log-line'}>
-                    {line}{index < logs.length - 1 ? '\n' : ''}
-                  </span>
-                )
-              }) : '暂无日志'}</pre>
-            ) : !hasPreview ? (
-              <div className="dev-empty">
-                {isMiniprogram
-                  ? activeBuildCommand
-                    ? '微信小程序不能网页预览。构建后在微信开发者工具里打开 unpackage/dist/build/mp-weixin。'
-                    : '微信小程序不能网页预览。先在配置里填写构建命令（例如 npm run build:mp-weixin）。'
-                  : '服务未运行'}
-              </div>
-            ) : null}
-          </div>
-
+          <WorkbenchPreviewBody
+            isMiniprogram={isMiniprogram}
+            view={view}
+            hasPreview={hasPreview}
+            previewMode={previewMode}
+            previewUrl={previewUrl}
+            previewError={previewError}
+            previewStage={previewStage}
+            previewStageRef={previewStageRef}
+            previewWebviewRef={previewWebviewRef}
+            h5Device={h5Device}
+            h5PreviewScale={h5PreviewScale}
+            h5FrameWidth={h5FrameWidth}
+            h5FrameHeight={h5FrameHeight}
+            logs={logs}
+            logsRef={logsRef}
+            onLogsScroll={onLogsScroll}
+            onPreviewGuest={handlePreviewGuest}
+            onPreviewError={handlePreviewError}
+            activeBuildCommand={activeBuildCommand}
+          />
           {lastBuild ? (
             <div className="dev-build-line">
               构建：{lastBuild.status || ''} · {lastBuild.name || ''}
