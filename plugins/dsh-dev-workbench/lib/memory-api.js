@@ -1,6 +1,6 @@
 // 项目记忆：语义选择、注入、候选提炼与纯函数。
 // 这部分只依赖 ctx/session 数据，不直接持有 Workbench 状态。
-import { isAbsolute, join, resolve } from 'node:path'
+import { isAbsolute, resolve } from 'node:path'
 import { clip, str } from './shared.js'
 
 export const MEMORY_EXTRACT_MAX_ITEMS = 5

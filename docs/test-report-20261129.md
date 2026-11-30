@@ -465,3 +465,10 @@ npm run doctor
 - 验证：`npm run ci` 171/171、lint 0、typecheck 0；插件 tree-port/host-guard/session-status/reliability/memory(18)/find 全过。
 - 重启 DSH：`/state` 200、`/sessions` 200、`/memory/trace` 200。
 - 未完成：`handleRequest` 路由 switch 仍在 index，约 800 行；下一步整体移到 `lib/router.js` 再按路由拆。
+
+## 47. 审计 P1（第二十一批）：插件路由下沉（2026-11-30 22:40）
+
+- 新增 `lib/router.js`（805 行）：`handleRequest` 与路由分支；9 个 index 本地 helper 通过 deps 注入。
+- `index.js` 3,323→2,547 行（本轮累计 3,822→2,547）。
+- 验证：`npm run ci` 171/171、lint 0、typecheck 0；tree-port/host-guard/session-status/reliability/memory(18)/find 全过；重启 DSH 后 /state、/sessions、/tree、/scan、/memory/trace 200，/server start/stop 200。
+- 未完成：router.js 仍是一个 805 行文件，下一步按 /server、/memory、/sessions、/git 分组拆 `lib/routes/*.js`。

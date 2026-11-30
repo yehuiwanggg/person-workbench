@@ -2,6 +2,12 @@
 
 ## 当前状态（2026-11-30）
 
+- 2026-11-30 审计 P1（第二十一批）：插件 HTTP 路由下沉：
+  - 新增 `lib/router.js`（805 行）：`handleRequest` 与全部路由分支；仅把 9 个 index 本地 helper（PREFIX、cleanSummary、crumbsOf、eventText、listArtifactSnapshots、listDirectories、listRoots、sanitizeEnv、userMessageText）通过 `deps` 注入，避免循环依赖。
+  - `index.js` 3,323→2,547 行；HTTP 层、记忆 API、路由都已独立。
+  - 下一步：把 `router.js` 按 `/server`、`/memory`、`/sessions`、`/git` 分组拆成 `lib/routes/*.js`，共用一个小 dispatcher。
+  - 验证：`npm run ci` 171/171、lint 0、typecheck 0；插件 6 组测试全过；重启 DSH 后 `/state`、`/sessions`、`/tree`、`/scan`、`/memory/trace` 全 200；`/server start`/`stop` 均 200。
+
 - 2026-11-30 审计 P1（第二十批）：插件记忆 API 下沉：
   - 新增 `lib/memory-api.js`（446 行）：记忆常量、语义选择、注入、候选提炼与纯函数；只依赖 `ctx/session`，不持有 Workbench 状态。
   - `index.js` 3,742→3,323 行；`clip`/`TEXT_PREVIEW` 移到 `lib/shared.js`，记忆模块复用。
