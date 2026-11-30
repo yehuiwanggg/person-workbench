@@ -3612,22 +3612,40 @@ async function readTree(target, depth) {
     if (!childInfo || !childInfo.isDirectory()) return []
     const children = await readdir(dir, { withFileTypes: true }).catch(() => [])
     const rows = []
+    const pending = []
     const ordered = children
       .filter((entry) => !SKIP_DIRS.has(entry.name) && !entry.name.startsWith('.git'))
       .sort((a, b) => {
         const dirDelta = Number(b.isDirectory()) - Number(a.isDirectory())
         return dirDelta !== 0 ? dirDelta : a.name.localeCompare(b.name)
       })
+    // 先把本层所有直接子项列出来，再展开目录。
+    // 以前是一边展开子目录一边扣预算，前面的两个大目录就能把后面的
+    // scripts、测试.txt 等兄弟挤掉，看起来像文件丢了。
     for (const entry of ordered) {
       if (rows.length >= limit || budget.left <= 0) break
       budget.left -= 1
       const full = join(dir, entry.name)
       const node = { name: entry.name, path: full, dir: entry.isDirectory() }
-      if (node.dir) {
-        node.children = await walk(full, left - 1, TREE_MAX_CHILDREN, budget)
-        node.more = node.children.length >= TREE_MAX_CHILDREN || budget.left <= 0
-      }
       rows.push(node)
+      if (node.dir && left > 1) pending.push({ node, full })
+    }
+    // 兄弟都列完后，再把剩余预算按目录均分给它们的子项，避免第一个大目录独占。
+    for (let index = 0; index < pending.length; index += 1) {
+      const { node, full } = pending[index]
+      if (budget.left <= 0) {
+        node.more = true
+        continue
+      }
+      const share = Math.floor(budget.left / Math.max(1, pending.length - index))
+      const subBudget = { left: Math.min(TREE_MAX_CHILDREN, share) }
+      if (subBudget.left <= 0) {
+        node.more = true
+        continue
+      }
+      node.children = await walk(full, left - 1, TREE_MAX_CHILDREN, subBudget)
+      node.more = node.children.length >= TREE_MAX_CHILDREN || subBudget.left <= 0
+      budget.left -= Math.min(TREE_MAX_CHILDREN, share) - subBudget.left
     }
     return rows
   }

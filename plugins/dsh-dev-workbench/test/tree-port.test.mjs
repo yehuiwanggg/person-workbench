@@ -34,6 +34,29 @@ test('顶层目录不被子目录预算挤掉，超过 40 条时给 more', async
   assert.ok(tree.entries[39].children.length > 0)
 })
 
+test('同一目录先列全兄弟再展开子目录，文件不被大目录挤掉', async (t) => {
+  const root = await tempDir(t)
+  // 顶层目录足够多，让 dy 分到的子预算不足以同时展开两个大目录；
+  // 旧实现会先展开 ai-company/docs 再列 dy 的文件，后面的兄弟整块消失。
+  for (let index = 0; index < 21; index += 1) await mkdir(join(root, `top-${index}`))
+  const dy = join(root, 'dy')
+  await mkdir(dy)
+  for (const name of ['ai-company', 'docs', 'scripts']) {
+    await mkdir(join(dy, name))
+    for (let index = 0; index < 12; index += 1) {
+      await writeFile(join(dy, name, `f-${index}.md`), '')
+    }
+  }
+  for (const name of ['测试.txt', '文档', 'README.md']) await writeFile(join(dy, name), '')
+  const tree = await readTree(root, 3)
+  const dyNode = tree.entries.find((entry) => entry.name === 'dy')
+  assert.ok(dyNode, 'dy 必须出现在顶层')
+  assert.deepEqual(
+    dyNode.children.map((entry) => entry.name).sort(),
+    ['README.md', 'ai-company', 'docs', 'scripts', '测试.txt', '文档'].sort(),
+  )
+})
+
 test('端口支持 .env 表达式，不再回退默认 5173', async (t) => {
   const root = await tempDir(t)
   await writeFile(join(root, '.env.development'), 'VITE_APP_PORT = 5188\n')
