@@ -20,7 +20,7 @@ import {
   type ShotOverlayPayload,
   type ShotWindow,
 } from '../shared/screenshot'
-import { captureDisplaysNative, nativeCapturePath } from './native-capture'
+import { captureDisplaysNative } from './native-capture'
 import { listTopWindows, type TopWindowRect } from './window-list'
 
 interface ScreenshotServiceOptions {
@@ -42,6 +42,7 @@ interface ScreenCapture {
 
 const MAX_DATA_URL_LENGTH = 96 * 1024 * 1024
 const OVERLAY_LOAD_TIMEOUT = 8_000
+const OVERLAY_COMPOSITOR_WARMUP = 48
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
@@ -54,25 +55,20 @@ function errorMessage(error: unknown): string {
  * 每屏一个覆盖窗而不是一个横跨全部屏幕的窗口：Windows 多显示器、不同缩放比
  * 下，单个窗口的 DIP 坐标和截图物理像素无法稳定对齐，分开处理最可靠。
  *
- * 性能模型：
- * - 覆盖窗在启动时预热并一直保留，截图结束只 hide，不销毁；
- * - 启动时缓存一帧桌面，按下快捷键先用缓存帧立即可见，再抓新帧通过
- *   shot:updated 替换，避免用户先看到几百毫秒的“正在准备截图”；
- * - 预热帧只在内存里，不落盘；截图内容本身仍以按下快捷键时的新帧为准。
+ * 启动时预热窗口。抓屏完成后，并行准备系统合成窗口及渲染层图片，
+ * 待本次截图就绪后再显示，截图期间保持同一帧。
  */
 export class ScreenshotService {
   private readonly overlays = new Map<string, BrowserWindow>()
   private readonly payloads = new Map<number, ShotOverlayPayload>()
   private readonly loadTimers = new Map<number, NodeJS.Timeout>()
-  private readonly ready = new Set<number>()
-  private readonly revealed = new Set<number>()
+  private readonly preparedAt = new Map<number, number>()
   private readonly revealTimers = new Map<number, NodeJS.Timeout>()
   private active = false
+  private frameId = 0
   private uiReady = false
   private focusDisplayId: string | null = null
   private refocusMain = false
-  private warmPromise: Promise<void> | null = null
-  private warmToken = 0
   private ensureChain: Promise<void> = Promise.resolve()
   private displaysKey = ''
   private disposing = false
@@ -81,29 +77,11 @@ export class ScreenshotService {
 
   constructor(private readonly options: ScreenshotServiceOptions) {}
 
-  /**
-   * 等启动画面真正退出后再预热。
-   *
-   * 之前窗口一创建就抓帧，缓存到的是启动画面；用户第一次截图会先看到
-   * 这帧深色启动页，再被新帧替换，表现就是“黑一下”。这里把“界面已就绪”
-   * 作为预热前提，宁可第一次慢一点，也不拿启动画面当截图底图。
-   */
   markUiReady(): void {
     if (this.uiReady || this.disposing) return
     this.uiReady = true
-    this.prewarm()
-  }
-
-  /** 预热覆盖层和第一帧缓存；失败不打扰用户，下一次截图会走冷启动。 */
-  prewarm(): void {
-    // 启动画面/过渡页阶段不抓缓存，避免把深色页面缓存成第一张截图。
-    if (!this.uiReady || this.active || this.warmPromise || this.disposing) return
-    const token = this.warmToken
-    this.warmPromise = this.warmUp(token)
-      .catch(() => undefined)
-      .finally(() => {
-        this.warmPromise = null
-      })
+    if (this.active) return
+    void this.ensureOverlays(screen.getAllDisplays()).catch(() => undefined)
   }
 
   async start(): Promise<ShotActionReply> {
@@ -111,8 +89,7 @@ export class ScreenshotService {
     // 上一次“已复制”提示还没消失时用户又开始截图，先收掉，避免盖在选区上。
     this.destroyToast()
     this.active = true
-    // 预热可能还在抓帧；新一次截图以自己抓到的帧为准，旧预热帧不能覆盖。
-    this.warmToken += 1
+    const frameId = ++this.frameId
     try {
       const main = this.options.mainWindow()
       this.refocusMain = !!main && !main.isDestroyed() && main.isFocused()
@@ -123,30 +100,26 @@ export class ScreenshotService {
       const focusDisplay = screen.getDisplayNearestPoint(screen.getCursorScreenPoint())
       this.focusDisplayId = String(focusDisplay.id)
 
-      // 原生 helper 能直接抓当前帧，就等新帧到了再显示，避免先露出旧缓存帧。
-      // helper 缺失/失败时仍保留原来的“缓存帧先出现”兜底。
-      if (!nativeCapturePath()) this.showCachedOverlays(displays)
-
       // 窗口枚举依赖 PowerShell，和抓屏并行跑；各屏抓取也并行。
       const started = Date.now()
       const windowsPromise = listTopWindows(process.pid)
       const captures = await this.captureAll(displays)
       const capturedAt = Date.now()
+      if (!this.active || this.frameId !== frameId) return { ok: false, canceled: true }
       if (captures.length === 0) throw new Error('未捕获到屏幕内容')
 
-      // 先显示当前帧，不等 PowerShell 窗口枚举：窗口这么多时枚举可能比抓屏更慢，
-      // 不能让用户为了几个悬停高亮多等半秒。枚举结果稍后再推一次 payload。
-      await this.ensureOverlays(displays, this.buildPayloads(displays, captures, []))
-      const shownAt = Date.now()
+      // 窗口识别结果独立发送，当前帧只传一次。
+      await this.ensureOverlays(displays, this.buildPayloads(displays, captures, frameId), frameId)
+      const submittedAt = Date.now()
       const topWindows = await windowsPromise
-      const windowsAt = Date.now()
-      await this.ensureOverlays(displays, this.buildPayloads(displays, captures, topWindows))
+      if (!this.active || this.frameId !== frameId) return { ok: false, canceled: true }
+      this.updateWindows(displays, frameId, topWindows)
       if (process.env.PERSON_WORKBENCH_DEBUG) {
-        console.log(`[screenshot] capture=${capturedAt - started}ms firstShow=${shownAt - capturedAt}ms windows=${windowsAt - shownAt}ms update=${Date.now() - windowsAt}ms`)
+        console.log(`[screenshot] capture=${capturedAt - started}ms submit=${submittedAt - capturedAt}ms windows=${Date.now() - submittedAt}ms`)
       }
       return { ok: true }
     } catch (error) {
-      this.finish(true)
+      if (this.frameId === frameId) this.finish(true)
       return { ok: false, error: errorMessage(error) }
     }
   }
@@ -156,21 +129,26 @@ export class ScreenshotService {
     return this.payloads.get(sender.id) ?? null
   }
 
-  show(sender: WebContents): void {
+  show(sender: WebContents, frameId: number): void {
     const win = this.overlayFor(sender)
     const payload = this.payloads.get(sender.id)
-    if (!win || !payload) return
+    const preparedAt = this.preparedAt.get(sender.id)
+    if (!this.active || frameId !== this.frameId || !win || payload?.frameId !== frameId || preparedAt === undefined) return
 
-    // 预热时覆盖层也会在图片加载完后调用 show；这里只记“已就绪”，
-    // 不能把隐藏的预热窗弹出来。正式截图开始后 active 才为 true。
-    this.ready.add(sender.id)
-    const timer = this.loadTimers.get(sender.id)
-    if (timer) {
-      clearTimeout(timer)
-      this.loadTimers.delete(sender.id)
+    this.preparedAt.delete(sender.id)
+    clearTimeout(this.loadTimers.get(sender.id))
+    this.loadTimers.delete(sender.id)
+
+    const reveal = (): void => {
+      this.revealTimers.delete(sender.id)
+      if (!this.active || this.frameId !== frameId || win.isDestroyed()) return
+      win.setIgnoreMouseEvents(false)
+      win.setOpacity(1)
+      if (payload.displayId === this.focusDisplayId) win.focus()
     }
-    if (!this.active) return
-    this.showOverlay(win, payload)
+    const remaining = OVERLAY_COMPOSITOR_WARMUP - (performance.now() - preparedAt)
+    if (remaining > 0) this.revealTimers.set(sender.id, setTimeout(reveal, remaining))
+    else reveal()
   }
 
   copy(sender: WebContents, dataUrl: string): ShotActionReply {
@@ -334,34 +312,8 @@ export class ScreenshotService {
     this.active = false
     this.disposing = true
     this.destroyToast()
-    for (const timer of this.loadTimers.values()) clearTimeout(timer)
-    this.loadTimers.clear()
-    for (const timer of this.revealTimers.values()) clearTimeout(timer)
-    this.revealTimers.clear()
-    this.revealed.clear()
-    for (const win of this.overlays.values()) {
-      if (win.isDestroyed()) continue
-      win.removeAllListeners('closed')
-      win.destroy()
-    }
-    this.overlays.clear()
-    this.payloads.clear()
-    this.ready.clear()
-    this.displaysKey = ''
+    this.destroyOverlays()
     this.disposing = false
-  }
-
-  private async warmUp(token: number): Promise<void> {
-    const displays = screen.getAllDisplays()
-    if (displays.length === 0) return
-
-    const windowsPromise = listTopWindows(process.pid)
-    const captures = await this.captureAll(displays)
-    // 预热期间用户如果已经按下快捷键，这次预热帧已经过期，直接丢弃。
-    if (token !== this.warmToken || this.active || captures.length === 0) return
-    const topWindows = await windowsPromise
-    if (token !== this.warmToken || this.active) return
-    await this.ensureOverlays(displays, this.buildPayloads(displays, captures, topWindows))
   }
 
   private async captureAll(displays: Display[]): Promise<ScreenCapture[]> {
@@ -417,27 +369,45 @@ export class ScreenshotService {
   private buildPayloads(
     displays: Display[],
     captures: ScreenCapture[],
-    topWindows: TopWindowRect[],
+    frameId: number,
   ): Map<string, ShotOverlayPayload> {
     const captureById = new Map(captures.map((capture) => [String(capture.display.id), capture]))
     const payloads = new Map<string, ShotOverlayPayload>()
     displays.forEach((display, index) => {
       const capture = captureById.get(String(display.id))
       if (!capture) return
-      payloads.set(
-        String(display.id),
-        this.buildPayload(capture, topWindows, displays.length > 1 ? index + 1 : 0),
-      )
+      const { image, dataUrl, label } = capture
+      const displayId = String(display.id)
+      payloads.set(displayId, {
+        frameId,
+        displayId,
+        label: displays.length > 1 ? `${label} · ${index + 1}` : label,
+        image: dataUrl ?? image?.toDataURL() ?? '',
+        cssWidth: display.bounds.width,
+        cssHeight: display.bounds.height,
+        scaleFactor: display.scaleFactor,
+        windows: [],
+      })
     })
     return payloads
   }
 
-  private buildPayload(
-    capture: ScreenCapture,
+  private updateWindows(
+    displays: Display[],
+    frameId: number,
     topWindows: TopWindowRect[],
-    displayIndex: number,
-  ): ShotOverlayPayload {
-    const { display, image, dataUrl, label } = capture
+  ): void {
+    for (const display of displays) {
+      const win = this.overlays.get(String(display.id))
+      if (!win || win.isDestroyed()) continue
+      const payload = this.payloads.get(win.webContents.id)
+      if (payload?.frameId !== frameId) continue
+      payload.windows = this.buildWindows(display, topWindows)
+      win.webContents.send('shot:windows', frameId, payload.windows)
+    }
+  }
+
+  private buildWindows(display: Display, topWindows: TopWindowRect[]): ShotWindow[] {
     const windows: ShotWindow[] = []
     const seen = new Set<string>()
     for (const top of topWindows) {
@@ -450,15 +420,7 @@ export class ScreenshotService {
       windows.push({ title: top.title, rect })
     }
 
-    return {
-      displayId: String(display.id),
-      label: displayIndex > 0 ? `${label} · ${displayIndex}` : label,
-      image: dataUrl ?? image?.toDataURL() ?? '',
-      cssWidth: display.bounds.width,
-      cssHeight: display.bounds.height,
-      scaleFactor: display.scaleFactor,
-      windows,
-    }
+    return windows
   }
 
   /** Win32 物理像素窗口矩形 → 当前显示器覆盖层内的 DIP 坐标。 */
@@ -500,52 +462,18 @@ export class ScreenshotService {
       .join('|')
   }
 
-  private showCachedOverlays(displays: Display[]): void {
-    if (!this.displaysKey || this.displaysKey !== this.geometryKey(displays)) return
-    const focusFirst = [...displays].sort((left, right) => {
-      const leftFocus = String(left.id) === this.focusDisplayId ? 1 : 0
-      const rightFocus = String(right.id) === this.focusDisplayId ? 1 : 0
-      return rightFocus - leftFocus
-    })
-    for (const display of focusFirst) {
-      const win = this.overlays.get(String(display.id))
-      if (!win || win.isDestroyed() || !this.ready.has(win.webContents.id)) continue
-      const payload = this.payloads.get(win.webContents.id)
-      if (payload) this.showOverlay(win, payload)
-    }
-  }
-
-  private showOverlay(win: BrowserWindow, payload: ShotOverlayPayload): void {
-    const focus = payload.displayId === this.focusDisplayId
+  private prepareOverlay(win: BrowserWindow, payload: ShotOverlayPayload): void {
     const webContentsId = win.webContents.id
-    // 已显示或已完成淡入的窗口只补焦点，不能因为第二次 shot:show 再压到 1%。
-    if (win.isVisible() || this.revealed.has(webContentsId)) {
-      if (focus) win.focus()
-      return
-    }
-
-    const pending = this.revealTimers.get(webContentsId)
-    if (pending) clearTimeout(pending)
-
-    // 隐藏窗口第一次 show 时，Windows 可能先呈现一帧黑色背景，即使页面在
-    // 隐藏状态下已经画好。先以 1% 不透明度显示，等窗口完成一次合成后再
-    // 恢复，避免这帧黑色露出；用户看到的是桌面，不是黑屏。
-    win.setOpacity(0.01)
-    if (focus) {
-      win.show()
-      win.focus()
-    } else {
-      // 非鼠标所在屏幕不能抢焦点，否则正在主屏上画选区会被打断。
-      win.showInactive()
-    }
+    this.payloads.set(webContentsId, payload)
+    // 桌面抓取已完成。先透明挂载，让 Windows 合成与图片解码并行。
+    win.setOpacity(0)
+    win.setIgnoreMouseEvents(true)
+    win.showInactive()
+    this.preparedAt.set(webContentsId, performance.now())
     const timer = setTimeout(() => {
-      this.revealTimers.delete(webContentsId)
-      if (!win.isDestroyed()) {
-        win.setOpacity(1)
-        this.revealed.add(webContentsId)
-      }
-    }, 48)
-    this.revealTimers.set(webContentsId, timer)
+      if (!win.isDestroyed()) win.destroy()
+    }, OVERLAY_LOAD_TIMEOUT)
+    this.loadTimers.set(webContentsId, timer)
   }
 
   /**
@@ -554,16 +482,20 @@ export class ScreenshotService {
    */
   private ensureOverlays(
     displays: Display[],
-    payloads: Map<string, ShotOverlayPayload>,
+    payloads?: Map<string, ShotOverlayPayload>,
+    frameId?: number,
   ): Promise<void> {
-    const task = this.ensureChain.then(() => this.ensureOverlaysNow(displays, payloads))
+    const task = this.ensureChain.then(() => {
+      if (frameId !== undefined && (!this.active || this.frameId !== frameId)) return
+      return this.ensureOverlaysNow(displays, payloads)
+    })
     this.ensureChain = task.catch(() => undefined)
     return task
   }
 
   private async ensureOverlaysNow(
     displays: Display[],
-    payloads: Map<string, ShotOverlayPayload>,
+    payloads?: Map<string, ShotOverlayPayload>,
   ): Promise<void> {
     const key = this.geometryKey(displays)
     if (this.displaysKey && this.displaysKey !== key) this.destroyOverlays()
@@ -572,19 +504,13 @@ export class ScreenshotService {
     const creations: Promise<void>[] = []
     for (const display of displays) {
       const displayId = String(display.id)
-      const payload = payloads.get(displayId)
-      if (!payload) continue
+      const payload = payloads?.get(displayId)
+      if (payloads && !payload) continue
       const current = this.overlays.get(displayId)
       if (current && !current.isDestroyed()) {
-        const webContentsId = current.webContents.id
-        this.payloads.set(webContentsId, payload)
-        if (!current.webContents.isDestroyed()) {
+        if (payload) {
+          this.prepareOverlay(current, payload)
           current.webContents.send('shot:updated', payload)
-        }
-        // 预热窗如果不是在 active 期间显示过，可能仍是隐藏状态；
-        // 新一轮截图拿到新帧后补一次显示。
-        if (this.active && this.ready.has(webContentsId) && !current.isVisible()) {
-          this.showOverlay(current, payload)
         }
         continue
       }
@@ -593,7 +519,7 @@ export class ScreenshotService {
     await Promise.all(creations)
   }
 
-  private async createOverlay(display: Display, payload: ShotOverlayPayload): Promise<void> {
+  private async createOverlay(display: Display, payload?: ShotOverlayPayload): Promise<void> {
     const win = new BrowserWindow({
       x: display.bounds.x,
       y: display.bounds.y,
@@ -622,9 +548,7 @@ export class ScreenshotService {
 
     win.setMenuBarVisibility(false)
     win.setAlwaysOnTop(true, 'screen-saver')
-    // 覆盖层对用户可见，但必须从系统截屏里排除；否则“先显示缓存帧、再抓新帧”
-    // 会把覆盖层自己拍进去，形成一层套一层的黑图。Windows 上这会走
-    // WDA_EXCLUDEFROMCAPTURE，桌面截图看到的是覆盖层下面的真实桌面。
+    // Windows 用 WDA_EXCLUDEFROMCAPTURE 排除截图工具的覆盖窗。
     win.setContentProtection(true)
     win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
     win.webContents.on('will-navigate', (event) => event.preventDefault())
@@ -632,52 +556,34 @@ export class ScreenshotService {
     const displayId = String(display.id)
     const webContentsId = win.webContents.id
     this.overlays.set(displayId, win)
-    this.payloads.set(webContentsId, payload)
+    if (payload) this.prepareOverlay(win, payload)
 
     const fail = (): void => {
       // 覆盖层加载失败必须整体退出，不能留一块黑屏把桌面锁住。
-      if (win.isDestroyed()) return
-      if (this.active) this.finish(true)
-      else {
-        this.overlays.delete(displayId)
-        win.destroy()
-      }
+      if (!win.isDestroyed()) win.destroy()
     }
     win.webContents.on('did-fail-load', fail)
     win.webContents.on('render-process-gone', fail)
-
-    const timer = setTimeout(() => {
-      this.loadTimers.delete(webContentsId)
-      if (!win.isDestroyed() && !win.isVisible()) {
-        if (this.active) this.finish(true)
-        else {
-          this.overlays.delete(displayId)
-          win.destroy()
-        }
-      }
-    }, OVERLAY_LOAD_TIMEOUT)
-    this.loadTimers.set(webContentsId, timer)
 
     win.on('closed', () => {
       const pending = this.loadTimers.get(webContentsId)
       if (pending) clearTimeout(pending)
       this.loadTimers.delete(webContentsId)
       this.payloads.delete(webContentsId)
-      this.ready.delete(webContentsId)
-      this.revealed.delete(webContentsId)
+      this.preparedAt.delete(webContentsId)
       if (this.overlays.get(displayId) === win) this.overlays.delete(displayId)
       // 用户用 Alt+F4 关掉任意一块屏的覆盖层，就视为退出整个截图。
       if (this.active && !this.disposing) this.finish(true)
     })
 
-    const query = new URLSearchParams({ shot: '1', display: payload.displayId })
+    const query = new URLSearchParams({ shot: '1', display: displayId })
     if (this.options.isDev && this.options.rendererUrl) {
       const url = new URL(this.options.rendererUrl)
       for (const [key, value] of query) url.searchParams.set(key, value)
       await win.loadURL(url.toString())
     } else {
       await win.loadFile(join(__dirname, '../renderer/index.html'), {
-        query: { shot: '1', display: payload.displayId },
+        query: { shot: '1', display: displayId },
       })
     }
   }
@@ -687,7 +593,7 @@ export class ScreenshotService {
     this.loadTimers.clear()
     for (const timer of this.revealTimers.values()) clearTimeout(timer)
     this.revealTimers.clear()
-    this.revealed.clear()
+    this.preparedAt.clear()
     for (const win of this.overlays.values()) {
       if (win.isDestroyed()) continue
       win.removeAllListeners('closed')
@@ -695,7 +601,6 @@ export class ScreenshotService {
     }
     this.overlays.clear()
     this.payloads.clear()
-    this.ready.clear()
     this.displaysKey = ''
   }
 
@@ -731,14 +636,12 @@ export class ScreenshotService {
     this.loadTimers.clear()
     for (const timer of this.revealTimers.values()) clearTimeout(timer)
     this.revealTimers.clear()
-    this.revealed.clear()
+    this.preparedAt.clear()
+    this.payloads.clear()
 
-    // 不销毁覆盖层：下次按快捷键可以直接显示同一批窗口和缓存帧。
-    // 但选区/标注必须清掉，否则下一次截图会带着上一次的画框。
+    // 截图窗口留给下一次使用。隐藏后再清空渲染层画面和选区。
     for (const win of this.overlays.values()) {
       if (win.isDestroyed()) continue
-      // 清掉淡入状态，下一次显示必须重新走“低不透明度 -> 完成合成 -> 恢复”。
-      win.setOpacity(1)
       win.hide()
       if (!win.webContents.isDestroyed()) win.webContents.send('shot:reset')
     }
@@ -754,11 +657,11 @@ export class ScreenshotService {
 
 export function registerScreenshotIpc(service: ScreenshotService): void {
   ipcMain.handle('shot:start', () => service.start())
-  // 渲染层在启动画面完全退出后通知一次，之后才允许抓缓存帧。
+  // 渲染层在启动画面完全退出后通知一次，预热隐藏的截图窗口。
   ipcMain.handle('shot:prewarm', () => service.markUiReady())
   ipcMain.handle('shot:ready', (event) => service.overlayPayload(event.sender))
-  ipcMain.handle('shot:show', (event) => {
-    service.show(event.sender)
+  ipcMain.handle('shot:show', (event, frameId: number) => {
+    service.show(event.sender, frameId)
   })
   ipcMain.handle('shot:copy', (event, dataUrl: string) => service.copy(event.sender, dataUrl))
   ipcMain.handle('shot:save', (event, dataUrl: string) => service.save(event.sender, dataUrl))

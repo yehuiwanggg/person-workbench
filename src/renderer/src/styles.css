@@ -1544,8 +1544,17 @@ body.dragging-side * {
   background: #ffffff;
 }
 
+.dev-preview-surface {
+  position: absolute;
+  inset: 0;
+}
+
+.dev-preview-surface[aria-hidden='true'] {
+  visibility: hidden;
+}
+
 /* H5 预览：给 iframe 一个手机宽度，uni-app / 移动端页面才会走窄屏布局。 */
-.dev-preview-body.is-h5 {
+.dev-preview-surface.is-h5 {
   display: flex;
   align-items: center;
   justify-content: center;

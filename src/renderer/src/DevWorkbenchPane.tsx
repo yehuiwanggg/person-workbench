@@ -864,6 +864,7 @@ export function DevWorkbenchPane({
       : activeTarget?.port
         ? `http://127.0.0.1:${activeTarget.port}/`
         : '')
+  const hasPreview = running && Boolean(previewUrl)
   // 只认已探测到的端口/地址：没有预览能力的项目启动后不该被强行拽到预览页。
   const previewKnownFor = useCallback(
     (path: string): boolean => {
@@ -910,6 +911,9 @@ export function DevWorkbenchPane({
     [activePath],
   )
   const [frameEpoch, setFrameEpoch] = useState(0)
+  const refreshPreview = (): void => {
+    setFrameEpoch((value) => value + 1)
+  }
   const [frameState, setFrameState] = useState<{ key: string; status: 'loading' | 'ready' | 'error' }>({
     key: '',
     status: 'loading',
@@ -931,16 +935,16 @@ export function DevWorkbenchPane({
   // Chromium 可能以 0x0 视口开始导航，页面脚本读到的 innerWidth 就是 0。
   // 先把空 iframe 挂进已经布局好的手机框，再由 effect 设置 src。
   useEffect(() => {
-    if (!frameArmed) return
+    if (!frameArmed || !hasPreview) return
     const frame = frameRef.current
     if (!frame || !previewUrl) return
     if (frame.getAttribute('src') !== previewUrl) frame.setAttribute('src', previewUrl)
-  }, [frameArmed, previewUrl])
+  }, [frameArmed, previewUrl, hasPreview])
 
   // 缩放只作用于显示层：iframe 仍按设备逻辑宽高渲染，页面读到的视口
   // 不会因为预览区变小而变成桌面宽度。
   useEffect(() => {
-    if (previewMode !== 'h5' || view !== 'preview' || !running) {
+    if (previewMode !== 'h5' || !hasPreview) {
       setH5Scale(1)
       return
     }
@@ -956,7 +960,7 @@ export function DevWorkbenchPane({
     const observer = new ResizeObserver(update)
     observer.observe(node)
     return () => observer.disconnect()
-  }, [previewMode, view, running, h5Device.width, h5Device.height])
+  }, [previewMode, hasPreview, h5Device.width, h5Device.height])
 
   const qrLoopback = isLoopbackUrl(previewUrl)
   const openPhoneAccess = useCallback(async (): Promise<void> => {
@@ -2076,6 +2080,16 @@ export function DevWorkbenchPane({
               热更新
             </button>
             <div className="dev-actions">
+              {view === 'preview' ? (
+                <button
+                  type="button"
+                  onClick={refreshPreview}
+                  disabled={!hasPreview}
+                  title="刷新预览页面"
+                >
+                  刷新预览
+                </button>
+              ) : null}
               {running || starting ? (
                 // 启动/安装阶段也要能中断：进程已经拉起，但端口还没就绪时，
                 // 只显示禁用的「启动」会让用户只能等超时或去杀进程。
@@ -2170,70 +2184,68 @@ export function DevWorkbenchPane({
             <span className="dev-muted">{previewUrl}</span>
           </div>
 
-          <div
-            ref={previewBodyRef}
-            className={`dev-preview-body${previewMode === 'h5' ? ' is-h5' : ''}`}
-          >
-            {view === 'preview' ? (
-              running && previewUrl ? (
-                <>
-                  {previewMode === 'h5' ? (
+          <div className="dev-preview-body">
+            {hasPreview ? (
+              // 切日志时保留 iframe 和 H5 布局，切回预览继续显示同一页面。
+              <div
+                ref={previewBodyRef}
+                className={`dev-preview-surface${previewMode === 'h5' ? ' is-h5' : ''}`}
+                aria-hidden={view === 'logs'}
+              >
+                {previewMode === 'h5' ? (
+                  <div
+                    className="dev-h5-scale"
+                    style={{
+                      width: Math.round(h5Device.width * h5Scale),
+                      height: Math.round(h5Device.height * h5Scale),
+                    }}
+                  >
                     <div
-                      className="dev-h5-scale"
+                      className="dev-h5-frame"
                       style={{
-                        width: Math.round(h5Device.width * h5Scale),
-                        height: Math.round(h5Device.height * h5Scale),
+                        width: h5Device.width,
+                        height: h5Device.height,
+                        transform: `scale(${h5Scale})`,
                       }}
                     >
-                      <div
-                        className="dev-h5-frame"
-                        style={{
-                          width: h5Device.width,
-                          height: h5Device.height,
-                          transform: `scale(${h5Scale})`,
-                        }}
-                      >
-                        {frameArmed ? previewFrame : null}
-                        {safeAreaOn ? (
-                          <>
-                            <div
-                              className="dev-h5-safe dev-h5-safe-top"
-                              style={{ height: h5Device.safeArea.top }}
-                            />
-                            <div
-                              className="dev-h5-safe dev-h5-safe-bottom"
-                              style={{ height: h5Device.safeArea.bottom }}
-                            />
-                          </>
-                        ) : null}
-                      </div>
+                      {frameArmed ? previewFrame : null}
+                      {safeAreaOn ? (
+                        <>
+                          <div
+                            className="dev-h5-safe dev-h5-safe-top"
+                            style={{ height: h5Device.safeArea.top }}
+                          />
+                          <div
+                            className="dev-h5-safe dev-h5-safe-bottom"
+                            style={{ height: h5Device.safeArea.bottom }}
+                          />
+                        </>
+                      ) : null}
                     </div>
-                  ) : frameArmed ? (
-                    previewFrame
-                  ) : null}
-                  {!frameArmed || frameStatus === 'loading' ? (
-                    <div className="dev-frame-loading">
-                      <span className="spinner" />
-                      <span>正在加载预览…</span>
-                    </div>
-                  ) : frameStatus === 'error' ? (
-                    <div className="dev-frame-loading">
-                      <span>预览加载失败</span>
-                      <button type="button" onClick={() => setFrameEpoch((value) => value + 1)}>
-                        重试
-                      </button>
-                    </div>
-                  ) : null}
-                </>
-              ) : logs.length ? (
-                // 服务退出后保留最后一份日志；用户最常见的动作就是停下来看报错。
-                <pre className="dev-logs" ref={logsRef} onScroll={onLogsScroll}>{logs.join('\n')}</pre>
-              ) : (
-                <div className="dev-empty">服务未运行</div>
-              )
-            ) : (
+                  </div>
+                ) : frameArmed ? (
+                  previewFrame
+                ) : null}
+                {!frameArmed || frameStatus === 'loading' ? (
+                  <div className="dev-frame-loading">
+                    <span className="spinner" />
+                    <span>正在加载预览…</span>
+                  </div>
+                ) : frameStatus === 'error' ? (
+                  <div className="dev-frame-loading">
+                    <span>预览加载失败</span>
+                    <button type="button" onClick={refreshPreview}>
+                      重试
+                    </button>
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+            {view === 'logs' || (!hasPreview && logs.length > 0) ? (
               <pre className="dev-logs" ref={logsRef} onScroll={onLogsScroll}>{logs.join('\n') || '暂无日志'}</pre>
-            )}
+            ) : !hasPreview ? (
+              <div className="dev-empty">服务未运行</div>
+            ) : null}
           </div>
 
           {lastBuild ? (

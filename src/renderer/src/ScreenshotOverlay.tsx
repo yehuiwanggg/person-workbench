@@ -284,11 +284,11 @@ export function ScreenshotOverlay(): ReactElement {
   const [toolbarSize, setToolbarSize] = useState({ width: 0, height: 0 })
 
   const canvasRef = useRef<HTMLCanvasElement>(null)
+  const imageRef = useRef<HTMLImageElement>(null)
   const imageCanvasRef = useRef<HTMLCanvasElement | null>(null)
   const interactionRef = useRef<Interaction | null>(null)
   const previewRef = useRef<Annotation | null>(null)
   const busyRef = useRef(false)
-  const payloadRef = useRef<ShotOverlayPayload | null>(null)
   const toolbarRef = useRef<HTMLDivElement | null>(null)
   // 复制 IPC 返回时，用户可能已经关闭并开了下一次截图；会话号阻止旧请求关新覆盖层。
   const sessionRef = useRef(0)
@@ -313,60 +313,39 @@ export function ScreenshotOverlay(): ReactElement {
     height: payload?.cssHeight ?? 0,
   }
 
-  const applyPayload = useCallback(async (data: ShotOverlayPayload): Promise<void> => {
-    const previous = payloadRef.current
-    const image = new Image()
-    image.src = data.image
-    await image.decode()
-    // 离屏画布不依赖 React 渲染时序：加载阶段组件还没有 payload，
-    // 提前挂在 JSX 里会拿到 null，等 payload 到达又会被重新挂载清空。
-    const offscreen = document.createElement('canvas')
-    imageCanvasRef.current = offscreen
-    offscreen.width = image.naturalWidth
-    offscreen.height = image.naturalHeight
-    offscreen.getContext('2d')?.drawImage(image, 0, 0)
-    payloadRef.current = data
-    setImageSize({ width: image.naturalWidth, height: image.naturalHeight })
-    setPayload(data)
-    setError(null)
-    // 显示器尺寸变了，旧选区坐标不再有效；只是换一帧同一块屏时保留标注。
-    if (previous && (previous.cssWidth !== data.cssWidth || previous.cssHeight !== data.cssHeight)) {
-      setSelection(null)
-      setAnnotations([])
-      setRedoStack([])
-      previewRef.current = null
-      setPreview(null)
-      setTextDraft(null)
-      selectionBeforeDoubleClickRef.current = null
-    }
-  }, [])
-
   useEffect(() => {
     let alive = true
+    let latestFrameId = 0
+    let pendingWindows: { frameId: number; windows: ShotWindow[] } | null = null
+    const applyPayload = (data: ShotOverlayPayload): void => {
+      if (!alive || data.frameId <= latestFrameId) return
+      latestFrameId = data.frameId
+      setPayload(pendingWindows?.frameId === data.frameId ? { ...data, windows: pendingWindows.windows } : data)
+      pendingWindows = null
+      setError(null)
+    }
     const load = async (): Promise<void> => {
       try {
         const data = await api.getOverlay()
-        if (!alive) return
-        if (!data) {
-          setError('截图数据已失效，请重新截图')
-          return
-        }
-        await applyPayload(data)
+        // 预热窗口打开时还没有截图。
+        if (data && initialSession === sessionRef.current) applyPayload(data)
       } catch (caught) {
         if (alive) setError(errorText(caught))
       }
     }
-    void load()
-
-    // 预热帧先显示，抓屏完成后主进程再推一帧；只换图片，不重新加载窗口。
-    const offUpdated = api.onUpdated((data) => {
-      if (!alive) return
-      void applyPayload(data).catch((caught: unknown) => {
-        if (alive) setError(errorText(caught))
-      })
+    const initialSession = sessionRef.current
+    const offUpdated = api.onUpdated(applyPayload)
+    const offWindows = api.onWindows((frameId, windows) => {
+      if (frameId < latestFrameId) return
+      if (frameId > latestFrameId) pendingWindows = { frameId, windows }
+      setPayload((current) => current?.frameId === frameId ? { ...current, windows } : current)
     })
     const offReset = api.onReset(() => {
       if (!alive) return
+      pendingWindows = null
+      imageCanvasRef.current = null
+      setImageSize(null)
+      setPayload(null)
       setSelection(null)
       setAnnotations([])
       setRedoStack([])
@@ -383,30 +362,46 @@ export function ScreenshotOverlay(): ReactElement {
       selectionBeforeDoubleClickRef.current = null
       lastPointerDownRef.current = { at: 0, x: 0, y: 0 }
     })
+    void load()
 
     return () => {
       alive = false
       offUpdated()
+      offWindows()
       offReset()
     }
-  }, [api, applyPayload, bumpSession])
+  }, [api, bumpSession])
 
-  // 图片和画布都准备好后再显示覆盖层，否则会先闪一帧黑屏。
-  // 等两帧：第一帧提交 React 的图片节点，第二帧让 Chromium 完成图片纹理上传；
-  // 只等一帧在 Windows 上仍可能在合成器拿到图片前就把窗口显示出来。
+  const frameId = payload?.frameId
   useEffect(() => {
-    if (!payload) return
+    const image = imageRef.current
+    if (frameId === undefined || !image) return
+    let canceled = false
+    let first = 0
     let second = 0
-    const first = window.requestAnimationFrame(() => {
-      second = window.requestAnimationFrame(() => {
-        void api.show().catch(() => undefined)
+    void image.decode().then(() => {
+      if (canceled) return
+      const offscreen = document.createElement('canvas')
+      offscreen.width = image.naturalWidth
+      offscreen.height = image.naturalHeight
+      offscreen.getContext('2d')?.drawImage(image, 0, 0)
+      imageCanvasRef.current = offscreen
+      setImageSize({ width: offscreen.width, height: offscreen.height })
+      // 给 Chromium 一次绘制机会，再确认本次截图可以显示。
+      first = window.requestAnimationFrame(() => {
+        second = window.requestAnimationFrame(() => {
+          void api.show(frameId).catch(() => undefined)
+        })
       })
+    }).catch((caught: unknown) => {
+      if (!canceled) setError(errorText(caught))
     })
     return () => {
+      canceled = true
       window.cancelAnimationFrame(first)
-      if (second) window.cancelAnimationFrame(second)
+      window.cancelAnimationFrame(second)
     }
-  }, [api, payload])
+  }, [api, frameId])
 
   // 工具条宽度随内容变化，先量一次再定位；选区移动/缩放后重新量。
   useLayoutEffect(() => {
@@ -971,7 +966,7 @@ export function ScreenshotOverlay(): ReactElement {
         if (!selection && annotations.length === 0 && !textDraft && !busy) close()
       }}
     >
-      <img className="shot-image" src={payload.image} alt="" draggable={false} />
+      <img ref={imageRef} className="shot-image" src={payload.image} alt="" draggable={false} />
       <canvas
         ref={canvasRef}
         className="shot-canvas"

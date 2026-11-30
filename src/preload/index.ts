@@ -24,7 +24,7 @@ import type { FilePreviewResult, FileWriteResult } from '../shared/file-preview'
 import type { SystemSnapshot } from '../shared/system'
 import type { NetworkApi } from '../shared/network'
 import type { NotificationSettings, SettingsState } from '../shared/settings'
-import type { ShotActionReply, ShotOverlayPayload } from '../shared/screenshot'
+import type { ShotActionReply, ShotOverlayPayload, ShotWindow } from '../shared/screenshot'
 import type { TaskTurnEndEvent } from '../shared/task'
 import type {
   ActivityInput,
@@ -148,7 +148,7 @@ const api: PersonWorkbenchApi = {
     prewarm: () => ipcRenderer.invoke('shot:prewarm') as Promise<void>,
     start: () => ipcRenderer.invoke('shot:start') as Promise<ShotActionReply>,
     getOverlay: () => ipcRenderer.invoke('shot:ready') as Promise<ShotOverlayPayload | null>,
-    show: () => ipcRenderer.invoke('shot:show') as Promise<void>,
+    show: (frameId: number) => ipcRenderer.invoke('shot:show', frameId) as Promise<void>,
     copy: (dataUrl: string) => ipcRenderer.invoke('shot:copy', dataUrl) as Promise<ShotActionReply>,
     save: (dataUrl: string) => ipcRenderer.invoke('shot:save', dataUrl) as Promise<ShotActionReply>,
     close: () => ipcRenderer.invoke('shot:close') as Promise<void>,
@@ -159,6 +159,13 @@ const api: PersonWorkbenchApi = {
       }
       ipcRenderer.on('shot:updated', listener)
       return () => ipcRenderer.removeListener('shot:updated', listener)
+    },
+    onWindows: (callback) => {
+      const listener = (_event: Electron.IpcRendererEvent, frameId: number, windows: ShotWindow[]): void => {
+        callback(frameId, windows)
+      }
+      ipcRenderer.on('shot:windows', listener)
+      return () => ipcRenderer.removeListener('shot:windows', listener)
     },
     onReset: (callback) => {
       const listener = (): void => callback()

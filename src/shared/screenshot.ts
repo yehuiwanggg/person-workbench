@@ -19,6 +19,7 @@ export interface ShotWindow {
 }
 
 export interface ShotOverlayPayload {
+  frameId: number
   displayId: string
   label: string
   image: string
@@ -36,19 +37,20 @@ export interface ShotActionReply {
 }
 
 export interface ScreenshotApi {
-  /** 启动画面退出后通知主进程，允许抓取第一帧缓存。 */
+  /** 启动画面退出后预热隐藏的截图窗口。 */
   prewarm: () => Promise<void>
   start: () => Promise<ShotActionReply>
   getOverlay: () => Promise<ShotOverlayPayload | null>
-  show: () => Promise<void>
+  show: (frameId: number) => Promise<void>
   copy: (dataUrl: string) => Promise<ShotActionReply>
   save: (dataUrl: string) => Promise<ShotActionReply>
   close: () => Promise<void>
   /** 双击复制关闭截图后，由主进程在屏幕中间弹独立提示窗。 */
   notifyCopied: () => Promise<void>
-  /** 预热帧先显示后，新抓到的帧通过这里替换；覆盖层不重新加载。 */
+  /** 把本次桌面截图交给已预热的覆盖层。 */
   onUpdated: (callback: (payload: ShotOverlayPayload) => void) => () => void
-  /** 每次截图结束清空上一次的选区与标注，缓存窗口继续留给下一次。 */
+  onWindows: (callback: (frameId: number, windows: ShotWindow[]) => void) => () => void
+  /** 每次截图结束清空画面、选区与标注，窗口留给下一次。 */
   onReset: (callback: () => void) => () => void
 }
 

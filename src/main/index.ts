@@ -31,7 +31,6 @@ let mainWindow: BrowserWindow | null = null
 let engine: DshEngine | null = null
 let secondInstancePending = false
 let windowPromise: Promise<void> | null = null
-let screenshotPrewarmTimer: NodeJS.Timeout | null = null
 let notificationService: NotificationSoundService | null = null
 let taskWatcher: TaskNotificationWatcher | null = null
 
@@ -254,8 +253,7 @@ if (!gotLock) {
       label: '准备工作台',
       detail: '窗口已就绪，正在连接本地引擎',
     })
-    // 截图缓存由渲染层在启动画面退出后通过 shot:prewarm 通知；
-    // 这里不能在窗口刚创建时抓帧，否则首次截图会拿启动页当底图。
+    // 启动画面退出后，渲染层通过 shot:prewarm 请求预热截图窗口。
     void engine.start()
 
     app.on('activate', () => {
@@ -269,8 +267,6 @@ if (!gotLock) {
   })
 
   app.on('before-quit', () => {
-    if (screenshotPrewarmTimer) clearTimeout(screenshotPrewarmTimer)
-    screenshotPrewarmTimer = null
     engine?.stop(true)
     hotReloadService?.dispose()
     sshService?.dispose()
@@ -282,8 +278,6 @@ if (!gotLock) {
 
   const shutdown = (): void => {
     // 开发时 main 热重启会发 SIGTERM；这里不阻塞清理，正常退出由 dev wrapper 兜底。
-    if (screenshotPrewarmTimer) clearTimeout(screenshotPrewarmTimer)
-    screenshotPrewarmTimer = null
     if (isDev) {
       app.exit(0)
       return
@@ -324,21 +318,6 @@ function ensureMainWindow(): Promise<void> {
     })
   }
   return windowPromise
-}
-
-/**
- * 焦点切换后刷新截图缓存。
- *
- * 缓存帧只用于“按下快捷键立刻有画面”，抓新帧要 ~0.6s；如果缓存停留在
- * 上一次截图/启动，切到别的应用再截图会先看到旧桌面。主窗 focus/blur
- * 后各预热一次，让缓存尽量贴近当前前台；预热本身不显示、不抢焦点。
- */
-function scheduleScreenshotPrewarm(delay = 700): void {
-  if (screenshotPrewarmTimer) clearTimeout(screenshotPrewarmTimer)
-  screenshotPrewarmTimer = setTimeout(() => {
-    screenshotPrewarmTimer = null
-    screenshotService?.prewarm()
-  }, delay)
 }
 
 /** 全局快捷键触发截图失败时没有渲染层可提示，直接弹系统对话框。 */
@@ -451,6 +430,4 @@ async function createWindow(): Promise<void> {
 
   // 焦点的变化通常意味着用户切到了目标应用；稍后预热一帧，减少
   // “按下快捷键先看到上一次桌面”的窗口期。
-  mainWindow.on('focus', () => scheduleScreenshotPrewarm())
-  mainWindow.on('blur', () => scheduleScreenshotPrewarm())
 }
