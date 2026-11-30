@@ -27,7 +27,6 @@ import type {
   DevFindItem,
   DevFindResponse,
   DevJob,
-  DevLogsResponse,
   DevProject,
   DevRunnable,
   DevScanResponse,
@@ -91,6 +90,7 @@ import type {
 import { useWorkbenchPreview } from './hooks/useWorkbenchPreview'
 import { useWorkbenchTree } from './hooks/useWorkbenchTree'
 import { useWorkbenchFiles } from './hooks/useWorkbenchFiles'
+import { useWorkbenchLogs } from './hooks/useWorkbenchLogs'
 
 
 interface Props {
@@ -201,14 +201,9 @@ export function DevWorkbenchPane({
     saveFileEdits,
   } = useWorkbenchFiles({ root, setSelected, setPreviewTab, setNotice })
   const [view, setView] = useState<'preview' | 'logs'>('preview')
-  const [logsByPath, setLogsByPath] = useState<Record<string, string[]>>({})
   // SSE 事件只做“该刷新了”的提醒，真正的状态仍以 /state、/logs 的返回为准。
   const serverIdRef = useRef<string | null>(null)
-  const loadLogsRef = useRef<(() => void) | null>(null)
   const stateRefreshTimerRef = useRef<number | null>(null)
-  // 日志跟随：用户在底部时自动追新，往上翻看旧日志时不抢滚动位置。
-  const logsRef = useRef<HTMLPreElement | null>(null)
-  const logsStickRef = useRef(true)
   // 启动时还没有预览地址的项目先停在日志页，等 Host 报出 URL 再切预览。
   const autoPreviewPathRef = useRef<string | null>(null)
   const [skipBuild, setSkipBuild] = useState(false)
@@ -548,6 +543,14 @@ export function DevWorkbenchPane({
     (path: string) => snapshot?.servers?.find((item) => samePath(item.path, path)) ?? null,
     [snapshot],
   )
+  const {
+    logs,
+    logsRef,
+    onLogsScroll,
+    clearLogs: clearLogsCache,
+    resetFollow,
+    refreshLogs,
+  } = useWorkbenchLogs(activePath, server, port, view)
   // 树行图标只认“已识别的项目”：项目记录（含用户覆盖的启动命令）+ /scan 的两层结果。
   // 更深目录在展开时再按需 /inspect，不在这里对每个文件夹跑完整探测。
   const projectByPath = useMemo(() => {
@@ -675,9 +678,9 @@ export function DevWorkbenchPane({
     // 只切当前应用，避免上一个项目迟到的 URL 把新 tab 拽走。
     if (!pending || !previewUrl || !activePath || !samePath(pending, activePath)) return
     autoPreviewPathRef.current = null
-    logsStickRef.current = true
+    resetFollow()
     setView('preview')
-  }, [previewUrl, activePath])
+  }, [previewUrl, activePath, resetFollow])
   // 小程序没有网页可预览，切过去时直接落到日志，避免停在空预览页。
   useEffect(() => {
     if (!isMiniprogram) return
@@ -772,86 +775,6 @@ export function DevWorkbenchPane({
     return snapshot?.deploys?.find((item) => samePath(item.path, activePath)) ?? null
   }, [snapshot, activePath])
 
-  // 日志按路径分开保存：切换 tab 时看到的是该应用自己的输出，
-  // 停止后也保留最后一份，方便回看报错。只有显式清空才删除。
-  const logs = activePath ? logsByPath[sessionKey(activePath)] ?? [] : []
-  const onLogsScroll = useCallback(() => {
-    const el = logsRef.current
-    if (!el) return
-    // 24px 容差：触控板/字体渲染会让 scrollTop 停在离底部几个像素的位置。
-    logsStickRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24
-  }, [])
-  useEffect(() => {
-    // 切项目或切回日志页时重新跟随底部；否则用户刚才翻旧日志的意图会被新日志顶掉。
-    logsStickRef.current = true
-  }, [activePath, view])
-  useEffect(() => {
-    const el = logsRef.current
-    if (!el || !logsStickRef.current) return
-    el.scrollTop = el.scrollHeight
-  }, [logs.length, view, activePath])
-
-  useEffect(() => {
-    if (!port || !activePath || !server?.id) return
-    // 显式 stop 后 Host 会清空日志环；但 error/exited 期间的报错还要能读出来。
-    // 下面写入时也会保护已缓存的非空日志，避免被空结果覆盖。
-    if (server.status === 'stopped') return
-    const path = activePath
-    const key = sessionKey(path)
-    let alive = true
-    let cursorQuery = ''
-    const load = async (): Promise<void> => {
-      try {
-        const result = await api().request<DevLogsResponse>(
-          `/logs?id=${encodeURIComponent(server.id)}${cursorQuery}`,
-        )
-        if (alive) {
-          const lines = (result.lines ?? []).map((line) =>
-            typeof line === 'string' ? line : line.text,
-          )
-          cursorQuery = result.generation && result.cursor !== undefined
-            ? `&generation=${encodeURIComponent(result.generation)}&cursor=${result.cursor}` : ''
-          setLogsByPath((current) => {
-            if (result.delta) {
-              if (!lines.length) return current
-              return { ...current, [key]: [...(current[key] ?? []), ...lines].slice(-result.total) }
-            }
-            // 停止后接口返回空数组，不能把停止前的最后一份日志覆盖掉。
-            if (!lines.length && !result.generation && (current[key] ?? []).length) return current
-            return { ...current, [key]: lines }
-          })
-        }
-      } catch {
-        // 日志是辅助信息，打不开就保持上一份，不打断预览。
-      }
-    }
-    // 插件每次写日志都会广播 logs 事件，这里只按事件增量拉取，不再定时轮询。
-    let timer: number | undefined
-    let loading = false
-    let pending = false
-    const trigger = (): void => {
-      pending = true
-      if (loading || timer !== undefined) return
-      // 同一批日志合并读取，且上一批写完游标后才读下一批，避免重复追加。
-      timer = window.setTimeout(() => {
-        timer = undefined
-        pending = false
-        loading = true
-        void load().finally(() => {
-          loading = false
-          if (alive && pending) trigger()
-        })
-      }, 100)
-    }
-    loadLogsRef.current = trigger
-    trigger()
-    return () => {
-      alive = false
-      window.clearTimeout(timer)
-      if (loadLogsRef.current === trigger) loadLogsRef.current = null
-    }
-  }, [activePath, server?.id, server?.status, port])
-
   useEffect(() => {
     if (!notice) return
     const timer = window.setTimeout(() => setNotice(null), 6000)
@@ -894,18 +817,18 @@ export function DevWorkbenchPane({
   useEffect(() => {
     if (!port) return
     const off = window.personWorkbench.devWorkbench.onEvent((event: DevWorkbenchEvent) => {
-      if (event.type === 'connected') loadLogsRef.current?.()
+      if (event.type === 'connected') refreshLogs()
       if (['connected', 'state', 'server', 'builds', 'jobs', 'deploys'].includes(event.type)) {
         scheduleStateRefresh()
         return
       }
       if (event.type === 'logs' && event.id && event.id === serverIdRef.current) {
-        loadLogsRef.current?.()
+        refreshLogs()
       }
     })
     scheduleStateRefresh()
     return off
-  }, [port, scheduleStateRefresh])
+  }, [port, scheduleStateRefresh, refreshLogs])
 
   // 文件树跟随磁盘：让壳监听当前根目录，变化时只重读受影响的目录。
   const runAction = useCallback(
@@ -1176,10 +1099,9 @@ export function DevWorkbenchPane({
   const clearLogs = (): void => {
     const id = activeProject?.id || server?.id
     if (!id || !activePath) return
-    const key = sessionKey(activePath)
     void runAction('clear', () => api().request('/server', 'POST', { action: 'clear', id }), '日志已清空').then(
       (ok) => {
-        if (ok) setLogsByPath((current) => ({ ...current, [key]: [] }))
+        if (ok) clearLogsCache(activePath)
       },
     )
   }

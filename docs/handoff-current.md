@@ -2,6 +2,12 @@
 
 ## 当前状态（2026-11-30）
 
+- 2026-11-30 审计 P1（第九批）：日志流收敛到 `useWorkbenchLogs`：
+  - 新增 `src/renderer/src/hooks/useWorkbenchLogs.ts`，收进 logsByPath、logsRef、跟随底部判断、`onLogsScroll`、`resetFollow`、`refreshLogs`、`clearLogs`；保留 generation/cursor 增量读取、100ms 合并、停止后不覆盖最后一份日志。
+  - `DevWorkbenchPane.tsx` 2,064→1,988 行；SSE `connected/logs` 事件改为调 `refreshLogs`。
+  - 验证：`npm run ci` 171/171、lint 0、typecheck 0、build renderer 1,459.46 kB；真机启动 tradeBeacon/frontend 后日志页 33 行（Vite ready），点「清空」后清空，停止服务保留日志。
+  - 限制：清空后若有新日志会立即再出现一行；超过一屏的日志跟随未做长跑压测。
+
 - 2026-11-30 审计 P1（第八批）：文件 tab 收敛到 `useWorkbenchFiles`：
   - 新增 `src/renderer/src/hooks/useWorkbenchFiles.ts`，收进 fileTabs/activeFilePath/tabMenu、派生预览字段、脏文件确认、`previewFile`（seq 防旧结果落地）、单个/批量关闭（批量只确认一次）、编辑开始/取消、保存（版本冲突确认覆盖）、默认程序打开。
   - `DevWorkbenchPane.tsx` 2,290→2,064 行；Ctrl+S、rootRequest 未保存拦截、tab 展示仍留在面板。

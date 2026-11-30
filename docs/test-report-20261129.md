@@ -367,3 +367,11 @@ npm run doctor
 - 验证：`npm run ci` 171/171、lint 0、typecheck 0、build renderer 1,458.87 kB。
 - 真机：`dy → 测试.txt` 打开 tab，编辑出 textarea；输入后点「退出编辑」弹「文件有未保存的修改，确定放弃吗？」，确认后关闭编辑态。
 - 未重测：保存成功、磁盘版本冲突覆盖、批量关闭确认。
+
+## 35. 审计 P1（第九批）：日志流收敛到 hook（2026-11-30 21:18）
+
+- 新增 `src/renderer/src/hooks/useWorkbenchLogs.ts`：logsByPath、logsRef、logsStickRef、onLogsScroll、resetFollow、refreshLogs、clearLogs；保留 /logs generation+cursor 增量、100ms 合并、停止后保留最后一份。
+- `DevWorkbenchPane.tsx` 2,064→1,988 行；SSE connected/logs 改调 refreshLogs。
+- 验证：`npm run ci` 171/171、lint 0、typecheck 0、build renderer 1,459.46 kB。
+- 真机：启动 tradeBeacon/frontend，日志页 33 行、Vite ready 文案正常；点「清空」后清空；停止服务后日志保留。
+- 未验证：超过一屏的跟随/翻页、长时间运行日志量增长。
