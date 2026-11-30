@@ -4,6 +4,7 @@ import type { EnvironmentApi } from './environment'
 import type { FileTreeApi } from './file-ops'
 import type { HotReloadApi } from './hot-reload'
 import type { NetworkApi } from './network'
+import type { PreviewApi } from './preview'
 import type { ScreenshotApi } from './screenshot'
 import type { NotificationSettings, SettingsState, ShortcutAction } from './settings'
 import type { SshApi } from './ssh'
@@ -49,6 +50,7 @@ export interface PersonWorkbenchApi {
   hotReload: HotReloadApi
   system: SystemApi
   network: NetworkApi
+  preview: PreviewApi
   clipboard: ClipboardApi
   settings: SettingsApi
   screenshot: ScreenshotApi

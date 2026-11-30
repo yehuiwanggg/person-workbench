@@ -4506,3 +4506,68 @@ body.dragging-side * {
     display: none;
   }
 }
+
+/* 独立预览窗口的入口卡片。页面本身在 BrowserWindow 里，主窗口只负责开关。 */
+.dev-preview-launcher {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 12px;
+  padding: 32px clamp(20px, 6vw, 72px);
+  background:
+    radial-gradient(circle at 18% 16%, rgba(47, 93, 80, 0.08), transparent 38%),
+    #f6f7f6;
+}
+
+.dev-preview-launcher-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: #34413b;
+}
+
+.dev-preview-url {
+  padding: 10px 12px;
+  border: 1px solid rgba(31, 35, 33, 0.12);
+  border-radius: 8px;
+  background: #ffffff;
+  color: #48564f;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.dev-preview-launcher-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.dev-preview-launcher-actions button {
+  min-height: 30px;
+  padding: 0 14px;
+  border: 1px solid rgba(31, 35, 33, 0.16);
+  border-radius: 7px;
+  background: #ffffff;
+  color: #2b352f;
+  cursor: pointer;
+}
+
+.dev-preview-launcher-actions button.primary {
+  border-color: #2f5d50;
+  background: #2f5d50;
+  color: #f7faf8;
+}
+
+.dev-preview-launcher-actions button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.dev-preview-error {
+  color: #b42318;
+  font-size: 12px;
+}

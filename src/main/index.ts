@@ -12,6 +12,7 @@ import { registerNetworkIpc } from './network'
 import { ScreenshotService, registerScreenshotIpc } from './screenshot'
 import { SettingsService, registerSettingsIpc } from './settings'
 import { NotificationSoundService, registerNotificationIpc } from './notifications'
+import { PreviewWindowManager, registerPreviewIpc } from './preview-window'
 import { TaskNotificationWatcher } from './task-notifications'
 import { SshService } from './ssh'
 import { registerSshIpc } from './ssh-ipc'
@@ -33,6 +34,7 @@ let secondInstancePending = false
 let windowPromise: Promise<void> | null = null
 let notificationService: NotificationSoundService | null = null
 let taskWatcher: TaskNotificationWatcher | null = null
+let previewManager: PreviewWindowManager | null = null
 
 /**
  * 便携版首次启动时准备一个干净 DSH profile。
@@ -237,6 +239,13 @@ if (!gotLock) {
       },
     )
     taskWatcher.start()
+    // 预览窗口的页面由 Chromium 自己承载，DevTools 直接可开；主窗只发状态。
+    previewManager = new PreviewWindowManager((state) => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('preview:state', state)
+      }
+    })
+    registerPreviewIpc(previewManager)
     // 手机访问地址需要在点击后复制；走主进程剪贴板，避免 file:// 页面
     // 因窗口未聚焦时 navigator.clipboard 被浏览器拒绝。
     ipcMain.handle('clipboard:write', (_event, text: unknown) => {
@@ -270,6 +279,7 @@ if (!gotLock) {
 
   app.on('before-quit', () => {
     engine?.stop(true)
+    previewManager?.dispose()
     hotReloadService?.dispose()
     sshService?.dispose()
     taskWatcher?.stop()
@@ -285,6 +295,7 @@ if (!gotLock) {
       return
     }
     engine?.stop(true)
+    previewManager?.dispose()
     hotReloadService?.dispose()
     taskWatcher?.stop()
     notificationService?.dispose()
@@ -368,6 +379,7 @@ async function createWindow(): Promise<void> {
     // 截图覆盖窗是隐藏窗，不会触发 window-all-closed；不显式清理的话，
     // 关掉主窗后进程还占着单实例锁，下次双击启动器会静默无反应。
     if (process.platform !== 'darwin') {
+      previewManager?.dispose()
       screenshotService?.dispose()
       app.quit()
     }

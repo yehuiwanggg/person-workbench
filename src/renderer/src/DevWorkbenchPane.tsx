@@ -51,6 +51,7 @@ import type {
   DevWorkbenchEvent,
 } from '../../shared/dev-workbench'
 import { mergeTreeEntries, replaceTreeDir } from '../../shared/tree-merge'
+import type { PreviewWindowState } from '../../shared/preview'
 
 // common 包已包含大部分前端/后端语言，这里补常见但不在 common 里的几种。
 hljs.registerLanguage('powershell', powershell)
@@ -389,15 +390,19 @@ export function DevWorkbenchPane({
   const [previewModes, setPreviewModes] = useState<Record<string, PreviewMode>>(readPreviewModes)
   // 设备也按应用记：同一个项目下次切回 H5 还是上次选的机型。
   const [deviceModes, setDeviceModes] = useState<Record<string, string>>(readDeviceModes)
-  const [safeAreaOn, setSafeAreaOn] = useState(false)
-  const [h5Scale, setH5Scale] = useState(1)
+  const [previewWindow, setPreviewWindow] = useState<PreviewWindowState>({
+    open: false,
+    url: null,
+    deviceId: null,
+    loading: false,
+    error: null,
+  })
   const [qrOpen, setQrOpen] = useState(false)
   const [qrUrl, setQrUrl] = useState('')
   const [qrImage, setQrImage] = useState('')
   const [qrError, setQrError] = useState('')
   const [qrBusy, setQrBusy] = useState(false)
   const [qrCopied, setQrCopied] = useState(false)
-  const previewBodyRef = useRef<HTMLDivElement | null>(null)
   const [tree, setTree] = useState<DevTreeEntry[] | null>(null)
   const [treeError, setTreeError] = useState<string | null>(null)
   const [expanded, setExpanded] = useState<Record<string, boolean>>({})
@@ -897,57 +902,91 @@ export function DevWorkbenchPane({
     },
     [activePath],
   )
-  const [frameEpoch, setFrameEpoch] = useState(0)
-  const refreshPreview = (): void => {
-    setFrameEpoch((value) => value + 1)
-  }
-  const [frameState, setFrameState] = useState<{ key: string; status: 'loading' | 'ready' | 'error' }>({
-    key: '',
-    status: 'loading',
-  })
-  const frameKey = `${activePath ?? ''}|${previewUrl}|${server?.startedAt ?? ''}|${previewMode}|${h5Device.id}|${frameEpoch}`
-  const frameStatus = frameState.key === frameKey ? frameState.status : 'loading'
-  // H5 的手机框要先完成一帧布局，再把 iframe 塞进去；否则 iframe 可能以
-  // 0x0 的初始视口执行页面脚本，移动端项目会算出错误的窗口尺寸。
-  // 用定时器而不是 rAF：窗口被遮住时 rAF 会暂停，预览会一直卡在加载态。
-  const [armedKey, setArmedKey] = useState('')
-  useEffect(() => {
-    const timer = window.setTimeout(() => setArmedKey(frameKey), 30)
-    return () => window.clearTimeout(timer)
-  }, [frameKey])
-  const frameArmed = armedKey === frameKey
-  const frameRef = useRef<HTMLIFrameElement | null>(null)
+  const previewDeviceId = previewMode === 'h5' ? h5Device.id : null
 
-  // 不把 src 直接写在 iframe 的 JSX 上：React 会在插入 DOM 前就设置 src，
-  // Chromium 可能以 0x0 视口开始导航，页面脚本读到的 innerWidth 就是 0。
-  // 先把空 iframe 挂进已经布局好的手机框，再由 effect 设置 src。
+  // 预览窗口由主进程持有；这里只同步它的开关、地址与设备，不渲染页面本身。
   useEffect(() => {
-    if (!frameArmed || !hasPreview) return
-    const frame = frameRef.current
-    if (!frame || !previewUrl) return
-    if (frame.getAttribute('src') !== previewUrl) frame.setAttribute('src', previewUrl)
-  }, [frameArmed, previewUrl, hasPreview])
+    let alive = true
+    void window.personWorkbench.preview.getState().then((state) => {
+      if (alive) setPreviewWindow(state)
+    })
+    const off = window.personWorkbench.preview.onState(setPreviewWindow)
+    return () => {
+      alive = false
+      off()
+    }
+  }, [])
 
-  // 缩放只作用于显示层：iframe 仍按设备逻辑宽高渲染，页面读到的视口
-  // 不会因为预览区变小而变成桌面宽度。
   useEffect(() => {
-    if (previewMode !== 'h5' || !hasPreview) {
-      setH5Scale(1)
+    if (!previewWindow.open) return
+    void window.personWorkbench.preview
+      .setDevice(previewDeviceId)
+      .then(setPreviewWindow)
+      .catch((error) => setNotice({ tone: 'error', text: errorText(error) }))
+  }, [previewDeviceId, previewWindow.open])
+
+  // 服务重启后端口/地址可能变化；只跟随“这个窗口当初打开的项目地址”，
+// 不把用户手动打开的调试页面拽回当前项目。
+  const followedPreviewUrlRef = useRef<string | null>(null)
+  useEffect(() => {
+    if (!previewWindow.open || !previewUrl || previewWindow.url === previewUrl) return
+    if (followedPreviewUrlRef.current !== previewWindow.url) return
+    followedPreviewUrlRef.current = previewUrl
+    const title = activePath ? `${baseName(activePath)} · 预览` : '预览'
+    void window.personWorkbench.preview
+      .open({ url: previewUrl, title, deviceId: previewDeviceId })
+      .then(setPreviewWindow)
+      .catch((error) => setNotice({ tone: 'error', text: errorText(error) }))
+  }, [previewUrl, previewWindow.open, previewWindow.url, previewDeviceId, activePath])
+
+  // 页面重载后窗口可能已经开着；地址与当前项目一致时恢复“跟随”关系。
+  useEffect(() => {
+    if (previewWindow.open && previewUrl && previewWindow.url === previewUrl) {
+      followedPreviewUrlRef.current = previewUrl
+    }
+  }, [previewWindow.open, previewWindow.url, previewUrl])
+
+  const openPreviewWindow = useCallback((): void => {
+    if (!previewUrl) return
+    followedPreviewUrlRef.current = previewUrl
+    const title = activePath ? `${baseName(activePath)} · 预览` : '预览'
+    void window.personWorkbench.preview
+      .open({ url: previewUrl, title, deviceId: previewDeviceId })
+      .then(setPreviewWindow)
+      .catch((error) => setNotice({ tone: 'error', text: errorText(error) }))
+  }, [previewUrl, activePath, previewDeviceId])
+
+  const refreshPreview = useCallback((): void => {
+    if (!previewWindow.open) {
+      openPreviewWindow()
       return
     }
-    const node = previewBodyRef.current
-    if (!node) return
-    const update = (): void => {
-      const availableWidth = Math.max(1, node.clientWidth - 28)
-      const availableHeight = Math.max(1, node.clientHeight - 28)
-      const next = Math.min(1, availableWidth / h5Device.width, availableHeight / h5Device.height)
-      setH5Scale(next > 0 ? next : 1)
-    }
-    update()
-    const observer = new ResizeObserver(update)
-    observer.observe(node)
-    return () => observer.disconnect()
-  }, [previewMode, hasPreview, h5Device.width, h5Device.height])
+    void window.personWorkbench.preview
+      .reload()
+      .then(setPreviewWindow)
+      .catch((error) => setNotice({ tone: 'error', text: errorText(error) }))
+  }, [previewWindow.open, openPreviewWindow])
+
+  const closePreviewWindow = useCallback((): void => {
+    void window.personWorkbench.preview
+      .close()
+      .then(setPreviewWindow)
+      .catch((error) => setNotice({ tone: 'error', text: errorText(error) }))
+  }, [])
+
+  const openPreviewDevtools = useCallback((): void => {
+    void window.personWorkbench.preview
+      .devtools()
+      .then(setPreviewWindow)
+      .catch((error) => setNotice({ tone: 'error', text: errorText(error) }))
+  }, [])
+
+  const openPreviewExternal = useCallback((): void => {
+    if (!previewUrl) return
+    void window.personWorkbench.preview
+      .external(previewUrl)
+      .catch((error) => setNotice({ tone: 'error', text: errorText(error) }))
+  }, [previewUrl])
 
   const qrLoopback = isLoopbackUrl(previewUrl)
   const openPhoneAccess = useCallback(async (): Promise<void> => {
@@ -1759,21 +1798,6 @@ export function DevWorkbenchPane({
     return { html, lines: source.split('\n').length }
   }, [filePreview])
 
-  const previewFrame = (
-    <iframe
-      key={frameKey}
-      ref={frameRef}
-      className="dev-frame"
-      title="运行预览"
-      onLoad={() => {
-        const frame = frameRef.current
-        if (!frame || !previewUrl || frame.getAttribute('src') !== previewUrl) return
-        setFrameState({ key: frameKey, status: 'ready' })
-      }}
-      onError={() => setFrameState({ key: frameKey, status: 'error' })}
-    />
-  )
-
   const finishSideDrag = useCallback((): void => {
     const drag = sideDragRef.current
     if (!drag) return
@@ -2127,7 +2151,7 @@ export function DevWorkbenchPane({
                   className="dev-device-select"
                   value={h5Device.id}
                   onChange={(event) => setH5Device(event.target.value)}
-                  title="H5 设备（逻辑视口；DPR 为档案信息）"
+                  title="H5 设备（真实逻辑视口与 DPR）"
                   aria-label="H5 设备"
                   disabled={!activePath}
                 >
@@ -2137,15 +2161,6 @@ export function DevWorkbenchPane({
                     </option>
                   ))}
                 </select>
-                <button
-                  type="button"
-                  className={`dev-safe-toggle${safeAreaOn ? ' is-on' : ''}`}
-                  onClick={() => setSafeAreaOn((value) => !value)}
-                  disabled={!running}
-                  title="显示安全区参考线"
-                >
-                  安全区
-                </button>
                 <button
                   type="button"
                   className="dev-phone-access"
@@ -2273,59 +2288,50 @@ export function DevWorkbenchPane({
           </div>
 
           <div className="dev-preview-body">
-            {hasPreview ? (
-              // 切日志时保留 iframe 和 H5 布局，切回预览继续显示同一页面。
-              <div
-                ref={previewBodyRef}
-                className={`dev-preview-surface${previewMode === 'h5' ? ' is-h5' : ''}`}
-                aria-hidden={view === 'logs'}
-              >
-                {previewMode === 'h5' ? (
-                  <div
-                    className="dev-h5-scale"
-                    style={{
-                      width: Math.round(h5Device.width * h5Scale),
-                      height: Math.round(h5Device.height * h5Scale),
-                    }}
+            {view === 'preview' && hasPreview ? (
+              <div className="dev-preview-launcher">
+                <div className="dev-preview-launcher-head">
+                  <span className={`dev-dot ${previewWindow.open ? 'running' : 'stopped'}`} />
+                  <span>{previewWindow.open ? '预览窗口已打开' : '预览窗口未打开'}</span>
+                  <span className="dev-spacer" />
+                  <span className="dev-muted">
+                    {previewMode === 'h5' ? h5DeviceLabel(h5Device) : 'Web'}
+                  </span>
+                </div>
+                <div className="dev-preview-url">{previewUrl}</div>
+                <div className="dev-preview-launcher-actions">
+                  <button
+                    type="button"
+                    className="primary"
+                    onClick={openPreviewWindow}
+                    disabled={!previewUrl}
                   >
-                    <div
-                      className="dev-h5-frame"
-                      style={{
-                        width: h5Device.width,
-                        height: h5Device.height,
-                        transform: `scale(${h5Scale})`,
-                      }}
-                    >
-                      {frameArmed ? previewFrame : null}
-                      {safeAreaOn ? (
-                        <>
-                          <div
-                            className="dev-h5-safe dev-h5-safe-top"
-                            style={{ height: h5Device.safeArea.top }}
-                          />
-                          <div
-                            className="dev-h5-safe dev-h5-safe-bottom"
-                            style={{ height: h5Device.safeArea.bottom }}
-                          />
-                        </>
-                      ) : null}
-                    </div>
-                  </div>
-                ) : frameArmed ? (
-                  previewFrame
-                ) : null}
-                {!frameArmed || frameStatus === 'loading' ? (
-                  <div className="dev-frame-loading">
-                    <span className="spinner" />
-                    <span>正在加载预览…</span>
-                  </div>
-                ) : frameStatus === 'error' ? (
-                  <div className="dev-frame-loading">
-                    <span>预览加载失败</span>
-                    <button type="button" onClick={refreshPreview}>
-                      重试
-                    </button>
-                  </div>
+                    {previewWindow.open ? '重新加载预览窗口' : '打开预览窗口'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={closePreviewWindow}
+                    disabled={!previewWindow.open}
+                  >
+                    关闭
+                  </button>
+                  <button
+                    type="button"
+                    onClick={openPreviewDevtools}
+                    disabled={!previewWindow.open}
+                  >
+                    DevTools
+                  </button>
+                  <button
+                    type="button"
+                    onClick={openPreviewExternal}
+                    disabled={!previewUrl}
+                  >
+                    在浏览器打开
+                  </button>
+                </div>
+                {previewWindow.error ? (
+                  <div className="dev-preview-error">{previewWindow.error}</div>
                 ) : null}
               </div>
             ) : null}

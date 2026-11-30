@@ -2,6 +2,14 @@
 
 ## 当前状态（2026-11-30）
 
+- 2026-11-30 前端预览改为独立预览窗口（方案 A）：
+  - 新增 `src/shared/preview.ts`：按设备逻辑视口算窗口尺寸/缩放，`previewEmulation` 生成 screenSize、viewSize、DPR 与 scale。
+  - 新增 `src/main/preview-window.ts`：单例 BrowserWindow，无 preload，`sandbox`/`contextIsolation` 开启；只允许回环 http(s)，站外链接交系统浏览器；F12 / Ctrl+Shift+I 打开独立 DevTools；H5 用 `webContents.enableDeviceEmulation` 设真实视口和 DPR，桌面关闭模拟。IPC `preview:open/close/reload/devtools/set-device/external/get-state`，状态经 `preview:state` 推给渲染层。
+  - 渲染层删除 iframe 与 H5 CSS 手机框/缩放，预览区改为启动卡片（状态、URL、打开/重新加载、关闭、DevTools、在浏览器打开）；URL 跟随只在“窗口当前显示的正是上一版项目地址”时生效，避免把手动打开的调试页拽回项目；`close()` 先同步清状态，避免返回“还开着”。
+  - 修复 Electron 43 的崩溃：在从未启用设备模拟的窗口上调用 `disableDeviceEmulation()` 会直接结束主进程；加 `emulationOn` 标志，只在确实开启过模拟时关闭。
+  - 验证：H5 预览 `innerWidth 393 / innerHeight 852 / DPR 3`，Web `1280×860 / DPR 1`；连续 H5↔Web 切换不崩；DevTools 出现独立 target；关闭后 `getState` 为 `open:false` 且窗口 target 消失。`npm run check` 167/167、typecheck 0、test:native 320×240 `pngBytes 7984`、build main 214.21 kB / preload 12.29 kB / renderer 1,433.33 kB / CSS 115.65 kB。
+  - 限制：只维护一个预览窗口；设备列表固定为 H5_DEVICES；未验证 390 窄屏和旋转；外部浏览器入口由按钮触发，不自动跟随。
+
 - 2026-11-30 桌面 DSH 模型配置单向同步到 Person Workbench。工作台启动时同步桌面 profile 的自定义模型提供商和它们引用的凭据，运行时监听桌面配置及凭据文件的保存。提供商 ID 相同时以桌面配置为准。会话、登录态、默认模型和工作台插件继续由各自的 profile 管理。同步凭据使用独立引用，日志只记录固定错误信息。
 - `npm run check` 149 项通过，含类型检查、原生抓屏与构建。`npm run doctor` 通过。临时 profile 验证了原子保存后的自动同步，本机运行中的工作台在同步后热加载，并在聊天下拉中显示 Magpie。此次验证覆盖模型目录，未向 Magpie 发送实际请求。
 

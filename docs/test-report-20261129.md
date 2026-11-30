@@ -232,3 +232,12 @@ npm run doctor
 - 自动化：新增 `test/log-line.test.ts` 4 条，加入 `npm run check`。
 - 回归：`npm run check` 163/163、typecheck 0、test:native 320×240 `pngBytes 7967`、build main 205.11 kB / preload 11.52 kB / renderer 1,433.62 kB / CSS 114.36 kB。
 - 未验证：Maven/Vite 自带 ANSI 颜色没有保留（入口仍 stripAnsi），只按纯文本关键词着色；颜色规则是启发式，可能漏标或把含“失败”字样的普通提示标红。
+
+## 19. 独立预览窗口（2026-11-30 15:06）
+
+- 需求：原 iframe 预览没有独立调试目标，DevTools 看不了 console/断点，H5 只是 CSS 缩放手机框。
+- 实现：新增 `src/shared/preview.ts` 与 `src/main/preview-window.ts`；预览改为独立 BrowserWindow，无 preload、`sandbox`/`contextIsolation` 开启、只加载回环 http(s)，站外链接交系统浏览器；F12 / Ctrl+Shift+I 打开独立 DevTools；H5 通过 `webContents.enableDeviceEmulation` 设真实逻辑视口、DPR 和触摸。渲染层删除 iframe 与 H5 手机框，改为预览启动卡片；IPC 为 `preview:*`，状态走 `preview:state`。
+- 稳定性：修复 Electron 43 在未启用模拟的窗口上调用 `disableDeviceEmulation()` 导致主进程退出的问题（`emulationOn` 标志）；URL 跟随只在窗口仍显示上一版项目地址时生效，避免劫持手动打开的调试页；`close()` 同步返回 `open:false`。
+- 真机：H5 `393×852 / DPR 3`、Web `1280×860 / DPR 1`；H5↔Web 连续切换 3 轮不崩；DevTools 出现独立 target；关闭后窗口 target 消失、状态 `open:false`。
+- 回归：`npm run check` 167/167、typecheck 0、test:native 320×240 `pngBytes 7984`、build main 214.21 kB / preload 12.29 kB / renderer 1,433.33 kB / CSS 115.65 kB。
+- 未验证：390 窄屏、设备旋转、多预览窗口；外部浏览器入口只做了代码路径，未点真实链接。
