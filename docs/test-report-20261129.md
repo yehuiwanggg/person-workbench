@@ -330,3 +330,9 @@ npm run doctor
 - 验证：`npm run ci` 退出码 0（lint 0、typecheck 0、171/171 tests、test:native 320×240 `pngBytes 7511`、build main 208.33 kB / preload 11.74 kB / renderer 1,457.02 kB / CSS 118.13 kB）。
 - 真机：`dy` 展开后打开 `测试.txt`，tab、文件头（名称/相对路径/0 B/编辑/默认程序打开）、编辑器、脏点、保存可用、取消退出、右键四项菜单、关闭后 tab 数 0 均正常。
 - 未验证：图片/二进制/4000 行大文件路径、保存冲突分支、多 tab 脏文件关闭确认。
+
+## 30. 审计 P1（第四批）：发布/服务器面板组件化（2026-11-30 20:36）
+
+- 结构：新增 `components/PublishPanel.tsx`（发布/服务器 tab、Git、发布目标、构建/跳过构建、上次部署）；`DevWorkbenchPane.tsx` 2,636→2,580 行，删除原 `createPortal` 发布区块与 `SshPanel` 导入。
+- 验证：typecheck、lint 0、build renderer 1,456.82 kB；真机 `water_app` 发布区显示「发布 / water_app / Git / 未配置发布目标 / 构建 / 跳过构建」，服务器 tab 显示「还没有服务器」，切回发布正常，无 console 异常。
+- 未验证：SSH 连接/上传、部署目标真实执行、发布区窄屏布局。

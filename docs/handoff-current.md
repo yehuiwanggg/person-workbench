@@ -2,6 +2,12 @@
 
 ## 当前状态（2026-11-30）
 
+- 2026-11-30 审计 P1（第四批）：发布/服务器面板组件化：
+  - 新增 `src/renderer/src/components/PublishPanel.tsx`（发布/服务器 tab、Git、发布目标、构建/跳过构建、上次部署；SSH 面板仍常驻、由 `active` 控制）。
+  - `DevWorkbenchPane.tsx` 2,636→2,580 行；删除原 `createPortal` 发布区块与未使用的 `SshPanel` 导入。
+  - 验证：typecheck、lint 0、build renderer 1,456.82 kB；真机进入 `water_app` 发布区显示「发布 / water_app / Git / 未配置发布目标 / 构建 / 跳过构建」，点「服务器」切到「还没有服务器」，再切回发布正常，无 console 异常。
+  - 限制：发布面板只做展示，部署/构建仍由面板回传；服务器 tab 的 SSH 连接/上传未重测。
+
 - 2026-11-30 审计 P1（第三批）：文件预览区组件化：
   - 新增 `src/renderer/src/components/FileTabs.tsx`（应用预览 tab + 文件 tab 列表、脏点、右键菜单、关闭）与 `components/FilePreview.tsx`（文件头、加载/错误、编辑器、代码高亮、图片、不可预览提示）；读取、保存、脏确认仍由面板调度。
   - `DevWorkbenchPane.tsx` 2,762→2,637 行；删除原文件 tab 与文件预览 JSX，移除未使用的 `fileSizeLabel` 导入。

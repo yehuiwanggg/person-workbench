@@ -14,7 +14,6 @@ import type {
 } from 'react'
 import { GitDialog } from './GitDialog'
 import { EnvironmentDialog } from './EnvironmentDialog'
-import { SshPanel } from './SshPanel'
 import {
   DEFAULT_H5_DEVICE_ID,
   H5_DEVICES,
@@ -60,6 +59,7 @@ hljs.registerLanguage('dockerfile', dockerfile)
 hljs.registerLanguage('groovy', groovy)
 
 import { TreeRow } from './components/TreeRow'
+import { PublishPanel } from './components/PublishPanel'
 import { EmbeddedPreview } from './components/EmbeddedPreview'
 import { FilePreview } from './components/FilePreview'
 import { FileTabs } from './components/FileTabs'
@@ -2006,80 +2006,22 @@ export function DevWorkbenchPane({
             </div>
           </section>
 
-          {publishHost ? createPortal(
-            <section className="dev-section dev-publish">
-              <div className="dev-section-head">
-                <span>{publishTab === 'publish' ? '发布' : '服务器'}</span>
-                {publishTab === 'publish' && activePath ? (
-                  <span className="dev-sub">{baseName(activePath)}</span>
-                ) : null}
-                <div className="dev-publish-tabs">
-                  <button
-                    type="button"
-                    className={publishTab === 'publish' ? 'is-active' : ''}
-                    onClick={() => setPublishTab('publish')}
-                  >
-                    发布
-                  </button>
-                  <button
-                    type="button"
-                    className={publishTab === 'ssh' ? 'is-active' : ''}
-                    onClick={() => setPublishTab('ssh')}
-                  >
-                    服务器
-                  </button>
-                </div>
-              </div>
-
-              <div className={`dev-publish-body${publishTab === 'ssh' ? ' is-server' : ''}`}>
-                {publishTab === 'publish' ? (
-                  <>
-            <div className="dev-actions">
-              <button type="button" disabled={!activePath} onClick={() => setGitPath(activePath)}>Git</button>
-            </div>
-
-            <div className="dev-targets">
-              {targets.length ? (
-                targets.map((target) => (
-                  <div className="dev-target" key={target.id}>
-                    <div className="dev-target-name">
-                      {target.name || target.type || target.id}
-                      <span className="dev-muted">{target.env || ''}</span>
-                    </div>
-                    <button type="button" onClick={() => deployProject(target)} disabled={Boolean(busy)}>
-                      部署
-                    </button>
-                  </div>
-                ))
-              ) : (
-                <div className="dev-muted">未配置发布目标</div>
-              )}
-              <div className="dev-actions">
-                <button type="button" onClick={buildProject} disabled={Boolean(busy)}>
-                  构建
-                </button>
-                <label className="dev-check">
-                  <input
-                    type="checkbox"
-                    checked={skipBuild}
-                    onChange={(event) => setSkipBuild(event.target.checked)}
-                  />
-                  跳过构建
-                </label>
-              </div>
-              {lastDeploy ? (
-                <div className="dev-muted">
-                  上次部署：{lastDeploy.status || ''} · {lastDeploy.targetName || lastDeploy.target || ''}
-                </div>
-              ) : null}
-            </div>
-                  </>
-                ) : null}
-                <SshPanel active={publishTab === 'ssh'} />
-              </div>
-          </section>,
-          publishHost,
-        ) : null}
+          {publishHost ? (
+            <PublishPanel
+              host={publishHost}
+              tab={publishTab}
+              activePath={activePath}
+              targets={targets}
+              busy={busy}
+              lastDeploy={lastDeploy}
+              skipBuild={skipBuild}
+              onTab={setPublishTab}
+              onSkipBuild={setSkipBuild}
+              onGit={() => setGitPath(activePath)}
+              onDeploy={deployProject}
+              onBuild={buildProject}
+            />
+          ) : null}
         </aside>
 
         <div
