@@ -32,7 +32,7 @@ import { LaunchScreen } from './LaunchScreen'
 import { MemoryPane } from './MemoryPane'
 import { SessionCenter } from './SessionCenter'
 import { SettingsDialog } from './SettingsDialog'
-import { SystemBadge } from './SystemBadge'
+import { TopBar } from './components/TopBar'
 
 const isDev = import.meta.env.DEV
 const BOOT_MIN_MS = 1_800
@@ -999,35 +999,20 @@ export function App(): ReactElement {
 
   return (
     <div className="app">
-      <header className="topbar">
-        <div className="brand">Person Workbench</div>
-        <div className={`status ${state?.status ?? 'stopped'}`}>
-          <span className="dot" />
-          <span>{statusText}</span>
-          {state?.reused ? <span className="tag">复用</span> : null}
-          {isDev ? <span className="tag">DEV</span> : null}
-        </div>
-        <SystemBadge />
-        <div className="spacer" />
-        <button type="button" onClick={() => void startScreenshot()} title={`截图（${settings?.shortcuts.screenshot || '未绑定'}）`}>
-          截图
-        </button>
-        <button type="button" onClick={() => setSettingsOpen(true)} title="设置快捷键">
-          设置
-        </button>
-        <button type="button" onClick={reload} disabled={!running} title="重新加载右侧 DSH 页面，不重启引擎">
-          重载
-        </button>
-        <button type="button" onClick={openDshSettings} disabled={!running} title="打开 DSH 原生设置：账号、模型、插件">
-          DSH设置
-        </button>
-        <button type="button" onClick={openDevTools} disabled={!running} title="打开右侧 DSH 页面的开发者工具">
-          DevTools
-        </button>
-        <button type="button" onClick={restart} disabled={starting} title="重启本地 DSH 引擎；登录状态和会话文件保留">
-          重启 DSH
-        </button>
-      </header>
+      <TopBar
+        state={state}
+        statusText={statusText}
+        isDev={isDev}
+        running={running}
+        starting={starting}
+        screenshotShortcut={settings?.shortcuts.screenshot ?? ''}
+        onScreenshot={() => void startScreenshot()}
+        onOpenSettings={() => setSettingsOpen(true)}
+        onReload={reload}
+        onOpenDshSettings={openDshSettings}
+        onOpenDevTools={openDevTools}
+        onRestart={restart}
+      />
 
       <nav className="workbench-tabs" role="tablist" aria-label="工作台">
         {WORKBENCHES.map(item => (

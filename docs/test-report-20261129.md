@@ -317,3 +317,9 @@ npm run doctor
 - 缺陷：lint 抓到 P0 拆分漏搬的三个运行时错误——`publishHints` 未导入、`eventText`/`cleanSummary` 无定义、`FILE_PREVIEW_BYTES` 未导入；修复后重启 DSH 实测 `/sessions` 77 条会话、14 条非空摘要，`publishHints` 与 `FILE_PREVIEW_BYTES=524288` 运行正常。
 - 错误日志：新增 `src/main/log.ts` 的 `logMainError(scope, error)`，接到 settings 读取与活动读写兜底 catch；只记录 scope 与堆栈，不写参数/凭据。
 - 未验证：GitHub Actions 尚未真实触发；`test:native` 仍只能本地跑；P1 剩余面板拆分未继续。
+
+## 28. 审计 P1（第二批）：配置弹窗与顶栏组件化（2026-11-30 19:55）
+
+- 结构：新增 `components/ProjectConfigDialog.tsx`（表单渲染，保存/校验仍由面板负责）与 `components/TopBar.tsx`（展示状态 + 动作回调）；`App.tsx` 1,218→1,127 行，`DevWorkbenchPane.tsx` 2,953→2,762 行。
+- 验证：`npm run ci` 退出码 0（lint 0、typecheck 0、171/171 tests、test:native 320×240 `pngBytes 7511`、build renderer 1,457.14 kB）；重载后顶栏按钮、会话/新建会话、目录树 17 行正常；`water_app` 构建配置弹窗只有「构建命令」，Esc 关闭；截图 `.shots/p1b-topbar.png`。
+- 未验证：390 窄屏、窗口切换后的顶栏布局；配置弹窗的保存失败分支本轮未重测。

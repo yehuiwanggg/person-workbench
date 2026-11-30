@@ -2,6 +2,12 @@
 
 ## 当前状态（2026-11-30）
 
+- 2026-11-30 审计 P1（第二批）：配置弹窗与顶栏组件化：
+  - 新增 `src/renderer/src/components/ProjectConfigDialog.tsx`（启动/构建配置表单、遮罩/Esc/保存态）与 `components/TopBar.tsx`（品牌、引擎状态、系统状态、截图/设置/重载/DSH 设置/DevTools/重启）。
+  - `DevWorkbenchPane.tsx` 2,953→2,762 行；`App.tsx` 1,218→1,127 行；`SystemBadge` 的引用随顶栏移入 `TopBar`。
+  - 验证：typecheck、lint、`npm run ci` 171/171、test:native 320×240 `pngBytes 7511`、build renderer 1,457.14 kB；重启/重载后顶栏 6 个按钮与「会话 / 新建会话」正常，`water_app` 图标打开「构建配置 · water_app」且只有构建命令，Esc 关闭；截图 `.shots/p1b-topbar.png`。
+  - 限制：`DevWorkbenchPane` 仍约 2.8 千行；文件预览、发布面板、文件菜单等尚未拆。
+
 - 2026-11-30 审计 P2（第一批）：测试自动发现、ESLint、CI 与错误日志：
   - 新增 `scripts/run-tests.mjs`，自动发现 `test/*.test.ts|*.test.mjs` 与插件 `test/*.test.mjs` + `find.mjs`；`npm test` 不再维护 31 个文件的硬编码列表，当前 171 tests。
   - 新增 `eslint.config.mjs`（ESLint 9 + typescript-eslint + react-hooks），`npm run lint` 0 errors / 0 warnings；`npm run ci` = lint + check；新增 `.github/workflows/ci.yml`（windows-latest，Node 22，lint/typecheck/test/build，不跑需要交互桌面的 `test:native`）。
