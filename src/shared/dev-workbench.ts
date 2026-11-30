@@ -20,6 +20,12 @@ export interface DevDetected {
   testCommand?: string | null
   // HBuilderX 工程没有命令行启动方式，但仍然是可识别的 app 项目。
   hbuilderx?: boolean
+  // 微信小程序：没有浏览器预览，只能构建后在微信开发者工具里打开。
+  miniprogram?: boolean
+  // 实际使用的包管理器，以及声明值与本机可执行性不一致时的回退信息。
+  manager?: string | null
+  managerRequested?: string | null
+  managerFallback?: boolean
   error?: string | null
   children?: unknown[]
 }
@@ -39,6 +45,10 @@ export interface DevProject {
   previewUrl?: string | null
   // 用户在面板里覆盖过的启动命令；没有覆盖时用 detected.devCommand。
   devCommand?: string | null
+  // 用户在面板里覆盖过的构建命令；小程序用它构建 mp-weixin。
+  buildCommand?: string | null
+  // 小程序项目即使没有记录 id 也需要在树行上识别出来。
+  miniprogram?: boolean
   detected?: DevDetected
   targets?: DevTarget[]
 }
@@ -173,9 +183,12 @@ export interface DevRunnable {
   port?: number | null
   branch?: string | null
   remote?: string | null
-  // 是否真的能启动；HBuilderX 工程为 false，但仍会出现在 projects 里。
+  // 是否真的能启动；HBuilderX/小程序工程为 false，但仍会出现在 projects 里。
   runnable?: boolean
   hbuilderx?: boolean
+  miniprogram?: boolean
+  manager?: string | null
+  managerFallback?: boolean
 }
 
 export interface DevScanResponse {

@@ -90,6 +90,8 @@ npm start
 - 文件：目录树按深度拉取、节点内递归展开；搜索按文件名命中；文件支持多 tab 预览（可同时打开多个文件，tab 上显示脏点，右键关闭/关闭其他/关闭右侧/全部关闭，关闭脏文件前确认）。双击文件用系统默认程序打开。右键文件/文件夹或标题栏 `⋯` 可新建文件/文件夹、重命名、移到回收站、在资源管理器显示、复制路径。操作按选中根目录的 realpath 校验，根目录本身不能重命名/删除，越界路径拒绝；删除走回收站，不是永久删除。
 - 发布：读取插件已有的 Git 信息与部署目标；Git 弹窗里可直接暂存、提交、修正上次提交、推送、拉取，配置远端、构建、按目标部署也由工作台直接执行。打开弹窗前会先强检测 Git，缺失时弹安装卡；这些动作不再交给 DSH。
 - 运行：工作区根目录本身不可启动时（例如 `D:\project`），启动已识别项目从目录树进入：识别到 `package.json`、`pom.xml`、`build.gradle`、`go.mod`、`manage.py` 等项目的目录行尾显示启动图标（灰 ▶ 未启动、绿 ■ 运行中、琥珀 ◌ 启动中），点击启动/停止；右键任意目录可“配置启动命令…”，HBuilderX 等不能自动识别的项目可手填命令和端口。点击启动后打开该实例的 tab，不自动启动，需要再点「启动」。每个运行实例一个 tab，可同时保留多个应用，停止后 tab 和最后日志都保留，运行中需先停止再关闭 tab。前端项目在独立预览窗口里打开，后端项目默认停在日志；服务地址出现后自动切到预览页。启动前端口已被占用时不会进入预览：必须先看到旧监听释放，本次进程真正接管端口后才切 `running`；旧实例残留会让新进程报 `EADDRINUSE` 并保持已退出状态。
+- 包管理器：优先 `package.json` 的 `packageManager`，其次 `pnpm-lock.yaml` / `yarn.lock` / `bun.lockb` / `package-lock.json` 里 mtime 最新的一个；选中的命令会先执行 `--version`，不可执行时回退 npm 并在识别结果里标记回退。这样锁文件更新后不会继续拼错命令。
+- 微信小程序：`manifest.json` 含 `mp-weixin` 且没有可用 H5 dev 脚本时识别为小程序（目录行尾 `▣`）。小程序不尝试网页预览，工具栏只保留「构建小程序」；构建产物在 `unpackage/dist/build/mp-weixin`，用微信开发者工具打开。
 - 预览模式：前端项目可在「Web / H5」之间切换；每个运行实例记住自己的模式。H5 支持 iPhone 15 / iPhone SE / Pixel 8 / Galaxy S24 / iPad mini 预设，通过 `webContents.enableDeviceEmulation` 设真实逻辑视口、DPR 和触摸，不再用 CSS 手机框；设备选择按实例存在 `localStorage['person-workbench.dev-h5-devices']`。
 - 预览窗口是独立的 Electron 窗口，不嵌 iframe：可单独拖动/最大化，F12 或 Ctrl+Shift+I 打开独立 DevTools，console/network/sources/断点都可用；也可「在浏览器打开」。预览窗口只加载回环 http(s)，无 preload、`sandbox` 与 `contextIsolation` 保持开启。
 - H5 的「手机访问」用主进程选出的局域网 IPv4 生成二维码和地址，可复制。预览地址是 `127.0.0.1/localhost` 时会提示启动命令需要加 `--host 0.0.0.0`。设备模拟后 `window.devicePixelRatio` 是真实值，不再是档案信息。

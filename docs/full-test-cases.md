@@ -94,6 +94,7 @@ http.createServer((_, res) => {
 | DEV-04 | P1 | Web/H5 切换、手机尺寸、二维码 | 人工 |
 | DEV-05 | P1 | 端口占用、启动失败、重试 | 人工 |
 | DEV-06 | P1 | 树行启动图标、启动配置、多文件 tab | 人工 |
+| DEV-07 | P1 | 微信小程序识别、包管理器回退 | 人工 |
 | GIT-01 | P0 | 初始化仓库、Git 检测、配置临时 remote | 人工 + shell |
 | GIT-02 | P0 | 暂存、分栏/统一 diff、提交、历史 | 人工 |
 | GIT-03 | P1 | amend、刷新保持选中、自动刷新 | 人工 |
@@ -637,6 +638,24 @@ http.createServer((_, res) => {
 
 ---
 
+### DEV-07 微信小程序识别与包管理器回退 — P1
+**前置**：根目录有一个 `manifest.json` 含 `mp-weixin`、没有 H5 dev 脚本的小程序项目；另有一个同时存在新旧锁文件、或声明了未安装包管理器的项目。
+
+**步骤**
+1. 刷新目录树，展开小程序目录；点行尾 `▣`。
+2. 查看工具栏、实例 tab、服务器行与日志区提示。
+3. 打开「构建配置」，只填构建命令（例如 `node build.mjs`）并保存；点「构建小程序」。
+4. 对双锁文件项目刷新识别，查看 `/inspect` 的 `manager` 与 `managerFallback`；再把 `packageManager` 指到一个不存在的命令。
+5. 重启 DSH 后重复第 1、4 步。
+
+**预期**
+- 小程序行尾是 `▣`，不是 ▶；点击后设为当前项目、打开实例 tab，不显示预览/Web/H5/热更新/启动，只留「构建小程序」。
+- 无构建命令时按钮禁用并提示先配置；保存后按钮启用，构建 job 成功，产物落在 `unpackage/dist/build/mp-weixin`。
+- 锁文件按 mtime 选择较新者；`packageManager` 字段优先；声明的命令执行 `--version` 失败时回退 npm，并在识别结果里标记 `managerFallback`。
+- 不自动打开微信开发者工具，只提示产物路径。
+
+---
+
 ### SYS-01 系统状态、启动器 — P1
 **步骤**
 1. 点顶栏 CPU/内存/磁盘徽标，查看详情。
@@ -688,7 +707,7 @@ npm run doctor
 ```
 
 **预期**
-- `npm run check`：typecheck、测试、原生抓屏冒烟、build 全过；当前基线 169 tests（含 tree-merge、tree-watch、tree-port、preview、log-line 等）。
+- `npm run check`：typecheck、测试、原生抓屏冒烟、build 全过；当前基线 172 tests（含 tree-merge、tree-watch、tree-port、preview、log-line 等）。
 - `npm run doctor`：全部 `[ok]`。
 - `npm run check` 已包含插件 `host-guard`、`find`、`port-claim`、`session-status`、`memory`、`reliability` 用例；需要单独定位插件问题时再跑：
   ```

@@ -868,6 +868,15 @@ body.dragging-side * {
   color: #6b7771;
 }
 
+.tree-run.is-mini {
+  color: #7b8a83;
+  font-size: 12px;
+}
+
+.tree-run.is-mini:hover {
+  color: #2f5d50;
+}
+
 .tree-name.is-dir {
   color: #2a332e;
 }

@@ -261,3 +261,14 @@ npm run doctor
 - 自动化：`tree-port.test.mjs` 新增 HBuilderX 用例；`npm run check` 169/169、typecheck 0、test:native 320×240 `pngBytes 8040`、build main 214.21 kB / preload 12.29 kB / renderer 1,450.15 kB / CSS 116.53 kB。
 - 真机：`D:\project` 17 个顶层；`water_app` 打开「启动配置 · yshopmall_uni」；futures-lab/person-workbench/water_service/yongnian-app-frontend-new 显示启动图标；临时 `pw-icon-test` 保存命令后图标启动/停止通过；README.md 与 dy\测试.txt 双 tab、脏点与关闭其他验证。截图 `.shots/tree-run-icons.png`。
 - 未验证/限制：HBuilderX 不自动生成 H5 启动命令；每层仍最多 40 项；文件 tab 不跨重启保留；端口配置不改变脚本实际监听端口。
+
+## 22. 微信小程序识别与包管理器回退（2026-11-30 17:16）
+
+- 需求：water_app 这类微信小程序不能当 Web/H5 预览；双锁文件项目不能固定选 pnpm，坏掉的包管理器 shim 要能回退。
+- 包管理器：`choosePackageManager(pkg, locks)` 先 `packageManager`，再锁文件 mtime 最新者，兜底 npm；`resolvePackageManager` 对非 npm 执行 `--version`（4s），失败回退 npm；`detectAt`、`ecosystemOf`、`publishHints` 统一用最终 manager。
+- 小程序：`readJsonLoose` 容忍 manifest.json 注释/尾逗号；含 `mp-weixin` 且无可用 H5 dev 脚本 → `kind='miniprogram'`、`framework='mp-weixin'`、`runnable=false`、`miniprogram=true`；`collectProjects` 收录并随 `/scan.projects` 返回。
+- 前端：树行 `▣`；点击小程序设 activePath、开实例 tab，有构建命令直接构建，否则开「构建配置」（只有构建命令）；工具栏隐藏预览/Web/H5/热更新/启动，只留「构建小程序」；显示 `微信小程序 · mp-weixin`、构建命令与产物提示；树右键「构建小程序 / 配置构建命令…」。
+- 自动化：`tree-port.test.mjs` 12/12（packageManager 优先、最新锁、空锁兜底、不可执行回退、带注释 manifest 的小程序识别）；`npm run check` 172/172、typecheck 0、test:native 320×240 `pngBytes 17158`、build main 214.21 kB / preload 12.29 kB / renderer 1,454.87 kB / CSS 116.65 kB。
+- 真机：`/inspect?path=D:\project\water_app` 返回 `kind=miniprogram/framework=mp-weixin/runnable=false`；树行 `▣`，工具栏只剩「构建小程序」禁用态（无构建命令），tabs 只有日志。
+- 端到端：临时 `D:\project\pw-mini-test`（带注释 manifest、无 build 脚本）点 `▣` 打开「构建配置 · pw-mini-test」，保存 `node build.mjs` 后按钮启用；点击后 job success，output 含 `mini build ok`，产物 `unpackage/dist/build/mp-weixin/app.json` 生成；测试后临时项目与 workspace 记录已删除。
+- 未验证/限制：未自动发现/打开微信开发者工具；390 窄屏未复测；`--version` 不校验版本兼容；小程序构建仍会先跑 `npm install`（autoInstall 默认开）。

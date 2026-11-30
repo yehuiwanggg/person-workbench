@@ -234,7 +234,9 @@ interface ProjectConfigState {
   path: string
   name: string
   devCommand: string
+  buildCommand: string
   port: string
+  miniprogram: boolean
 }
 
 function errorText(error: unknown): string {
@@ -342,14 +344,17 @@ function TreeRow(props: TreeRowProps): ReactElement {
   const open = Boolean(expanded[entry.path])
   const running = serverStatus === 'running'
   const starting = serverStatus === 'starting' || serverStatus === 'installing'
-  const launchable = Boolean(project?.runnable)
-  const actionTitle = !launchable
-    ? '配置启动命令'
-    : running
-      ? '停止'
-      : starting
-        ? '启动中…'
-        : '启动'
+  const miniprogram = Boolean(project?.miniprogram)
+  const launchable = Boolean(project?.runnable) && !miniprogram
+  const actionTitle = miniprogram
+    ? '微信小程序：配置构建命令'
+    : !launchable
+      ? '配置启动命令'
+      : running
+        ? '停止'
+        : starting
+          ? '启动中…'
+          : '启动'
   const activate = (): void => {
     if (entry.dir) onToggle(entry)
     else {
@@ -382,14 +387,15 @@ function TreeRow(props: TreeRowProps): ReactElement {
         <span className={`tree-name${entry.dir ? ' is-dir' : ''}`}>{entry.name}</span>
         {project ? (
           <span
-            className={`tree-run${running ? ' is-running' : ''}${starting ? ' is-starting' : ''}${!launchable ? ' is-config' : ''}`}
+            className={`tree-run${running ? ' is-running' : ''}${starting ? ' is-starting' : ''}${miniprogram ? ' is-mini' : ''}${!launchable && !miniprogram ? ' is-config' : ''}`}
             role="button"
             tabIndex={0}
             title={actionTitle}
             aria-label={actionTitle}
             onClick={(event) => {
               event.stopPropagation()
-              if (!launchable) onConfig?.(project)
+              if (miniprogram) onLaunch?.(project)
+              else if (!launchable) onConfig?.(project)
               else if (running || starting) onStop?.(entry.path)
               else onLaunch?.(project)
             }}
@@ -397,12 +403,12 @@ function TreeRow(props: TreeRowProps): ReactElement {
               if (event.key !== 'Enter' && event.key !== ' ') return
               event.preventDefault()
               event.stopPropagation()
-              if (!launchable) onConfig?.(project)
+              if (miniprogram) onLaunch?.(project)
               else if (running || starting) onStop?.(entry.path)
               else onLaunch?.(project)
             }}
           >
-            {starting ? '◌' : running ? '■' : '▶'}
+            {starting ? '◌' : running ? '■' : miniprogram ? '▣' : '▶'}
           </span>
         ) : null}
         {entry.more ? <span className="tree-more">…</span> : null}
@@ -911,17 +917,20 @@ export function DevWorkbenchPane({
     for (const project of snapshot?.projects ?? []) {
       const detected = project.detected
       const devCommand = project.devCommand || detected?.devCommand || ''
-      if (!devCommand && !detected?.hbuilderx) continue
+      if (!devCommand && !detected?.hbuilderx && !detected?.miniprogram) continue
       add({
         path: project.path,
         name: project.name || baseName(project.path),
         devCommand,
-        buildCommand: detected?.buildCommand,
+        buildCommand: project.buildCommand || detected?.buildCommand,
         testCommand: detected?.testCommand,
         port: project.port ?? detected?.port ?? 0,
         framework: detected?.framework,
-        runnable: Boolean(devCommand),
+        runnable: Boolean(devCommand) && !detected?.miniprogram,
         hbuilderx: Boolean(detected?.hbuilderx),
+        miniprogram: Boolean(detected?.miniprogram),
+        manager: detected?.manager,
+        managerFallback: detected?.managerFallback,
       })
     }
     for (const item of scan?.projects ?? []) {
@@ -937,6 +946,10 @@ export function DevWorkbenchPane({
     (path: string): string | null => serverForPath(path)?.status ?? null,
     [serverForPath],
   )
+  // 小程序没有可访问的开发服务器；从树行/扫描结果取标记，避免只依赖项目记录。
+  const activeEntry = activePath ? projectForPath(activePath) : null
+  const isMiniprogram = Boolean(activeEntry?.miniprogram)
+  const activeBuildCommand = activeEntry?.buildCommand || activeProject?.buildCommand || ''
   const targets = activeProject?.targets ?? []
   const running = server?.status === 'running'
   const starting = server?.status === 'starting' || server?.status === 'installing'
@@ -993,14 +1006,15 @@ export function DevWorkbenchPane({
         : !running
           ? '启动应用后监听源码变更'
           : activeHotStatus?.message ?? '运行中监听源码变更'
-  const previewUrl =
-    server?.url ||
-    (activeProject?.detected?.port
-      ? `http://127.0.0.1:${activeProject.detected.port}/`
-      : activeTarget?.port
-        ? `http://127.0.0.1:${activeTarget.port}/`
-        : '')
-  const hasPreview = running && Boolean(previewUrl)
+  const previewUrl = isMiniprogram
+    ? ''
+    : server?.url ||
+      (activeProject?.detected?.port
+        ? `http://127.0.0.1:${activeProject.detected.port}/`
+        : activeTarget?.port
+          ? `http://127.0.0.1:${activeTarget.port}/`
+          : '')
+  const hasPreview = !isMiniprogram && running && Boolean(previewUrl)
   // 只认已探测到的端口/地址：没有预览能力的项目启动后不该被强行拽到预览页。
   const previewKnownFor = useCallback(
     (path: string): boolean => {
@@ -1023,6 +1037,12 @@ export function DevWorkbenchPane({
     logsStickRef.current = true
     setView('preview')
   }, [previewUrl, activePath])
+  // 小程序没有网页可预览，切过去时直接落到日志，避免停在空预览页。
+  useEffect(() => {
+    if (!isMiniprogram) return
+    autoPreviewPathRef.current = null
+    if (view !== 'logs') setView('logs')
+  }, [isMiniprogram, view])
   // 给 iframe 一个跟“这次运行”绑定的 key：切 tab / 重启服务时 React 会换掉
   // 整个 iframe，旧页面立即消失；否则浏览器会一直显示上一个项目的画面，
   // 直到新地址响应，用户会以为串台了。
@@ -1454,16 +1474,43 @@ export function DevWorkbenchPane({
 
   const openProjectConfig = useCallback((item: DevRunnable): void => {
     setFileMenu(null)
+    if (item.path) setActivePath(item.path)
     setProjectConfig({
       path: item.path,
       name: item.name || baseName(item.path),
       devCommand: item.devCommand ?? '',
+      buildCommand: item.buildCommand ?? '',
       port: item.port ? String(item.port) : '',
+      miniprogram: Boolean(item.miniprogram),
     })
   }, [])
 
+  const buildProjectAt = useCallback(
+    (path: string): void => {
+      if (!path) return
+      void runAction(
+        'build',
+        async () => {
+          const env = await envFor(path)
+          return api().request('/build', 'POST', { path, env })
+        },
+        '已开始构建',
+      )
+    },
+    [envFor, runAction],
+  )
+
   const launchProject = useCallback(
     (item: DevRunnable): void => {
+      if (item.miniprogram) {
+        // 小程序没有可启动的服务：先把它设为当前项目，有构建命令就直接构建，
+        // 没有就打开配置让用户填 build:mp-weixin。
+        setActivePath(item.path)
+        setOpenPaths((current) => (current.some((path) => samePath(path, item.path)) ? current : [...current, item.path]))
+        if (item.buildCommand) buildProjectAt(item.path)
+        else openProjectConfig(item)
+        return
+      }
       if (!item.runnable) {
         // HBuilderX 这类工程没有命令行启动方式，点图标先让用户填命令。
         openProjectConfig(item)
@@ -1471,7 +1518,7 @@ export function DevWorkbenchPane({
       }
       startTarget(item.path)
     },
-    [openProjectConfig, startTarget],
+    [buildProjectAt, openProjectConfig, startTarget],
   )
 
   const stopProject = useCallback(
@@ -1489,7 +1536,8 @@ export function DevWorkbenchPane({
     if (!projectConfig || projectSaving || !root) return
     const portText = projectConfig.port.trim()
     const port = portText ? Number(portText) : null
-    if (port !== null && (!Number.isInteger(port) || port < 1 || port > 65535)) {
+    // 小程序没有端口；只校验并保存构建命令。
+    if (!projectConfig.miniprogram && port !== null && (!Number.isInteger(port) || port < 1 || port > 65535)) {
       setNotice({ tone: 'error', text: '端口需在 1–65535 之间' })
       return
     }
@@ -1504,7 +1552,11 @@ export function DevWorkbenchPane({
       await api().request('/workspace', 'POST', {
         action: 'update',
         id,
-        patch: { devCommand: projectConfig.devCommand.trim(), port },
+        patch: {
+          devCommand: projectConfig.devCommand.trim(),
+          buildCommand: projectConfig.buildCommand.trim(),
+          port: projectConfig.miniprogram ? null : port,
+        },
       })
       setProjectConfig(null)
       setNotice({ tone: 'ok', text: '启动配置已保存' })
@@ -1882,15 +1934,7 @@ export function DevWorkbenchPane({
   }
 
   const buildProject = (): void => {
-    if (!activePath) return
-    void runAction(
-      'build',
-      async () => {
-        const env = await envFor(activePath)
-        return api().request('/build', 'POST', { path: activePath, env })
-      },
-      '已开始构建',
-    )
+    if (activePath) buildProjectAt(activePath)
   }
 
   const deployProject = (target?: DevTarget): void => {
@@ -2469,16 +2513,18 @@ export function DevWorkbenchPane({
           <div className={`dev-app-view${previewTab === 'file' ? ' is-hidden' : ''}`}>
           <div className="dev-preview-head">
             <div className="dev-tabs">
-              <button
-                type="button"
-                className={view === 'preview' ? 'is-active' : ''}
-                onClick={() => {
-                  autoPreviewPathRef.current = null
-                  setView('preview')
-                }}
-              >
-                预览
-              </button>
+              {!isMiniprogram ? (
+                <button
+                  type="button"
+                  className={view === 'preview' ? 'is-active' : ''}
+                  onClick={() => {
+                    autoPreviewPathRef.current = null
+                    setView('preview')
+                  }}
+                >
+                  预览
+                </button>
+              ) : null}
               <button
                 type="button"
                 className={view === 'logs' ? 'is-active' : ''}
@@ -2490,25 +2536,27 @@ export function DevWorkbenchPane({
                 日志
               </button>
             </div>
-            <div className="dev-view-mode" title="预览宽度">
-              <button
-                type="button"
-                className={previewMode === 'web' ? 'is-active' : ''}
-                onClick={() => setPreviewMode('web')}
-                disabled={!activePath}
-              >
-                Web
-              </button>
-              <button
-                type="button"
-                className={previewMode === 'h5' ? 'is-active' : ''}
-                onClick={() => setPreviewMode('h5')}
-                disabled={!activePath}
-              >
-                H5
-              </button>
-            </div>
-            {previewMode === 'h5' ? (
+            {!isMiniprogram ? (
+              <div className="dev-view-mode" title="预览宽度">
+                <button
+                  type="button"
+                  className={previewMode === 'web' ? 'is-active' : ''}
+                  onClick={() => setPreviewMode('web')}
+                  disabled={!activePath}
+                >
+                  Web
+                </button>
+                <button
+                  type="button"
+                  className={previewMode === 'h5' ? 'is-active' : ''}
+                  onClick={() => setPreviewMode('h5')}
+                  disabled={!activePath}
+                >
+                  H5
+                </button>
+              </div>
+            ) : null}
+            {previewMode === 'h5' && !isMiniprogram ? (
               <>
                 <select
                   className="dev-device-select"
@@ -2535,18 +2583,20 @@ export function DevWorkbenchPane({
                 </button>
               </>
             ) : null}
-            <button
-              type="button"
-              className={`dev-hot${hotEnabled ? ' is-on' : ''} is-${hotPhase}`}
-              onClick={toggleHotReload}
-              disabled={!activePath || !hotInfo || !hotInfo.supported}
-              title={hotTitle}
-            >
-              <span className={`dev-hot-dot is-${hotPhase}`} />
-              热更新
-            </button>
+            {!isMiniprogram ? (
+              <button
+                type="button"
+                className={`dev-hot${hotEnabled ? ' is-on' : ''} is-${hotPhase}`}
+                onClick={toggleHotReload}
+                disabled={!activePath || !hotInfo || !hotInfo.supported}
+                title={hotTitle}
+              >
+                <span className={`dev-hot-dot is-${hotPhase}`} />
+                热更新
+              </button>
+            ) : null}
             <div className="dev-actions">
-              {view === 'preview' ? (
+              {view === 'preview' && !isMiniprogram ? (
                 <button
                   type="button"
                   onClick={refreshPreview}
@@ -2556,7 +2606,21 @@ export function DevWorkbenchPane({
                   刷新预览
                 </button>
               ) : null}
-              {running || starting ? (
+              {isMiniprogram ? (
+                <button
+                  type="button"
+                  className="primary"
+                  onClick={buildProject}
+                  disabled={Boolean(busy) || !activeBuildCommand}
+                  title={
+                    activeBuildCommand
+                      ? activeBuildCommand
+                      : '没有构建命令，先在配置里填写（例如 npm run build:mp-weixin）'
+                  }
+                >
+                  构建小程序
+                </button>
+              ) : running || starting ? (
                 // 启动/安装阶段也要能中断：进程已经拉起，但端口还没就绪时，
                 // 只显示禁用的「启动」会让用户只能等超时或去杀进程。
                 <button type="button" onClick={stopServer} disabled={Boolean(busy)}>
@@ -2572,19 +2636,23 @@ export function DevWorkbenchPane({
                   启动
                 </button>
               )}
-              <button type="button" onClick={buildProject} disabled={Boolean(busy)}>
-                构建
-              </button>
+              {!isMiniprogram ? (
+                <button type="button" onClick={buildProject} disabled={Boolean(busy)}>
+                  构建
+                </button>
+              ) : null}
               <button type="button" onClick={clearLogs} disabled={!server || Boolean(busy)}>
                 清空
               </button>
-              <button
-                type="button"
-                onClick={() => previewUrl && window.open(previewUrl, '_blank')}
-                disabled={!previewUrl}
-              >
-                浏览器
-              </button>
+              {!isMiniprogram ? (
+                <button
+                  type="button"
+                  onClick={() => previewUrl && window.open(previewUrl, '_blank')}
+                  disabled={!previewUrl}
+                >
+                  浏览器
+                </button>
+              ) : null}
             </div>
           </div>
 
@@ -2627,13 +2695,22 @@ export function DevWorkbenchPane({
             <span className={`dev-dot ${server?.status ?? 'stopped'}`} />
             <span>{serverLabel(server?.status)}</span>
             <span className="dev-muted">
-              {activeTarget?.devCommand || server?.command || '未探测到启动命令'}
+              {isMiniprogram
+                ? activeBuildCommand
+                  ? `构建：${activeBuildCommand}`
+                  : '未配置构建命令'
+                : activeTarget?.devCommand || server?.command || '未探测到启动命令'}
             </span>
             <span className="dev-spacer" />
-            <span className="dev-muted">{previewUrl}</span>
+            <span className="dev-muted">{isMiniprogram ? '微信小程序 · mp-weixin' : previewUrl}</span>
           </div>
 
           <div className="dev-preview-body">
+            {isMiniprogram ? (
+              <div className="dev-note">
+                微信小程序不能网页预览；构建后在微信开发者工具里打开 unpackage/dist/build/mp-weixin。
+              </div>
+            ) : null}
             {view === 'preview' && hasPreview ? (
               <div className="dev-preview-launcher">
                 <div className="dev-preview-launcher-head">
@@ -2691,7 +2768,13 @@ export function DevWorkbenchPane({
                 )
               }) : '暂无日志'}</pre>
             ) : !hasPreview ? (
-              <div className="dev-empty">服务未运行</div>
+              <div className="dev-empty">
+                {isMiniprogram
+                  ? activeBuildCommand
+                    ? '微信小程序不能网页预览。构建后在微信开发者工具里打开 unpackage/dist/build/mp-weixin。'
+                    : '微信小程序不能网页预览。先在配置里填写构建命令（例如 npm run build:mp-weixin）。'
+                  : '服务未运行'}
+              </div>
             ) : null}
           </div>
 
@@ -2969,37 +3052,63 @@ export function DevWorkbenchPane({
                   const live = status === 'running' || status === 'starting' || status === 'installing'
                   return (
                     <>
-                      {item.runnable ? (
-                        <button
-                          type="button"
-                          role="menuitem"
-                          onClick={() => {
-                            setFileMenu(null)
-                            launchProject(item)
-                          }}
-                        >
-                          启动
-                        </button>
-                      ) : null}
-                      {live ? (
-                        <button
-                          type="button"
-                          role="menuitem"
-                          onClick={() => {
-                            setFileMenu(null)
-                            stopProject(item.path)
-                          }}
-                        >
-                          停止
-                        </button>
-                      ) : null}
-                      <button
-                        type="button"
-                        role="menuitem"
-                        onClick={() => openProjectConfig(item)}
-                      >
-                        配置启动命令…
-                      </button>
+                      {item.miniprogram ? (
+                        <>
+                          <button
+                            type="button"
+                            role="menuitem"
+                            disabled={!item.buildCommand}
+                            title={item.buildCommand || '先在配置里填写构建命令'}
+                            onClick={() => {
+                              setFileMenu(null)
+                              buildProjectAt(item.path)
+                            }}
+                          >
+                            构建小程序
+                          </button>
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => openProjectConfig(item)}
+                          >
+                            配置构建命令…
+                          </button>
+                        </>
+                      ) : (
+                        <>
+                          {item.runnable ? (
+                            <button
+                              type="button"
+                              role="menuitem"
+                              onClick={() => {
+                                setFileMenu(null)
+                                launchProject(item)
+                              }}
+                            >
+                              启动
+                            </button>
+                          ) : null}
+                          {live ? (
+                            <button
+                              type="button"
+                              role="menuitem"
+                              onClick={() => {
+                                setFileMenu(null)
+                                stopProject(item.path)
+                              }}
+                            >
+                              停止
+                            </button>
+                          ) : null}
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => openProjectConfig(item)}
+                          >
+                            配置启动命令…
+                          </button>
+                        </>
+                      )}
                     </>
                   )
                 })()}
@@ -3073,32 +3182,51 @@ export function DevWorkbenchPane({
               if (event.key === 'Escape' && !projectSaving) setProjectConfig(null)
             }}
           >
-            <div className="file-dialog-title">启动配置 · {projectConfig.name}</div>
+            <div className="file-dialog-title">
+              {projectConfig.miniprogram ? '构建配置' : '启动配置'} · {projectConfig.name}
+            </div>
             <div className="dev-muted project-config-path">{projectConfig.path}</div>
-            <label className="project-config-field">
-              <span>启动命令</span>
-              <input
-                autoFocus
-                value={projectConfig.devCommand}
-                onChange={(event) =>
-                  setProjectConfig({ ...projectConfig, devCommand: event.target.value })
-                }
-                placeholder="例如 npm run dev:h5"
-                spellCheck={false}
-              />
-            </label>
-            <label className="project-config-field">
-              <span>端口</span>
-              <input
-                value={projectConfig.port}
-                onChange={(event) =>
-                  setProjectConfig({ ...projectConfig, port: event.target.value })
-                }
-                placeholder="留空则从启动日志识别"
-                inputMode="numeric"
-                spellCheck={false}
-              />
-            </label>
+            {projectConfig.miniprogram ? (
+              <label className="project-config-field">
+                <span>构建命令</span>
+                <input
+                  autoFocus
+                  value={projectConfig.buildCommand}
+                  onChange={(event) =>
+                    setProjectConfig({ ...projectConfig, buildCommand: event.target.value })
+                  }
+                  placeholder="例如 npm run build:mp-weixin"
+                  spellCheck={false}
+                />
+              </label>
+            ) : (
+              <>
+                <label className="project-config-field">
+                  <span>启动命令</span>
+                  <input
+                    autoFocus
+                    value={projectConfig.devCommand}
+                    onChange={(event) =>
+                      setProjectConfig({ ...projectConfig, devCommand: event.target.value })
+                    }
+                    placeholder="例如 npm run dev:h5"
+                    spellCheck={false}
+                  />
+                </label>
+                <label className="project-config-field">
+                  <span>端口</span>
+                  <input
+                    value={projectConfig.port}
+                    onChange={(event) =>
+                      setProjectConfig({ ...projectConfig, port: event.target.value })
+                    }
+                    placeholder="留空则从启动日志识别"
+                    inputMode="numeric"
+                    spellCheck={false}
+                  />
+                </label>
+              </>
+            )}
             <div className="file-dialog-actions">
               <button
                 type="button"

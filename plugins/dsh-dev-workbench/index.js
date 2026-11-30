@@ -655,6 +655,20 @@ async function readJsonSafe(file) {
   }
 }
 
+// HBuilderX 的 manifest.json 允许 /* */ 和 // 注释，JSON.parse 会直接失败。
+// 这里只去掉注释和尾逗号再解析，足够判断 mp-weixin 是否存在，不引入 JSONC 依赖。
+async function readJsonLoose(file) {
+  try {
+    const text = (await readFile(file, 'utf8'))
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+      .replace(/^\s*\/\/.*$/gm, '')
+      .replace(/,\s*([}\]])/g, '$1')
+    return JSON.parse(text)
+  } catch {
+    return null
+  }
+}
+
 async function exists(target) {
   return Boolean(await stat(target).catch(() => null))
 }
@@ -714,16 +728,101 @@ async function gitInfo(dir) {
   return empty
 }
 
-async function packageManagerOf(dir) {
-  for (const [lock, manager] of [
-    ['pnpm-lock.yaml', 'pnpm'],
-    ['yarn.lock', 'yarn'],
-    ['bun.lockb', 'bun'],
-    ['package-lock.json', 'npm'],
-  ]) {
-    if (await exists(join(dir, lock))) return manager
+const LOCKFILE_MANAGERS = [
+  ['pnpm-lock.yaml', 'pnpm'],
+  ['yarn.lock', 'yarn'],
+  ['bun.lockb', 'bun'],
+  ['package-lock.json', 'npm'],
+]
+
+function managerNameOf(value) {
+  const raw = typeof value === 'string' ? value.trim() : ''
+  if (!raw) return ''
+  const name = raw.split('@')[0].toLowerCase()
+  return ['npm', 'pnpm', 'yarn', 'bun'].includes(name) ? name : ''
+}
+
+/**
+ * 选包管理器：先看 package.json 的 packageManager 字段，再看锁文件的修改时间。
+ *
+ * 不能按“pnpm 优先”的固定顺序猜：water_app 里 pnpm-lock 和 package-lock 同时存在，
+ * pnpm-lock 更旧，实际是 npm 装的；另一台机器上还有个坏掉的 pnpm shim，
+ * 固定优先 pnpm 会生成一条根本跑不起来的命令。
+ */
+export function choosePackageManager(pkg, locks) {
+  const declared = managerNameOf(pkg && pkg.packageManager)
+  if (declared) return declared
+  let newest = null
+  for (const lock of Array.isArray(locks) ? locks : []) {
+    if (!lock || !lock.name || !Number.isFinite(lock.mtimeMs)) continue
+    if (!newest || lock.mtimeMs > newest.mtimeMs) newest = lock
   }
-  return 'npm'
+  return newest ? newest.name : 'npm'
+}
+
+async function packageManagerOf(dir, pkg) {
+  const locks = []
+  for (const [file, name] of LOCKFILE_MANAGERS) {
+    const info = await stat(join(dir, file)).catch(() => null)
+    if (info && info.isFile()) locks.push({ name, mtimeMs: info.mtimeMs })
+  }
+  return choosePackageManager(pkg, locks)
+}
+
+/** npm 随 Node 一起装；其他管理器必须真的能执行 --version，而不是只在 PATH 上有个文件。 */
+async function managerRuns(name) {
+  if (name === 'npm') return true
+  const resolved = await resolveOnPath(name)
+  if (!resolved) return false
+  return await new Promise((resolveReady) => {
+    let settled = false
+    const finish = (ok) => {
+      if (settled) return
+      settled = true
+      resolveReady(ok)
+    }
+    let child
+    try {
+      child =
+        process.platform === 'win32'
+          ? spawnProcess('cmd.exe', ['/d', '/s', '/c', `"${resolved}" --version`], {
+              windowsHide: true,
+              stdio: 'ignore',
+            })
+          : spawnProcess(resolved, ['--version'], { windowsHide: true, stdio: 'ignore' })
+    } catch {
+      finish(false)
+      return
+    }
+    const timer = setTimeout(() => {
+      try {
+        child.kill()
+      } catch {
+        // 已经退出就没什么可杀的了。
+      }
+      finish(false)
+    }, 4000)
+    child.on('error', () => {
+      clearTimeout(timer)
+      finish(false)
+    })
+    child.on('exit', (code) => {
+      clearTimeout(timer)
+      finish(code === 0)
+    })
+  })
+}
+
+/**
+ * 返回实际可用的管理器和用户声明的管理器。声明值写坏/没装时回退 npm，
+ * 界面据此提示“项目声明 pnpm，本机不可用，已用 npm”。
+ */
+export async function resolvePackageManager(dir, pkg, isUsable = managerRuns) {
+  const requested = await packageManagerOf(dir, pkg)
+  if (requested === 'npm' || (await isUsable(requested))) {
+    return { manager: requested, requested, fallback: false }
+  }
+  return { manager: 'npm', requested, fallback: true }
 }
 
 function frameworkOf(pkg) {
@@ -767,10 +866,8 @@ async function readTextSafe(file) {
  * 后面 install/build/run 三步只是复用这几个值，不再分生态判断。
  */
 async function ecosystemOf(dir, pkg, scripts, manager) {
-  // 包管理器的命令能不能跑，取决于它是否真在 PATH 上：没装 pnpm 时整条命令会立刻退出，
-  // 面板上只留下一行“pnpm 不是内部或外部命令”。这种时候用 npm 跑同一个 script 更稳。
-  const usable = manager !== 'npm' && !(await resolveOnPath(manager)) ? 'npm' : manager
-  const run = (script) => `${usable} run ${script}`
+  // 管理器是否可执行已经在 detectAt 里验证过；这里只负责拼命令，不再二次判断。
+  const run = (script) => `${manager} run ${script}`
   const hasScript = (name) => typeof scripts[name] === 'string' && scripts[name].trim()
 
   // ---- node：优先 dev 脚本；没有 dev 但有 build 的项目（纯后端库）走 build + start
@@ -1223,7 +1320,7 @@ async function portHint(dir, framework) {
  */
 // 发布配置的自动预填：只根据仓库里真实存在的东西给值。
 // 填不出来的（比如 Jenkins 地址）就留空，让用户自己写一次，而不是猜一个跑不通的出来。
-async function publishHints(dir) {
+async function publishHints(dir, manager) {
   const hints = { jenkinsUrl: '', jenkinsJob: '', deployCommand: '', hbuilderCommand: '' }
   const fromEnv = process.env.JENKINS_URL ? String(process.env.JENKINS_URL).trim().replace(/\/+$/, '') : ''
   if (fromEnv) hints.jenkinsUrl = fromEnv
@@ -1240,10 +1337,10 @@ async function publishHints(dir) {
   // uni-app 的 App 打包命令各项目不同，只有真的声明了脚本才给值。
   const pkg = await readJsonSafe(join(dir, 'package.json'))
   const scripts = pkg && pkg.scripts && typeof pkg.scripts === 'object' ? pkg.scripts : {}
-  const manager = (await packageManagerOf(dir)) !== 'npm' && !(await resolveOnPath(await packageManagerOf(dir))) ? 'npm' : await packageManagerOf(dir)
+  const usableManager = manager || 'npm'
   for (const key of ['build:app', 'build:app-plus', 'build:android', 'build:ios']) {
     if (typeof scripts[key] === 'string' && scripts[key].trim()) {
-      hints.hbuilderCommand = `${manager} run ${key}`
+      hints.hbuilderCommand = `${usableManager} run ${key}`
       break
     }
   }
@@ -1269,9 +1366,9 @@ async function isHbuilderxProject(dir, pkg) {
 async function detectAt(dir) {
   const pkg = await readJsonSafe(join(dir, 'package.json'))
   const scripts = pkg && pkg.scripts && typeof pkg.scripts === 'object' ? pkg.scripts : {}
-  const manager = await packageManagerOf(dir)
-  // 锁文件说明“作者用的是 pnpm”，但这台机器不一定装了 pnpm；命令要按本机能跑的来。
-  const usableManager = manager !== 'npm' && !(await resolveOnPath(manager)) ? 'npm' : manager
+  // 先按 packageManager 字段/最新锁文件选，再验证它真的能执行；声明了坏 shim 时回退 npm。
+  const selection = await resolvePackageManager(dir, pkg)
+  const manager = selection.manager
   const framework = frameworkOf(pkg)
   let script = ''
   for (const key of ['dev', 'start', 'serve', 'preview']) {
@@ -1280,42 +1377,60 @@ async function detectAt(dir) {
       break
     }
   }
-  const devCommand = script ? `${usableManager} run ${script}` : ''
+  const devCommand = script ? `${manager} run ${script}` : ''
   // build/test 只在项目自己声明了脚本时才算数：有 dev 脚本的 node 项目不需要先 build。
-  const pkgBuild = pkg && typeof scripts.build === 'string' && scripts.build.trim() && !devCommand ? `${usableManager} run build` : ''
-  const pkgTest = pkg && typeof scripts.test === 'string' && scripts.test.trim() ? `${usableManager} test` : ''
+  const pkgBuild = pkg && typeof scripts.build === 'string' && scripts.build.trim() && !devCommand ? `${manager} run build` : ''
+  const pkgTest = pkg && typeof scripts.test === 'string' && scripts.test.trim() ? `${manager} test` : ''
   const port = await portHint(dir, framework)
   const git = await gitInfo(dir)
   // 缺 node_modules 就跑不起来：vite/next 会直接报 “找不到模块”。
   // 面板据此提示“正在安装依赖”，而不是让用户自己猜。
   const needsInstall = Boolean(pkg) && !(await exists(join(dir, 'node_modules')))
-  const installCommand = pkg ? `${usableManager} install` : ''
+  const installCommand = pkg ? `${manager} install` : ''
   // 发布线索：面板的发布行据此把「未配置」变成可执行（用户填过的值仍然优先）。
-  const publish = await publishHints(dir)
+  const publish = await publishHints(dir, manager)
 
   // 总是问一遍别的生态：uni-app 既是 package.json 项目又有自己的脚本命名（dev:h5），
   // 只看 package.json 会把它当成普通 vite 项目，构建命令也拿不到。
   // ecosystemOf 内部已经保证「有 dev 脚本的普通 node 项目」直接早返回，不会多余读盘。
   const eco = await ecosystemOf(dir, pkg, scripts, manager)
   const finalFramework = eco && eco.framework === 'uniapp' ? 'uniapp' : framework || (eco ? eco.framework : '')
-  const finalCommand =
+  let finalCommand =
     eco && eco.framework === 'uniapp' ? eco.devCommand || devCommand : devCommand || (eco ? eco.devCommand : '')
   const finalPort = port || (eco ? eco.port : 0)
-  const buildCommand = (eco && eco.buildCommand) || pkgBuild || ''
   const testCommand = (eco && eco.testCommand) || pkgTest || ''
   const hbuilderx = !finalCommand && (await isHbuilderxProject(dir, pkg))
+
+  // 微信小程序：manifest.json 里有 mp-weixin，且没有 H5 启动方式。
+  // 这种项目没有浏览器可预览的 dev server，不能给它拼 Web/H5 预览；
+  // 能做的只有构建 mp-weixin，再把产物交给微信开发者工具。
+  const manifest = await readJsonLoose(join(dir, 'manifest.json'))
+  const hasMpWeixin = Boolean(manifest && manifest['mp-weixin'])
+  const hasH5Dev =
+    ['dev:h5', 'dev:app'].some((key) => typeof scripts[key] === 'string' && scripts[key].trim()) ||
+    (typeof scripts.dev === 'string' && !/mp-weixin/i.test(scripts.dev) && /(h5|vite|web)/i.test(scripts.dev))
+  const miniprogram = Boolean(hasMpWeixin && (hbuilderx || !hasH5Dev))
+  if (miniprogram) finalCommand = ''
+
+  const mpBuild =
+    typeof scripts['build:mp-weixin'] === 'string' && scripts['build:mp-weixin'].trim()
+      ? `${manager} run build:mp-weixin`
+      : ''
+  const buildCommand = miniprogram ? mpBuild : (eco && eco.buildCommand) || pkgBuild || ''
   // eco 认出了「能跑什么」就用它的类型；普通 node 项目 eco 会是 node 分支，同样准确。
-  const kind = hbuilderx
-    ? 'app'
-    : eco && eco.kind
-      ? eco.kind
-      : finalCommand
-        ? finalFramework === 'electron'
-          ? 'app'
-          : 'web'
-        : pkg
-          ? 'node'
-          : 'other'
+  const kind = miniprogram
+    ? 'miniprogram'
+    : hbuilderx
+      ? 'app'
+      : eco && eco.kind
+        ? eco.kind
+        : finalCommand
+          ? finalFramework === 'electron'
+            ? 'app'
+            : 'web'
+          : pkg
+            ? 'node'
+            : 'other'
 
   return {
     name: (pkg && typeof pkg.name === 'string' && pkg.name.trim()) || baseName(dir),
@@ -1323,19 +1438,24 @@ async function detectAt(dir) {
     packageName: (pkg && str(pkg.name)) || '',
     // kind 是给人看的「这是什么项目」：web / app / python / java / go / node / other。
     kind,
-    framework: hbuilderx ? 'hbuilderx' : finalFramework,
+    framework: miniprogram ? 'mp-weixin' : hbuilderx ? 'hbuilderx' : finalFramework,
     manager,
+    // 锁文件/packageManager 声明的管理器，以及因为本机不可执行而回退的标记。
+    managerRequested: selection.requested,
+    managerFallback: selection.fallback,
     script,
     devCommand: finalCommand,
     // 构建/测试：devCommand 里已经隐含构建的项目（vite/next/spring-boot:run）默认留空。
     buildCommand,
     buildFirst: Boolean(eco && eco.buildFirst),
     testCommand,
-    port: finalPort,
+    port: miniprogram ? 0 : finalPort,
     // 有没有可执行的启动命令：面板据此决定给不给「启动」按钮。
     runnable: Boolean(finalCommand),
     // HBuilderX 工程没有命令行启动方式，但仍然是可识别的 app 项目。
     hbuilderx,
+    // 微信小程序没有浏览器预览，界面据此隐藏 Web/H5 与预览窗口。
+    miniprogram,
     // 依赖与安装命令：node 项目缺 node_modules 时先装再启动。
     needsInstall: hbuilderx ? false : needsInstall,
     // 发布所需的地址/命令里能从仓库推出来的那几项。
@@ -1402,7 +1522,7 @@ async function collectProjects(target, depth) {
       if (!entry.isDirectory() || entry.name.startsWith('.') || SKIP_DIRS.has(entry.name)) continue
       const childPath = join(dir, entry.name)
       const info = await detectAt(childPath)
-      if (info.runnable || info.hbuilderx) {
+      if (info.runnable || info.hbuilderx || info.miniprogram) {
         found.push({
           path: childPath,
           name: info.name,
@@ -1415,6 +1535,9 @@ async function collectProjects(target, depth) {
           port: info.port,
           runnable: info.runnable,
           hbuilderx: info.hbuilderx,
+          miniprogram: info.miniprogram,
+          manager: info.manager,
+          managerFallback: info.managerFallback,
         })
         continue
       }

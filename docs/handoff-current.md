@@ -2,6 +2,13 @@
 
 ## 当前状态（2026-11-30）
 
+- 2026-11-30 微信小程序识别与包管理器回退：
+  - 包管理器：`choosePackageManager` 先 `packageManager`，再四个锁文件里 mtime 最新者，兜底 npm；`resolvePackageManager` 对非 npm 执行 `--version`（4s），不可执行回退 npm 并返回 `requested/fallback`；`detectAt`、`ecosystemOf`、`publishHints` 统一使用最终 manager。
+  - 小程序：`readJsonLoose` 去掉 `manifest.json` 的块/行注释和尾逗号；含 `mp-weixin` 且没有可用 H5 dev 脚本时 `kind='miniprogram'`、`framework='mp-weixin'`、`runnable=false`、`miniprogram=true`；`collectProjects` 收录，`/scan.projects` 带出。
+  - 前端：小程序目录行 `▣`；点击设为当前项目并打开实例 tab；有构建命令直接构建，没有则打开「构建配置」只填构建命令；工具栏隐藏预览/Web/H5/热更新/启动，只留「构建小程序」；服务器行显示 `微信小程序 · mp-weixin` 与构建命令；日志区提示产物路径；树右键「构建小程序 / 配置构建命令…」。
+  - 验证：`tree-port.test.mjs` 12/12（packageManager 字段/最新锁/空锁、回退、带注释 manifest 的小程序识别）；`npm run check` 172/172、typecheck 0、test:native 320×240 `pngBytes 17158`、build main 214.21 kB / preload 12.29 kB / renderer 1,454.87 kB / CSS 116.65 kB。真机：water_app 识别 miniprogram，工具栏/弹窗/tab 收敛；临时 `pw-mini-test`（带注释 manifest、无 build:mp-weixin）点 ▣ 打开构建配置，保存 `node build.mjs` 后「构建小程序」执行成功，产物 `unpackage/dist/build/mp-weixin/app.json`，job output 含 `mini build ok`。
+  - 限制：小程序不自动发现微信开发者工具 CLI，也不替用户打开；390 窄屏未复测；包管理器 `--version` 只验证可执行，不验证版本兼容。
+
 - 2026-11-30 目录树项目启动图标 + 多文件预览 tab：
   - 后端识别：`isHbuilderxProject(dir, pkg)` 用 manifest.json + pages.json + App.vue 且无 `@dcloudio` 依赖判定 HBuilderX；`detectAt` 对这类目录返回 `kind='app'`、`framework='hbuilderx'`、`runnable=false`、`needsInstall=false`。`collectRunnable` 改名 `collectProjects`，runnable 与 hbuilderx 工程都收集；`/scan` 返回 `runnable` 与完整 `projects`，供目录树补图标。
   - 树行：`TreeRow` 从整行 button 改为 `div role=button`，避免嵌套按钮；行尾 `.tree-run` 按状态显示灰 ▶ / 绿 ■ / 琥珀 ◌，HBuilderX 灰 ▶ 点击打开启动配置。右键任意目录有「配置启动命令…」，已识别项目额外有「启动/停止」。移除预览工具条的「+ 新应用」。

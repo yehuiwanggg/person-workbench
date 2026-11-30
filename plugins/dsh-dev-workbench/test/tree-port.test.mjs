@@ -7,7 +7,7 @@ import assert from 'node:assert/strict'
 import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { collectProjects, portHint, readTree } from '../index.js'
+import { collectProjects, portHint, readTree, choosePackageManager, resolvePackageManager } from '../index.js'
 
 async function tempDir(t) {
   const dir = await mkdtemp(join(tmpdir(), 'dsh-tree-port-'))
@@ -122,4 +122,51 @@ test('HBuilderX 工程被识别，但标成不可自动运行', async (t) => {
   assert.equal(found.hbuilderx, true)
   assert.equal(found.framework, 'hbuilderx')
   assert.equal(found.kind, 'app')
+})
+
+test('包管理器先看 packageManager，再看最新锁文件', () => {
+  assert.equal(
+    choosePackageManager({ packageManager: 'pnpm@9.1.0' }, [{ name: 'npm', mtimeMs: 20 }]),
+    'pnpm',
+  )
+  assert.equal(
+    choosePackageManager({}, [
+      { name: 'pnpm', mtimeMs: 10 },
+      { name: 'npm', mtimeMs: 20 },
+    ]),
+    'npm',
+  )
+  assert.equal(choosePackageManager({}, []), 'npm')
+})
+
+test('声明的包管理器不可执行时回退 npm', async (t) => {
+  const root = await tempDir(t)
+  await writeFile(join(root, 'package.json'), JSON.stringify({ packageManager: 'pnpm@9.1.0' }))
+  const fallback = await resolvePackageManager(root, { packageManager: 'pnpm@9.1.0' }, async () => false)
+  assert.deepEqual(fallback, { manager: 'npm', requested: 'pnpm', fallback: true })
+  const usable = await resolvePackageManager(root, { packageManager: 'pnpm@9.1.0' }, async () => true)
+  assert.deepEqual(usable, { manager: 'pnpm', requested: 'pnpm', fallback: false })
+})
+
+test('微信小程序被识别为不可预览，构建命令取 build:mp-weixin', async (t) => {
+  const root = await tempDir(t)
+  const app = join(root, 'water_app')
+  await mkdir(app)
+  // manifest.json 允许注释：真实 HBuilderX 工程就带 /* */，不能因此漏识别。
+  await writeFile(join(app, 'manifest.json'), '{ /* 小程序 */ "mp-weixin": { "appid": "wx-test" } }')
+  await writeFile(join(app, 'pages.json'), '{}')
+  await writeFile(join(app, 'App.vue'), '<template><view /></template>')
+  await writeFile(
+    join(app, 'package.json'),
+    JSON.stringify({ name: 'water_app', scripts: { test: 'exit 1', 'build:mp-weixin': 'echo build' } }),
+  )
+  const projects = await collectProjects(root, 2)
+  const found = projects.find((item) => item.name === 'water_app')
+  assert.ok(found)
+  assert.equal(found.miniprogram, true)
+  assert.equal(found.kind, 'miniprogram')
+  assert.equal(found.framework, 'mp-weixin')
+  assert.equal(found.runnable, false)
+  assert.equal(found.port, 0)
+  assert.equal(found.buildCommand, 'npm run build:mp-weixin')
 })
