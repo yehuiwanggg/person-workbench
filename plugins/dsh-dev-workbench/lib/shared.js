@@ -184,3 +184,11 @@ export async function gitInfo(dir) {
   }
   return empty
 }
+/** 文本预览/日志摘要的默认截断长度。 */
+export const TEXT_PREVIEW = 800
+
+/** 截断长文本并保留省略号；null/undefined 当空串处理。 */
+export function clip(text, limit = TEXT_PREVIEW) {
+  const value = String(text == null ? '' : text)
+  return value.length > limit ? value.slice(0, limit) + '…' : value
+}

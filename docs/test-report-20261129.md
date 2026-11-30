@@ -457,3 +457,11 @@ npm run doctor
 - 验证：`npm run ci` 171/171、lint 0、typecheck 0、build CSS 118.14 kB；插件 tree-port/host-guard/session-status/reliability/memory/find 全过；重启 DSH 后 /state、/tree 200。
 - 真机：17 个目录、会话中心 720×201、记忆页可进入。
 - 未完成：`handleRequest` 路由与会话/记忆 helper 仍在 index；下一步整体移到 `lib/api.js` 再按路由拆。
+
+## 46. 审计 P1（第二十批）：插件记忆 API 下沉（2026-11-30 22:32）
+
+- 新增 `lib/memory-api.js`（446 行）：记忆常量/语义/注入/候选/纯函数；`index.js` 3,742→3,323 行。
+- `clip`、`TEXT_PREVIEW` 移到 `lib/shared.js`；修复拆分后缺失的 `str`/`clip`/`isAbsolute` 导入。
+- 验证：`npm run ci` 171/171、lint 0、typecheck 0；插件 tree-port/host-guard/session-status/reliability/memory(18)/find 全过。
+- 重启 DSH：`/state` 200、`/sessions` 200、`/memory/trace` 200。
+- 未完成：`handleRequest` 路由 switch 仍在 index，约 800 行；下一步整体移到 `lib/router.js` 再按路由拆。

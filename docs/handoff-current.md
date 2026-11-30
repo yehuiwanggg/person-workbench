@@ -2,6 +2,12 @@
 
 ## 当前状态（2026-11-30）
 
+- 2026-11-30 审计 P1（第二十批）：插件记忆 API 下沉：
+  - 新增 `lib/memory-api.js`（446 行）：记忆常量、语义选择、注入、候选提炼与纯函数；只依赖 `ctx/session`，不持有 Workbench 状态。
+  - `index.js` 3,742→3,323 行；`clip`/`TEXT_PREVIEW` 移到 `lib/shared.js`，记忆模块复用。
+  - 路由 switch `handleRequest`（约 800 行）仍在 `index.js`；下一步把它整体移到 `lib/router.js`，再按 `/server`、`/memory`、`/sessions`、`/git` 分组。
+  - 验证：`npm run ci` 171/171、lint 0、typecheck 0；插件 6 组测试全过（memory 18/18）；重启 DSH 后 `/state` 200（25,300 B）、`/sessions` 200（16,455 B）、`/memory/trace` 200。
+
 - 2026-11-30 审计 P1（第十九批）：CSS 按功能拆分 + 插件 HTTP 层下沉：
   - `styles/app.css` 从 3,249 行拆成 7 个功能片段并按原顺序 `@import`：`preview.css`（416）、`env.css`（439）、`ssh.css`（398）、`settings.css`（360）、`session.css`（367）、`memory.css`（1,205）、`preview-launcher.css`（64）；级联顺序不变。
   - 插件新增 `lib/http.js`：JSON 响应、body 限制、回环判断、Host 白名单、JSON 体解析；`index.js` 删除本地实现并导入，3,822→3,742 行。
