@@ -29,6 +29,7 @@ import type { RootSwitchRequest } from '../../shared/session-center'
 import type { EnvironmentState } from '../../shared/environment'
 import type { HotReloadInspection, HotReloadStatus } from '../../shared/hot-reload'
 import { syntaxLanguageFor } from '../../shared/file-preview'
+import { logLineTone } from '../../shared/log-line'
 import type { FilePreviewResult } from '../../shared/file-preview'
 import type {
   DevDeploy,
@@ -2329,7 +2330,14 @@ export function DevWorkbenchPane({
               </div>
             ) : null}
             {view === 'logs' || (!hasPreview && logs.length > 0) ? (
-              <pre className="dev-logs" ref={logsRef} onScroll={onLogsScroll}>{logs.join('\n') || '暂无日志'}</pre>
+              <pre className="dev-logs" ref={logsRef} onScroll={onLogsScroll}>{logs.length ? logs.map((line, index) => {
+                const tone = logLineTone(line)
+                return (
+                  <span key={index} className={tone ? `log-line log-${tone}` : 'log-line'}>
+                    {line}{index < logs.length - 1 ? '\n' : ''}
+                  </span>
+                )
+              }) : '暂无日志'}</pre>
             ) : !hasPreview ? (
               <div className="dev-empty">服务未运行</div>
             ) : null}

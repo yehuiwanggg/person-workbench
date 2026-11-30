@@ -222,3 +222,13 @@ npm run doctor
 - 真实链路：重启 DSH 后 `/tree?path=D:\project&depth=3` 的 `dy` 子项完整；运行中的左栏点刷新并展开 `dy`，7 个直接子项全部可见（截图 `.shots/tree-fixed.png`）。
 - 回归：`npm run check` 158/158、typecheck 0、test:native 320×240 `pngBytes 7967`、build main 205.11 kB / preload 11.52 kB / renderer 1,432.60 kB / CSS 114.22 kB。
 - 仍未验证：树在外部编辑保存后自动增量刷新（`tree-watch` 接线完成、单测通过，但需重启 Electron 主进程才能真实跑通）。
+
+## 18. 运行日志着色与单目录刷新保留孙辈（2026-11-30 14:40）
+
+- 需求：运行日志里错误显示红色、警告和成功有区分。
+- 实现：`src/shared/log-line.ts` 按行分类（error/warn/success），堆栈行 `at ...`、`... N more`、`Caused by:` 单独判为 error；`DevWorkbenchPane` 逐行渲染 `<span className="log-line log-error">` 等，`styles.css` 用 `#b42318`/`#9a6700`/`#1a7f4b`；不使用 HTML 注入。
+- 真机：临时项目输出 `WARN deprecated option`、`[ERROR] Failed to bind`、两行栈帧、`BUILD SUCCESS`、`VITE v8.2.0 ready in 583 ms`。结果 WARN 黄、ERROR+栈帧红、BUILD SUCCESS/VITE ready 绿，普通日志保持正文色；截图 `.shots/log-colors.png`。
+- 同时修复：`depth=1` 的目录刷新条目没有 `children`，合并时被误判为空目录并清掉孙辈，监听事件后目录看起来被清空。`mergeTreeEntries` 改为缺省 children 保留旧子项，只有显式空数组才清空；新增第 10 条 tree-merge 测试。真机在展开的 `dy` 下外部新建/删除 `实时测试.txt`，约 1 秒内出现/消失。
+- 自动化：新增 `test/log-line.test.ts` 4 条，加入 `npm run check`。
+- 回归：`npm run check` 163/163、typecheck 0、test:native 320×240 `pngBytes 7967`、build main 205.11 kB / preload 11.52 kB / renderer 1,433.62 kB / CSS 114.36 kB。
+- 未验证：Maven/Vite 自带 ANSI 颜色没有保留（入口仍 stripAnsi），只按纯文本关键词着色；颜色规则是启发式，可能漏标或把含“失败”字样的普通提示标红。

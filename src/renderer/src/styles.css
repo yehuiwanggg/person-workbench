@@ -1701,6 +1701,18 @@ body.dragging-side * {
   white-space: pre-wrap;
 }
 
+.dev-logs .log-error {
+  color: #b42318;
+}
+
+.dev-logs .log-warn {
+  color: #9a6700;
+}
+
+.dev-logs .log-success {
+  color: #1a7f4b;
+}
+
 .dev-build-line {
   flex: 0 0 26px;
   height: 26px;

@@ -11,6 +11,12 @@
   - 验证：`tree-port` 7 条（新增“先列全兄弟再展开子目录”）；重启 DSH 后 `/tree?path=D:\project&depth=3` 的 `dy` 子项为 ai-company、docs、scripts、测试.txt、两个 docx/pdf、README.md；真实左栏点刷新并展开 `dy` 后同样完整。`npm run check` 158/158、typecheck 0、test:native 320×240 `pngBytes 7967`、build main 205.11 kB / preload 11.52 kB / renderer 1,432.60 kB / CSS 114.22 kB。
   - 说明：实时文件监听（`tree-watch`/`tree-merge`）已接线并有 8 条单测，但运行中的应用仍是旧主进程，需重启 Electron 后验证；本轮先落库截断修复，监听改动继续留在工作树。
 
+- 2026-11-30 运行日志按行着色、文件树单目录刷新保留孙辈：
+  - 日志：新增 `src/shared/log-line.ts`，按行做保守关键词分类（ERROR/FATAL/Exception/Caused by/栈帧/中文错误词 → error；WARN/警告 → warn；BUILD SUCCESS/ready in/Listening on/端口已就绪 → success）。`DevWorkbenchPane` 把每行渲染成 `<span>`，`styles.css` 给三色；没有用 `dangerouslySetInnerHTML`，自动跟随仍在 `<pre>` 上。
+  - 文件树：`depth=1` 的 directory refresh 返回条目没有 `children`，`mergeTreeEntries` 之前把它当成“子项变空”而清掉孙辈，导致监听事件后目录看起来空了。改为 `children` 缺省时保留旧子项，只有显式空数组才清空；点击刷新出来的 `dy` 不再丢 `scripts`/`测试.txt`。
+  - 验证：`log-line` 4 条、`tree-merge` 10 条；真机 demo 项目日志里 WARN 黄、ERROR 与两行栈帧红、BUILD SUCCESS/VITE ready 绿；外部新建/删除 `D:\project\dy\实时测试.txt` 在展开目录里约 1 秒内出现/消失。`npm run check` 163/163、typecheck 0、test:native 320×240 `pngBytes 7967`、build main 205.11 kB / preload 11.52 kB / renderer 1,433.62 kB / CSS 114.36 kB。
+  - 截图 `.shots/log-colors.png`；临时项目 `pw-log-color`、测试文件、workspace 记录和 `.shots` 脚本已清理。
+
 - 2026-11-28 Git 弹窗 P0（直接操作与 diff 改造）：
   - 提交/推送/拉取不再预填 DSH：提交走插件 `/git/source-control {action:'commit'}`（message 作为独立 argv，可选 amend，90s 超时），推送/拉取走 `/git/action`；弹窗里显示运行中/成功/失败条，成功或失败后都刷新状态。提交按钮在没有说明或存在冲突时禁用，只提交已暂存内容。
   - `refresh()` 不再清空 revision、不再强制选第一个文件，按 path+staged 保留选中；窗口 focus 和 10 秒定时各刷新一次，busy/未保存的合并草稿跳过。`draftReady`/DSH 草稿横幅和 `chatSurface` 已删除。

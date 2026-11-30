@@ -32,10 +32,15 @@ export function mergeTreeEntries(current: DevTreeEntry[], next: DevTreeEntry[]):
   return next.map((entry) => {
     const previous = byPath.get(entry.path)
     if (!previous || previous.dir !== entry.dir) return entry
+    // depth=1 的单目录刷新不会带孙辈 children。这里的“没有 children”
+    // 表示这次没读，不是“目录变空了”，必须保留旧子项；只有显式空数组
+    // 才是真的空了。
     const children =
-      entry.children && previous.children
-        ? mergeTreeEntries(previous.children, entry.children)
-        : entry.children
+      entry.children === undefined
+        ? previous.children
+        : previous.children
+          ? mergeTreeEntries(previous.children, entry.children)
+          : entry.children
     // 只有子项顺序和引用都完全一致才算没变，否则 React 会拿到陈旧行。
     if (sameEntry(previous, entry) && sameChildren(previous.children, children)) return previous
     return { ...entry, children }

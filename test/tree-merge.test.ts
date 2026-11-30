@@ -52,3 +52,13 @@ test('合并不认识的节点时按新顺序排列，并保留已知节点的�
   assert.deepEqual(merged.map((entry) => entry.name), ['0.txt', 'a.txt'])
   assert.equal(merged[1], keep)
 })
+
+test('depth=1 刷新不带 children 时保留已加载的孙辈', () => {
+  const leaf = file('D:\\p\\dy\\测试.txt')
+  const tree = [dir('D:\\p\\dy', [leaf])]
+  // 目录监听只重读 dy 这一层，返回的条目没有 children 字段。
+  const shallow: DevTreeEntry = { name: 'dy', path: 'D:\\p\\dy', dir: true }
+  const merged = mergeTreeEntries(tree, [shallow])
+  assert.equal(merged[0], tree[0], '目录本身和子项都应保持原引用')
+  assert.equal(merged[0].children?.[0], leaf)
+})
