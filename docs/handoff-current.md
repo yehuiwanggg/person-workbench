@@ -2,6 +2,12 @@
 
 ## 当前状态（2026-11-30）
 
+- 2026-11-30 审计 P1（第五批）：文件/树右键菜单合并：
+  - 新增 `src/renderer/src/components/ContextMenu.tsx`，同时导出 `FileTabMenu`（tab 关闭/其他/右侧/全部）与 `FileContextMenu`（新建、启动/停止、构建小程序、配置、打开、重命名、删除、显示、复制、刷新），共用 `.file-menu` 样式。
+  - `DevWorkbenchPane.tsx` 2,580→2,437 行；删除两段 `createPortal` 菜单 JSX，改为回传 `actions` 对象。
+  - 验证：`npm run ci` 171/171、lint 0、typecheck 0、test:native `pngBytes 7511`、build renderer 1,455.98 kB；真机目录右键 8 项、tab 右键 4 项、「全部关闭」后 tab 数 0，无 console 异常。
+  - 限制：菜单内的启动/停止、构建、重命名/删除未逐项点击验证。
+
 - 2026-11-30 审计 P1（第四批）：发布/服务器面板组件化：
   - 新增 `src/renderer/src/components/PublishPanel.tsx`（发布/服务器 tab、Git、发布目标、构建/跳过构建、上次部署；SSH 面板仍常驻、由 `active` 控制）。
   - `DevWorkbenchPane.tsx` 2,636→2,580 行；删除原 `createPortal` 发布区块与未使用的 `SshPanel` 导入。

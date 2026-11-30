@@ -336,3 +336,10 @@ npm run doctor
 - 结构：新增 `components/PublishPanel.tsx`（发布/服务器 tab、Git、发布目标、构建/跳过构建、上次部署）；`DevWorkbenchPane.tsx` 2,636→2,580 行，删除原 `createPortal` 发布区块与 `SshPanel` 导入。
 - 验证：typecheck、lint 0、build renderer 1,456.82 kB；真机 `water_app` 发布区显示「发布 / water_app / Git / 未配置发布目标 / 构建 / 跳过构建」，服务器 tab 显示「还没有服务器」，切回发布正常，无 console 异常。
 - 未验证：SSH 连接/上传、部署目标真实执行、发布区窄屏布局。
+
+## 31. 审计 P1（第五批）：文件/树右键菜单合并（2026-11-30 20:44）
+
+- 结构：新增 `components/ContextMenu.tsx`，导出 `FileTabMenu` 与 `FileContextMenu`；面板把两段菜单 JSX 换成 `actions` 回传，`DevWorkbenchPane.tsx` 2,580→2,437 行。
+- 验证：`npm run ci` 退出码 0（lint 0、typecheck 0、171/171 tests、test:native `pngBytes 7511`、build renderer 1,455.98 kB）。
+- 真机：目录右键 8 项（新建文件/新建文件夹/配置启动命令/重命名/删除/资源管理器/复制路径/刷新），tab 右键 4 项，「全部关闭」后 tab 数 0，无 console 异常。
+- 未验证：菜单里的启动/停止、构建小程序、重命名/删除真实执行；菜单在窄屏下的定位。

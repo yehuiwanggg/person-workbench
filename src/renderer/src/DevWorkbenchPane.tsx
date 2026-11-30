@@ -60,6 +60,7 @@ hljs.registerLanguage('groovy', groovy)
 
 import { TreeRow } from './components/TreeRow'
 import { PublishPanel } from './components/PublishPanel'
+import { FileContextMenu, FileTabMenu } from './components/ContextMenu'
 import { EmbeddedPreview } from './components/EmbeddedPreview'
 import { FilePreview } from './components/FilePreview'
 import { FileTabs } from './components/FileTabs'
@@ -2439,192 +2440,48 @@ export function DevWorkbenchPane({
           )
         : null}
 
-      {tabMenu ? createPortal(
-        <div className="file-menu-backdrop" onMouseDown={() => setTabMenu(null)}>
-          <div
-            className="file-menu"
-            style={{ left: tabMenu.x, top: tabMenu.y }}
-            role="menu"
-            onMouseDown={(event) => event.stopPropagation()}
-          >
-            <button type="button" role="menuitem" onClick={() => closeFileTabs([tabMenu.path])}>
-              关闭
-            </button>
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() =>
-                closeFileTabs(
-                  fileTabs.filter((tab) => !samePath(tab.path, tabMenu.path)).map((tab) => tab.path),
-                )
-              }
-            >
-              关闭其他
-            </button>
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                const index = fileTabs.findIndex((tab) => samePath(tab.path, tabMenu.path))
-                closeFileTabs(fileTabs.slice(index + 1).map((tab) => tab.path))
-              }}
-            >
-              关闭右侧
-            </button>
-            <div className="file-menu-sep" />
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => closeFileTabs(fileTabs.map((tab) => tab.path))}
-            >
-              全部关闭
-            </button>
-          </div>
-        </div>,
-        document.body,
+      {tabMenu ? (
+        <FileTabMenu
+          menu={tabMenu}
+          tabs={fileTabs}
+          onClose={closeFileTabs}
+          onDismiss={() => setTabMenu(null)}
+        />
       ) : null}
 
-      {fileMenu ? createPortal(
-        <div className="file-menu-backdrop" onMouseDown={() => setFileMenu(null)}>
-          <div
-            className="file-menu"
-            style={{ left: fileMenu.x, top: fileMenu.y }}
-            role="menu"
-            onMouseDown={(event) => event.stopPropagation()}
-          >
-            <button type="button" role="menuitem" onClick={() => beginCreate('file')}>
-              新建文件
-            </button>
-            <button type="button" role="menuitem" onClick={() => beginCreate('folder')}>
-              新建文件夹
-            </button>
-            {fileMenu.target ? (
-              <>
-                {(() => {
-                  const item = fileMenu.target?.dir
-                    ? projectForPath(fileMenu.target.path) ?? {
-                        path: fileMenu.target.path,
-                        name: fileMenu.target.name,
-                        devCommand: '',
-                        runnable: false,
-                      }
-                    : null
-                  if (!item) return null
-                  const status = serverStatusForPath(item.path)
-                  const live = status === 'running' || status === 'starting' || status === 'installing'
-                  return (
-                    <>
-                      {item.miniprogram ? (
-                        <>
-                          <button
-                            type="button"
-                            role="menuitem"
-                            disabled={!item.buildCommand}
-                            title={item.buildCommand || '先在配置里填写构建命令'}
-                            onClick={() => {
-                              setFileMenu(null)
-                              buildProjectAt(item.path)
-                            }}
-                          >
-                            构建小程序
-                          </button>
-                          <button
-                            type="button"
-                            role="menuitem"
-                            onClick={() => openProjectConfig(item)}
-                          >
-                            配置构建命令…
-                          </button>
-                        </>
-                      ) : (
-                        <>
-                          {item.runnable ? (
-                            <button
-                              type="button"
-                              role="menuitem"
-                              onClick={() => {
-                                setFileMenu(null)
-                                launchProject(item)
-                              }}
-                            >
-                              启动
-                            </button>
-                          ) : null}
-                          {live ? (
-                            <button
-                              type="button"
-                              role="menuitem"
-                              onClick={() => {
-                                setFileMenu(null)
-                                stopProject(item.path)
-                              }}
-                            >
-                              停止
-                            </button>
-                          ) : null}
-                          <button
-                            type="button"
-                            role="menuitem"
-                            onClick={() => openProjectConfig(item)}
-                          >
-                            配置启动命令…
-                          </button>
-                        </>
-                      )}
-                    </>
-                  )
-                })()}
-                <div className="file-menu-sep" />
-                {!fileMenu.target.dir ? (
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      const path = fileMenu.target?.path
-                      setFileMenu(null)
-                      if (path) void openExternalFile(path)
-                    }}
-                  >
-                    用默认程序打开
-                  </button>
-                ) : null}
-                <button type="button" role="menuitem" onClick={beginRename}>
-                  重命名
-                </button>
-                <button type="button" role="menuitem" className="is-danger" onClick={trashFile}>
-                  删除
-                </button>
-              </>
-            ) : null}
-            <div className="file-menu-sep" />
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => revealFile(fileMenu.target?.path ?? root ?? '')}
-            >
-              在资源管理器显示
-            </button>
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => copyFilePath(fileMenu.target?.path ?? root ?? '')}
-            >
-              复制路径
-            </button>
-            <div className="file-menu-sep" />
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                setFileMenu(null)
-                void refreshTree()
-              }}
-            >
-              刷新
-            </button>
-          </div>
-        </div>,
-        document.body,
+      {fileMenu ? (
+        <FileContextMenu
+          menu={fileMenu}
+          root={root}
+          projectFor={projectForPath}
+          statusFor={serverStatusForPath}
+          onDismiss={() => setFileMenu(null)}
+          actions={{
+            createFile: () => beginCreate('file'),
+            createFolder: () => beginCreate('folder'),
+            launch: (path) => {
+              const item = projectForPath(path)
+              if (item) launchProject(item)
+            },
+            stop: stopProject,
+            build: (path) => void buildProjectAt(path),
+            config: (path) => {
+              const item = projectForPath(path) ?? {
+                path,
+                name: baseName(path),
+                devCommand: '',
+                runnable: false,
+              }
+              openProjectConfig(item)
+            },
+            openExternal: (path) => void openExternalFile(path),
+            rename: beginRename,
+            trash: trashFile,
+            reveal: revealFile,
+            copyPath: copyFilePath,
+            refresh: () => void refreshTree(),
+          }}
+        />
       ) : null}
 
       {projectConfig ? (
