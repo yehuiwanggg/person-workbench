@@ -1402,19 +1402,6 @@ export function DevWorkbenchPane({
     localStorage.setItem(HOT_KEY, '1')
   }
 
-  const testServer = (): void => {
-    const id = activeProject?.id || server?.id
-    if (!id || !activePath) return
-    void runAction(
-      'test',
-      async () => {
-        const env = await envFor(activePath)
-        return api().request('/server', 'POST', { action: 'test', id, env })
-      },
-      '自检完成',
-    )
-  }
-
   const clearLogs = (): void => {
     const id = activeProject?.id || server?.id
     if (!id || !activePath) return
@@ -2105,9 +2092,6 @@ export function DevWorkbenchPane({
                   启动
                 </button>
               )}
-              <button type="button" onClick={testServer} disabled={!running || Boolean(busy)}>
-                测试
-              </button>
               <button type="button" onClick={buildProject} disabled={Boolean(busy)}>
                 构建
               </button>
