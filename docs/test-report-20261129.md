@@ -449,3 +449,11 @@ npm run doctor
 - 验证：`npm run ci` 171/171、lint 0、typecheck 0、build renderer 1,463.21 kB。
 - 真机：顶栏 10 个工作区、17 个目录、测试.txt 打开出 tab。
 - 未验证：文件 tab 右键菜单、关闭脏 tab（本轮未点）。
+
+## 45. 审计 P1（第十九批）：CSS 拆分与插件 HTTP 层（2026-11-30 22:24）
+
+- `app.css` 3,249 行拆成 preview/env/ssh/settings/session/memory/preview-launcher 七个片段，`app.css` 只留按原顺序的 `@import`。
+- 插件新增 `lib/http.js`（sendJson/sendError/readBody/isLoopback/isAllowedHost/readJsonBody），`index.js` 3,822→3,742 行。
+- 验证：`npm run ci` 171/171、lint 0、typecheck 0、build CSS 118.14 kB；插件 tree-port/host-guard/session-status/reliability/memory/find 全过；重启 DSH 后 /state、/tree 200。
+- 真机：17 个目录、会话中心 720×201、记忆页可进入。
+- 未完成：`handleRequest` 路由与会话/记忆 helper 仍在 index；下一步整体移到 `lib/api.js` 再按路由拆。

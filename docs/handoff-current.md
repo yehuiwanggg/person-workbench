@@ -2,6 +2,13 @@
 
 ## 当前状态（2026-11-30）
 
+- 2026-11-30 审计 P1（第十九批）：CSS 按功能拆分 + 插件 HTTP 层下沉：
+  - `styles/app.css` 从 3,249 行拆成 7 个功能片段并按原顺序 `@import`：`preview.css`（416）、`env.css`（439）、`ssh.css`（398）、`settings.css`（360）、`session.css`（367）、`memory.css`（1,205）、`preview-launcher.css`（64）；级联顺序不变。
+  - 插件新增 `lib/http.js`：JSON 响应、body 限制、回环判断、Host 白名单、JSON 体解析；`index.js` 删除本地实现并导入，3,822→3,742 行。
+  - `handleRequest` 路由 switch 仍在 `index.js`，且依赖约 60 个本地 helper；下一步应把整段 helper + 路由先整体移到 `lib/api.js`，再按 route 组拆，避免现在硬切造成循环依赖。
+  - 验证：`npm run ci` 171/171、lint 0、typecheck 0、build CSS 118.14 kB；插件 6 组测试全过；重启 DSH 后 `/state` 200（25,300 B）、`/tree` 200（19,628 B）。
+  - 真机：17 个顶层目录、顶栏 36px、会话中心 720×201、记忆页可进入（本轮未逐项核样式）。
+
 - 2026-11-30 审计 P1（第十八批）：合并过细的视图组件：
   - 撤回 `WorkbenchHead`（约 55 行）与 `FileTabs`（约 71 行），标记与 tab 渲染并回 `DevWorkbenchPane`；`WorkbenchPreviewBody`（约 110 行）保留。
   - 组件文件 11→9：ContextMenu/EmbeddedPreview/FilePreview/ProjectConfigDialog/PublishPanel/TopBar/TreeRow/WorkbenchPreviewBody/WorkbenchSidebar。
