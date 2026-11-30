@@ -87,6 +87,8 @@ export function GitDialog({ path, paths, onPath, onClose }: {
     node.focus()
     void perform(refresh)
     return () => node.close()
+    // perform/refresh 每次渲染都会重建，放进依赖会在弹窗打开期间反复重载。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [path])
 
   useEffect(() => {
@@ -98,6 +100,8 @@ export function GitDialog({ path, paths, onPath, onClose }: {
     }
     window.addEventListener('focus', tick)
     return () => { window.removeEventListener('focus', tick) }
+    // refresh 刻意不放进依赖：它每次渲染都会重建，绑定新监听会抖动。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [busy, path])
 
   useEffect(() => {
@@ -224,9 +228,9 @@ export function GitDialog({ path, paths, onPath, onClose }: {
       <select aria-label="选择仓库" value={path} disabled={busy} onChange={e => { if (mayLeave()) onPath(e.target.value) }}>
         {[...new Set([path,...paths])].map(p => <option key={p} value={p} title={p}>{p.split(/[\\/]/).filter(Boolean).pop()}</option>)}</select>
       <button className="scm-close" onClick={close} aria-label="关闭 Git 源代码管理">×</button></header>
-    <div className="scm-toolbar"><button className="scm-branch" disabled={!repo?.isRepo} onClick={() => setSection(section==='branches'?'':'branches')}>⑂　{repo?.branch || '仓库'}　⌄</button>
+    <div className="scm-toolbar"><button className="scm-branch" disabled={!repo?.isRepo} onClick={() => setSection(section==='branches'?'':'branches')}>{'⑂\u3000'}{repo?.branch || '仓库'}{'\u3000⌄'}</button>
       <button disabled={!repo?.isRepo} onClick={() => setSection('remotes')}>{repo?.remote ? repo.remoteName : '远端'}</button>
-      <small className="scm-remote-label" title={repo?.upstream || '未配置跟踪分支'}>{repo?.upstream ? `↓ ${repo.behind}　↑ ${repo.ahead}` : '未跟踪'}</small>
+      <small className="scm-remote-label" title={repo?.upstream || '未配置跟踪分支'}>{repo?.upstream ? `↓ ${repo.behind}\u3000↑ ${repo.ahead}` : '未跟踪'}</small>
       <button disabled={busy} onClick={() => void perform(refresh)}>刷新</button>
       {repo?.isRepo && <><button disabled={busy || !refs?.remotes.length} onClick={() => void mutate('fetch')}>获取</button>
         <button title="拉取当前分支" disabled={busy} onClick={() => refreshRemote('pull')}>↓ 拉取</button>
@@ -274,6 +278,6 @@ export function GitDialog({ path, paths, onPath, onClose }: {
     </section><GitHistory path={path} version={version} file={selection?.file.path} open={r => { if (mayLeave()) setRevision(r) }} /></div></div>
 
     : <section className="scm-empty">{repo ? <><p>当前目录尚未建立 Git 仓库</p><button disabled={busy} onClick={() => mutate('init')}>初始化仓库</button></> : busy ? '正在读取仓库…' : null}</section>}
-    <div className="git-statusbar"><span>⑂　{repo?.branch || '仓库'}</span><span>{repo?.upstream || ''}</span><span>{repo?.root || path}</span></div>
+    <div className="git-statusbar"><span>{'⑂\u3000'}{repo?.branch || '仓库'}</span><span>{repo?.upstream || ''}</span><span>{repo?.root || path}</span></div>
   </dialog>
 }

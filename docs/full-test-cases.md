@@ -158,7 +158,7 @@ http.createServer((_, res) => {
 
 **预期**
 - `npm ci` 成功，无 `EBUSY`/权限错误。
-- `npm run check`：typecheck、当前基线 115 个测试、build 全过（具体数字以当次输出为准）。
+- `npm run ci`：lint、typecheck、当前基线 171 个测试、原生抓屏、build 全过（具体数字以当次输出为准）。
 - `npm run doctor`：Node、Electron、DSH、插件链接、profile 全部 `[ok]`。
 - 窗口出现，左侧工作台和右侧 DSH 页面可见；右侧不是空白/错误页。
 
@@ -705,14 +705,14 @@ http.createServer((_, res) => {
 ### REG-01 自动化全量回归 — P0
 **命令**
 ```
-npm run check
+npm run ci
 npm run doctor
 ```
 
 **预期**
-- `npm run check`：typecheck、测试、原生抓屏冒烟、build 全过；当前基线 170 tests（含 tree-merge、tree-watch、tree-port、log-line、shared 等；独立预览窗口的 preview 测试已随死路径删除）。
+- `npm run ci`：lint、typecheck、测试、原生抓屏冒烟、build 全过；当前基线 171 tests（含 tree-merge、tree-watch、tree-port、log-line、shared 等；独立预览窗口的 preview 测试已随死路径删除）。
 - `npm run doctor`：全部 `[ok]`。
-- `npm run check` 已包含插件 `host-guard`、`find`、`port-claim`、`session-status`、`memory`、`reliability` 用例；需要单独定位插件问题时再跑：
+- `npm test` 由 `scripts/run-tests.mjs` 自动发现，已包含插件 `host-guard`、`find`、`port-claim`、`session-status`、`memory`、`reliability`、`tree-port` 用例；需要单独定位插件问题时再跑：
   ```
   cd plugins/dsh-dev-workbench
   node --check index.js

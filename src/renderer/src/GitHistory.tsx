@@ -108,7 +108,7 @@ interface Commit { id: string; parents: string[]; title: string; author: string;
 export interface Revision { id: string; file: string }
 const colors = ['#357fbc', '#c77b38', '#7c66ad', '#378875', '#ba6274']
 function graph(commits: Commit[]) {
-  let lanes: string[] = []
+  const lanes: string[] = []
   return commits.map(commit => {
     const before = [...lanes]
     let here = lanes.indexOf(commit.id)

@@ -2,6 +2,14 @@
 
 ## 当前状态（2026-11-30）
 
+- 2026-11-30 审计 P2（第一批）：测试自动发现、ESLint、CI 与错误日志：
+  - 新增 `scripts/run-tests.mjs`，自动发现 `test/*.test.ts|*.test.mjs` 与插件 `test/*.test.mjs` + `find.mjs`；`npm test` 不再维护 31 个文件的硬编码列表，当前 171 tests。
+  - 新增 `eslint.config.mjs`（ESLint 9 + typescript-eslint + react-hooks），`npm run lint` 0 errors / 0 warnings；`npm run ci` = lint + check；新增 `.github/workflows/ci.yml`（windows-latest，Node 22，lint/typecheck/test/build，不跑需要交互桌面的 `test:native`）。
+  - lint 抓到 P0 拆分漏搬的三个运行时缺陷并修复：`index.js` 调用了未导入的 `publishHints`；会话摘要路径的 `eventText`/`cleanSummary` 无定义；文件预览上限 `FILE_PREVIEW_BYTES` 未导入。补了 `tree-port.test.mjs` 的发布提示/预览上限断言。
+  - 新增 `src/main/log.ts` 的 `logMainError`，接到 `settings.load` 与活动读写的兜底 catch，避免静默吞错。
+  - 验证：`npm run ci` 退出码 0（171/171 tests、lint 0、typecheck 0、test:native 320×240 `pngBytes 7476`、build main 208.33 kB / preload 11.74 kB / renderer 1,456.46 kB / CSS 118.13 kB）；重启 DSH 后 `/sessions` 返回 77 条会话、14 条非空摘要，`publishHints`/`FILE_PREVIEW_BYTES` 运行时可用。
+  - 限制：CI 尚未在 GitHub 上真实跑过；`test:native` 仍只能在本地 Windows 桌面执行。
+
 - 2026-11-30 审计 P1（第一批）：拆渲染层辅助模块、树行与内嵌预览组件：
   - `DevWorkbenchPane.tsx` 从 3,349 行降到 2,953 行。新增 `src/renderer/src/lib/dev-workbench-ui.ts`（本地存储键、路径/会话/格式化辅助、`FileTab` 等 UI 类型）与 `src/renderer/src/components/TreeRow.tsx`、`components/EmbeddedPreview.tsx`；配置弹窗暂未拆出。
   - `styles.css` 按原顺序拆成 `styles/base.css`（597 行）、`styles/workbench.css`（871 行）、`styles/app.css`（3,249 行），入口只剩三条 `@import`，级联顺序不变。

@@ -10,7 +10,6 @@ import {
   readJsonSafe,
   readTextSafe,
   SKIP_DIRS,
-  spawnOnce,
   str,
 } from './shared.js'
 
@@ -644,7 +643,7 @@ export async function portHint(dir, framework) {
  */
 // 发布配置的自动预填：只根据仓库里真实存在的东西给值。
 // 填不出来的（比如 Jenkins 地址）就留空，让用户自己写一次，而不是猜一个跑不通的出来。
-async function publishHints(dir, manager) {
+export async function publishHints(dir, manager) {
   const hints = { jenkinsUrl: '', jenkinsJob: '', deployCommand: '', hbuilderCommand: '' }
   const fromEnv = process.env.JENKINS_URL ? String(process.env.JENKINS_URL).trim().replace(/\/+$/, '') : ''
   if (fromEnv) hints.jenkinsUrl = fromEnv

@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { resolveOpenTarget } from '../src/main/open-path'
 
-async function withRoots(run: (root: string, outside: string) => Promise<void>): Promise<void> {
+async function withRoots(run: (_root: string, _outside: string) => Promise<void>): Promise<void> {
   const base = await mkdtemp(join(tmpdir(), 'pw-open-path-'))
   const root = join(base, 'root')
   const outside = join(base, 'outside')

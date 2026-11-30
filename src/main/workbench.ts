@@ -14,6 +14,7 @@ import {
   type ProjectMemoryItem,
   type ProjectMemoryUpdateInput,
 } from '../shared/workbench'
+import { logMainError } from './log'
 import { normalizeProjectRoot, ProjectMemoryStore } from './project-memory'
 
 const ACTIVITY_VERSION = 1
@@ -409,8 +410,9 @@ export class WorkbenchMemoryService {
         if (typeof entry.title !== 'string' || !entry.title.trim()) return false
         return !Number.isNaN(Date.parse(entry.at))
       })
-    } catch {
+    } catch (error) {
       // 活动文件损坏时从空列表开始；不能因为记忆页读不到就影响工作台启动。
+      logMainError('workbench.activity.read', error)
       return []
     }
   }
@@ -430,8 +432,9 @@ export class WorkbenchMemoryService {
         JSON.stringify({ version: ACTIVITY_VERSION, updatedAt: new Date().toISOString(), entries: this.activities }, null, 2),
         'utf8',
       )
-    } catch {
+    } catch (error) {
       // 活动是辅助信息，落盘失败只影响下次启动的历史，不回滚本次操作。
+      logMainError('workbench.activity.write', error)
     }
   }
 

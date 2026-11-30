@@ -308,3 +308,12 @@ npm run doctor
 - 自动化：`npm run check` 170/170、typecheck 0、test:native 320×240 `pngBytes 7511`、build main 207.97 kB / preload 11.74 kB / renderer 1,456.46 kB / CSS 118.13 kB。
 - 真机：重载 9334 主窗口后 17 个顶层目录正常；点 `dy` 行数 17→24；启动 `tradeBeacon/frontend` 后内嵌 webview 正常显示首页；H5 guest `innerWidth=393 / innerHeight=852 / DPR=3`，DevTools 可用。
 - 限制：面板仍有约 3 千行；App/顶栏、配置弹窗、会话中心未拆；`app.css` 仍约 3.2 千行；本轮没有新增自动化用例（纯结构重排）。
+
+## 27. 审计 P2（第一批）：测试发现、ESLint、CI 与错误日志（2026-11-30 19:45）
+
+- 测试发现：新增 `scripts/run-tests.mjs`，自动扫描 `test/*.test.ts|*.test.mjs` 与 `plugins/dsh-dev-workbench/test/*.test.mjs` + `find.mjs`；`npm test` 不再硬编码文件列表，当前 31 个文件 / 171 tests。
+- 门禁：新增 `eslint.config.mjs`（ESLint 9 + typescript-eslint + react-hooks）与 `npm run lint`、`npm run ci`；`npm run ci` 退出码 0，lint 0 errors / 0 warnings、typecheck 0、171/171 tests、test:native 320×240 `pngBytes 7476`、build main 208.33 kB / preload 11.74 kB / renderer 1,456.46 kB / CSS 118.13 kB。
+- CI：`.github/workflows/ci.yml` 在 windows-latest/Node 22 上跑 `npm ci`、lint、typecheck、test、build；显式不跑 `test:native`（runner 无交互桌面）。
+- 缺陷：lint 抓到 P0 拆分漏搬的三个运行时错误——`publishHints` 未导入、`eventText`/`cleanSummary` 无定义、`FILE_PREVIEW_BYTES` 未导入；修复后重启 DSH 实测 `/sessions` 77 条会话、14 条非空摘要，`publishHints` 与 `FILE_PREVIEW_BYTES=524288` 运行正常。
+- 错误日志：新增 `src/main/log.ts` 的 `logMainError(scope, error)`，接到 settings 读取与活动读写兜底 catch；只记录 scope 与堆栈，不写参数/凭据。
+- 未验证：GitHub Actions 尚未真实触发；`test:native` 仍只能本地跑；P1 剩余面板拆分未继续。

@@ -5,7 +5,7 @@ const TREE_MAX_ENTRIES = 40
 const TREE_MAX_CHILDREN = 20
 const TREE_MAX_NODES = 400
 /** 只读预览的最大字节数：再大就不往面板里塞，只报大小。 */
-const FILE_PREVIEW_BYTES = 512 * 1024
+export const FILE_PREVIEW_BYTES = 512 * 1024
 export async function readTree(target, depth) {
   const info = await stat(target).catch(() => null)
   if (!info || !info.isDirectory()) return { path: target, name: basename(target) || target, entries: [] }

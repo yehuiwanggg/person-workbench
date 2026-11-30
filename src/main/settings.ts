@@ -1,5 +1,6 @@
 import { BrowserWindow, globalShortcut, ipcMain } from 'electron'
 import { randomUUID } from 'node:crypto'
+import { logMainError } from './log'
 import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { SettingsState, ShortcutAction } from '../shared/settings'
@@ -69,7 +70,8 @@ export class SettingsService {
         else used.add(value)
       }
       return { ...defaults, shortcuts, notifications: normalizeNotificationSettings(raw.notifications) }
-    } catch {
+    } catch (error) {
+      logMainError('settings.load', error)
       return defaults
     }
   }

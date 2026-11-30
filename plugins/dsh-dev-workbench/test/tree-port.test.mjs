@@ -6,8 +6,16 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { collectProjects, portHint, readTree, choosePackageManager, resolvePackageManager } from '../index.js'
+import { basename, join } from 'node:path'
+import {
+  collectProjects,
+  FILE_PREVIEW_BYTES,
+  portHint,
+  publishHints,
+  readTree,
+  choosePackageManager,
+  resolvePackageManager,
+} from '../index.js'
 
 async function tempDir(t) {
   const dir = await mkdtemp(join(tmpdir(), 'dsh-tree-port-'))
@@ -169,4 +177,19 @@ test('微信小程序被识别为不可预览，构建命令取 build:mp-weixin'
   assert.equal(found.runnable, false)
   assert.equal(found.port, 0)
   assert.equal(found.buildCommand, 'npm run build:mp-weixin')
+})
+
+test('发布提示只按真实文件给值，预览上限是 512KB', async (t) => {
+  const root = await tempDir(t)
+  await writeFile(join(root, 'Jenkinsfile'), 'pipeline {}')
+  await writeFile(
+    join(root, 'package.json'),
+    JSON.stringify({ scripts: { 'build:app': 'uni build -p app' } }),
+  )
+  const hints = await publishHints(root)
+  // 没有 Dockerfile 就不该凭猜测给部署命令；Jenkins 任务名取目录名。
+  assert.equal(hints.jenkinsJob, basename(root))
+  assert.equal(hints.deployCommand, '')
+  assert.equal(hints.hbuilderCommand, 'npm run build:app')
+  assert.equal(FILE_PREVIEW_BYTES, 512 * 1024)
 })

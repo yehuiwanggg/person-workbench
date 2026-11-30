@@ -18,7 +18,6 @@ import { randomUUID } from 'node:crypto'
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
-import { spawn as spawnProcess } from 'node:child_process'
 import { connect } from 'node:net'
 import { request as httpRequest } from 'node:http'
 import { request as httpsRequest } from 'node:https'
@@ -27,13 +26,9 @@ import { copyArtifact, restoreArtifacts } from './lib/artifacts.js'
 import { canClaimPort } from './lib/port-claim.js'
 import {
   baseName,
-  exists,
   gitInfo,
   isPathWithin,
   mapLimit,
-  readJsonLoose,
-  readJsonSafe,
-  readTextSafe,
   samePath,
   SKIP_DIRS,
   spawnOnce,
@@ -46,17 +41,20 @@ import {
   detectAt,
   detectWorkspace,
   portHint,
+  publishHints,
   resolvePackageManager,
 } from './lib/detect.js'
-import { findFiles, readTree } from './lib/tree.js'
+import { FILE_PREVIEW_BYTES, findFiles, readTree } from './lib/tree.js'
 
 export {
   choosePackageManager,
   collectProjects,
   detectAt,
   detectWorkspace,
+  FILE_PREVIEW_BYTES,
   findFiles,
   portHint,
+  publishHints,
   readTree,
   resolvePackageManager,
 }
@@ -89,8 +87,6 @@ const JOB_RING = 20
 const DEPLOY_RING = 20
 
 const MODES = new Set(['normal', 'dev'])
-// 终端颜色码：vite / npm 都会输出，既干扰端口识别，也会让面板里的日志变成乱码。
-const ANSI_PATTERN = /\u001b\[[0-9;?]*[ -/]*[@-~]/g
 /**
  * 把子进程吐出来的东西变成字符串。
  *
@@ -2540,19 +2536,6 @@ function hostOf(url) {
   }
 }
 
-function pathFromArgs(raw) {
-  if (typeof raw !== 'string' || !raw.trim()) return ''
-  try {
-    const parsed = JSON.parse(raw)
-    for (const key of ['file_path', 'filePath', 'path', 'notebook_path']) {
-      if (typeof parsed[key] === 'string' && parsed[key].trim()) return parsed[key].trim()
-    }
-    return ''
-  } catch {
-    return ''
-  }
-}
-
 /** 事件时间：不同宿主版本字段名不同，统一成毫秒。 */
 function eventTime(event) {
   const raw = event && (event.at ?? event.time ?? event.timestamp)
@@ -2589,6 +2572,29 @@ function userMessageText(data) {
     return ''
   }
   return detail
+}
+
+/** 会话摘要只取对话正文；工具/推理/系统事件不参与，避免标题下面是一串命令。 */
+function eventText(event) {
+  if (!event || typeof event !== 'object') return ''
+  const data = event.data && typeof event.data === 'object' ? event.data : {}
+  if (event.type === 'user/message') return userMessageText(data)
+  if (event.type !== 'assistant/message') return ''
+  const message = data.message && typeof data.message === 'object' ? data.message : {}
+  const blocks = Array.isArray(message.content) ? message.content : []
+  return blocks
+    .filter((block) => block && block.type === 'text')
+    .map((block) => str(block.text))
+    .join('\n')
+    .trim()
+}
+
+/** 压成单行并截到列表能显示的长度；调用方只拿它做摘要。 */
+function cleanSummary(text) {
+  return String(text || '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 120)
 }
 
 function previewArgs(raw) {

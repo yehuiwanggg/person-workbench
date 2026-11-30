@@ -52,7 +52,7 @@ const ctx = {
           effects.push({ fn, name: 'inner' })
           try {
             fn()
-          } catch {}
+          } catch { /* 测试桩忽略 */ }
           return () => {}
         },
       })

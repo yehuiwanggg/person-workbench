@@ -202,18 +202,18 @@ plugins/dsh-dev-workbench/ 随仓库的开发工作台插件（Host API + 最小
 scripts/link-dev-workbench.mjs  把插件链进独立 DSH profile
 scripts/build-portable.mjs     生成免安装便携目录
 scripts/doctor.mjs             安装与运行时自检
-test/environment.test.ts      环境解析/项目检测用例
-test/hot-reload.test.ts       DevTools 检测/插入/文件过滤用例
-test/layout.test.ts           布局解析/宽度 clamp 用例
-test/system.test.ts           CPU 差值/占用计算用例
-test/file-ops.test.ts        名称校验、根目录边界、父目录计算用例
+test/                         自动化测试：`npm test` 自动发现 test/*.test.ts 与插件 test/*.test.mjs
+scripts/run-tests.mjs         测试发现与执行入口（新增测试文件不用改脚本）
 ```
 
 ## 检查
 
 ```powershell
+npm run lint
+npm test
 npm run check
+npm run ci
 npm run doctor
 ```
 
-`npm run check` 依次跑 typecheck、单元/插件测试（含 Host 白名单、端口认领、会话状态、文件搜索）、原生抓屏冒烟和 build。原生抓屏只在 Windows 跑，其它平台会明确输出 `skipped`；Windows 上 helper 缺失会失败并提示 `npm run build:native`。
+`npm run check` 依次跑 typecheck、单元/插件测试、原生抓屏冒烟和 build；`npm run ci` 在它前面加 ESLint，CI 工作流（`.github/workflows/ci.yml`）也走同一条命令。测试由 `scripts/run-tests.mjs` 自动发现，Host 白名单、端口认领、会话状态、文件搜索、目录树、包管理器、日志着色、记忆星图都在里面。原生抓屏只在 Windows 跑，其它平台会明确输出 `skipped`；Windows 上 helper 缺失会失败并提示 `npm run build:native`。

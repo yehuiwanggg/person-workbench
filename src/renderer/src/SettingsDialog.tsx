@@ -69,6 +69,7 @@ export function SettingsDialog({ open, state, onState, onClose }: SettingsDialog
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
     // close 只依赖当前 recording，随 recording 重建监听即可。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, recording])
 
   useEffect(() => {
