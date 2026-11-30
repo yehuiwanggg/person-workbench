@@ -2,6 +2,12 @@
 
 ## 当前状态（2026-11-30）
 
+- 2026-11-30 审计 P1（第七批）：目录树收敛到 `useWorkbenchTree`：
+  - 新增 `src/renderer/src/hooks/useWorkbenchTree.ts`，收进 tree/treeError/expanded/selected、`loadingDirsRef`、`watchTree` 订阅、整体刷新（走 `mergeTreeEntries`）、按目录刷新（串行 `replaceTreeDir`）、按需 `loadDir` 一层、`resetTree`。
+  - `DevWorkbenchPane.tsx` 2,349→2,290 行；`toggleDir` 仍留在面板，只负责展开状态 + 调 `loadDir` + 展开后顺手 `/inspect` 补项目图标（跨 hook 联动留在面板编排）。
+  - 验证：`npm run ci` 171/171、lint 0、typecheck 0、build renderer 1,457.57 kB；真机 `dy` 展开出 ai-company/docs/scripts/测试.txt/README.md；外部新建 `dy\实时测试2.txt` 约 1.8s 内出现，删除后消失。
+  - 限制：首次根目录加载仍由面板负责（要同时写 snapshot/scan/activePath）；树监听仍只针对当前 root。
+
 - 2026-11-30 审计 P1（第六批）：预览状态收敛到 `useWorkbenchPreview`：
   - 新增 `src/renderer/src/hooks/useWorkbenchPreview.ts`，把 Web/H5 偏好（localStorage 持久化）、机型、guest id、预览错误、stage 尺寸、两个 webview ref、H5 缩放、设备模拟 effect、ResizeObserver、刷新/DevTools 收进 hook；面板只保留 `previewUrl` 与“在系统浏览器打开”。
   - `DevWorkbenchPane.tsx` 2,437→2,349 行；删除约 90 行 state/effect/callback 与 8 个不再使用的 import。

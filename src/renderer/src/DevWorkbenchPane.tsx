@@ -41,7 +41,7 @@ import type {
   DevContextResponse,
   DevWorkbenchEvent,
 } from '../../shared/dev-workbench'
-import { mergeTreeEntries, replaceTreeDir } from '../../shared/tree-merge'
+
 
 // common 包已包含大部分前端/后端语言，这里补常见但不在 common 里的几种。
 hljs.registerLanguage('powershell', powershell)
@@ -91,6 +91,7 @@ import type {
   TabMenuState,
 } from './lib/dev-workbench-ui'
 import { useWorkbenchPreview } from './hooks/useWorkbenchPreview'
+import { useWorkbenchTree } from './hooks/useWorkbenchTree'
 
 
 interface Props {
@@ -150,12 +151,19 @@ export function DevWorkbenchPane({
   const [qrError, setQrError] = useState('')
   const [qrBusy, setQrBusy] = useState(false)
   const [qrCopied, setQrCopied] = useState(false)
-  const [tree, setTree] = useState<DevTreeEntry[] | null>(null)
-  const [treeError, setTreeError] = useState<string | null>(null)
-  const [expanded, setExpanded] = useState<Record<string, boolean>>({})
-  // 初始树只读 3 层；更深的目录在第一次展开时单独补读，避免一次请求扫全仓库。
-  const loadingDirsRef = useRef<Set<string>>(new Set())
-  const [selected, setSelected] = useState<string | null>(null)
+  const {
+    tree,
+    setTree,
+    treeError,
+    setTreeError,
+    expanded,
+    setExpanded,
+    selected,
+    setSelected,
+    refreshTree,
+    loadDir,
+    resetTree,
+  } = useWorkbenchTree(root, port)
   const [previewTab, setPreviewTab] = useState<'app' | 'file'>('app')
   // 文件预览改为多 tab：每个文件保留自己的读取结果、编辑草稿和保存错误。
   const [fileTabs, setFileTabs] = useState<FileTab[]>([])
@@ -299,7 +307,7 @@ export function DevWorkbenchPane({
     return () => {
       alive = false
     }
-  }, [port])
+  }, [port, setTree, setTreeError])
 
   useEffect(() => {
     if (!root || !port) return
@@ -316,10 +324,7 @@ export function DevWorkbenchPane({
       }
       return next
     })
-    setTree(null)
-    setTreeError(null)
-    setExpanded({})
-    setSelected(null)
+    resetTree()
     setResults(null)
     setQuery('')
     setGitPath(null)
@@ -369,7 +374,7 @@ export function DevWorkbenchPane({
     return () => {
       alive = false
     }
-  }, [root, port, reloadKey])
+  }, [root, port, reloadKey, resetTree, setTree, setTreeError])
 
   useEffect(() => {
     if (!port) return
@@ -897,62 +902,6 @@ export function DevWorkbenchPane({
   }, [port, scheduleStateRefresh])
 
   // 文件树跟随磁盘：让壳监听当前根目录，变化时只重读受影响的目录。
-  // 通过 ref 调最新实现，避免把刷新函数写进依赖导致反复重订阅。
-  const refreshTreeDirsRef = useRef<(dirs: string[]) => Promise<void>>(async () => {})
-  useEffect(() => {
-    if (!root) return
-    window.personWorkbench.devWorkbench.watchTree(root)
-    const off = window.personWorkbench.devWorkbench.onTreeChange((event) => {
-      if (!samePath(event.root, root)) return
-      void refreshTreeDirsRef.current(event.dirs)
-    })
-    return () => {
-      off()
-      window.personWorkbench.devWorkbench.watchTree(null)
-    }
-  }, [root])
-
-  const refreshTree = useCallback(async (): Promise<void> => {
-    if (!root || !port) return
-    try {
-      const result = await api().request<DevTreeResponse>(
-        `/tree?path=${encodeURIComponent(root)}&depth=3`,
-      )
-      // 整体刷新也走合并：节点引用稳定，界面不会整棵重建。
-      setTree((current) => mergeTreeEntries(current ?? [], result.tree.entries))
-      setTreeError(null)
-    } catch (error) {
-      setTreeError(errorText(error))
-    }
-  }, [root, port])
-
-  /**
-   * 磁盘变化（外部编辑器保存、DSH 写文件）后只重读受影响的目录。
-   * 没变化就什么都不做——不 setTree、不切 loading，界面完全无感。
-   */
-  const refreshTreeDirs = useCallback(
-    async (dirs: string[]): Promise<void> => {
-      if (!root || !port) return
-      const unique = [...new Set(dirs.map(pathKey))]
-      // 串行读取：一次保存通常只涉及一两个目录，串行不会慢，还能避免
-      // 父目录与子目录同时读时后到的旧结果覆盖新结果。
-      for (const key of unique) {
-        try {
-          const result = await api().request<DevTreeResponse>(
-            `/tree?path=${encodeURIComponent(key)}&depth=1`,
-          )
-          setTree((current) =>
-            current ? replaceTreeDir(current, root, key, result.tree.entries)[0] : current,
-          )
-        } catch {
-          // 目录在两次读之间被删掉是正常竞态，下一次事件会带回新状态。
-        }
-      }
-    },
-    [root, port],
-  )
-  refreshTreeDirsRef.current = refreshTreeDirs
-
   const runAction = useCallback(
     async (key: string, task: () => Promise<unknown>, okText: string): Promise<boolean> => {
       setBusy(key)
@@ -1203,7 +1152,7 @@ export function DevWorkbenchPane({
         ),
       )
     }
-  }, [root])
+  }, [root, setSelected])
 
   const closeFileTab = useCallback(
     (path: string, force = false): boolean => {
@@ -1395,17 +1344,7 @@ export function DevWorkbenchPane({
     // 初始树到第 3 层为止，更深的目录没有 children。展开时补读这一层；
     // 否则点击只会翻转箭头，看起来“点了也不展开”。
     if (!opening || !root || !entry.dir || entry.children !== undefined) return
-    if (loadingDirsRef.current.has(entry.path)) return
-    loadingDirsRef.current.add(entry.path)
-    void api()
-      .request<DevTreeResponse>(`/tree?path=${encodeURIComponent(entry.path)}&depth=1`)
-      .then((result) => {
-        setTree((current) =>
-          current ? replaceTreeDir(current, root, entry.path, result.tree.entries)[0] : current,
-        )
-      })
-      .catch((error) => setNotice({ tone: 'error', text: errorText(error) }))
-      .finally(() => loadingDirsRef.current.delete(entry.path))
+    void loadDir(entry).catch((error) => setNotice({ tone: 'error', text: errorText(error) }))
     // 初始扫描只看两层；展开更深的目录时顺手探测一次，识别到项目就在行尾补启动图标。
     void api()
       .request<{ detected?: DevRunnable }>(`/inspect?path=${encodeURIComponent(entry.path)}`)

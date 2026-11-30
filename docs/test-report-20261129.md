@@ -351,3 +351,11 @@ npm run doctor
 - 验证：`npm run ci` 171/171、lint 0、typecheck 0、build main 208.33 kB / preload 11.74 kB / renderer 1,456.71 kB / CSS 118.13 kB。
 - 真机：`tradeBeacon/frontend` 运行中，选中 tab 后内嵌 webview 出现；H5 guest `innerWidth=393 / innerHeight=852 / DPR=3`；切回 Web 正常；停止服务后 5173 释放。
 - 未验证：390 窄屏、非默认机型切换、窗口缩放后 H5 缩放重算。
+
+## 33. 审计 P1（第七批）：目录树收敛到 hook（2026-11-30 21:03）
+
+- 新增 `src/renderer/src/hooks/useWorkbenchTree.ts`：tree/treeError/expanded/selected、loadingDirsRef、watchTree 订阅、refreshTree（merge）、refreshTreeDirs（串行 per-dir）、loadDir（单层）、resetTree。
+- `DevWorkbenchPane.tsx` 2,349→2,290 行；`toggleDir` 留在面板做展开 + `loadDir` + `/inspect` 项目探测。
+- 验证：`npm run ci` 171/171、lint 0、typecheck 0、build renderer 1,457.57 kB。
+- 真机：`dy` 展开出 ai-company/docs/scripts/测试.txt/README.md；外部新建 `dy\实时测试2.txt` 约 1.8s 内出现在树中，删除后消失。
+- 未验证：深层目录连续展开、监听大量文件变化时的防抖/合并压力。
