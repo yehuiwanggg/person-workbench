@@ -3643,9 +3643,13 @@ async function readTree(target, depth) {
         node.more = true
         continue
       }
-      node.children = await walk(full, left - 1, TREE_MAX_CHILDREN, subBudget)
-      node.more = node.children.length >= TREE_MAX_CHILDREN || subBudget.left <= 0
-      budget.left -= Math.min(TREE_MAX_CHILDREN, share) - subBudget.left
+      // 深度到边界时不再递归：不要给叶子目录塞一个空 children，
+      // 否则前端会把它当成“已经加载过且为空”，点击展开就永远没反应。
+      if (left > 2) {
+        node.children = await walk(full, left - 1, TREE_MAX_CHILDREN, subBudget)
+        node.more = node.children.length >= TREE_MAX_CHILDREN || subBudget.left <= 0
+        budget.left -= Math.min(TREE_MAX_CHILDREN, share) - subBudget.left
+      }
     }
     return rows
   }

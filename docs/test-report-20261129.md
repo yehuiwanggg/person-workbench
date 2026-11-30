@@ -241,3 +241,12 @@ npm run doctor
 - 真机：H5 `393×852 / DPR 3`、Web `1280×860 / DPR 1`；H5↔Web 连续切换 3 轮不崩；DevTools 出现独立 target；关闭后窗口 target 消失、状态 `open:false`。
 - 回归：`npm run check` 167/167、typecheck 0、test:native 320×240 `pngBytes 7984`、build main 214.21 kB / preload 12.29 kB / renderer 1,433.33 kB / CSS 115.65 kB。
 - 未验证：390 窄屏、设备旋转、多预览窗口；外部浏览器入口只做了代码路径，未点真实链接。
+
+## 20. 文件树深层按需展开（2026-11-30 15:30）
+
+- 问题：用户反馈 `water_service → yshop-admin` 之后继续点 `src` 不展开。实测初始树到第 3 层，`src` 的 `children` 是 `[]`，前端 `toggleDir` 见 `children !== undefined` 就认为已加载，只翻箭头不发请求。
+- 根因：`readTree.walk` 在深度边界返回 `[]` 并赋给节点，把“还没读”写成了“读了但为空”。
+- 修复：后端只在 `left > 2` 时递归并赋 `children`，边界留 `undefined`；前端 `toggleDir(entry)` 展开时若 `children === undefined`，请求 `/tree?path=…&depth=1` 并用 `replaceTreeDir` 合入，`loadingDirsRef` 防同一目录重复请求，失败给提示。
+- 自动化：`tree-port.test.mjs` 新增“深度边界目录不带空 children，展开时可以继续补读”；`npm run check` 168/168、typecheck 0、test:native 320×240 `pngBytes 7967`、build main 214.21 kB / preload 12.29 kB / renderer 1,433.99 kB / CSS 115.65 kB。
+- 真机：`water_service → yshop-admin → src → main → java → co → yixiang` 逐层展开，最终打开 `AppRun.java`，路径与 2,546 字符正文正常显示；截图 `.shots/tree-deep-expand.png`。
+- 未验证：键盘展开、单层超过 40 项时“更多”的完整交互；每层首次展开多一次 IPC 延迟。

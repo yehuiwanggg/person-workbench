@@ -57,6 +57,21 @@ test('同一目录先列全兄弟再展开子目录，文件不被大目录挤�
   )
 })
 
+test('深度边界目录不带空 children，展开时可以继续补读', async (t) => {
+  const root = await tempDir(t)
+  await mkdir(join(root, 'a', 'b', 'c'), { recursive: true })
+  await writeFile(join(root, 'a', 'b', 'c', 'deep.txt'), '')
+  const tree = await readTree(root, 3)
+  const a = tree.entries.find((entry) => entry.name === 'a')
+  const b = a.children.find((entry) => entry.name === 'b')
+  const c = b.children.find((entry) => entry.name === 'c')
+  // 旧实现给深度边界的目录塞了 children: []，前端会以为已经加载完，
+  // 点击展开没有任何反应；必须留成 undefined，交给按需加载。
+  assert.equal(c.children, undefined)
+  const next = await readTree(c.path, 1)
+  assert.deepEqual(next.entries.map((entry) => entry.name), ['deep.txt'])
+})
+
 test('端口支持 .env 表达式，不再回退默认 5173', async (t) => {
   const root = await tempDir(t)
   await writeFile(join(root, '.env.development'), 'VITE_APP_PORT = 5188\n')

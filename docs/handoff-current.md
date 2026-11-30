@@ -2,6 +2,13 @@
 
 ## 当前状态（2026-11-30）
 
+- 2026-11-30 文件树深层按需展开：
+  - 根因：初始 `/tree?depth=3` 在深度边界给目录写 `children: []`，前端把空数组当成“已加载且为空”，点击只翻箭头不再请求，所以 `water_service → yshop-admin → src` 之后的深层目录打不开。
+  - 后端：`readTree` 只在 `left > 2` 时递归并赋 `children`，深度边界留 `undefined`；新增 tree-port 用例“深度边界目录不带空 children，展开时可以继续补读”。
+  - 前端：`toggleDir(entry)` 改成展开时若 `entry.children === undefined`，请求 `/tree?path=...&depth=1`，用 `replaceTreeDir` 合入；`loadingDirsRef` 防同一目录重复请求，失败给可见提示。
+  - 验证：真机从 `water_service → yshop-admin → src → main → java → co → yixiang` 展开到 `AppRun.java`，文件正文 2,546 字符正常加载；截图 `.shots/tree-deep-expand.png`。`npm run check` 168/168、typecheck 0、test:native 320×240 `pngBytes 7967`、build main 214.21 kB / preload 12.29 kB / renderer 1,433.99 kB / CSS 115.65 kB。
+  - 限制：每层首次展开多一次 IPC 请求；未做键盘展开；单层超过 40 项仍只显示前 40 并标 `…`。
+
 - 2026-11-30 前端预览改为独立预览窗口（方案 A）：
   - 新增 `src/shared/preview.ts`：按设备逻辑视口算窗口尺寸/缩放，`previewEmulation` 生成 screenSize、viewSize、DPR 与 scale。
   - 新增 `src/main/preview-window.ts`：单例 BrowserWindow，无 preload，`sandbox`/`contextIsolation` 开启；只允许回环 http(s)，站外链接交系统浏览器；F12 / Ctrl+Shift+I 打开独立 DevTools；H5 用 `webContents.enableDeviceEmulation` 设真实视口和 DPR，桌面关闭模拟。IPC `preview:open/close/reload/devtools/set-device/external/get-state`，状态经 `preview:state` 推给渲染层。

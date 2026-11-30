@@ -669,7 +669,7 @@ npm run doctor
 ```
 
 **预期**
-- `npm run check`：typecheck、测试、原生抓屏冒烟、build 全过；当前基线 137 tests（含 `test/open-path.test.ts` 与 `test/memory-graph.test.ts`）。
+- `npm run check`：typecheck、测试、原生抓屏冒烟、build 全过；当前基线 168 tests（含 tree-merge、tree-watch、tree-port、preview 等）。
 - `npm run doctor`：全部 `[ok]`。
 - `npm run check` 已包含插件 `host-guard`、`find`、`port-claim`、`session-status`、`memory`、`reliability` 用例；需要单独定位插件问题时再跑：
   ```
@@ -682,6 +682,7 @@ npm run doctor
   node test/reliability.test.mjs
   node test/port-claim.test.mjs
   node test/session-status.test.mjs
+  node test/tree-port.test.mjs
   ```
 - `test:native` 会真实抓左上角 320×240 并校验 PNG；Windows 锁屏/无桌面会话时会失败，非 Windows 平台明确输出 `skipped`。
 - 以上任何失败都不得进入“发布可用”。
@@ -781,6 +782,7 @@ npm run doctor
 
 **预期**
 - 首层不一次性渲染全部 1 万文件；展开按需加载。
+- 初始树只到第 3 层；更深的目录点击后必须补读该层，不能只翻箭头。
 - 搜索有明确 loading/结果，不冻结主线程；结果可打开。
 - 目录展开失败/超时有提示，不显示假空树。
 - 允许首次扫描较慢，但必须可交互；记录基线用于回归。

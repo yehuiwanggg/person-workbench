@@ -284,7 +284,7 @@ interface TreeRowProps {
   depth: number
   expanded: Record<string, boolean>
   selected: string | null
-  onToggle: (path: string) => void
+  onToggle: (entry: DevTreeEntry) => void
   onSelect: (path: string) => void
   onOpen: (path: string) => void
   onMenu: (event: ReactMouseEvent<HTMLElement>, entry: DevTreeEntry) => void
@@ -301,7 +301,7 @@ function TreeRow(props: TreeRowProps): ReactElement {
         style={{ paddingLeft: 7 + depth * 13 }}
         title={entry.path}
         onClick={() => {
-          if (entry.dir) onToggle(entry.path)
+          if (entry.dir) onToggle(entry)
           else {
             onSelect(entry.path)
             onOpen(entry.path)
@@ -406,6 +406,8 @@ export function DevWorkbenchPane({
   const [tree, setTree] = useState<DevTreeEntry[] | null>(null)
   const [treeError, setTreeError] = useState<string | null>(null)
   const [expanded, setExpanded] = useState<Record<string, boolean>>({})
+  // 初始树只读 3 层；更深的目录在第一次展开时单独补读，避免一次请求扫全仓库。
+  const loadingDirsRef = useRef<Set<string>>(new Set())
   const [selected, setSelected] = useState<string | null>(null)
   const [previewTab, setPreviewTab] = useState<'app' | 'file'>('app')
   const [filePreviewPath, setFilePreviewPath] = useState<string | null>(null)
@@ -1487,8 +1489,23 @@ export function DevWorkbenchPane({
     setFilePreviewLoading(false)
   }, [root])
 
-  const toggleDir = (path: string): void => {
-    setExpanded((current) => ({ ...current, [path]: !current[path] }))
+  const toggleDir = (entry: DevTreeEntry): void => {
+    const opening = !expanded[entry.path]
+    setExpanded((current) => ({ ...current, [entry.path]: opening }))
+    // 初始树到第 3 层为止，更深的目录没有 children。展开时补读这一层；
+    // 否则点击只会翻转箭头，看起来“点了也不展开”。
+    if (!opening || !root || !entry.dir || entry.children !== undefined) return
+    if (loadingDirsRef.current.has(entry.path)) return
+    loadingDirsRef.current.add(entry.path)
+    void api()
+      .request<DevTreeResponse>(`/tree?path=${encodeURIComponent(entry.path)}&depth=1`)
+      .then((result) => {
+        setTree((current) =>
+          current ? replaceTreeDir(current, root, entry.path, result.tree.entries)[0] : current,
+        )
+      })
+      .catch((error) => setNotice({ tone: 'error', text: errorText(error) }))
+      .finally(() => loadingDirsRef.current.delete(entry.path))
   }
 
   const startServer = (): void => {
