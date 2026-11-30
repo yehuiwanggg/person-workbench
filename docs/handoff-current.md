@@ -1,6 +1,6 @@
 # person-workbench handoff
 
-## 当前状态（2026-11-29）
+## 当前状态（2026-11-30）
 
 - 2026-11-28 Git 弹窗 P0（直接操作与 diff 改造）：
   - 提交/推送/拉取不再预填 DSH：提交走插件 `/git/source-control {action:'commit'}`（message 作为独立 argv，可选 amend，90s 超时），推送/拉取走 `/git/action`；弹窗里显示运行中/成功/失败条，成功或失败后都刷新状态。提交按钮在没有说明或存在冲突时禁用，只提交已暂存内容。
@@ -198,6 +198,11 @@
 - 2026-11-30 移除工具栏「测试」按钮：
   - 按用户要求去掉开发工作台启动栏里的「测试」入口（它原本在服务运行时执行 `testCommand`，结果只写最近活动，不进日志）。`DevWorkbenchPane.tsx` 删除 `testServer` 与按钮；插件 `/server {action:'test'}` 与 `wb.test` 保留为 API 能力，但界面不再有入口。
   - 验证：`npm run typecheck`、`npm run build` 通过，`npm run test` 138/138；重载后工具栏不再有「测试」，console 无异常。
+- 2026-11-30 左栏目录树截断与端口探测修复：
+  - 左栏目录树：`readTree` 原来是全局 400 节点预算，前几个大目录的子节点把预算吃光后，后面的顶层目录整块消失（`D:\project` 实际 17 个目录只回 14 个）。改为顶层固定先取 40 条、子目录按剩余顶层目录均分子预算，互不挤占；超过 40 条时最后一行带 `more`（…）。
+  - 端口探测：`portHint` 原来只匹配 `port: 数字`，遇到 `port: Number(env.VITE_APP_PORT)` 就回退默认 5173，用户改了 `.env` 端口仍提示端口占用。现在读 `.env`/`.env.local`/`.env.development`/`.env.development.local`，解析数字、`Number(env.X)`、`process.env.X`；优先 `server`/`devServer` 块，避开 `preview.port`；补充 `manifest.json` 的 `devServer.port` 和 `package.json` 脚本 `--port`；解析不到时返回 0 交给启动日志认领，不再猜默认端口误报。
+  - 验证：新增 `plugins/dsh-dev-workbench/test/tree-port.test.mjs` 6 条；`npm run check` 144/144、typecheck 0、test:native 320×240 `pngBytes 6748`、build main 190.78 kB / preload 10.72 kB / renderer 1,428.22 kB / CSS 114.22 kB。重启 DSH 后 `/tree?path=D:\project` 返回 17 条（含 `water_app`、`water_service`、`yongnian-app-frontend-new`）；`/inspect` 临时项目 `.env` 端口 5188→改成 5189 后立即返回 5189；`yurun-zc-admin` 从 `.env.development` 解析出 5173。
+  - 限制：端口探测仍是配置文件启发式，不执行项目自己的配置函数；端口写在自定义 JS 或远程配置里时仍靠启动日志认领。
 - 2026-11-27 便携版暂停：不再构建/维护 `dist` 便携产物，也不把便携版作为交付路径；继续用源码版（`npm run dev` / `npm start`）。之前的便携产物已由用户删除，相关代码和 `npm run portable` 脚本保留，后续需要时再处理。
 - 2026-11-27 顶栏「设置」与微信式截图：
   - 顶栏在系统状态后新增「截图」「设置」。设置弹窗维护两项快捷键：截图（全局，默认 `Alt+Shift+A`，避开微信占用的 `Alt+A`）、打开设置（应用内，默认 `Ctrl+,`）。`src/main/settings.ts` 持久化 `userData/settings.json`（存 `version`、`shortcuts`、`notifications`），启动时用 `globalShortcut` 注册；界面区分“已保存的值”和“实际注册结果”，格式错误、重复绑定、被其他程序占用都就地报错。录制键位时先摘掉全局截图键，结束后重注册；支持清除和恢复默认。

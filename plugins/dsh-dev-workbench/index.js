@@ -1111,16 +1111,110 @@ async function resolveOnPath(name) {
   return ''
 }
 
-/** 配置里写死端口时以配置为准（vite.config / next.config 都能一行读出）。 */
+/** 开发端口可能写在 .env 里（VITE_APP_PORT 等），先读成表再解析配置里的表达式。 */
+const PORT_ENV_FILES = ['.env', '.env.local', '.env.development', '.env.development.local']
+
+async function readPortEnv(dir) {
+  const env = new Map()
+  for (const name of PORT_ENV_FILES) {
+    const text = await readTextSafe(join(dir, name))
+    if (!text) continue
+    for (const raw of text.split(/\r?\n/)) {
+      const line = raw.trim()
+      if (!line || line.startsWith('#')) continue
+      const at = line.indexOf('=')
+      if (at <= 0) continue
+      const key = line.slice(0, at).trim()
+      let value = line.slice(at + 1).trim()
+      if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) {
+        value = value.slice(1, -1)
+      }
+      env.set(key, value)
+    }
+  }
+  return env
+}
+
+function validPort(value) {
+  const port = Number(value)
+  return Number.isInteger(port) && port >= 1 && port <= 65535 ? port : 0
+}
+
+/** 把 `9300`、`Number(env.VITE_APP_PORT)`、`process.env.PORT` 统一解析成端口。 */
+function portFromExpression(expression, env) {
+  const text = String(expression || '').trim()
+  const literal = /^['"]?(\d{2,5})['"]?$/.exec(text)
+  if (literal) return validPort(literal[1])
+  // vite 的 loadEnv 把 .env 里的值注入给配置函数，这里按同一份文件解析，
+  // 否则 `port: Number(env.VITE_APP_PORT)` 会被当成“没有端口”，回退到默认 5173。
+  const key = /(?:process\.env|import\.meta\.env|\benv)\.([A-Za-z_][A-Za-z0-9_]*)/.exec(text)
+  if (key) return validPort(env.get(key[1]) ?? process.env[key[1]] ?? '')
+  return 0
+}
+
+/** 截出 server/devServer 的配置块：配置里可能还有 preview.port，不能取第一个 port。 */
+function serverBlockOf(text) {
+  const at = /(?:^|[\s,{])(?:server|devServer)\s*:\s*\{/.exec(text)
+  if (!at) return ''
+  const start = text.indexOf('{', at.index)
+  let depth = 0
+  for (let index = start; index < text.length; index += 1) {
+    const char = text[index]
+    if (char === '{') depth += 1
+    if (char === '}') {
+      depth -= 1
+      if (depth === 0) return text.slice(at.index, index + 1)
+    }
+  }
+  return text.slice(at.index)
+}
+
+/**
+ * 配置里写端口时以配置为准。端口可能来自字面量、.env（VITE_APP_PORT）、
+ * manifest.json 或 npm 脚本的 --port；解析不出来时返回 0，交给启动日志认领，
+ * 不再回退到默认端口去误报“端口被占用”。
+ */
 async function portHint(dir, framework) {
-  const files = ['vite.config.ts', 'vite.config.js', 'vite.config.mjs', 'vite.config.cjs', 'next.config.js', 'next.config.mjs']
+  const files = [
+    'vite.config.ts', 'vite.config.js', 'vite.config.mjs', 'vite.config.cjs', 'vite.config.mts',
+    'next.config.js', 'next.config.mjs', 'quasar.config.ts', 'vue.config.js', 'vue.config.ts',
+  ]
+  const env = await readPortEnv(dir)
+  let unresolved = false
   for (const name of files) {
     const text = await readFile(join(dir, name), 'utf8').catch(() => '')
     if (!text) continue
-    const match = /port\s*:\s*(\d{2,5})/.exec(text)
-    if (match) return Number(match[1])
+    const block = serverBlockOf(text) || text
+    const match = /(?:^|[,\s{])port\s*:\s*([^,\n}]+)/.exec(block)
+    if (match) {
+      const port = portFromExpression(match[1], env)
+      if (port) return port
+      // 配置里确实写了 port，但值依赖运行时（没有对应 .env）：别猜默认端口。
+      unresolved = true
+    }
   }
-  return DEFAULT_PORTS[framework] || 0
+
+  const manifest = await readFile(join(dir, 'manifest.json'), 'utf8').catch(() => '')
+  if (manifest) {
+    const block = /"?devServer"?\s*:\s*\{[\s\S]{0,600}?"port"\s*:\s*(\d{2,5})/.exec(manifest)
+    if (block) return validPort(block[1])
+    if (/"port"\s*:/.test(manifest)) return 0
+  }
+
+  const pkgText = await readFile(join(dir, 'package.json'), 'utf8').catch(() => '')
+  if (pkgText) {
+    try {
+      const pkg = JSON.parse(pkgText)
+      for (const script of Object.values(pkg.scripts || {})) {
+        const match = /(?:--port|-p)\s*[= ]?\s*(\d{2,5})/.exec(String(script))
+        if (match) return validPort(match[1])
+      }
+    } catch {
+      // package.json 坏了就按无端口处理，不要影响启动。
+    }
+  }
+
+  return unresolved ? 0 : DEFAULT_PORTS[framework] || 0
 }
 
 /**
@@ -3496,34 +3590,66 @@ const TREE_MAX_NODES = 400
 /** 只读预览的最大字节数：再大就不往面板里塞，只报大小。 */
 const FILE_PREVIEW_BYTES = 512 * 1024
 async function readTree(target, depth) {
-  // 顶层和子层各用各的名额。之前共用一个预算，子目录一大就把顶层的名额吃光，
-  // 结果一个真实项目根目录只列出十来个文件夹、文件全被截掉。
-  let nodes = 0
-  const walk = async (dir, left, limit) => {
-    const info = await stat(dir).catch(() => null)
-    if (!info || !info.isDirectory()) return []
-    const entries = await readdir(dir, { withFileTypes: true }).catch(() => [])
+  const info = await stat(target).catch(() => null)
+  if (!info || !info.isDirectory()) return { path: target, name: basename(target) || target, entries: [] }
+  const entries = await readdir(target, { withFileTypes: true }).catch(() => [])
+  const sorted = entries
+    .filter((entry) => !SKIP_DIRS.has(entry.name) && !entry.name.startsWith('.git'))
+    .sort((left, right) => {
+      const dirDelta = Number(right.isDirectory()) - Number(left.isDirectory())
+      return dirDelta !== 0 ? dirDelta : left.name.localeCompare(right.name)
+    })
+
+  // 顶层必须先完整截出来，不能一边展开子目录一边消耗预算：
+  // 之前 400 个节点是全局共享的，前面的大目录把预算吃光后，后面的顶层目录会整块消失，
+  // 用户看到的就是“项目没出现在左侧”。现在顶层固定占自己的名额，子目录另算。
+  const top = sorted.slice(0, TREE_MAX_ENTRIES)
+  let childBudget = Math.max(0, TREE_MAX_NODES - top.length)
+
+  const walk = async (dir, left, limit, budget) => {
+    if (left <= 1 || budget.left <= 0) return []
+    const childInfo = await stat(dir).catch(() => null)
+    if (!childInfo || !childInfo.isDirectory()) return []
+    const children = await readdir(dir, { withFileTypes: true }).catch(() => [])
     const rows = []
-    const sorted = entries
+    const ordered = children
       .filter((entry) => !SKIP_DIRS.has(entry.name) && !entry.name.startsWith('.git'))
-      .sort((left, right) => {
-        const dirDelta = Number(right.isDirectory()) - Number(left.isDirectory())
-        return dirDelta !== 0 ? dirDelta : left.name.localeCompare(right.name)
+      .sort((a, b) => {
+        const dirDelta = Number(b.isDirectory()) - Number(a.isDirectory())
+        return dirDelta !== 0 ? dirDelta : a.name.localeCompare(b.name)
       })
-    for (const entry of sorted) {
-      if (rows.length >= limit || nodes >= TREE_MAX_NODES) break
-      nodes += 1
+    for (const entry of ordered) {
+      if (rows.length >= limit || budget.left <= 0) break
+      budget.left -= 1
       const full = join(dir, entry.name)
       const node = { name: entry.name, path: full, dir: entry.isDirectory() }
-      if (node.dir && left > 1) {
-        node.children = await walk(full, left - 1, TREE_MAX_CHILDREN)
-        node.more = node.children.length >= TREE_MAX_CHILDREN
+      if (node.dir) {
+        node.children = await walk(full, left - 1, TREE_MAX_CHILDREN, budget)
+        node.more = node.children.length >= TREE_MAX_CHILDREN || budget.left <= 0
       }
       rows.push(node)
     }
     return rows
   }
-  return { path: target, name: basename(target) || target, entries: await walk(target, depth, TREE_MAX_ENTRIES) }
+
+  const rows = []
+  for (let index = 0; index < top.length; index += 1) {
+    const entry = top[index]
+    const full = join(target, entry.name)
+    const node = { name: entry.name, path: full, dir: entry.isDirectory() }
+    if (node.dir && depth > 1) {
+      // 每个顶层目录按剩余数量分一份子预算，避免第一个大目录把兄弟目录的展开名额全吃掉。
+      const share = Math.floor(childBudget / Math.max(1, top.length - index))
+      const budget = { left: Math.min(TREE_MAX_CHILDREN, share) }
+      node.children = await walk(full, depth, TREE_MAX_CHILDREN, budget)
+      node.more = node.children.length >= TREE_MAX_CHILDREN || budget.left <= 0
+      childBudget -= Math.min(TREE_MAX_CHILDREN, share) - budget.left
+    }
+    rows.push(node)
+  }
+  // 顶层超过 40 条时，在最后一行给一个“还有更多”的省略号。
+  if (sorted.length > top.length && rows.length) rows[rows.length - 1].more = true
+  return { path: target, name: basename(target) || target, entries: rows }
 }
 
 // ---------------------------------------------------------------- 文件名搜索
@@ -4870,7 +4996,7 @@ async function handleRequest(req, res, wb, ctx) {
 }
 
 // 纯函数导出给插件测试用；运行时不依赖这些名字。
-export { memoryTranscript, parseMemoryCandidates, parseMemorySemanticTerms, redactMemorySecrets, selectMemoryContext, formatMemoryContext, memoryPathInside }
+export { memoryTranscript, parseMemoryCandidates, parseMemorySemanticTerms, redactMemorySecrets, selectMemoryContext, formatMemoryContext, memoryPathInside, portHint, readTree }
 
 // ---------------------------------------------------------------- 插件入口
 

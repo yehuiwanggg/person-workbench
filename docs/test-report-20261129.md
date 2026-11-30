@@ -200,3 +200,15 @@ npm run doctor
 - 回归：`npm run check` 138/138、typecheck 0、test:native 320×240 `pngBytes 12761`、build main 193.38 kB / preload 10.42 kB / renderer 1,427.68 kB / CSS 114.08 kB。
 - 已清理临时项目/workspace/tab/脚本；截图 `.shots/startup-preview-autoswitch.png`。
 - 未验证：日志始终不打印 URL 的项目、`detected.port` 误判、最小化窗口下的滚动事件。
+
+## 16. 左栏目录树与端口探测（2026-11-30 11:30）
+
+- 问题：左栏目录树少了部分顶层目录（用户以为应用没出现在左侧）；Web/H5 项目改了端口文件后，启动仍提示旧端口被占用。
+- 目录树根因：`readTree` 的 400 节点预算被前面的子目录提前消耗，后面的顶层目录整块消失。`D:\project` 实际 17 个目录，修复前 `/tree` 只返回 14 个（缺 `water_app`、`water_service`、`yongnian-app-frontend-new`）。
+- 目录树修复：顶层固定先取 40 条，子目录按剩余顶层目录均分预算；超过 40 条时最后一行带 `more`。
+- 端口根因：`portHint` 只匹配字面量 `port: 5173`；`yurun-zc-admin` 的配置是 `port: Number(env.VITE_APP_PORT)`，于是回退默认 5173，用户改 `.env.development` 不生效。
+- 端口修复：读取 `.env*`，解析数字/`Number(env.X)`/`process.env.X`；优先 `server`/`devServer` 块；补充 `manifest.json` 和 npm 脚本 `--port`；解析不到时返回 0，交给启动日志认领，不猜默认端口。
+- 自动化：新增 `plugins/dsh-dev-workbench/test/tree-port.test.mjs` 6 条（顶层完整性、超 40 条 more、env 表达式、server 优先、无法解析返回 0、脚本/manifest 端口）。
+- 真实链路：重启 DSH 后 `/tree?path=D:\project` 返回 17 条；临时项目 `.env` 端口 5188→5189 后 `/inspect` 立即返回 5189；`yurun-zc-admin` 解析出 5173。
+- 回归：`npm run check` 144/144、typecheck 0、test:native 320×240 `pngBytes 6748`、build main 190.78 kB / preload 10.72 kB / renderer 1,428.22 kB / CSS 114.22 kB。
+- 未验证：端口写在自定义 JS/远程配置里的项目；40 条以上的顶层目录在界面上的“…”展示。
