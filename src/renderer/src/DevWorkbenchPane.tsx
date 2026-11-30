@@ -46,10 +46,8 @@ import { TreeRow } from './components/TreeRow'
 import { PublishPanel } from './components/PublishPanel'
 import { FileContextMenu, FileTabMenu } from './components/ContextMenu'
 import { WorkbenchPreviewBody } from './components/WorkbenchPreviewBody'
-import { WorkbenchHead } from './components/WorkbenchHead'
 import { WorkbenchSidebar } from './components/WorkbenchSidebar'
 import { FilePreview } from './components/FilePreview'
-import { FileTabs } from './components/FileTabs'
 import { ProjectConfigDialog } from './components/ProjectConfigDialog'
 import {
   ACTIVE_KEY,
@@ -1112,17 +1110,41 @@ export function DevWorkbenchPane({
 
   return (
     <div className="dev-pane">
-      <WorkbenchHead
-        root={root}
-        workspaces={workspaceOptions}
-        canPickFolder={Boolean(port)}
-        envBlocking={Boolean(environment?.resolved?.blocking)}
-        envWarn={Boolean(environment?.resolved?.warnings.length)}
-        onRoot={changeRoot}
-        onPickFolder={pickFolder}
-        onRefresh={() => setReloadKey((value) => value + 1)}
-        onOpenEnv={() => setEnvOpen(true)}
-      />
+      <div className="dev-head">
+        <span className="dev-title">开发工作台</span>
+        <select
+          className="dev-select"
+          value={root ?? ''}
+          onChange={(event) => changeRoot(event.target.value || null)}
+          disabled={!workspaceOptions.length}
+        >
+          <option value="">选择工作区</option>
+          {workspaceOptions.map((item) => (
+            <option key={`${item.id}:${item.path}`} value={item.path}>
+              {item.title || baseName(item.path)}
+            </option>
+          ))}
+        </select>
+        <button type="button" onClick={pickFolder} disabled={!port} title="选择一个本地文件夹作为工作区">
+          打开文件夹
+        </button>
+        <button
+          type="button"
+          onClick={() => setReloadKey((value) => value + 1)}
+          disabled={!root}
+          title="重新读取目录树、Git 信息和运行状态"
+        >
+          刷新
+        </button>
+        <button
+          type="button"
+          className={`dev-env${environment?.resolved?.blocking || environment?.resolved?.warnings.length ? ' is-warn' : ''}`}
+          onClick={() => setEnvOpen(true)}
+          title="环境设置：检测/配置 JDK、Maven、本地仓库和 Git"
+        >
+          环境{environment?.resolved?.blocking ? ' !' : ''}
+        </button>
+      </div>
 
       <div className="dev-body">
         <WorkbenchSidebar
@@ -1187,25 +1209,62 @@ export function DevWorkbenchPane({
 
         <section className="dev-main">
           {fileTabs.length ? (
-            <FileTabs
-              tabs={fileTabs}
-              activePath={activeFilePath}
-              previewTab={previewTab}
-              onShowApp={() => setPreviewTab('app')}
-              onSelect={(path) => {
-                setActiveFilePath(path)
-                setPreviewTab('file')
-              }}
-              onClose={closeFileTab}
-              onContextMenu={(event, path) => {
-                event.preventDefault()
-                setTabMenu({
-                  x: Math.max(8, Math.min(event.clientX, window.innerWidth - 180)),
-                  y: Math.max(8, Math.min(event.clientY, window.innerHeight - 150)),
-                  path,
-                })
-              }}
-            />
+            <div className="dev-open-tabs">
+              <button
+                type="button"
+                className={previewTab === 'app' ? 'is-active' : ''}
+                onClick={() => setPreviewTab('app')}
+              >
+                应用预览
+              </button>
+              {fileTabs.map((tab) => {
+                const dirty =
+                  tab.editing &&
+                  tab.preview?.kind === 'text' &&
+                  tab.draft !== (tab.preview.text ?? '')
+                const active = previewTab === 'file' && samePath(tab.path, activeFilePath)
+                return (
+                  <div
+                    key={tab.path}
+                    className={`dev-open-file-tab${active ? ' is-active' : ''}`}
+                    onContextMenu={(event) => {
+                      event.preventDefault()
+                      setTabMenu({
+                        x: Math.max(8, Math.min(event.clientX, window.innerWidth - 180)),
+                        y: Math.max(8, Math.min(event.clientY, window.innerHeight - 150)),
+                        path: tab.path,
+                      })
+                    }}
+                  >
+                    <button
+                      type="button"
+                      className="dev-open-file-name"
+                      title={tab.path}
+                      onClick={() => {
+                        setActiveFilePath(tab.path)
+                        setPreviewTab('file')
+                      }}
+                    >
+                      {tab.preview?.name ?? baseName(tab.path)}
+                      {dirty ? (
+                        <span className="dev-file-dirty" title="有未保存的修改">
+                          {' '}
+                          ●
+                        </span>
+                      ) : null}
+                    </button>
+                    <button
+                      type="button"
+                      className="dev-open-file-close"
+                      title="关闭文件预览"
+                      onClick={() => closeFileTab(tab.path)}
+                    >
+                      ×
+                    </button>
+                  </div>
+                )
+              })}
+            </div>
           ) : null}
 
           <div className={`dev-app-view${previewTab === 'file' ? ' is-hidden' : ''}`}>

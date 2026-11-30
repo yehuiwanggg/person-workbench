@@ -2,6 +2,13 @@
 
 ## 当前状态（2026-11-30）
 
+- 2026-11-30 审计 P1（第十八批）：合并过细的视图组件：
+  - 撤回 `WorkbenchHead`（约 55 行）与 `FileTabs`（约 71 行），标记与 tab 渲染并回 `DevWorkbenchPane`；`WorkbenchPreviewBody`（约 110 行）保留。
+  - 组件文件 11→9：ContextMenu/EmbeddedPreview/FilePreview/ProjectConfigDialog/PublishPanel/TopBar/TreeRow/WorkbenchPreviewBody/WorkbenchSidebar。
+  - `DevWorkbenchPane.tsx` 1,577→1,636 行（行数回升，文件数与 props 中转减少）。
+  - 新约定：只有被两处以上复用或单文件超过约 120 行才拆新组件，同一屏区域不再按 50 行切。
+  - 验证：`npm run ci` 171/171、lint 0、typecheck 0、build renderer 1,463.21 kB；真机顶栏 10 个工作区、17 个目录、打开测试.txt 出 tab 正常。
+
 - 2026-11-30 审计 P1（第十七批）：左栏拆成 `WorkbenchSidebar`：
   - 新增 `src/renderer/src/components/WorkbenchSidebar.tsx`（搜索框、搜索结果、目录树容器、⋯ 菜单入口、发布 slot），读取/菜单动作仍由面板与 hook 提供。
   - `DevWorkbenchPane.tsx` 1,616→1,577 行。

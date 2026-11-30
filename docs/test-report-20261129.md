@@ -439,3 +439,13 @@ npm run doctor
 - 验证：`npm run ci` 171/171、lint 0、typecheck 0、build renderer 1,463.69 kB。
 - 真机：17 个顶层目录、dy 展开出测试.txt、发布区与搜索框正常。
 - 未验证：右键/⋯ 菜单项点击、发布面板内部交互。
+
+## 44. 审计 P1（第十八批）：合并过细组件（2026-11-30 22:12）
+
+- 撤回 `WorkbenchHead` 与 `FileTabs`，标记并回面板；`WorkbenchPreviewBody` 保留（约 110 行）。
+- 组件文件 11→9：ContextMenu/EmbeddedPreview/FilePreview/ProjectConfigDialog/PublishPanel/TopBar/TreeRow/WorkbenchPreviewBody/WorkbenchSidebar。
+- `DevWorkbenchPane.tsx` 1,577→1,636 行（行数回升，文件数/中转 props 减少）。
+- 新约定：复用两处以上或单文件超过约 120 行才拆；同一屏区域不按 50 行切。
+- 验证：`npm run ci` 171/171、lint 0、typecheck 0、build renderer 1,463.21 kB。
+- 真机：顶栏 10 个工作区、17 个目录、测试.txt 打开出 tab。
+- 未验证：文件 tab 右键菜单、关闭脏 tab（本轮未点）。
