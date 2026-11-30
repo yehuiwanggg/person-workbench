@@ -478,3 +478,9 @@ npm run doctor
 - 新增 `lib/routes/server.js`（运行/构建/部署/产物/发布/通知）、`memory.js`（上下文/搜索/提炼）、`sessions.js`（建会话/切目录）、`git.js`（源码管理/远端/推送拉取）、`workspace.js`（工作区增删改与 active）。
 - `lib/router.js` 从 805 行降到 576 行，只保留 HTTP 闸门、GET 只读接口、参数读取与分发。
 - 验证：`npm run ci` 171/171、lint 0、typecheck 0；插件 6 组测试全过；重启 DSH 后 /state、/sessions、/tree、/scan、/memory/trace 200；/server start/stop 200。
+
+## 49. 审计 P1（第二十三批）：只读文件路由下沉（2026-11-30 23:15）
+
+- 新增 `lib/routes/files.js`（122 行）：/scan、/inspect、/tree、/find、/file、/fs，按“文件/目录”功能归组，不按 GET/POST 分。
+- `lib/router.js` 576→465 行；与既有 server/memory/sessions/git/workspace 路由模块并列。
+- 验证：`npm run ci` 171/171、lint 0、typecheck 0；插件 6 组测试全过；重启 DSH 后 /state、/sessions、/scan、/tree、/file、/fs、/memory/trace 全 200，/server start/stop 200。

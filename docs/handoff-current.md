@@ -2,6 +2,11 @@
 
 ## 当前状态（2026-11-30）
 
+- 2026-11-30 审计 P1（第二十三批）：只读文件路由下沉：
+  - 新增 `lib/routes/files.js`（122 行）：/scan、/inspect、/tree、/find、/file、/fs，按文件/目录功能归组（不按 GET/POST）。
+  - `lib/router.js` 576→465 行，只留 HTTP 闸门、SSE、状态/日志/差异/会话读取和分发。
+  - 验证：`npm run ci` 171/171、lint 0、typecheck 0；重启 DSH 后 /state、/sessions、/scan、/tree、/file、/fs、/memory/trace 全 200，/server start/stop 200。
+
 - 2026-11-30 审计 P1（第二十二批）：插件路由按功能分组：
   - 新增 `lib/routes/server.js`（/server /build /deploy /snapshots /rollback /publish /notify /mode）、`memory.js`、`sessions.js`、`git.js`、`workspace.js`。
   - `lib/router.js` 805→576 行，只留 HTTP 闸门、GET 只读接口、body 读取和分发。

@@ -1,11 +1,8 @@
 // HTTP 路由：只做参数校验与分发，业务动作交给 Workbench。
-import { readFile, stat } from 'node:fs/promises'
-import { basename, dirname, isAbsolute, relative, resolve } from 'node:path'
-import { homedir } from 'node:os'
+import { isAbsolute, relative, resolve } from 'node:path'
 import { baseName, isPathWithin, str } from './shared.js'
-import { FILE_PREVIEW_BYTES, findFiles, readTree } from './tree.js'
 import { isAllowedHost, isLoopback, readJsonBody, sendError, sendJson } from './http.js'
-import { collectProjects, detectAt, detectWorkspace } from './detect.js'
+import { handleFilesReadRoute } from './routes/files.js'
 import { handleServerRoute } from './routes/server.js'
 import { handleMemoryRoute } from './routes/memory.js'
 import { handleSessionRoute } from './routes/sessions.js'
@@ -16,11 +13,8 @@ export async function handleRequest(req, res, wb, ctx, deps = {}) {
   const {
     PREFIX,
     cleanSummary,
-    crumbsOf,
     eventText,
     listArtifactSnapshots,
-    listDirectories,
-    listRoots,
     userMessageText,
   } = deps
   const url = new URL(req.url || '/', 'http://localhost')
@@ -43,6 +37,7 @@ export async function handleRequest(req, res, wb, ctx, deps = {}) {
   }
 
   try {
+    if (await handleFilesReadRoute({ route, method, url, res, wb, deps })) return
     if (method === 'GET' && route === '/events') {
       res.writeHead(200, {
         'content-type': 'text/event-stream; charset=utf-8',
@@ -108,57 +103,6 @@ export async function handleRequest(req, res, wb, ctx, deps = {}) {
           sessions: Boolean(ctx.get('sessions')),
         },
       })
-    }
-
-    if (method === 'GET' && route === '/scan') {
-      // 只探不存：面板用它决定「这棵树上哪几行该有启动按钮」。
-      const target = url.searchParams.get('path') || ''
-      if (!target) return sendError(res, 400, '缺少 path')
-      const detected = await detectWorkspace(target)
-      const projects = await collectProjects(resolve(target), 2)
-      return sendJson(res, 200, {
-        ok: true,
-        detected,
-        runnable: projects.filter((item) => item.runnable),
-        projects,
-      })
-    }
-
-    if (method === 'GET' && route === '/inspect') {
-      // 单个文件夹的探测结果，不落盘、不建记录。
-      // 用途：会话进到某个子目录但那里还没有项目记录时，面板也要能显示仓库/命令/发布线索。
-      const target = url.searchParams.get('path') || ''
-      if (!target) return sendError(res, 400, '缺少 path')
-      const detected = await detectAt(resolve(target))
-      return sendJson(res, 200, { ok: true, detected })
-    }
-
-    if (method === 'GET' && route === '/tree') {
-      // 项目地图：只读目录树，用来在面板里画出「项目长什么样、哪里在动」。
-      // 刻意做得很浅（默认 2 层）、很小（每层 40 条、总共 400 个节点）：
-      // 这不是文件管理器，是一张给人看的结构图，塞满反而看不出重点。
-      const requested = url.searchParams.get('path') || ''
-      if (!requested) return sendError(res, 400, '缺少 path')
-      const target = resolve(requested)
-      const info = await stat(target).catch(() => null)
-      if (!info || !info.isDirectory()) return sendError(res, 400, '目录不存在')
-      const rawDepth = Number(url.searchParams.get('depth') || 2)
-      const depth = Number.isFinite(rawDepth) ? Math.min(Math.max(Math.trunc(rawDepth), 1), 4) : 2
-      return sendJson(res, 200, { ok: true, tree: await readTree(target, depth) })
-    }
-
-    if (method === 'GET' && route === '/find') {
-      // 文件名快速搜索：文件框顶部那格搜索框用它。
-      // 和 /tree 一样只读、只答本机；目录校验放在这里是为了目录不存在时给 400，
-      // 而不是让 findFiles 内部当成空结果，用户会以为「没有这个文件」。
-      const requested = url.searchParams.get('path') || ''
-      if (!requested) return sendError(res, 400, '缺少 path')
-      const target = resolve(requested)
-      const info = await stat(target).catch(() => null)
-      if (!info || !info.isDirectory()) return sendError(res, 400, '目录不存在')
-      const query = (url.searchParams.get('q') || '').slice(0, 200)
-      const rawLimit = Number(url.searchParams.get('limit') || 40)
-      return sendJson(res, 200, await findFiles(target, query, rawLimit))
     }
 
     if (method === 'GET' && route === '/workspaces') {
@@ -357,48 +301,6 @@ export async function handleRequest(req, res, wb, ctx, deps = {}) {
       return sendJson(res, 200, { ok: true, sessionId, directory, root: root || directory, source })
     }
 
-    if (method === 'GET' && route === '/file') {
-      // 只读预览：文件树点一下看内容，不写盘、不执行。
-      // 限制三件事：只读文本、有大小上限、路径必须落在某个已知工作区里
-      // （这条接口能读任意本地文件，所以不能只靠“本机来源”这一道闸）。
-      const requested = url.searchParams.get('path') || ''
-      if (!requested) return sendError(res, 400, '缺少 path')
-      const target = resolve(requested)
-      const info = await stat(target).catch(() => null)
-      if (!info) return sendError(res, 400, '文件不存在')
-      if (!info.isFile()) return sendError(res, 400, '不是一个文件')
-      const allowedRoots = wb.state.projects.map((item) => item.path).filter(Boolean)
-      const inside = allowedRoots.some((root) => {
-        const base = resolve(root)
-        const rel = relative(base, target)
-        return rel && !rel.startsWith('..') && !isAbsolute(rel)
-      })
-      if (!inside) return sendError(res, 403, '只能预览工作区里的文件')
-      if (info.size > FILE_PREVIEW_BYTES) {
-        return sendJson(res, 200, {
-          ok: true,
-          path: target,
-          name: basename(target),
-          bytes: info.size,
-          tooLarge: true,
-          previewLimit: FILE_PREVIEW_BYTES,
-        })
-      }
-      const buffer = await readFile(target).catch(() => null)
-      if (!buffer) return sendError(res, 400, '读不了这个文件')
-      // 前 8000 字节里出现 NUL 就当二进制处理：不当文本塞进面板，避免乱码和卡顿。
-      const head = buffer.subarray(0, 8000)
-      const binary = head.includes(0)
-      return sendJson(res, 200, {
-        ok: true,
-        path: target,
-        name: basename(target),
-        bytes: info.size,
-        binary,
-        text: binary ? '' : buffer.toString('utf8'),
-      })
-    }
-
     if (method === 'GET' && route === '/diff') {
       // 逐行差异：客户端点「改动文件」里的一行时调这里。
       // 宿主按 (sessionId, seq, index) 比对该文件在回合开始/结束时的内容，插件只做搬运与裁剪。
@@ -557,25 +459,6 @@ export async function handleRequest(req, res, wb, ctx, deps = {}) {
 
     if (method === 'GET' && route === '/activity') {
       return sendJson(res, 200, { items: wb.readActivity(url.searchParams.get('after') || '0'), seq: wb.activitySeq })
-    }
-
-    if (method === 'GET' && route === '/fs') {
-      // 空路径回落到用户主目录：目录选择器第一次打开必须有东西可选，
-      // 否则用户只能自己去别处找路径再粘贴回来。
-      const requested = url.searchParams.get('path') || ''
-      // 用户可能只贴一个盘符（D:），也可能是带 .. 的相对写法；先 resolve 成绝对路径，
-      // 这样 parent/crumbs 才有意义，也不会在上溯时把 'D:' 当成当前目录下的同名子目录。
-      const target = requested ? resolve(requested) : homedir()
-      const info = await stat(target).catch(() => null)
-      if (!info || !info.isDirectory()) return sendError(res, 400, '目录不存在')
-      return sendJson(res, 200, {
-        path: target,
-        parent: dirname(target) === target ? '' : dirname(target),
-        crumbs: crumbsOf(target),
-        roots: await listRoots(),
-        home: homedir(),
-        entries: await listDirectories(target),
-      })
     }
 
     if (route === '/snapshots' && method === 'GET') {
