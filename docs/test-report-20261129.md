@@ -484,3 +484,10 @@ npm run doctor
 - 新增 `lib/routes/files.js`（122 行）：/scan、/inspect、/tree、/find、/file、/fs，按“文件/目录”功能归组，不按 GET/POST 分。
 - `lib/router.js` 576→465 行；与既有 server/memory/sessions/git/workspace 路由模块并列。
 - 验证：`npm run ci` 171/171、lint 0、typecheck 0；插件 6 组测试全过；重启 DSH 后 /state、/sessions、/scan、/tree、/file、/fs、/memory/trace 全 200，/server start/stop 200。
+
+## 50. 审计 P1（第二十四批）：index.js 后端按域拆分（2026-11-30 23:40）
+
+- `index.js` 2,547→419 行：常量/纯函数移入 `lib/workbench/common.js`（57 个导出）；`Workbench` 的 61 个方法拆成 `lib/workbench/server.js`（14）、`events.js`（18）、`build.js`（13），以 mixin 方式 `Object.assign` 回原型。
+- 方法清单与拆分前逐一比对：61/61，无缺失/多余。拆完停止后端结构重构。
+- 修完漏导入后：`npm run lint` 0 problems、`npm run ci` 171/171、typecheck 0、test:native 320×240 `pngBytes 7511`、build main 208.33 kB / preload 11.74 kB / renderer 1,463.21 kB / CSS 118.14 kB。
+- 重启 DSH 后实测：/state 200（17 项目 / 17 server 记录）、/sessions 200（78 条）、/tree 20,132 B、/scan 7,796 B；`/server start` 启动 tradeBeacon/frontend 后 running，/logs 5 行，`/server stop` 返回 stopped，DSH 宿主未退出（appendLog/stripAnsi 路径正常）。

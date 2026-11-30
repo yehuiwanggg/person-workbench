@@ -2,6 +2,12 @@
 
 ## 当前状态（2026-11-30）
 
+- 2026-11-30 审计 P1（第二十四批）：`index.js` 按域拆到 `lib/workbench/*`：
+  - 顶层常量/工具函数移入 `lib/workbench/common.js`（57 个导出）；`Workbench` 的 61 个方法按域拆成 `lib/workbench/server.js`（14 个）、`events.js`（18 个）、`build.js`（13 个），均为导出函数，index 里 `Object.assign(Workbench.prototype, ...)` 装回原型。
+  - `index.js` 2,547→419 行；方法数与拆分前 61/61 一致。拆完不再调整后端结构。
+  - 修完拆分漏导入后：`npm run lint` 0、`npm run ci` 171/171、typecheck 0、test:native 320×240 pngBytes 7511、build main 208.33 kB / preload 11.74 kB / renderer 1,463.21 kB / CSS 118.14 kB。
+  - 重启 DSH 后实测：/state 200（17 项目）、/sessions 200（78 条）、/tree 200（20,132 B）、/scan 200（7,796 B）；`/server start` 启动 tradeBeacon/frontend 后 running、/logs 5 行、`/server stop` 返回 stopped，DSH 未退出。
+
 - 2026-11-30 审计 P1（第二十三批）：只读文件路由下沉：
   - 新增 `lib/routes/files.js`（122 行）：/scan、/inspect、/tree、/find、/file、/fs，按文件/目录功能归组（不按 GET/POST）。
   - `lib/router.js` 576→465 行，只留 HTTP 闸门、SSE、状态/日志/差异/会话读取和分发。

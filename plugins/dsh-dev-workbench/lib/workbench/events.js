@@ -1,0 +1,484 @@
+// Workbench events methods: split from index.js, installed onto Workbench.prototype.
+import { randomUUID } from 'node:crypto'
+import { isAbsolute, resolve } from 'node:path'
+import { clip, str, TEXT_PREVIEW } from '../shared.js'
+import {
+  MEMORY_CONTEXT_MAX_ITEMS,
+  MEMORY_CONTEXT_MAX_ROOTS,
+  MEMORY_INJECT_FOLLOWUP_MAX_CHARS,
+  MEMORY_INJECT_FOLLOWUP_MAX_ITEMS,
+  MEMORY_INJECT_MAX_CHARS,
+  MEMORY_INJECT_MAX_ITEMS,
+  MEMORY_INJECT_TRACE_MAX,
+  MEMORY_KIND_LABELS,
+  MEMORY_SEMANTIC_MIN_ITEMS,
+  expandMemoryQuery,
+  formatMemoryContext,
+  memoryMessageText,
+  memoryPathInside,
+  memoryPathKey,
+  memoryTextKey,
+  selectMemoryContext,
+} from '../memory-api.js'
+import { describePayload, eventTime, userMessageText, previewArgs, safeJson, ACTIVITY_RING } from './common.js'
+
+export function pushActivity(item) {
+    // 不同种类的信息量本来就不一样：用户原话可能很长，思考是整段推演，工具只是一行参数。
+    // 上限必须和 activityForEvent 里保持一致，否则同一个事件实时看 800 字、回放看 1200 字。
+    const detailLimit = item.kind === 'user' ? 8000 : item.kind === 'thinking' ? 1200 : TEXT_PREVIEW
+    const entry = {
+      seq: ++this.activitySeq,
+      // 事件自带时间的用事件时间：历史回放与实时流看到的是同一个时刻。
+      // 子 agent / 编排这类没有事件时间的，才退回接收时间。
+      at: Number(item.at) || Date.now(),
+      kind: item.kind || 'note',
+      title: clip(item.title || '', 200),
+      detail: clip(item.detail || '', detailLimit),
+      sessionId: item.sessionId || '',
+      projectId: item.projectId || '',
+      // 宿主会话事件的序号：客户端拿它把「历史回放」和「实时流」里的同一条对上。
+      // 只按文本去重会在用户复述同一句话时误删。
+      srcSeq: Number(item.srcSeq) || 0,
+      files: Array.isArray(item.files) ? item.files.slice(0, 200) : undefined,
+    }
+    this.activity.push(entry)
+    if (this.activity.length > ACTIVITY_RING) this.activity.splice(0, this.activity.length - ACTIVITY_RING)
+    this.broadcast({ type: 'activity', item: entry })
+    return entry
+  }
+
+export function readActivity(after) {
+    const seq = Number(after)
+    if (!Number.isFinite(seq) || seq <= 0) return this.activity.slice(-120)
+    return this.activity.filter((item) => item.seq > seq)
+  }
+
+  /**
+   * 接收 Electron 主进程推来的项目记忆快照。
+   *
+   * 插件运行在 DSH 引擎进程里，不能直接读工作台 userData；快照只保留当前
+   * 项目 active 条目的最小字段，注入时再按 cwd 匹配，避免跨项目串记忆。
+   */
+export function setMemoryContext(body) {
+    const root = typeof body?.root === 'string' ? body.root.trim() : ''
+    if (!root || !isAbsolute(root)) return 0
+    const items = (Array.isArray(body?.items) ? body.items : [])
+      .slice(0, MEMORY_CONTEXT_MAX_ITEMS)
+      .filter(item => item && typeof item === 'object')
+      .filter(item => MEMORY_KIND_LABELS[item.kind] !== undefined)
+      .map(item => ({
+        id: clip(String(item.id || ''), 80),
+        kind: item.kind,
+        text: clip(String(item.text || ''), 8000),
+        topic: item.topic ? clip(String(item.topic), 40) : null,
+        status: typeof item.status === 'string' ? item.status : 'active',
+        updatedAt: typeof item.updatedAt === 'string' ? item.updatedAt : '',
+        validUntil: typeof item.validUntil === 'string' ? item.validUntil : null,
+      }))
+    const key = memoryPathKey(root)
+    if (!key) return 0
+    // 重新 set 到 Map 尾部，超限时淘汰最久没同步的根。
+    this.memoryContexts.delete(key)
+    this.memoryContexts.set(key, { root: resolve(root), items, at: Date.now() })
+    while (this.memoryContexts.size > MEMORY_CONTEXT_MAX_ROOTS) {
+      this.memoryContexts.delete(this.memoryContexts.keys().next().value)
+    }
+    return items.length
+  }
+
+export function memoryContextFor(agent) {
+    const cwd = agent?.session?.header?.cwd
+    if (!cwd) return null
+    let best = null
+    for (const context of this.memoryContexts.values()) {
+      if (!memoryPathInside(cwd, context.root)) continue
+      if (!best || context.root.length > best.root.length) best = context
+    }
+    return best
+  }
+
+  /** 记忆页按项目搜索：只读内存快照，返回 id 让主进程映射完整条目。 */
+export async function searchMemory(root, query) {
+    const key = memoryPathKey(root)
+    const context = key ? this.memoryContexts.get(key) : null
+    if (!context || !String(query || '').trim()) return []
+    const extraTerms = await expandMemoryQuery(this.ctx, query)
+    return selectMemoryContext(context, query, Date.now(), extraTerms)
+  }
+
+export function memoryInjectionState(key) {
+    let state = this.memoryInjectionStates.get(key)
+    if (!state) {
+      state = { injectedIds: new Set(), injectedTexts: new Set() }
+      this.memoryInjectionStates.set(key, state)
+      // 会话很多时只保留最近 100 个；旧会话再次进入会重新注入一次，不影响正确性。
+      while (this.memoryInjectionStates.size > 100) {
+        this.memoryInjectionStates.delete(this.memoryInjectionStates.keys().next().value)
+      }
+    }
+    return state
+  }
+
+export function recordMemoryInjection(sessionId, mode, items, chars) {
+    this.memoryInjectionTraces.push({
+      sessionId,
+      mode,
+      ids: items.map(item => item.id).filter(Boolean),
+      chars,
+      at: Date.now(),
+    })
+    if (this.memoryInjectionTraces.length > MEMORY_INJECT_TRACE_MAX) {
+      this.memoryInjectionTraces.splice(0, this.memoryInjectionTraces.length - MEMORY_INJECT_TRACE_MAX)
+    }
+  }
+
+  /**
+   * 只在这一轮的第一步注入一次；工具续跑不重复塞同一段记忆。
+   * 首轮给稳定约束（最多 5 条/1500 字）；同一会话后续轮只补当前问题相关、
+   * 尚未注入过的增量（最多 3 条/800 字），避免规则每轮重复占窗口。
+   * 返回新的 pre-step 决策，不修改宿主传入的数组。
+   */
+export function injectMemoryContext({ agent, messages, step }, decision, extraTerms = []) {
+    if (step !== 1 || !decision || decision.kind !== 'enter' || !decision.messages.length) return decision
+    const context = this.memoryContextFor(agent)
+    if (!context) return decision
+    const sessionId = String(agent?.session?.id || agent?.session?.header?.id || '')
+    const state = this.memoryInjectionState(sessionId || `root:${context.root}`)
+    const initial = state.injectedIds.size === 0
+    const lastUser = [...messages].reverse().find(message => message?.role === 'user')
+    const selected = selectMemoryContext(context, memoryMessageText(lastUser), Date.now(), extraTerms, {
+      excludeIds: state.injectedIds,
+      excludeTexts: state.injectedTexts,
+      limit: initial ? MEMORY_INJECT_MAX_ITEMS : MEMORY_INJECT_FOLLOWUP_MAX_ITEMS,
+      relatedOnly: !initial,
+    })
+    const text = formatMemoryContext(
+      selected,
+      initial ? MEMORY_INJECT_MAX_CHARS : MEMORY_INJECT_FOLLOWUP_MAX_CHARS,
+    )
+    if (!text) return decision
+    for (const item of selected) {
+      if (item.id) state.injectedIds.add(item.id)
+      const key = memoryTextKey(item.text)
+      if (key) state.injectedTexts.add(key)
+    }
+    this.recordMemoryInjection(sessionId || context.root, initial ? 'initial' : 'followup', selected, text.length)
+
+    // 这里不依赖 @deepseek-ai/dsh-llm 的 createUserMessage：插件包没有声明
+    // 依赖，独立安装时不一定能解析到宿主包。字段与 UserMessage 对齐即可。
+    const message = {
+      id: randomUUID(),
+      role: 'user',
+      content: [{ type: 'text', text }],
+      source: { kind: 'project-memory', form: 'context' },
+    }
+    const lastClaimedIndex = decision.messages.findLastIndex(message => messages.includes(message))
+    const at = lastClaimedIndex >= 0 ? lastClaimedIndex + 1 : decision.messages.length
+    return { ...decision, messages: decision.messages.toSpliced(at, 0, message) }
+  }
+
+  /**
+   * 注入前先做一次语义扩展：查询和记忆字面不一致时（“装包命令” vs
+   * “项目用 pnpm，不要 npm install”）也能召回。记忆少于阈值时不调用模型，
+   * 保持小项目零额外延迟；模型失败/超时直接走原来的字面注入。
+   */
+export async function injectMemoryContextSemantic(payload, decision) {
+    const { agent, messages, step } = payload
+    if (step !== 1 || !decision || decision.kind !== 'enter' || !decision.messages.length) return decision
+    const context = this.memoryContextFor(agent)
+    if (!context || context.items.length < MEMORY_SEMANTIC_MIN_ITEMS) {
+      return this.injectMemoryContext(payload, decision)
+    }
+    const lastUser = [...messages].reverse().find(message => message?.role === 'user')
+    const query = memoryMessageText(lastUser)
+    if (query.length < 4) return this.injectMemoryContext(payload, decision)
+    const extraTerms = await expandMemoryQuery(this.ctx, query)
+    return this.injectMemoryContext(payload, decision, extraTerms)
+  }
+
+export function subscribeHostEvents() {
+    const ctx = this.ctx
+    const listen = (name, handler) => {
+      try {
+        const stop = ctx.on(name, handler)
+        if (typeof stop === 'function') this.disposers.push(stop)
+      } catch {
+        // 事件名属于宿主可选契约：这个版本没有就跳过，不影响其它功能。
+      }
+    }
+
+    listen('session/event', (session, event) => {
+      try {
+        this.ingestSessionEvent(session, event)
+      } catch {
+        /* 活动流是旁路功能，解析失败不能影响会话本身 */
+      }
+    })
+
+    // 项目记忆注入点：官方 agent-instructions 也用同一 waterfall。
+    // 失败时原样返回决策，记忆不能阻断正常对话。
+    listen('agent/pre-step', async (payload, next) => {
+      const decision = await next()
+      try {
+        return await this.injectMemoryContextSemantic(payload, decision)
+      } catch {
+        return decision
+      }
+    })
+
+    listen('subagent/start', (info) => {
+      const label = describePayload(info, ['label', 'description', 'name', 'task']) || '子 agent'
+      this.pushActivity({ kind: 'subagent', title: `子 agent 启动：${clip(label, 120)}`, detail: describePayload(info, ['prompt', 'provider']) })
+    })
+    listen('subagent/end', (info) => {
+      const label = describePayload(info, ['label', 'name']) || '子 agent'
+      const reason = describePayload(info, ['stopReason', 'reason'])
+      this.pushActivity({ kind: 'subagent', title: `子 agent 结束：${clip(label, 120)}`, detail: reason })
+    })
+
+    for (const name of ['workflow/start', 'workflow/phase', 'workflow/end']) {
+      listen(name, (payload) => {
+        this.pushActivity({
+          kind: 'workflow',
+          title: `编排事件：${name}`,
+          detail: describePayload(payload, ['title', 'name', 'message', 'label', 'phase']) || clip(safeJson(payload), 300),
+        })
+      })
+    }
+
+    listen('api-session/status', (sessionId, running) => {
+      this.broadcast({ type: 'session', sessionId: String(sessionId || ''), running: Boolean(running) })
+    })
+  }
+
+  /**
+   * 把一条会话事件映射成过程流条目。
+   *
+   * 实时采集与历史回放共用这一份映射：activity 只活在宿主内存里，重开旧会话时
+   * 要能从 session.snapshotEvents() 还原出同样的形状，两边各写一套迟早会漂。
+   * 返回 null 表示这条事件不该进过程流。
+   */
+export function activityForEvent(sessionId, event, keepChanges) {
+    if (!event || typeof event !== 'object' || !event.type) return null
+    const data = event.data && typeof event.data === 'object' ? event.data : {}
+    const srcSeq = Number(event.seq) || 0
+    const at = eventTime(event)
+
+    if (event.type === 'tool/call') {
+      const name = str(data.name) || 'tool'
+      const args = str(data.arguments)
+      return {
+        kind: 'tool',
+        sessionId,
+        srcSeq,
+        at,
+        title: name,
+        detail: previewArgs(args),
+        // 工具调用不挂 files：以前只读工具（read_image/read）也被算成改动，
+        // 现在只认宿主的 workspace/changes 汇总，工具行只展示调用本身。
+      }
+    }
+
+    if (event.type === 'user/message') {
+      // 用户消息也放进过程流：工作台切走时也能看到「这句话是让做什么的」。
+      // 原始事件和 /user-messages 共用同一个提取函数，历史补录与实时采集不会出现两种形状。
+      const detail = clip(userMessageText(data), 8000)
+      if (!detail) return null
+      return { kind: 'user', sessionId, srcSeq, at, title: '你', detail }
+    }
+
+    if (event.type === 'assistant/message') {
+      // 回复正文属于对话视图；过程流只留推理，不然几千字的回答会把工具和改动挤出视口。
+      const message = data.message && typeof data.message === 'object' ? data.message : {}
+      const blocks = Array.isArray(message.content) ? message.content : []
+      const reasoning = blocks
+        .filter((block) => block && block.type === 'reasoning')
+        .map((block) => str(block.text))
+        .join('\n')
+        .trim()
+      if (!reasoning) return null
+      return { kind: 'thinking', sessionId, srcSeq, at, title: '思考', detail: clip(reasoning, 1200) }
+    }
+
+    if (event.type === 'tool/result') {
+      const error = data.error && typeof data.error === 'object' ? data.error : null
+      if (!error) return null
+      return {
+        kind: 'error',
+        sessionId,
+        srcSeq,
+        at,
+        title: str(error.name) || '工具失败',
+        detail: str(error.reason) || str(error.code),
+      }
+    }
+
+    if (event.type === 'workspace/changes') {
+      const changes = this.ctx.get('workspaceChanges')
+      const summary =
+        changes && typeof changes.summary === 'function' ? changes.summary(sessionId, event.seq) : undefined
+      const allFiles = summary && Array.isArray(summary.files) ? summary.files : []
+      if (!allFiles.length) return null
+      if (keepChanges) {
+        // 留存一份「这次改动快照」：/diag 要能说清哪些改动还拿得到逐行差异。
+        // 历史回放不重放它：旧快照会把最近 50 个名额挤掉，而旧会话的差异照样能按 seq 去宿主取。
+        const key = `${sessionId}:${event.seq}`
+        this.changeSets.set(key, { sessionId, seq: event.seq, files: allFiles.map((file) => file.display || file.path) })
+        // 只留最近 50 个快照，避免长时间开发把内存吃满。
+        if (this.changeSets.size > 50) {
+          const oldest = this.changeSets.keys().next().value
+          if (oldest !== undefined) this.changeSets.delete(oldest)
+        }
+      }
+      // 卡片要能展开完整列表；宿主已按自己的上限截过，这里只防极端情况撑爆活动流。
+      const files = allFiles.slice(0, 200)
+      return {
+        kind: 'files',
+        sessionId,
+        srcSeq,
+        // /diff 按事件 seq 取差异，和活动流的展示序号不是一回事。
+        seq: event.seq,
+        at,
+        title: `${summary.total || allFiles.length} 个文件有改动`,
+        detail: allFiles
+          .map((file) => `${file.display || file.path}  +${file.added || 0}/-${file.deleted || 0}`)
+          .join('\n'),
+        files: files.map((file, index) => ({
+          // index 就是它在 summary.files 里的位置，/diff 用它定位。
+          index,
+          path: file.path || file.display || '',
+          display: file.display || file.path || '',
+          added: file.added || 0,
+          deleted: file.deleted || 0,
+        })),
+        total: summary.total || allFiles.length,
+        added: summary.added || 0,
+        deleted: summary.deleted || 0,
+        turn: summary.turn,
+      }
+    }
+
+    return null
+  }
+
+  /**
+   * 历史回放：会话日志是持久的，activity ring 不是。
+   * 从后往前扫到够 limit 条就停，长会话不必每次全量解析。
+   */
+export function timelineFromSession(session, limit) {
+    const sessionId = session && session.id ? String(session.id) : ''
+    let events = []
+    try {
+      events = typeof session.snapshotEvents === 'function' ? session.snapshotEvents() : []
+    } catch {
+      events = []
+    }
+    const items = []
+    for (let index = events.length - 1; index >= 0 && items.length < limit; index -= 1) {
+      const item = this.activityForEvent(sessionId, events[index], false)
+      if (item) items.push(item)
+    }
+    return items.reverse()
+  }
+
+  /** 会话 id 在宿主里可能带 / 不带 `session-` 前缀，两个写法都试。 */
+export function findSession(requested) {
+    const sessions = this.ctx.get('sessions')
+    if (!sessions || typeof sessions.get !== 'function') return null
+    const bare = String(requested || '').replace(/^session-/, '')
+    return sessions.get(requested) || sessions.get(`session-${bare}`) || sessions.get(bare) || null
+  }
+
+export function ingestSessionEvent(session, event) {
+    if (!event || typeof event !== 'object' || !event.type) return
+    this.eventTypes.set(event.type, (this.eventTypes.get(event.type) || 0) + 1)
+    const sessionId = session && session.id ? String(session.id) : ''
+    if (sessionId) this.activeSessionId = sessionId
+
+    const item = this.activityForEvent(sessionId, event, true)
+    if (item) {
+      if (event.type === 'user/message') {
+        // 同一条消息可能被宿主重复推一次；只和最近几条比，既去重又不误伤用户复述同一句话。
+        const duplicate = this.activity
+          .slice(-6)
+          .some((prev) => prev && prev.kind === 'user' && prev.sessionId === sessionId && prev.detail === item.detail)
+        if (!duplicate) this.pushActivity(item)
+      } else {
+        this.pushActivity(item)
+      }
+    }
+
+    // 会话「正在跑」的状态：turn/start 开始一轮，turn/end 结束一轮。
+    // 发布块的 Git 按钮（提交/推送/拉取）是把指令交给 AI、AI 真正干活要走一整轮，
+    // 所以按钮的「进行中」必须挂在这条会话状态上——只在 sendToAgent 返回时清掉会
+    // 让按钮在 AI 还在跑时提前恢复可点，用户就会以为没反应、重复点（见 M-009 反馈）。
+    if (event.type === 'turn/start') {
+      this.broadcast({ type: 'session', sessionId, running: true })
+    } else if (event.type === 'turn/end') {
+      // 失败/取消也算结束：reason.kind 可能是 completed/error/cancel，一律回到空闲。
+      this.broadcast({ type: 'session', sessionId, running: false })
+    }
+  }
+
+  // ------------------------------------------------------------ SSE
+
+export function addStream(res) {
+    this.streams.add(res)
+    this.ensureKeepalive()
+    // 首帧带一份完整状态（含探测结果）。探测要读盘，所以这里是异步的：
+    // 先挂上连接再补推送，慢一点也不会把 SSE 握手卡住。
+    void this.snapshot()
+      .then((state) => {
+        try {
+          res.write(`data: ${JSON.stringify({ type: 'hello', state })}\n\n`)
+        } catch {
+          this.streams.delete(res)
+        }
+      })
+      .catch(() => {
+        this.streams.delete(res)
+      })
+  }
+
+export function removeStream(res) {
+    this.streams.delete(res)
+  }
+
+export function ensureKeepalive() {
+    if (this.keepalive) return
+    // 心跳让中间层不会把长连接当成空闲连接掐掉；25 秒远小于任何常见代理超时。
+    this.keepalive = setInterval(() => {
+      for (const res of this.streams) {
+        try {
+          res.write(': ping\n\n')
+        } catch {
+          this.streams.delete(res)
+        }
+      }
+      if (this.streams.size === 0 && this.keepalive) {
+        clearInterval(this.keepalive)
+        this.keepalive = null
+      }
+    }, 25000)
+  }
+
+export function broadcast(payload) {
+    if (this.streams.size === 0) return
+    const frame = `data: ${JSON.stringify(payload)}\n\n`
+    for (const res of this.streams) {
+      try {
+        res.write(frame)
+      } catch {
+        this.streams.delete(res)
+      }
+    }
+  }
+
+  /**
+   * 完整状态：持久字段 + 每个工作区的实时探测结果。
+   *
+   * 探测结果不落盘：文件夹里的 package.json、git 分支随时会变，
+   * 存下来只会让界面显示上一次的事实。每次都现读，慢一点但永远是真的。
+   */
+
+export const eventsMethods = { pushActivity, readActivity, setMemoryContext, memoryContextFor, searchMemory, memoryInjectionState, recordMemoryInjection, injectMemoryContext, injectMemoryContextSemantic, subscribeHostEvents, activityForEvent, timelineFromSession, findSession, ingestSessionEvent, addStream, removeStream, ensureKeepalive, broadcast }
