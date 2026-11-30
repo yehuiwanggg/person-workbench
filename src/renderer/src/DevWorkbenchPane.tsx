@@ -47,6 +47,7 @@ import { PublishPanel } from './components/PublishPanel'
 import { FileContextMenu, FileTabMenu } from './components/ContextMenu'
 import { WorkbenchPreviewBody } from './components/WorkbenchPreviewBody'
 import { WorkbenchHead } from './components/WorkbenchHead'
+import { WorkbenchSidebar } from './components/WorkbenchSidebar'
 import { FilePreview } from './components/FilePreview'
 import { FileTabs } from './components/FileTabs'
 import { ProjectConfigDialog } from './components/ProjectConfigDialog'
@@ -1124,95 +1125,54 @@ export function DevWorkbenchPane({
       />
 
       <div className="dev-body">
-        <aside className="dev-side" style={{ width: devSideWidth }}>
-          <section className="dev-section dev-files">
-            <div className="dev-section-head">
-              <span>文件</span>
-              <input
-                className="dev-search"
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-                placeholder="搜索文件"
-                spellCheck={false}
-                disabled={!root}
+        <WorkbenchSidebar
+          width={devSideWidth}
+          root={root}
+          tree={tree}
+          treeError={treeError}
+          query={query}
+          onQuery={setQuery}
+          searching={searching}
+          results={results}
+          selected={selected}
+          onOpenResult={(item) => {
+            setSelected(item.path)
+            void previewFile(item.path)
+          }}
+          onResultMenu={(event, item) => {
+            event.preventDefault()
+            event.stopPropagation()
+            openFileMenu(event, {
+              path: item.path,
+              name: item.rel || item.name || baseName(item.path),
+              dir: false,
+            })
+          }}
+          onTreeMenu={(event) => {
+            event.preventDefault()
+            openFileMenu(event, null)
+          }}
+          onMenuAt={(x, y) => openFileMenuAt(x, y, null)}
+          renderTree={renderTree}
+          publishSlot={
+            publishHost ? (
+              <PublishPanel
+                host={publishHost}
+                tab={publishTab}
+                activePath={activePath}
+                targets={targets}
+                busy={busy}
+                lastDeploy={lastDeploy}
+                skipBuild={skipBuild}
+                onTab={setPublishTab}
+                onSkipBuild={setSkipBuild}
+                onGit={() => setGitPath(activePath)}
+                onDeploy={deployProject}
+                onBuild={buildProject}
               />
-              <button
-                type="button"
-                className="dev-files-more"
-                title="文件操作"
-                disabled={!root}
-                onClick={(event) => {
-                  const rect = event.currentTarget.getBoundingClientRect()
-                  openFileMenuAt(rect.right - 190, rect.bottom + 4, null)
-                }}
-              >
-                ⋯
-              </button>
-            </div>
-            <div
-              className="dev-tree"
-              onContextMenu={(event) => {
-                if ((event.target as HTMLElement).closest('.tree-row')) return
-                event.preventDefault()
-                openFileMenu(event, null)
-              }}
-            >
-              {treeError ? <div className="dev-note error">{treeError}</div> : null}
-              {!tree && !treeError ? <div className="dev-note">读取目录…</div> : null}
-              {query.trim() ? (
-                searching ? (
-                  <div className="dev-note">搜索中…</div>
-                ) : results && results.length ? (
-                  results.map((item) => (
-                    <button
-                      key={item.path}
-                      type="button"
-                      className={`tree-row tree-result${selected === item.path ? ' is-selected' : ''}`}
-                      title={item.path}
-                      onClick={() => {
-                        setSelected(item.path)
-                        void previewFile(item.path)
-                      }}
-                      onContextMenu={(event) => {
-                        event.preventDefault()
-                        event.stopPropagation()
-                        openFileMenu(event, {
-                          path: item.path,
-                          name: item.rel || item.name || baseName(item.path),
-                          dir: false,
-                        })
-                      }}
-                    >
-                      <span className="tree-name">{item.rel || item.name}</span>
-                      <span className="tree-path">{item.path}</span>
-                    </button>
-                  ))
-                ) : (
-                  <div className="dev-note">没有匹配的文件</div>
-                )
-              ) : (
-                tree?.map(renderTree)
-              )}
-            </div>
-          </section>
-
-          {publishHost ? (
-            <PublishPanel
-              host={publishHost}
-              tab={publishTab}
-              activePath={activePath}
-              targets={targets}
-              busy={busy}
-              lastDeploy={lastDeploy}
-              skipBuild={skipBuild}
-              onTab={setPublishTab}
-              onSkipBuild={setSkipBuild}
-              onGit={() => setGitPath(activePath)}
-              onDeploy={deployProject}
-              onBuild={buildProject}
-            />
-          ) : null}
-        </aside>
+            ) : null
+          }
+        />
 
         <div
           ref={sideSplitRef}

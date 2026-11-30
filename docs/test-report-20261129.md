@@ -431,3 +431,11 @@ npm run doctor
 - 验证：`npm run ci` 171/171、lint 0、typecheck 0、build renderer 1,463.20 kB。
 - 真机：10 个工作区选项、17 个目录，环境弹窗可打开。
 - 未验证：环境弹窗 Esc/遮罩关闭。
+
+## 43. 审计 P1（第十七批）：左栏组件化（2026-11-30 22:13）
+
+- 新增 `src/renderer/src/components/WorkbenchSidebar.tsx`：搜索框/搜索结果/目录树容器/⋯ 菜单入口/发布 slot；菜单与读取动作仍由面板提供。
+- `DevWorkbenchPane.tsx` 1,616→1,577 行。
+- 验证：`npm run ci` 171/171、lint 0、typecheck 0、build renderer 1,463.69 kB。
+- 真机：17 个顶层目录、dy 展开出测试.txt、发布区与搜索框正常。
+- 未验证：右键/⋯ 菜单项点击、发布面板内部交互。

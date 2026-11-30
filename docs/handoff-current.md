@@ -2,6 +2,12 @@
 
 ## 当前状态（2026-11-30）
 
+- 2026-11-30 审计 P1（第十七批）：左栏拆成 `WorkbenchSidebar`：
+  - 新增 `src/renderer/src/components/WorkbenchSidebar.tsx`（搜索框、搜索结果、目录树容器、⋯ 菜单入口、发布 slot），读取/菜单动作仍由面板与 hook 提供。
+  - `DevWorkbenchPane.tsx` 1,616→1,577 行。
+  - 验证：`npm run ci` 171/171、lint 0、typecheck 0、build renderer 1,463.69 kB；真机 17 个顶层、`dy` 展开出测试.txt、发布区与搜索框正常。
+  - 限制：右键菜单与 ⋯ 菜单本轮未逐项点击。
+
 - 2026-11-30 审计 P1（第十六批）：工作台顶栏拆成 `WorkbenchHead`：
   - 新增 `src/renderer/src/components/WorkbenchHead.tsx`（标题、工作区下拉、打开文件夹/刷新/环境按钮）；切根确认仍由面板 `changeRoot` 处理。
   - `DevWorkbenchPane.tsx` 1,639→1,616 行。
