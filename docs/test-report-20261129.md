@@ -359,3 +359,11 @@ npm run doctor
 - 验证：`npm run ci` 171/171、lint 0、typecheck 0、build renderer 1,457.57 kB。
 - 真机：`dy` 展开出 ai-company/docs/scripts/测试.txt/README.md；外部新建 `dy\实时测试2.txt` 约 1.8s 内出现在树中，删除后消失。
 - 未验证：深层目录连续展开、监听大量文件变化时的防抖/合并压力。
+
+## 34. 审计 P1（第八批）：文件 tab 收敛到 hook（2026-11-30 21:12）
+
+- 新增 `src/renderer/src/hooks/useWorkbenchFiles.ts`：fileTabs/activeFilePath/tabMenu、派生预览字段、discardFileEdit、previewFile（seq）、closeFileTab(s)、openExternalFile、start/cancel/save。
+- `DevWorkbenchPane.tsx` 2,290→2,064 行；Ctrl+S、rootRequest 拦截、tab 展示保留在面板。
+- 验证：`npm run ci` 171/171、lint 0、typecheck 0、build renderer 1,458.87 kB。
+- 真机：`dy → 测试.txt` 打开 tab，编辑出 textarea；输入后点「退出编辑」弹「文件有未保存的修改，确定放弃吗？」，确认后关闭编辑态。
+- 未重测：保存成功、磁盘版本冲突覆盖、批量关闭确认。

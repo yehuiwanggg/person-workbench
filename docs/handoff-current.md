@@ -2,6 +2,12 @@
 
 ## 当前状态（2026-11-30）
 
+- 2026-11-30 审计 P1（第八批）：文件 tab 收敛到 `useWorkbenchFiles`：
+  - 新增 `src/renderer/src/hooks/useWorkbenchFiles.ts`，收进 fileTabs/activeFilePath/tabMenu、派生预览字段、脏文件确认、`previewFile`（seq 防旧结果落地）、单个/批量关闭（批量只确认一次）、编辑开始/取消、保存（版本冲突确认覆盖）、默认程序打开。
+  - `DevWorkbenchPane.tsx` 2,290→2,064 行；Ctrl+S、rootRequest 未保存拦截、tab 展示仍留在面板。
+  - 验证：`npm run ci` 171/171、lint 0、typecheck 0、build renderer 1,458.87 kB；真机 `dy → 测试.txt` 打开 tab，点编辑出现 textarea，输入后点「退出编辑」弹未保存确认，确认后回到只读。
+  - 限制：本轮未重测保存成功/版本冲突覆盖；脏点样式靠确认框出现间接验证。
+
 - 2026-11-30 审计 P1（第七批）：目录树收敛到 `useWorkbenchTree`：
   - 新增 `src/renderer/src/hooks/useWorkbenchTree.ts`，收进 tree/treeError/expanded/selected、`loadingDirsRef`、`watchTree` 订阅、整体刷新（走 `mergeTreeEntries`）、按目录刷新（串行 `replaceTreeDir`）、按需 `loadDir` 一层、`resetTree`。
   - `DevWorkbenchPane.tsx` 2,349→2,290 行；`toggleDir` 仍留在面板，只负责展开状态 + 调 `loadDir` + 展开后顺手 `/inspect` 补项目图标（跨 hook 联动留在面板编排）。
