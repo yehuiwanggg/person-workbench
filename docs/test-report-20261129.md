@@ -323,3 +323,10 @@ npm run doctor
 - 结构：新增 `components/ProjectConfigDialog.tsx`（表单渲染，保存/校验仍由面板负责）与 `components/TopBar.tsx`（展示状态 + 动作回调）；`App.tsx` 1,218→1,127 行，`DevWorkbenchPane.tsx` 2,953→2,762 行。
 - 验证：`npm run ci` 退出码 0（lint 0、typecheck 0、171/171 tests、test:native 320×240 `pngBytes 7511`、build renderer 1,457.14 kB）；重载后顶栏按钮、会话/新建会话、目录树 17 行正常；`water_app` 构建配置弹窗只有「构建命令」，Esc 关闭；截图 `.shots/p1b-topbar.png`。
 - 未验证：390 窄屏、窗口切换后的顶栏布局；配置弹窗的保存失败分支本轮未重测。
+
+## 29. 审计 P1（第三批）：文件预览区组件化（2026-11-30 20:10）
+
+- 结构：新增 `components/FileTabs.tsx`（应用预览 tab、文件 tab、脏点、右键菜单、关闭）与 `components/FilePreview.tsx`（文件头、加载/错误、编辑器、高亮、图片、不可预览）；面板保留读取、保存、脏确认调度。`DevWorkbenchPane.tsx` 2,762→2,637 行。
+- 验证：`npm run ci` 退出码 0（lint 0、typecheck 0、171/171 tests、test:native 320×240 `pngBytes 7511`、build main 208.33 kB / preload 11.74 kB / renderer 1,457.02 kB / CSS 118.13 kB）。
+- 真机：`dy` 展开后打开 `测试.txt`，tab、文件头（名称/相对路径/0 B/编辑/默认程序打开）、编辑器、脏点、保存可用、取消退出、右键四项菜单、关闭后 tab 数 0 均正常。
+- 未验证：图片/二进制/4000 行大文件路径、保存冲突分支、多 tab 脏文件关闭确认。

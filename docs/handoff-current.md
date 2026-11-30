@@ -2,6 +2,12 @@
 
 ## 当前状态（2026-11-30）
 
+- 2026-11-30 审计 P1（第三批）：文件预览区组件化：
+  - 新增 `src/renderer/src/components/FileTabs.tsx`（应用预览 tab + 文件 tab 列表、脏点、右键菜单、关闭）与 `components/FilePreview.tsx`（文件头、加载/错误、编辑器、代码高亮、图片、不可预览提示）；读取、保存、脏确认仍由面板调度。
+  - `DevWorkbenchPane.tsx` 2,762→2,637 行；删除原文件 tab 与文件预览 JSX，移除未使用的 `fileSizeLabel` 导入。
+  - 验证：`npm run ci` 171/171、lint 0、typecheck 0、test:native 320×240 `pngBytes 7511`、build main 208.33 kB / preload 11.74 kB / renderer 1,457.02 kB / CSS 118.13 kB；真机打开 `dy\测试.txt` 出 tab，头部显示名称/相对路径/大小/编辑/默认程序打开，编辑出 textarea 与脏点，取消退出，tab 右键四项菜单，关闭后 tab 数 0。
+  - 限制：`DevWorkbenchPane` 仍约 2.6 千行；发布面板、文件菜单、树右键等尚未拆。
+
 - 2026-11-30 审计 P1（第二批）：配置弹窗与顶栏组件化：
   - 新增 `src/renderer/src/components/ProjectConfigDialog.tsx`（启动/构建配置表单、遮罩/Esc/保存态）与 `components/TopBar.tsx`（品牌、引擎状态、系统状态、截图/设置/重载/DSH 设置/DevTools/重启）。
   - `DevWorkbenchPane.tsx` 2,953→2,762 行；`App.tsx` 1,218→1,127 行；`SystemBadge` 的引用随顶栏移入 `TopBar`。

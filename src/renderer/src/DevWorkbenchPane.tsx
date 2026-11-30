@@ -61,6 +61,8 @@ hljs.registerLanguage('groovy', groovy)
 
 import { TreeRow } from './components/TreeRow'
 import { EmbeddedPreview } from './components/EmbeddedPreview'
+import { FilePreview } from './components/FilePreview'
+import { FileTabs } from './components/FileTabs'
 import { ProjectConfigDialog } from './components/ProjectConfigDialog'
 import {
   ACTIVE_KEY,
@@ -71,7 +73,7 @@ import {
   elapsed,
   errorText,
   escapeCodeHtml,
-  fileSizeLabel,
+
   HISTORY_KEY,
   HOT_KEY,
   isPathUnder,
@@ -2093,62 +2095,25 @@ export function DevWorkbenchPane({
 
         <section className="dev-main">
           {fileTabs.length ? (
-            <div className="dev-open-tabs">
-              <button
-                type="button"
-                className={previewTab === 'app' ? 'is-active' : ''}
-                onClick={() => setPreviewTab('app')}
-              >
-                应用预览
-              </button>
-              {fileTabs.map((tab) => {
-                const dirty =
-                  tab.editing &&
-                  tab.preview?.kind === 'text' &&
-                  tab.draft !== (tab.preview.text ?? '')
-                const active = previewTab === 'file' && samePath(tab.path, activeFilePath)
-                return (
-                  <div
-                    key={tab.path}
-                    className={`dev-open-file-tab${active ? ' is-active' : ''}`}
-                    onContextMenu={(event) => {
-                      event.preventDefault()
-                      setTabMenu({
-                        x: Math.max(8, Math.min(event.clientX, window.innerWidth - 180)),
-                        y: Math.max(8, Math.min(event.clientY, window.innerHeight - 150)),
-                        path: tab.path,
-                      })
-                    }}
-                  >
-                    <button
-                      type="button"
-                      className="dev-open-file-name"
-                      title={tab.path}
-                      onClick={() => {
-                        setActiveFilePath(tab.path)
-                        setPreviewTab('file')
-                      }}
-                    >
-                      {tab.preview?.name ?? baseName(tab.path)}
-                      {dirty ? (
-                        <span className="dev-file-dirty" title="有未保存的修改">
-                          {' '}
-                          ●
-                        </span>
-                      ) : null}
-                    </button>
-                    <button
-                      type="button"
-                      className="dev-open-file-close"
-                      title="关闭文件预览"
-                      onClick={() => closeFileTab(tab.path)}
-                    >
-                      ×
-                    </button>
-                  </div>
-                )
-              })}
-            </div>
+            <FileTabs
+              tabs={fileTabs}
+              activePath={activeFilePath}
+              previewTab={previewTab}
+              onShowApp={() => setPreviewTab('app')}
+              onSelect={(path) => {
+                setActiveFilePath(path)
+                setPreviewTab('file')
+              }}
+              onClose={closeFileTab}
+              onContextMenu={(event, path) => {
+                event.preventDefault()
+                setTabMenu({
+                  x: Math.max(8, Math.min(event.clientX, window.innerWidth - 180)),
+                  y: Math.max(8, Math.min(event.clientY, window.innerHeight - 150)),
+                  path,
+                })
+              }}
+            />
           ) : null}
 
           <div className={`dev-app-view${previewTab === 'file' ? ' is-hidden' : ''}`}>
@@ -2431,127 +2396,37 @@ export function DevWorkbenchPane({
           ) : null}
           </div>
           {previewTab === 'file' ? (
-            <div className="dev-file-preview">
-              <div className="dev-file-head">
-                <span className="dev-file-name">
-                  {filePreview?.name ?? (filePreviewPath ? baseName(filePreviewPath) : '文件预览')}
-                </span>
-                <span className="dev-file-path">
-                  {filePreviewPath ? relativeLabel(filePreviewPath, root) : ''}
-                </span>
-                {filePreview ? <span className="dev-muted">{fileSizeLabel(filePreview.size)}</span> : null}
-                {fileDirty ? <span className="dev-file-dirty">未保存</span> : null}
-                <span className="dev-spacer" />
-                {filePreview?.kind === 'text' && filePreview.editable ? (
-                  fileEditing ? (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() => void saveFileEdits()}
-                        disabled={fileSaving || !fileDirty}
-                      >
-                        {fileSaving ? '保存中…' : '保存'}
-                      </button>
-                      <button type="button" onClick={cancelFileEditing} disabled={fileSaving}>
-                        退出编辑
-                      </button>
-                    </>
-                  ) : (
-                    <button type="button" onClick={startFileEditing}>
-                      编辑
-                    </button>
-                  )
-                ) : null}
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (filePreviewPath) void openExternalFile(filePreviewPath)
-                  }}
-                  disabled={!filePreviewPath}
-                >
-                  用默认程序打开
-                </button>
-                {fileSaveError ? (
-                  <span className="dev-file-save-error" role="alert">
-                    {fileSaveError}
-                  </span>
-                ) : null}
-              </div>
-              <div className="dev-file-body">
-                {filePreviewLoading ? (
-                  <div className="dev-file-empty">
-                    <span className="spinner" />
-                    <span>读取文件…</span>
-                  </div>
-                ) : filePreviewError ? (
-                  <div className="dev-file-empty">
-                    <span>{filePreviewError}</span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (filePreviewPath) void previewFile(filePreviewPath)
-                      }}
-                    >
-                      重试
-                    </button>
-                  </div>
-                ) : filePreview?.kind === 'text' && fileEditing ? (
-                  <div className="dev-file-editor">
-                    <textarea
-                      value={fileDraft}
-                      onChange={(event) => {
-                        const value = event.target.value
-                        setFileTabs((current) =>
-                          current.map((tab) =>
-                            samePath(tab.path, activeFilePath)
-                              ? { ...tab, draft: value, saveError: null }
-                              : tab,
-                          ),
-                        )
-                      }}
-                      readOnly={fileSaving}
-                      spellCheck={false}
-                      autoFocus
-                      wrap="off"
-                      aria-label={`编辑 ${filePreview.name}`}
-                    />
-                  </div>
-                ) : filePreview?.kind === 'text' && fileCode ? (
-                  <div className="dev-file-code">
-                    <div className="dev-code-gutter" aria-hidden="true">
-                      {Array.from({ length: fileCode.lines }, (_, index) => (
-                        <span key={index}>{index + 1}</span>
-                      ))}
-                    </div>
-                    <pre className="dev-code-highlight">
-                      <code
-                        // highlight.js 会先转义源码，再生成受控的 span 标记。
-                        dangerouslySetInnerHTML={{ __html: fileCode.html }}
-                      />
-                    </pre>
-                  </div>
-                ) : filePreview?.kind === 'image' ? (
-                  <div className="dev-file-image">
-                    <img src={filePreview.dataUrl} alt={filePreview.name} draggable={false} />
-                  </div>
-                ) : filePreview ? (
-                  <div className="dev-file-empty">
-                    <span>{filePreview.reason ?? '无法预览这个文件'}</span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (filePreviewPath) void openExternalFile(filePreviewPath)
-                      }}
-                    >
-                      用默认程序打开
-                    </button>
-                  </div>
-                ) : null}
-                {!fileEditing && filePreview?.kind === 'text' && (filePreview.text?.split('\n').length ?? 0) > 4000 ? (
-                  <div className="dev-file-note">文件较长，仅显示前 4000 行。</div>
-                ) : null}
-              </div>
-            </div>
+            <FilePreview
+              path={filePreviewPath}
+              preview={filePreview}
+              root={root}
+              loading={filePreviewLoading}
+              error={filePreviewError}
+              editing={fileEditing}
+              draft={fileDraft}
+              saving={fileSaving}
+              saveError={fileSaveError}
+              dirty={fileDirty}
+              code={fileCode}
+              onEdit={startFileEditing}
+              onCancelEdit={cancelFileEditing}
+              onSave={() => void saveFileEdits()}
+              onDraftChange={(value) => {
+                setFileTabs((current) =>
+                  current.map((tab) =>
+                    samePath(tab.path, activeFilePath)
+                      ? { ...tab, draft: value, saveError: null }
+                      : tab,
+                  ),
+                )
+              }}
+              onReload={() => {
+                if (filePreviewPath) void previewFile(filePreviewPath)
+              }}
+              onExternal={() => {
+                if (filePreviewPath) void openExternalFile(filePreviewPath)
+              }}
+            />
           ) : null}
         </section>
       </div>
