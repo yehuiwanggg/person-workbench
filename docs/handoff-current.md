@@ -2,6 +2,14 @@
 
 ## 当前状态（2026-11-30）
 
+- 2026-11-30 目录树项目启动图标 + 多文件预览 tab：
+  - 后端识别：`isHbuilderxProject(dir, pkg)` 用 manifest.json + pages.json + App.vue 且无 `@dcloudio` 依赖判定 HBuilderX；`detectAt` 对这类目录返回 `kind='app'`、`framework='hbuilderx'`、`runnable=false`、`needsInstall=false`。`collectRunnable` 改名 `collectProjects`，runnable 与 hbuilderx 工程都收集；`/scan` 返回 `runnable` 与完整 `projects`，供目录树补图标。
+  - 树行：`TreeRow` 从整行 button 改为 `div role=button`，避免嵌套按钮；行尾 `.tree-run` 按状态显示灰 ▶ / 绿 ■ / 琥珀 ◌，HBuilderX 灰 ▶ 点击打开启动配置。右键任意目录有「配置启动命令…」，已识别项目额外有「启动/停止」。移除预览工具条的「+ 新应用」。
+  - 多 tab：文件预览从单份状态改为 `FileTab[] + activeFilePath`，每 tab 独立缓存 preview/loading/error/seq、编辑草稿和保存状态；tab 显示脏点，右键「关闭 / 关闭其他 / 关闭右侧 / 全部关闭」；关闭脏 tab 先确认；根目录切换清空全部 tab。
+  - 启动配置：弹窗可填启动命令与端口，保存走 `/workspace {action:'add'}` 拿 id 后 `{action:'update',patch:{devCommand,port}}`；端口只作为启动提示，不修改脚本自身端口。
+  - 验证：`npm run check` 169/169、typecheck 0、test:native 320×240 `pngBytes 8040`、build main 214.21 kB / preload 12.29 kB / renderer 1,450.15 kB / CSS 116.53 kB。真机 `D:\project` 17 个顶层，`water_app` 显示配置入口（yshopmall_uni），futures-lab/person-workbench/water_service/yongnian-app-frontend-new 显示启动入口，tradeBeacon 容器不显示；临时 `pw-icon-test` 保存命令后图标启动/停止通过；README.md 与 dy\测试.txt 两个 tab、脏点、关闭其他均验证。截图 `.shots/tree-run-icons.png`。
+  - 限制：HBuilderX 只识别、不自动给 H5 命令，需要用户手填；每层仍最多 40 项；文件 tab 不跨重启保留；端口配置只影响启动前探测和预览提示。
+
 - 2026-11-30 文件树深层按需展开：
   - 根因：初始 `/tree?depth=3` 在深度边界给目录写 `children: []`，前端把空数组当成“已加载且为空”，点击只翻箭头不再请求，所以 `water_service → yshop-admin → src` 之后的深层目录打不开。
   - 后端：`readTree` 只在 `left > 2` 时递归并赋 `children`，深度边界留 `undefined`；新增 tree-port 用例“深度边界目录不带空 children，展开时可以继续补读”。

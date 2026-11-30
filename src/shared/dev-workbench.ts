@@ -18,6 +18,8 @@ export interface DevDetected {
   devCommand?: string | null
   buildCommand?: string | null
   testCommand?: string | null
+  // HBuilderX 工程没有命令行启动方式，但仍然是可识别的 app 项目。
+  hbuilderx?: boolean
   error?: string | null
   children?: unknown[]
 }
@@ -35,6 +37,8 @@ export interface DevProject {
   name?: string
   port?: number | null
   previewUrl?: string | null
+  // 用户在面板里覆盖过的启动命令；没有覆盖时用 detected.devCommand。
+  devCommand?: string | null
   detected?: DevDetected
   targets?: DevTarget[]
 }
@@ -169,12 +173,17 @@ export interface DevRunnable {
   port?: number | null
   branch?: string | null
   remote?: string | null
+  // 是否真的能启动；HBuilderX 工程为 false，但仍会出现在 projects 里。
+  runnable?: boolean
+  hbuilderx?: boolean
 }
 
 export interface DevScanResponse {
   ok: boolean
   detected?: DevDetected
   runnable?: DevRunnable[]
+  // 所有识别到的项目（含不能自动启动的 HBuilderX 工程），树行据此显示启动图标。
+  projects?: DevRunnable[]
 }
 
 export interface DevLogLine {

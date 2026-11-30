@@ -250,3 +250,14 @@ npm run doctor
 - 自动化：`tree-port.test.mjs` 新增“深度边界目录不带空 children，展开时可以继续补读”；`npm run check` 168/168、typecheck 0、test:native 320×240 `pngBytes 7967`、build main 214.21 kB / preload 12.29 kB / renderer 1,433.99 kB / CSS 115.65 kB。
 - 真机：`water_service → yshop-admin → src → main → java → co → yixiang` 逐层展开，最终打开 `AppRun.java`，路径与 2,546 字符正文正常显示；截图 `.shots/tree-deep-expand.png`。
 - 未验证：键盘展开、单层超过 40 项时“更多”的完整交互；每层首次展开多一次 IPC 延迟。
+
+## 21. 目录树项目启动图标与多文件预览 tab（2026-11-30 16:45）
+
+- 需求：不再用「+ 新应用」下拉找项目；在目录树识别到的项目行尾直接显示启动图标，右键可运行/停止/配置；文件预览支持多 tab 与右键关闭其他。
+- 识别：新增 HBuilderX 工程判定（manifest.json + pages.json + App.vue 且无 @dcloudio 依赖），`detectAt` 返回 `hbuilderx` 且 `runnable=false`；`collectProjects` 同时收集可运行与 HBuilderX 工程，`/scan` 返回 `projects` 供树行补图标。
+- 树行：灰 ▶ 未启动、绿 ■ 运行中、琥珀 ◌ 启动中；HBuilderX 灰 ▶ 打开启动配置。右键任意目录可配置启动命令，已识别项目可启动/停止。移除「+ 新应用」。
+- 多 tab：`FileTab[] + activeFilePath`，每 tab 独立 preview/loading/error/seq 与编辑草稿；脏点、关闭确认、关闭其他/关闭右侧/全部关闭；根目录切换清空。
+- 启动配置：启动命令与端口经 `/workspace add+update` 持久化；端口只作启动提示，不修改项目脚本。
+- 自动化：`tree-port.test.mjs` 新增 HBuilderX 用例；`npm run check` 169/169、typecheck 0、test:native 320×240 `pngBytes 8040`、build main 214.21 kB / preload 12.29 kB / renderer 1,450.15 kB / CSS 116.53 kB。
+- 真机：`D:\project` 17 个顶层；`water_app` 打开「启动配置 · yshopmall_uni」；futures-lab/person-workbench/water_service/yongnian-app-frontend-new 显示启动图标；临时 `pw-icon-test` 保存命令后图标启动/停止通过；README.md 与 dy\测试.txt 双 tab、脏点与关闭其他验证。截图 `.shots/tree-run-icons.png`。
+- 未验证/限制：HBuilderX 不自动生成 H5 启动命令；每层仍最多 40 项；文件 tab 不跨重启保留；端口配置不改变脚本实际监听端口。

@@ -93,6 +93,7 @@ http.createServer((_, res) => {
 | DEV-03 | P0 | 启动 Node 服务、预览、停止、日志 | 人工 |
 | DEV-04 | P1 | Web/H5 切换、手机尺寸、二维码 | 人工 |
 | DEV-05 | P1 | 端口占用、启动失败、重试 | 人工 |
+| DEV-06 | P1 | 树行启动图标、启动配置、多文件 tab | 人工 |
 | GIT-01 | P0 | 初始化仓库、Git 检测、配置临时 remote | 人工 + shell |
 | GIT-02 | P0 | 暂存、分栏/统一 diff、提交、历史 | 人工 |
 | GIT-03 | P1 | amend、刷新保持选中、自动刷新 | 人工 |
@@ -618,6 +619,24 @@ http.createServer((_, res) => {
 
 ---
 
+### DEV-06 树行启动图标、启动配置、多文件 tab — P1
+**前置**：根目录至少有一个 Node/Maven 项目、一个 HBuilderX 工程（如 water_app）、一个普通目录。
+
+**步骤**
+1. 展开目录树，找到可运行项目行尾的启动图标，点击启动；运行后再次点击停止。
+2. 在 HBuilderX 工程行尾点击灰色 ▶，填写启动命令与端口并保存；重新打开确认值仍在。
+3. 右键普通目录，选择「配置启动命令…」，保存一个不存在的命令后再启动。
+4. 依次打开两个文本文件，编辑第一个产生脏点，切到第二个再切回。
+5. 在 tab 上右键「关闭其他」；再关闭有脏点的 tab，先取消、再确认。
+
+**预期**
+- 未启动灰 ▶、运行中绿 ■、启动中琥珀 ◌；HBuilderX 只给配置入口，不自动启动；普通目录不显示启动图标。
+- 启动配置保存后写入项目记录，重启工作台仍在；端口只作启动提示，不修改脚本。
+- 多文件 tab 可同时存在，切换保留草稿与脏点；关闭脏 tab 先确认；关闭其他只保留当前 tab。
+- 目录树不因图标/状态更新整树重建，展开状态和滚动位置保持。
+
+---
+
 ### SYS-01 系统状态、启动器 — P1
 **步骤**
 1. 点顶栏 CPU/内存/磁盘徽标，查看详情。
@@ -669,7 +688,7 @@ npm run doctor
 ```
 
 **预期**
-- `npm run check`：typecheck、测试、原生抓屏冒烟、build 全过；当前基线 168 tests（含 tree-merge、tree-watch、tree-port、preview 等）。
+- `npm run check`：typecheck、测试、原生抓屏冒烟、build 全过；当前基线 169 tests（含 tree-merge、tree-watch、tree-port、preview、log-line 等）。
 - `npm run doctor`：全部 `[ok]`。
 - `npm run check` 已包含插件 `host-guard`、`find`、`port-claim`、`session-status`、`memory`、`reliability` 用例；需要单独定位插件问题时再跑：
   ```

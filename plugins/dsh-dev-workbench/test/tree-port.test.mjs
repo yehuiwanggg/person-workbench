@@ -7,7 +7,7 @@ import assert from 'node:assert/strict'
 import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { portHint, readTree } from '../index.js'
+import { collectProjects, portHint, readTree } from '../index.js'
 
 async function tempDir(t) {
   const dir = await mkdtemp(join(tmpdir(), 'dsh-tree-port-'))
@@ -101,4 +101,25 @@ test('uni-app 的 manifest.json devServer.port', async (t) => {
   const root = await tempDir(t)
   await writeFile(join(root, 'manifest.json'), JSON.stringify({ h5: { devServer: { port: 9500 } } }))
   assert.equal(await portHint(root, 'vite'), 9500)
+})
+
+test('HBuilderX 工程被识别，但标成不可自动运行', async (t) => {
+  const root = await tempDir(t)
+  const app = join(root, 'water_app')
+  await mkdir(app)
+  // HBuilderX 直接管理的 uni-app：有工程文件，但没有 @dcloudio 依赖和 dev:h5。
+  await writeFile(join(app, 'manifest.json'), '{}')
+  await writeFile(join(app, 'pages.json'), '{}')
+  await writeFile(join(app, 'App.vue'), '<template><view /></template>')
+  await writeFile(
+    join(app, 'package.json'),
+    JSON.stringify({ name: 'water_app', scripts: { test: 'exit 1' } }),
+  )
+  const projects = await collectProjects(root, 2)
+  const found = projects.find((item) => item.name === 'water_app')
+  assert.ok(found, 'water_app 必须出现在项目列表里')
+  assert.equal(found.runnable, false)
+  assert.equal(found.hbuilderx, true)
+  assert.equal(found.framework, 'hbuilderx')
+  assert.equal(found.kind, 'app')
 })

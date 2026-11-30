@@ -211,6 +211,32 @@ interface FilePromptState {
   value: string
 }
 
+// 每个打开的文件一份独立状态：切 tab 不丢草稿，关闭前只确认脏的那一份。
+interface FileTab {
+  path: string
+  preview: FilePreviewResult | null
+  loading: boolean
+  error: string | null
+  editing: boolean
+  draft: string
+  saving: boolean
+  saveError: string | null
+  seq: number
+}
+
+interface TabMenuState {
+  x: number
+  y: number
+  path: string
+}
+
+interface ProjectConfigState {
+  path: string
+  name: string
+  devCommand: string
+  port: string
+}
+
 function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
@@ -288,23 +314,62 @@ interface TreeRowProps {
   onSelect: (path: string) => void
   onOpen: (path: string) => void
   onMenu: (event: ReactMouseEvent<HTMLElement>, entry: DevTreeEntry) => void
+  project?: DevRunnable | null
+  serverStatus?: string | null
+  projectFor?: (path: string) => DevRunnable | null
+  serverStatusFor?: (path: string) => string | null
+  onLaunch?: (item: DevRunnable) => void
+  onStop?: (path: string) => void
+  onConfig?: (item: DevRunnable) => void
 }
 
 function TreeRow(props: TreeRowProps): ReactElement {
-  const { entry, depth, expanded, selected, onToggle, onSelect, onOpen, onMenu } = props
+  const {
+    entry,
+    depth,
+    expanded,
+    selected,
+    onToggle,
+    onSelect,
+    onOpen,
+    onMenu,
+    project,
+    serverStatus,
+    onLaunch,
+    onStop,
+    onConfig,
+  } = props
   const open = Boolean(expanded[entry.path])
+  const running = serverStatus === 'running'
+  const starting = serverStatus === 'starting' || serverStatus === 'installing'
+  const launchable = Boolean(project?.runnable)
+  const actionTitle = !launchable
+    ? '配置启动命令'
+    : running
+      ? '停止'
+      : starting
+        ? '启动中…'
+        : '启动'
+  const activate = (): void => {
+    if (entry.dir) onToggle(entry)
+    else {
+      onSelect(entry.path)
+      onOpen(entry.path)
+    }
+  }
   return (
     <div>
-      <button
-        type="button"
+      <div
         className={`tree-row${selected === entry.path ? ' is-selected' : ''}`}
         style={{ paddingLeft: 7 + depth * 13 }}
         title={entry.path}
-        onClick={() => {
-          if (entry.dir) onToggle(entry)
-          else {
-            onSelect(entry.path)
-            onOpen(entry.path)
+        role="button"
+        tabIndex={0}
+        onClick={activate}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault()
+            activate()
           }
         }}
         onContextMenu={(event) => {
@@ -315,8 +380,33 @@ function TreeRow(props: TreeRowProps): ReactElement {
       >
         <span className="tree-caret">{entry.dir ? (open ? '▾' : '▸') : ''}</span>
         <span className={`tree-name${entry.dir ? ' is-dir' : ''}`}>{entry.name}</span>
+        {project ? (
+          <span
+            className={`tree-run${running ? ' is-running' : ''}${starting ? ' is-starting' : ''}${!launchable ? ' is-config' : ''}`}
+            role="button"
+            tabIndex={0}
+            title={actionTitle}
+            aria-label={actionTitle}
+            onClick={(event) => {
+              event.stopPropagation()
+              if (!launchable) onConfig?.(project)
+              else if (running || starting) onStop?.(entry.path)
+              else onLaunch?.(project)
+            }}
+            onKeyDown={(event) => {
+              if (event.key !== 'Enter' && event.key !== ' ') return
+              event.preventDefault()
+              event.stopPropagation()
+              if (!launchable) onConfig?.(project)
+              else if (running || starting) onStop?.(entry.path)
+              else onLaunch?.(project)
+            }}
+          >
+            {starting ? '◌' : running ? '■' : '▶'}
+          </span>
+        ) : null}
         {entry.more ? <span className="tree-more">…</span> : null}
-      </button>
+      </div>
       {entry.dir && open && entry.children
         ? entry.children.map((child) => (
             <TreeRow
@@ -329,6 +419,13 @@ function TreeRow(props: TreeRowProps): ReactElement {
               onSelect={onSelect}
               onOpen={onOpen}
               onMenu={onMenu}
+              project={props.projectFor?.(child.path) ?? null}
+              serverStatus={props.serverStatusFor?.(child.path) ?? null}
+              projectFor={props.projectFor}
+              serverStatusFor={props.serverStatusFor}
+              onLaunch={onLaunch}
+              onStop={onStop}
+              onConfig={onConfig}
             />
           ))
         : null}
@@ -410,19 +507,28 @@ export function DevWorkbenchPane({
   const loadingDirsRef = useRef<Set<string>>(new Set())
   const [selected, setSelected] = useState<string | null>(null)
   const [previewTab, setPreviewTab] = useState<'app' | 'file'>('app')
-  const [filePreviewPath, setFilePreviewPath] = useState<string | null>(null)
-  const [filePreview, setFilePreview] = useState<FilePreviewResult | null>(null)
-  const [filePreviewLoading, setFilePreviewLoading] = useState(false)
-  const [filePreviewError, setFilePreviewError] = useState<string | null>(null)
-  const filePreviewSeqRef = useRef(0)
-  const [fileEditing, setFileEditing] = useState(false)
-  const [fileDraft, setFileDraft] = useState('')
-  const [fileSaving, setFileSaving] = useState(false)
-  const [fileSaveError, setFileSaveError] = useState<string | null>(null)
-  const fileDirty =
-    fileEditing && filePreview?.kind === 'text' && fileDraft !== (filePreview.text ?? '')
+  // 文件预览改为多 tab：每个文件保留自己的读取结果、编辑草稿和保存错误。
+  const [fileTabs, setFileTabs] = useState<FileTab[]>([])
+  const [activeFilePath, setActiveFilePath] = useState<string | null>(null)
+  const [tabMenu, setTabMenu] = useState<TabMenuState | null>(null)
+  const activeFileTab = fileTabs.find((tab) => samePath(tab.path, activeFilePath)) ?? null
+  const filePreviewPath = activeFileTab?.path ?? null
+  const filePreview = activeFileTab?.preview ?? null
+  const filePreviewLoading = activeFileTab?.loading ?? false
+  const filePreviewError = activeFileTab?.error ?? null
+  const fileEditing = activeFileTab?.editing ?? false
+  const fileDraft = activeFileTab?.draft ?? ''
+  const fileSaving = activeFileTab?.saving ?? false
+  const fileSaveError = activeFileTab?.saveError ?? null
+  const fileDirty = Boolean(
+    activeFileTab?.editing &&
+      activeFileTab.preview?.kind === 'text' &&
+      activeFileTab.draft !== (activeFileTab.preview.text ?? ''),
+  )
   const [fileMenu, setFileMenu] = useState<FileMenuState | null>(null)
   const [filePrompt, setFilePrompt] = useState<FilePromptState | null>(null)
+  const [projectConfig, setProjectConfig] = useState<ProjectConfigState | null>(null)
+  const [projectSaving, setProjectSaving] = useState(false)
   const [fileBusy, setFileBusy] = useState(false)
   const [query, setQuery] = useState('')
   const [results, setResults] = useState<DevFindItem[] | null>(null)
@@ -794,6 +900,42 @@ export function DevWorkbenchPane({
   const serverForPath = useCallback(
     (path: string) => snapshot?.servers?.find((item) => samePath(item.path, path)) ?? null,
     [snapshot],
+  )
+  // 树行图标只认“已识别的项目”：项目记录（含用户覆盖的启动命令）+ /scan 的两层结果。
+  // 更深目录在展开时再按需 /inspect，不在这里对每个文件夹跑完整探测。
+  const projectByPath = useMemo(() => {
+    const map = new Map<string, DevRunnable>()
+    const add = (item: DevRunnable | null | undefined): void => {
+      if (item?.path) map.set(pathKey(item.path), item)
+    }
+    for (const project of snapshot?.projects ?? []) {
+      const detected = project.detected
+      const devCommand = project.devCommand || detected?.devCommand || ''
+      if (!devCommand && !detected?.hbuilderx) continue
+      add({
+        path: project.path,
+        name: project.name || baseName(project.path),
+        devCommand,
+        buildCommand: detected?.buildCommand,
+        testCommand: detected?.testCommand,
+        port: project.port ?? detected?.port ?? 0,
+        framework: detected?.framework,
+        runnable: Boolean(devCommand),
+        hbuilderx: Boolean(detected?.hbuilderx),
+      })
+    }
+    for (const item of scan?.projects ?? []) {
+      if (!map.has(pathKey(item.path))) add(item)
+    }
+    return map
+  }, [snapshot, scan])
+  const projectForPath = useCallback(
+    (path: string): DevRunnable | null => projectByPath.get(pathKey(path)) ?? null,
+    [projectByPath],
+  )
+  const serverStatusForPath = useCallback(
+    (path: string): string | null => serverForPath(path)?.status ?? null,
+    [serverForPath],
   )
   const targets = activeProject?.targets ?? []
   const running = server?.status === 'running'
@@ -1290,17 +1432,6 @@ export function DevWorkbenchPane({
     [loadEnvironment],
   )
 
-  const openTarget = useCallback(
-    (path: string): void => {
-      // 选「新应用」只是把目标打开成 tab，启动要用户再点一次，避免误触直接拉服务。
-      setActivePath(path)
-      autoPreviewPathRef.current = null
-      setView(previewKnownFor(path) ? 'preview' : 'logs')
-      addTab(path)
-    },
-    [addTab, previewKnownFor],
-  )
-
   const startTarget = useCallback(
     (path: string): void => {
       setActivePath(path)
@@ -1321,10 +1452,88 @@ export function DevWorkbenchPane({
     [addTab, envFor, previewKnownFor, runAction],
   )
 
+  const openProjectConfig = useCallback((item: DevRunnable): void => {
+    setFileMenu(null)
+    setProjectConfig({
+      path: item.path,
+      name: item.name || baseName(item.path),
+      devCommand: item.devCommand ?? '',
+      port: item.port ? String(item.port) : '',
+    })
+  }, [])
+
+  const launchProject = useCallback(
+    (item: DevRunnable): void => {
+      if (!item.runnable) {
+        // HBuilderX 这类工程没有命令行启动方式，点图标先让用户填命令。
+        openProjectConfig(item)
+        return
+      }
+      startTarget(item.path)
+    },
+    [openProjectConfig, startTarget],
+  )
+
+  const stopProject = useCallback(
+    (path: string): void => {
+      void runAction(
+        'stop',
+        () => api().request('/server', 'POST', { action: 'stop', path }),
+        '已停止',
+      )
+    },
+    [runAction],
+  )
+
+  const saveProjectConfig = useCallback(async (): Promise<void> => {
+    if (!projectConfig || projectSaving || !root) return
+    const portText = projectConfig.port.trim()
+    const port = portText ? Number(portText) : null
+    if (port !== null && (!Number.isInteger(port) || port < 1 || port > 65535)) {
+      setNotice({ tone: 'error', text: '端口需在 1–65535 之间' })
+      return
+    }
+    setProjectSaving(true)
+    try {
+      const added = await api().request<{ project?: { id?: string } }>('/workspace', 'POST', {
+        action: 'add',
+        path: projectConfig.path,
+      })
+      const id = added?.project?.id
+      if (!id) throw new Error('项目登记失败')
+      await api().request('/workspace', 'POST', {
+        action: 'update',
+        id,
+        patch: { devCommand: projectConfig.devCommand.trim(), port },
+      })
+      setProjectConfig(null)
+      setNotice({ tone: 'ok', text: '启动配置已保存' })
+      await refreshState()
+      const result = await api().request<DevScanResponse>(
+        `/scan?path=${encodeURIComponent(root)}`,
+      )
+      setScan(result)
+    } catch (error) {
+      setNotice({ tone: 'error', text: errorText(error) })
+    } finally {
+      setProjectSaving(false)
+    }
+  }, [projectConfig, projectSaving, refreshState, root])
+
   const discardFileEdit = useCallback((): boolean => {
-    if (!fileEditing || !fileDirty) return true
-    return window.confirm('文件有未保存的修改，确定放弃吗？')
-  }, [fileDirty, fileEditing])
+    const dirtyCount = fileTabs.filter(
+      (tab) =>
+        tab.editing &&
+        tab.preview?.kind === 'text' &&
+        tab.draft !== (tab.preview.text ?? ''),
+    ).length
+    if (!dirtyCount) return true
+    return window.confirm(
+      dirtyCount === 1
+        ? '文件有未保存的修改，确定放弃吗？'
+        : `${dirtyCount} 个文件有未保存的修改，确定放弃吗？`,
+    )
+  }, [fileTabs])
 
   // 会话中心点开其他项目的会话时，由壳层发 rootRequest；这里像用户自己切项目一样
   // 先处理未保存文件，再切 root。切完后的会话恢复交给上面的映射 effect。
@@ -1339,51 +1548,109 @@ export function DevWorkbenchPane({
     setRoot(rootRequest.path)
   }, [discardFileEdit, root, rootRequest])
 
-  const previewFile = useCallback(
-    async (path: string): Promise<void> => {
-      if (!discardFileEdit()) return
-      setSelected(path)
-      setPreviewTab('file')
-      setFilePreviewPath(path)
-      setFilePreview(null)
-      setFilePreviewError(null)
-      setFileEditing(false)
-      setFileDraft('')
-      setFileSaveError(null)
-      setFilePreviewLoading(true)
-      const seq = ++filePreviewSeqRef.current
-      if (!root) {
-        setFilePreviewLoading(false)
-        setFilePreviewError('没有打开工作区')
-        return
+  const fileSeqRef = useRef(0)
+
+  const previewFile = useCallback(async (path: string, reload = false): Promise<void> => {
+    setSelected(path)
+    setPreviewTab('file')
+    setActiveFilePath(path)
+    const seq = ++fileSeqRef.current
+    setFileTabs((current) => {
+      const existing = current.find((tab) => samePath(tab.path, path))
+      const next: FileTab = {
+        path,
+        // 重新读取时先保留旧内容，避免整块闪成空白；首次打开才从 loading 开始。
+        preview: reload ? existing?.preview ?? null : existing?.preview ?? null,
+        loading: true,
+        error: null,
+        editing: existing?.editing ?? false,
+        draft: existing?.draft ?? '',
+        saving: false,
+        saveError: null,
+        seq,
       }
-      try {
-        const result = await window.personWorkbench.files.readFile(root, path)
-        // 连点不同文件时只让最后一次请求落地，避免旧文件覆盖新文件。
-        if (seq !== filePreviewSeqRef.current) return
-        setFilePreview(result)
-      } catch (error) {
-        if (seq !== filePreviewSeqRef.current) return
-        setFilePreviewError(errorText(error))
-      } finally {
-        if (seq === filePreviewSeqRef.current) setFilePreviewLoading(false)
+      return existing
+        ? current.map((tab) => (samePath(tab.path, path) ? next : tab))
+        : [...current, next]
+    })
+    if (!root) {
+      setFileTabs((current) =>
+        current.map((tab) =>
+          samePath(tab.path, path) && tab.seq === seq
+            ? { ...tab, loading: false, error: '没有打开工作区' }
+            : tab,
+        ),
+      )
+      return
+    }
+    try {
+      const result = await window.personWorkbench.files.readFile(root, path)
+      // 同一个文件重复点开时只让最后一次请求落地；其他 tab 不受影响。
+      setFileTabs((current) =>
+        current.map((tab) =>
+          samePath(tab.path, path) && tab.seq === seq
+            ? { ...tab, preview: result, loading: false, error: null }
+            : tab,
+        ),
+      )
+    } catch (error) {
+      setFileTabs((current) =>
+        current.map((tab) =>
+          samePath(tab.path, path) && tab.seq === seq
+            ? { ...tab, loading: false, error: errorText(error) }
+            : tab,
+        ),
+      )
+    }
+  }, [root])
+
+  const closeFileTab = useCallback(
+    (path: string, force = false): boolean => {
+      const index = fileTabs.findIndex((tab) => samePath(tab.path, path))
+      if (index < 0) return true
+      const tab = fileTabs[index]
+      const dirty =
+        tab.editing &&
+        tab.preview?.kind === 'text' &&
+        tab.draft !== (tab.preview.text ?? '')
+      if (dirty && !force && !window.confirm(`「${tab.preview?.name ?? baseName(path)}」有未保存的修改，确定关闭吗？`)) {
+        return false
       }
+      const next = fileTabs.filter((item) => !samePath(item.path, path))
+      setFileTabs(next)
+      if (samePath(activeFilePath, path)) {
+        const fallback = next[Math.min(index, next.length - 1)]?.path ?? null
+        setActiveFilePath(fallback)
+        if (!fallback) setPreviewTab('app')
+      }
+      return true
     },
-    [discardFileEdit, root],
+    [activeFilePath, fileTabs],
   )
 
-  const closeFilePreview = useCallback((): void => {
-    if (!discardFileEdit()) return
-    filePreviewSeqRef.current += 1
-    setPreviewTab('app')
-    setFilePreviewPath(null)
-    setFilePreview(null)
-    setFilePreviewError(null)
-    setFileEditing(false)
-    setFileDraft('')
-    setFileSaveError(null)
-    setFilePreviewLoading(false)
-  }, [discardFileEdit])
+  // 批量关闭（其他/右侧/全部）只确认一次，避免脏文件多时连续弹窗。
+  const closeFileTabs = useCallback(
+    (paths: string[], force = false): void => {
+      const closing = fileTabs.filter((tab) => paths.some((path) => samePath(path, tab.path)))
+      const dirtyCount = closing.filter(
+        (tab) =>
+          tab.editing &&
+          tab.preview?.kind === 'text' &&
+          tab.draft !== (tab.preview.text ?? ''),
+      ).length
+      if (dirtyCount && !force && !window.confirm(`${dirtyCount} 个文件有未保存的修改，确定关闭吗？`)) {
+        return
+      }
+      const next = fileTabs.filter((tab) => !paths.some((path) => samePath(path, tab.path)))
+      setFileTabs(next)
+      if (activeFilePath && paths.some((path) => samePath(path, activeFilePath))) {
+        setActiveFilePath(next[next.length - 1]?.path ?? null)
+        if (!next.length) setPreviewTab('app')
+      }
+      setTabMenu(null)
+    },
+    [activeFilePath, fileTabs],
+  )
 
   const openExternalFile = useCallback(async (path: string): Promise<void> => {
     if (!root) return
@@ -1395,43 +1662,66 @@ export function DevWorkbenchPane({
   }, [root])
 
   const startFileEditing = useCallback((): void => {
-    if (!filePreview || filePreview.kind !== 'text' || !filePreview.editable) return
-    setFileDraft(filePreview.text ?? '')
-    setFileEditing(true)
-    setFileSaveError(null)
-  }, [filePreview])
+    if (!filePreviewPath || !filePreview || filePreview.kind !== 'text' || !filePreview.editable) return
+    setFileTabs((current) =>
+      current.map((tab) =>
+        samePath(tab.path, filePreviewPath)
+          ? { ...tab, draft: tab.preview?.text ?? '', editing: true, saveError: null }
+          : tab,
+      ),
+    )
+  }, [filePreview, filePreviewPath])
 
   const cancelFileEditing = useCallback((): void => {
-    if (fileSaving) return
+    if (!filePreviewPath || fileSaving) return
     if (!discardFileEdit()) return
-    setFileEditing(false)
-    setFileDraft('')
-    setFileSaveError(null)
-  }, [discardFileEdit, fileSaving])
+    setFileTabs((current) =>
+      current.map((tab) =>
+        samePath(tab.path, filePreviewPath)
+          ? { ...tab, editing: false, draft: '', saveError: null }
+          : tab,
+      ),
+    )
+  }, [discardFileEdit, filePreviewPath, fileSaving])
 
   const saveFileEdits = useCallback(async (): Promise<void> => {
-    if (!fileEditing || !root || !filePreviewPath || !filePreview || filePreview.kind !== 'text' || fileSaving) {
-      return
-    }
-    if (!fileDirty) return
-    const expectedVersion = filePreview.version
+    if (!activeFileTab || !root) return
+    const tab = activeFileTab
+    if (!tab.editing || !tab.preview || tab.preview.kind !== 'text' || tab.saving) return
+    if (tab.draft === (tab.preview.text ?? '')) return
+    const expectedVersion = tab.preview.version
     if (!expectedVersion) {
-      setFileSaveError('缺少文件版本，请重新打开文件')
+      setFileTabs((current) =>
+        current.map((item) =>
+          samePath(item.path, tab.path)
+            ? { ...item, saveError: '缺少文件版本，请重新打开文件' }
+            : item,
+        ),
+      )
       return
     }
 
     // 保存期间把 textarea 设为只读，确保下面提交的就是用户按下保存时的内容。
-    const draft = fileDraft
-    const path = filePreviewPath
-    setFileSaving(true)
-    setFileSaveError(null)
+    const draft = tab.draft
+    const path = tab.path
+    setFileTabs((current) =>
+      current.map((item) =>
+        samePath(item.path, path) ? { ...item, saving: true, saveError: null } : item,
+      ),
+    )
     try {
       let result = await window.personWorkbench.files.writeFile(root, path, draft, expectedVersion, false)
       if (result.conflict) {
         // 磁盘版本已经变了：必须让用户确认覆盖，不能静默丢掉别人的修改。
         const overwrite = window.confirm('文件已在磁盘上修改。继续保存会覆盖磁盘上的版本，是否继续？')
         if (!overwrite) {
-          setFileSaveError('文件已在磁盘上修改，未保存')
+          setFileTabs((current) =>
+            current.map((item) =>
+              samePath(item.path, path)
+                ? { ...item, saving: false, saveError: '文件已在磁盘上修改，未保存' }
+                : item,
+            ),
+          )
           return
         }
         result = await window.personWorkbench.files.writeFile(
@@ -1443,26 +1733,40 @@ export function DevWorkbenchPane({
         )
       }
       if (!result.ok || !result.version) {
-        setFileSaveError(result.conflict ? '文件仍在被修改，未保存' : '保存失败')
+        setFileTabs((current) =>
+          current.map((item) =>
+            samePath(item.path, path)
+              ? { ...item, saving: false, saveError: result.conflict ? '文件仍在被修改，未保存' : '保存失败' }
+              : item,
+          ),
+        )
         return
       }
-      setFilePreview((current) =>
-        current
-          ? {
-              ...current,
-              text: draft,
-              size: result.size ?? current.size,
-              version: result.version,
-            }
-          : current,
+      setFileTabs((current) =>
+        current.map((item) =>
+          samePath(item.path, path) && item.preview
+            ? {
+                ...item,
+                preview: {
+                  ...item.preview,
+                  text: draft,
+                  size: result.size ?? item.preview.size,
+                  version: result.version,
+                },
+                draft,
+                saving: false,
+              }
+            : item,
+        ),
       )
-      setFileDraft(draft)
     } catch (error) {
-      setFileSaveError(errorText(error))
-    } finally {
-      setFileSaving(false)
+      setFileTabs((current) =>
+        current.map((item) =>
+          samePath(item.path, path) ? { ...item, saving: false, saveError: errorText(error) } : item,
+        ),
+      )
     }
-  }, [fileDirty, fileDraft, fileEditing, filePreview, filePreviewPath, fileSaving, root])
+  }, [activeFileTab, root])
 
   useEffect(() => {
     if (!fileEditing || previewTab !== 'file') return
@@ -1477,16 +1781,11 @@ export function DevWorkbenchPane({
   }, [fileEditing, previewTab, saveFileEdits])
 
   useEffect(() => {
-    // 根目录变了，旧预览可能已经不在工作区内；直接回到应用预览，避免读到越界路径。
-    filePreviewSeqRef.current += 1
+    // 根目录变了，旧预览可能已经不在工作区内；直接清空所有文件 tab，避免读到越界路径。
     setPreviewTab('app')
-    setFilePreviewPath(null)
-    setFilePreview(null)
-    setFilePreviewError(null)
-    setFileEditing(false)
-    setFileDraft('')
-    setFileSaveError(null)
-    setFilePreviewLoading(false)
+    setFileTabs([])
+    setActiveFilePath(null)
+    setTabMenu(null)
   }, [root])
 
   const toggleDir = (entry: DevTreeEntry): void => {
@@ -1506,6 +1805,27 @@ export function DevWorkbenchPane({
       })
       .catch((error) => setNotice({ tone: 'error', text: errorText(error) }))
       .finally(() => loadingDirsRef.current.delete(entry.path))
+    // 初始扫描只看两层；展开更深的目录时顺手探测一次，识别到项目就在行尾补启动图标。
+    void api()
+      .request<{ detected?: DevRunnable }>(`/inspect?path=${encodeURIComponent(entry.path)}`)
+      .then((result) => {
+        const detected = result?.detected
+        if (!detected || (!detected.runnable && !detected.hbuilderx)) return
+        setScan((current) => {
+          if (!current) return current
+          const projects = [
+            ...(current.projects ?? []),
+            { ...detected, path: entry.path, name: detected.name || entry.name },
+          ].filter(
+            (item, index, list) =>
+              list.findIndex((other) => samePath(other.path, item.path)) === index,
+          )
+          return { ...current, projects, runnable: projects.filter((item) => item.runnable) }
+        })
+      })
+      .catch(() => {
+        // 探测失败（无权限/竞赛删除）不影响展开，图标等下次扫描。
+      })
   }
 
   const startServer = (): void => {
@@ -1621,10 +1941,6 @@ export function DevWorkbenchPane({
     for (const item of workspaces) push(item)
     return options
   }, [workspaces, root, recentRoots])
-
-  const newTargets = targetOptions.filter(
-    (item) => !openPaths.some((path) => samePath(path, item.path)),
-  )
 
   const openFileMenuAt = (x: number, y: number, target: FileTarget | null): void => {
     if (!root) return
@@ -1796,6 +2112,13 @@ export function DevWorkbenchPane({
       onMenu={(event, item) =>
         openFileMenu(event, { path: item.path, name: item.name, dir: item.dir })
       }
+      project={projectForPath(entry.path)}
+      serverStatus={serverStatusForPath(entry.path)}
+      projectFor={projectForPath}
+      serverStatusFor={serverStatusForPath}
+      onLaunch={launchProject}
+      onStop={stopProject}
+      onConfig={openProjectConfig}
     />
   )
 
@@ -2084,7 +2407,7 @@ export function DevWorkbenchPane({
         />
 
         <section className="dev-main">
-          {filePreviewPath ? (
+          {fileTabs.length ? (
             <div className="dev-open-tabs">
               <button
                 type="button"
@@ -2093,30 +2416,53 @@ export function DevWorkbenchPane({
               >
                 应用预览
               </button>
-              <div className={`dev-open-file-tab${previewTab === 'file' ? ' is-active' : ''}`}>
-                <button
-                  type="button"
-                  className="dev-open-file-name"
-                  title={filePreviewPath}
-                  onClick={() => setPreviewTab('file')}
-                >
-                  {filePreview?.name ?? baseName(filePreviewPath)}
-                  {fileDirty ? (
-                    <span className="dev-file-dirty" title="有未保存的修改">
-                      {' '}
-                      ●
-                    </span>
-                  ) : null}
-                </button>
-                <button
-                  type="button"
-                  className="dev-open-file-close"
-                  title="关闭文件预览"
-                  onClick={closeFilePreview}
-                >
-                  ×
-                </button>
-              </div>
+              {fileTabs.map((tab) => {
+                const dirty =
+                  tab.editing &&
+                  tab.preview?.kind === 'text' &&
+                  tab.draft !== (tab.preview.text ?? '')
+                const active = previewTab === 'file' && samePath(tab.path, activeFilePath)
+                return (
+                  <div
+                    key={tab.path}
+                    className={`dev-open-file-tab${active ? ' is-active' : ''}`}
+                    onContextMenu={(event) => {
+                      event.preventDefault()
+                      setTabMenu({
+                        x: Math.max(8, Math.min(event.clientX, window.innerWidth - 180)),
+                        y: Math.max(8, Math.min(event.clientY, window.innerHeight - 150)),
+                        path: tab.path,
+                      })
+                    }}
+                  >
+                    <button
+                      type="button"
+                      className="dev-open-file-name"
+                      title={tab.path}
+                      onClick={() => {
+                        setActiveFilePath(tab.path)
+                        setPreviewTab('file')
+                      }}
+                    >
+                      {tab.preview?.name ?? baseName(tab.path)}
+                      {dirty ? (
+                        <span className="dev-file-dirty" title="有未保存的修改">
+                          {' '}
+                          ●
+                        </span>
+                      ) : null}
+                    </button>
+                    <button
+                      type="button"
+                      className="dev-open-file-close"
+                      title="关闭文件预览"
+                      onClick={() => closeFileTab(tab.path)}
+                    >
+                      ×
+                    </button>
+                  </div>
+                )
+              })}
             </div>
           ) : null}
 
@@ -2275,24 +2621,7 @@ export function DevWorkbenchPane({
                 </div>
               )
             })}
-            <select
-              className="dev-add-tab"
-              value=""
-              onChange={(event) => {
-                const path = event.target.value
-                if (path) openTarget(path)
-              }}
-              disabled={!newTargets.length || Boolean(busy)}
-              title={newTargets.length ? '打开一个新应用' : '当前目录没有可启动的目标'}
-            >
-              <option value="">{newTargets.length ? '+ 新应用' : '无可启动目标'}</option>
-              {newTargets.map((item) => (
-                <option key={`${item.path}:${item.devCommand ?? ''}`} value={item.path}>
-                  {relativeLabel(item.path, root)}
-                </option>
-              ))}
-            </select>
-          </div>
+            </div>
 
           <div className="dev-server-line">
             <span className={`dev-dot ${server?.status ?? 'stopped'}`} />
@@ -2443,8 +2772,14 @@ export function DevWorkbenchPane({
                     <textarea
                       value={fileDraft}
                       onChange={(event) => {
-                        setFileDraft(event.target.value)
-                        setFileSaveError(null)
+                        const value = event.target.value
+                        setFileTabs((current) =>
+                          current.map((tab) =>
+                            samePath(tab.path, activeFilePath)
+                              ? { ...tab, draft: value, saveError: null }
+                              : tab,
+                          ),
+                        )
                       }}
                       readOnly={fileSaving}
                       spellCheck={false}
@@ -2559,6 +2894,51 @@ export function DevWorkbenchPane({
           )
         : null}
 
+      {tabMenu ? createPortal(
+        <div className="file-menu-backdrop" onMouseDown={() => setTabMenu(null)}>
+          <div
+            className="file-menu"
+            style={{ left: tabMenu.x, top: tabMenu.y }}
+            role="menu"
+            onMouseDown={(event) => event.stopPropagation()}
+          >
+            <button type="button" role="menuitem" onClick={() => closeFileTabs([tabMenu.path])}>
+              关闭
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() =>
+                closeFileTabs(
+                  fileTabs.filter((tab) => !samePath(tab.path, tabMenu.path)).map((tab) => tab.path),
+                )
+              }
+            >
+              关闭其他
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                const index = fileTabs.findIndex((tab) => samePath(tab.path, tabMenu.path))
+                closeFileTabs(fileTabs.slice(index + 1).map((tab) => tab.path))
+              }}
+            >
+              关闭右侧
+            </button>
+            <div className="file-menu-sep" />
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => closeFileTabs(fileTabs.map((tab) => tab.path))}
+            >
+              全部关闭
+            </button>
+          </div>
+        </div>,
+        document.body,
+      ) : null}
+
       {fileMenu ? createPortal(
         <div className="file-menu-backdrop" onMouseDown={() => setFileMenu(null)}>
           <div
@@ -2575,6 +2955,54 @@ export function DevWorkbenchPane({
             </button>
             {fileMenu.target ? (
               <>
+                {(() => {
+                  const item = fileMenu.target?.dir
+                    ? projectForPath(fileMenu.target.path) ?? {
+                        path: fileMenu.target.path,
+                        name: fileMenu.target.name,
+                        devCommand: '',
+                        runnable: false,
+                      }
+                    : null
+                  if (!item) return null
+                  const status = serverStatusForPath(item.path)
+                  const live = status === 'running' || status === 'starting' || status === 'installing'
+                  return (
+                    <>
+                      {item.runnable ? (
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setFileMenu(null)
+                            launchProject(item)
+                          }}
+                        >
+                          启动
+                        </button>
+                      ) : null}
+                      {live ? (
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setFileMenu(null)
+                            stopProject(item.path)
+                          }}
+                        >
+                          停止
+                        </button>
+                      ) : null}
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => openProjectConfig(item)}
+                      >
+                        配置启动命令…
+                      </button>
+                    </>
+                  )
+                })()}
                 <div className="file-menu-sep" />
                 {!fileMenu.target.dir ? (
                   <button
@@ -2624,6 +3052,66 @@ export function DevWorkbenchPane({
               刷新
             </button>
           </div>
+        </div>,
+        document.body,
+      ) : null}
+
+      {projectConfig ? createPortal(
+        <div
+          className="file-dialog-backdrop"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget && !projectSaving) setProjectConfig(null)
+          }}
+        >
+          <form
+            className="file-dialog project-config-dialog"
+            onSubmit={(event) => {
+              event.preventDefault()
+              void saveProjectConfig()
+            }}
+            onKeyDown={(event) => {
+              if (event.key === 'Escape' && !projectSaving) setProjectConfig(null)
+            }}
+          >
+            <div className="file-dialog-title">启动配置 · {projectConfig.name}</div>
+            <div className="dev-muted project-config-path">{projectConfig.path}</div>
+            <label className="project-config-field">
+              <span>启动命令</span>
+              <input
+                autoFocus
+                value={projectConfig.devCommand}
+                onChange={(event) =>
+                  setProjectConfig({ ...projectConfig, devCommand: event.target.value })
+                }
+                placeholder="例如 npm run dev:h5"
+                spellCheck={false}
+              />
+            </label>
+            <label className="project-config-field">
+              <span>端口</span>
+              <input
+                value={projectConfig.port}
+                onChange={(event) =>
+                  setProjectConfig({ ...projectConfig, port: event.target.value })
+                }
+                placeholder="留空则从启动日志识别"
+                inputMode="numeric"
+                spellCheck={false}
+              />
+            </label>
+            <div className="file-dialog-actions">
+              <button
+                type="button"
+                onClick={() => setProjectConfig(null)}
+                disabled={projectSaving}
+              >
+                取消
+              </button>
+              <button type="submit" className="primary" disabled={projectSaving}>
+                {projectSaving ? '保存中…' : '保存'}
+              </button>
+            </div>
+          </form>
         </div>,
         document.body,
       ) : null}

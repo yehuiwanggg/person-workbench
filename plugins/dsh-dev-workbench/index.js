@@ -1250,6 +1250,22 @@ async function publishHints(dir) {
   return hints
 }
 
+/**
+ * HBuilderX 直接管理的 uni-app 工程：有 manifest.json/pages.json/App.vue，
+ * 但没有 CLI 依赖和 dev:h5 脚本。它能被识别成 app 工程，却没有可用的命令行启动方式；
+ * 面板给「配置启动命令」而不是假装能自动跑。
+ */
+async function isHbuilderxProject(dir, pkg) {
+  if (!(await exists(join(dir, 'manifest.json')))) return false
+  if (!(await exists(join(dir, 'pages.json')))) return false
+  if (!(await exists(join(dir, 'App.vue')))) return false
+  const deps = {
+    ...((pkg && pkg.dependencies) || {}),
+    ...((pkg && pkg.devDependencies) || {}),
+  }
+  return !deps['@dcloudio/uni-app'] && !deps['@dcloudio/vite-plugin-uni']
+}
+
 async function detectAt(dir) {
   const pkg = await readJsonSafe(join(dir, 'package.json'))
   const scripts = pkg && pkg.scripts && typeof pkg.scripts === 'object' ? pkg.scripts : {}
@@ -1287,16 +1303,19 @@ async function detectAt(dir) {
   const finalPort = port || (eco ? eco.port : 0)
   const buildCommand = (eco && eco.buildCommand) || pkgBuild || ''
   const testCommand = (eco && eco.testCommand) || pkgTest || ''
+  const hbuilderx = !finalCommand && (await isHbuilderxProject(dir, pkg))
   // eco 认出了「能跑什么」就用它的类型；普通 node 项目 eco 会是 node 分支，同样准确。
-  const kind = eco && eco.kind
-    ? eco.kind
-    : finalCommand
-      ? finalFramework === 'electron'
-        ? 'app'
-        : 'web'
-      : pkg
-        ? 'node'
-        : 'other'
+  const kind = hbuilderx
+    ? 'app'
+    : eco && eco.kind
+      ? eco.kind
+      : finalCommand
+        ? finalFramework === 'electron'
+          ? 'app'
+          : 'web'
+        : pkg
+          ? 'node'
+          : 'other'
 
   return {
     name: (pkg && typeof pkg.name === 'string' && pkg.name.trim()) || baseName(dir),
@@ -1304,7 +1323,7 @@ async function detectAt(dir) {
     packageName: (pkg && str(pkg.name)) || '',
     // kind 是给人看的「这是什么项目」：web / app / python / java / go / node / other。
     kind,
-    framework: finalFramework,
+    framework: hbuilderx ? 'hbuilderx' : finalFramework,
     manager,
     script,
     devCommand: finalCommand,
@@ -1315,11 +1334,13 @@ async function detectAt(dir) {
     port: finalPort,
     // 有没有可执行的启动命令：面板据此决定给不给「启动」按钮。
     runnable: Boolean(finalCommand),
+    // HBuilderX 工程没有命令行启动方式，但仍然是可识别的 app 项目。
+    hbuilderx,
     // 依赖与安装命令：node 项目缺 node_modules 时先装再启动。
-    needsInstall,
+    needsInstall: hbuilderx ? false : needsInstall,
     // 发布所需的地址/命令里能从仓库推出来的那几项。
     publish,
-    installCommand,
+    installCommand: hbuilderx ? '' : installCommand,
     scripts: Object.keys(scripts),
     git,
   }
@@ -1362,13 +1383,16 @@ async function detectWorkspace(target) {
 }
 
 /**
- * 找出一个文件夹里「能启动」的子文件夹。
+ * 找出一个文件夹里「能启动 / 已识别」的子文件夹。
  *
  * 面板要在文件树的行上直接给启动按钮，就得先知道哪几行能跑。
  * 这里只往下看两层（`dy/ai-company/web` 这种够用），跳过 node_modules 之类的依赖目录，
  * 上限 40 条：这不是项目管理器，是给当前工作区做的一次小普查。
+ *
+ * HBuilderX 工程单独标出来：它不是“能自动跑”，但也不是普通目录，
+ * 面板据此给「配置启动命令」，而不是什么都不显示。
  */
-async function collectRunnable(target, depth) {
+async function collectProjects(target, depth) {
   const found = []
   const walk = async (dir, left) => {
     if (found.length >= 40 || left < 0) return
@@ -1378,7 +1402,7 @@ async function collectRunnable(target, depth) {
       if (!entry.isDirectory() || entry.name.startsWith('.') || SKIP_DIRS.has(entry.name)) continue
       const childPath = join(dir, entry.name)
       const info = await detectAt(childPath)
-      if (info.runnable) {
+      if (info.runnable || info.hbuilderx) {
         found.push({
           path: childPath,
           name: info.name,
@@ -1389,6 +1413,8 @@ async function collectRunnable(target, depth) {
           buildCommand: info.buildCommand,
           testCommand: info.testCommand,
           port: info.port,
+          runnable: info.runnable,
+          hbuilderx: info.hbuilderx,
         })
         continue
       }
@@ -4302,8 +4328,13 @@ async function handleRequest(req, res, wb, ctx) {
       const target = url.searchParams.get('path') || ''
       if (!target) return sendError(res, 400, '缺少 path')
       const detected = await detectWorkspace(target)
-      const runnable = await collectRunnable(resolve(target), 2)
-      return sendJson(res, 200, { ok: true, detected, runnable })
+      const projects = await collectProjects(resolve(target), 2)
+      return sendJson(res, 200, {
+        ok: true,
+        detected,
+        runnable: projects.filter((item) => item.runnable),
+        projects,
+      })
     }
 
     if (method === 'GET' && route === '/inspect') {
@@ -5018,7 +5049,7 @@ async function handleRequest(req, res, wb, ctx) {
 }
 
 // 纯函数导出给插件测试用；运行时不依赖这些名字。
-export { memoryTranscript, parseMemoryCandidates, parseMemorySemanticTerms, redactMemorySecrets, selectMemoryContext, formatMemoryContext, memoryPathInside, portHint, readTree }
+export { memoryTranscript, parseMemoryCandidates, parseMemorySemanticTerms, redactMemorySecrets, selectMemoryContext, formatMemoryContext, memoryPathInside, portHint, readTree, collectProjects }
 
 // ---------------------------------------------------------------- 插件入口
 
