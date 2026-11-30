@@ -8,7 +8,6 @@ import dockerfile from 'highlight.js/lib/languages/dockerfile'
 import groovy from 'highlight.js/lib/languages/groovy'
 import type {
   MouseEvent as ReactMouseEvent,
-  MutableRefObject,
   PointerEvent as ReactPointerEvent,
   ReactElement,
   ReactNode,
@@ -31,7 +30,6 @@ import type { EnvironmentState } from '../../shared/environment'
 import type { HotReloadInspection, HotReloadStatus } from '../../shared/hot-reload'
 import { syntaxLanguageFor } from '../../shared/file-preview'
 import { logLineTone } from '../../shared/log-line'
-import type { FilePreviewResult } from '../../shared/file-preview'
 import type {
   DevDeploy,
   DevFindItem,
@@ -53,7 +51,6 @@ import type {
 } from '../../shared/dev-workbench'
 import { mergeTreeEntries, replaceTreeDir } from '../../shared/tree-merge'
 import type { EmbeddedPreviewDevice } from '../../shared/preview'
-import { PREVIEW_PARTITION } from '../../shared/preview'
 import type { WebviewElement } from './webview'
 
 // common 包已包含大部分前端/后端语言，这里补常见但不在 common 里的几种。
@@ -62,392 +59,48 @@ hljs.registerLanguage('dos', dos)
 hljs.registerLanguage('dockerfile', dockerfile)
 hljs.registerLanguage('groovy', groovy)
 
-function escapeCodeHtml(value: string): string {
-  return value.replace(
-    /[&<>"']/g,
-    (char) =>
-      ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char] ?? char,
-  )
-}
+import { TreeRow } from './components/TreeRow'
+import { EmbeddedPreview } from './components/EmbeddedPreview'
+import {
+  ACTIVE_KEY,
+  api,
+  baseName,
+  collectRunnable,
+  DEVICE_KEY,
+  elapsed,
+  errorText,
+  escapeCodeHtml,
+  fileSizeLabel,
+  HISTORY_KEY,
+  HOT_KEY,
+  isPathUnder,
+  MAX_OPEN_TABS,
+  parentPath,
+  pathKey,
+  PREVIEW_MODE_KEY,
+  readDeviceModes,
+  readOpenTabs,
+  readPreviewModes,
+  readSessionMap,
+  relativeLabel,
+  ROOT_KEY,
+  samePath,
+  SESSION_KEY,
+  serverLabel,
+  sessionKey,
+  TABS_KEY,
+  tabClosable,
+} from './lib/dev-workbench-ui'
+import type {
+  FileMenuState,
+  FilePromptState,
+  FileTab,
+  FileTarget,
+  PreviewMode,
+  ProjectConfigState,
+  TabMenuState,
+} from './lib/dev-workbench-ui'
 
-const ROOT_KEY = 'person-workbench.dev-root'
-const ACTIVE_KEY = 'person-workbench.dev-active'
-const HISTORY_KEY = 'person-workbench.dev-history'
-const TABS_KEY = 'person-workbench.dev-tabs'
-const PREVIEW_MODE_KEY = 'person-workbench.dev-preview-modes'
-const DEVICE_KEY = 'person-workbench.dev-h5-devices'
-const HOT_KEY = 'person-workbench.dev-hot-reload'
-const MAX_OPEN_TABS = 8
-// v2 起映射对应“workspace 会话”；旧版 cwd-only 会话打不开，直接忽略旧键。
-const SESSION_KEY = 'person-workbench.dev-sessions.v2'
-
-type PreviewMode = 'web' | 'h5'
-
-function api() {
-  return window.personWorkbench.devWorkbench
-}
-
-function pathKey(value: string): string {
-  // 统一分隔符再比较：localStorage / 复制粘贴可能带双反斜杠或正斜杠，
-  // 直接按字符串比会生成两个同名 tab。
-  return value
-    .trim()
-    .replace(/[\\/]+/g, '\\')
-    .replace(/\\+$/, '')
-    .toLowerCase()
-}
-
-function samePath(left?: string | null, right?: string | null): boolean {
-  if (!left || !right) return false
-  return pathKey(left) === pathKey(right)
-}
-
-function sessionKey(path: string): string {
-  return pathKey(path)
-}
-
-function readSessionMap(): Record<string, string> {
-  try {
-    const raw = localStorage.getItem(SESSION_KEY)
-    if (!raw) return {}
-    const parsed: unknown = JSON.parse(raw)
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {}
-    const map: Record<string, string> = {}
-    for (const [key, value] of Object.entries(parsed)) {
-      if (typeof value === 'string' && value) map[key] = value
-    }
-    return map
-  } catch {
-    return {}
-  }
-}
-
-function readOpenTabs(): string[] {
-  try {
-    const raw = localStorage.getItem(TABS_KEY)
-    const parsed: unknown = raw ? JSON.parse(raw) : []
-    if (!Array.isArray(parsed)) return []
-    const list: string[] = []
-    for (const item of parsed) {
-      if (typeof item === 'string' && item && !list.some((path) => samePath(path, item))) {
-        list.push(item)
-      }
-    }
-    return list.slice(-MAX_OPEN_TABS)
-  } catch {
-    return []
-  }
-}
-
-function readPreviewModes(): Record<string, PreviewMode> {
-  try {
-    const raw = localStorage.getItem(PREVIEW_MODE_KEY)
-    const parsed: unknown = raw ? JSON.parse(raw) : {}
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {}
-    const modes: Record<string, PreviewMode> = {}
-    for (const [key, value] of Object.entries(parsed)) {
-      if (value === 'h5' || value === 'web') modes[key] = value
-    }
-    return modes
-  } catch {
-    return {}
-  }
-}
-
-function readDeviceModes(): Record<string, string> {
-  try {
-    const raw = localStorage.getItem(DEVICE_KEY)
-    const parsed: unknown = raw ? JSON.parse(raw) : {}
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {}
-    const devices: Record<string, string> = {}
-    for (const [key, value] of Object.entries(parsed)) {
-      if (typeof value === 'string' && H5_DEVICES.some((device) => device.id === value)) {
-        devices[key] = value
-      }
-    }
-    return devices
-  } catch {
-    return {}
-  }
-}
-
-function baseName(path: string): string {
-  const parts = path.split(/[\\/]/).filter(Boolean)
-  return parts[parts.length - 1] || path
-}
-
-function fileSizeLabel(size: number): string {
-  if (size < 1024) return `${size} B`
-  if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KB`
-  return `${(size / (1024 * 1024)).toFixed(1)} MB`
-}
-
-function parentPath(path: string): string {
-  const index = Math.max(path.lastIndexOf('\\'), path.lastIndexOf('/'))
-  return index > 0 ? path.slice(0, index) : path
-}
-
-function isPathUnder(path: string, base: string): boolean {
-  const child = pathKey(path)
-  const parent = pathKey(base)
-  return child === parent || child.startsWith(`${parent}\\`)
-}
-
-interface FileTarget {
-  path: string
-  name: string
-  dir: boolean
-}
-
-interface FileMenuState {
-  x: number
-  y: number
-  target: FileTarget | null
-}
-
-type FilePromptMode = 'file' | 'folder' | 'rename'
-
-interface FilePromptState {
-  mode: FilePromptMode
-  parent: string
-  path?: string
-  value: string
-}
-
-// 每个打开的文件一份独立状态：切 tab 不丢草稿，关闭前只确认脏的那一份。
-interface FileTab {
-  path: string
-  preview: FilePreviewResult | null
-  loading: boolean
-  error: string | null
-  editing: boolean
-  draft: string
-  saving: boolean
-  saveError: string | null
-  seq: number
-}
-
-interface TabMenuState {
-  x: number
-  y: number
-  path: string
-}
-
-interface ProjectConfigState {
-  path: string
-  name: string
-  devCommand: string
-  buildCommand: string
-  port: string
-  miniprogram: boolean
-}
-
-function errorText(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
-}
-
-function relativeLabel(path: string, root: string | null): string {
-  if (!root || samePath(path, root)) return baseName(path)
-  const normalized = root.replace(/[\\/]+$/, '')
-  if (path.toLowerCase().startsWith(`${normalized.toLowerCase()}\\`)) {
-    return path.slice(normalized.length + 1)
-  }
-  return baseName(path)
-}
-
-function collectRunnable(
-  root: string,
-  project: DevProject | undefined,
-  scan: DevScanResponse | null,
-): DevRunnable[] {
-  const list: DevRunnable[] = []
-  const add = (item: DevRunnable): void => {
-    if (item.path && !list.some((entry) => samePath(entry.path, item.path))) list.push(item)
-  }
-  if (project?.detected?.devCommand) {
-    add({
-      path: project.path,
-      name: project.name,
-      devCommand: project.detected.devCommand,
-      buildCommand: project.detected.buildCommand,
-      testCommand: project.detected.testCommand,
-      port: project.detected.port,
-      framework: project.detected.framework,
-    })
-  }
-  for (const item of scan?.runnable ?? []) {
-    if (item.devCommand) add(item)
-  }
-  // 有些目录探测不到根命令，但子目录可运行；此时保留根作为兜底，让按钮给出明确错误。
-  if (!list.length) add({ path: root, name: baseName(root) })
-  return list
-}
-
-function serverLabel(status?: string): string {
-  switch (status) {
-    case 'starting':
-      return '启动中'
-    case 'installing':
-      return '安装依赖'
-    case 'running':
-      return '运行中'
-    case 'exited':
-      return '已退出'
-    case 'error':
-      return '失败'
-    default:
-      return '未运行'
-  }
-}
-
-function tabClosable(status?: string): boolean {
-  return status !== 'running' && status !== 'starting' && status !== 'installing'
-}
-
-function elapsed(ms?: number): string {
-  if (!ms || ms < 0) return ''
-  if (ms < 1000) return `${ms}ms`
-  return `${Math.round(ms / 1000)}s`
-}
-
-interface TreeRowProps {
-  entry: DevTreeEntry
-  depth: number
-  expanded: Record<string, boolean>
-  selected: string | null
-  onToggle: (entry: DevTreeEntry) => void
-  onSelect: (path: string) => void
-  onOpen: (path: string) => void
-  onMenu: (event: ReactMouseEvent<HTMLElement>, entry: DevTreeEntry) => void
-  project?: DevRunnable | null
-  serverStatus?: string | null
-  projectFor?: (path: string) => DevRunnable | null
-  serverStatusFor?: (path: string) => string | null
-  onLaunch?: (item: DevRunnable) => void
-  onStop?: (path: string) => void
-  onConfig?: (item: DevRunnable) => void
-}
-
-function TreeRow(props: TreeRowProps): ReactElement {
-  const {
-    entry,
-    depth,
-    expanded,
-    selected,
-    onToggle,
-    onSelect,
-    onOpen,
-    onMenu,
-    project,
-    serverStatus,
-    onLaunch,
-    onStop,
-    onConfig,
-  } = props
-  const open = Boolean(expanded[entry.path])
-  const running = serverStatus === 'running'
-  const starting = serverStatus === 'starting' || serverStatus === 'installing'
-  const miniprogram = Boolean(project?.miniprogram)
-  const launchable = Boolean(project?.runnable) && !miniprogram
-  const actionTitle = miniprogram
-    ? '微信小程序：配置构建命令'
-    : !launchable
-      ? '配置启动命令'
-      : running
-        ? '停止'
-        : starting
-          ? '启动中…'
-          : '启动'
-  const activate = (): void => {
-    if (entry.dir) onToggle(entry)
-    else {
-      onSelect(entry.path)
-      onOpen(entry.path)
-    }
-  }
-  return (
-    <div>
-      <div
-        className={`tree-row${selected === entry.path ? ' is-selected' : ''}`}
-        style={{ paddingLeft: 7 + depth * 13 }}
-        title={entry.path}
-        role="button"
-        tabIndex={0}
-        onClick={activate}
-        onKeyDown={(event) => {
-          if (event.key === 'Enter' || event.key === ' ') {
-            event.preventDefault()
-            activate()
-          }
-        }}
-        onContextMenu={(event) => {
-          event.preventDefault()
-          event.stopPropagation()
-          onMenu(event, entry)
-        }}
-      >
-        <span className="tree-caret">{entry.dir ? (open ? '▾' : '▸') : ''}</span>
-        {entry.dir ? (
-          <svg className={`tree-folder${open ? ' is-open' : ''}`} viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
-            <path d="M1.6 3.4c0-.7.5-1.2 1.2-1.2h3.1l1.5 1.5h5.8c.7 0 1.2.5 1.2 1.2v1H1.6v-2.5Z" fill="#d9a521" />
-            <path d="M1.6 4.9h12.8v7.5c0 .7-.5 1.2-1.2 1.2H2.8c-.7 0-1.2-.5-1.2-1.2V4.9Z" fill="#f0c24b" />
-            <path d="M1.6 4.9h12.8v1.1H1.6V4.9Z" fill="#f7d878" />
-          </svg>
-        ) : null}
-        <span className={`tree-name${entry.dir ? ' is-dir' : ''}`}>{entry.name}</span>
-        {project ? (
-          <span
-            className={`tree-run${running ? ' is-running' : ''}${starting ? ' is-starting' : ''}${miniprogram ? ' is-mini' : ''}${!launchable && !miniprogram ? ' is-config' : ''}`}
-            role="button"
-            tabIndex={0}
-            title={actionTitle}
-            aria-label={actionTitle}
-            onClick={(event) => {
-              event.stopPropagation()
-              if (miniprogram) onLaunch?.(project)
-              else if (!launchable) onConfig?.(project)
-              else if (running || starting) onStop?.(entry.path)
-              else onLaunch?.(project)
-            }}
-            onKeyDown={(event) => {
-              if (event.key !== 'Enter' && event.key !== ' ') return
-              event.preventDefault()
-              event.stopPropagation()
-              if (miniprogram) onLaunch?.(project)
-              else if (running || starting) onStop?.(entry.path)
-              else onLaunch?.(project)
-            }}
-          >
-            {starting ? '◌' : running ? '■' : miniprogram ? '▣' : '▶'}
-          </span>
-        ) : null}
-        {entry.more ? <span className="tree-more">…</span> : null}
-      </div>
-      {entry.dir && open && entry.children
-        ? entry.children.map((child) => (
-            <TreeRow
-              key={child.path}
-              entry={child}
-              depth={depth + 1}
-              expanded={expanded}
-              selected={selected}
-              onToggle={onToggle}
-              onSelect={onSelect}
-              onOpen={onOpen}
-              onMenu={onMenu}
-              project={props.projectFor?.(child.path) ?? null}
-              serverStatus={props.serverStatusFor?.(child.path) ?? null}
-              projectFor={props.projectFor}
-              serverStatusFor={props.serverStatusFor}
-              onLaunch={onLaunch}
-              onStop={onStop}
-              onConfig={onConfig}
-            />
-          ))
-        : null}
-    </div>
-  )
-}
 
 interface Props {
   port: number | null
@@ -461,57 +114,6 @@ interface Props {
   onDevSideWidthChange: (width: number) => void
 }
 
-interface EmbeddedPreviewProps {
-  url: string
-  width: number
-  height: number
-  webviewRef: MutableRefObject<WebviewElement | null>
-  onGuest: (id: number | null) => void
-  onError: (message: string) => void
-}
-
-// 内嵌预览用 <webview> 而不是 iframe：它有自己的 DevTools 目标和真实的
-// 浏览上下文，同时仍然留在工作台面板里，不需要再开一个独立窗口。
-// 宽高必须显式传给 webview：Electron 在元素初始高度为 0 时会按默认 150px
-// 建 guest，之后只改 CSS 高度不会同步到页面视口。
-function EmbeddedPreview({ url, width, height, webviewRef, onGuest, onError }: EmbeddedPreviewProps) {
-  useEffect(() => {
-    const element = webviewRef.current
-    if (!element) return
-    const ready = (): void => {
-      onError('')
-      const id = element.getWebContentsId?.()
-      if (id) onGuest(id)
-    }
-    const failed = (event: Event): void => {
-      const detail = event as Event & { errorCode?: number; errorDescription?: string }
-      if (detail.errorCode === -3) return
-      onError(detail.errorDescription || '预览页面加载失败')
-    }
-    element.addEventListener('dom-ready', ready)
-    element.addEventListener('did-fail-load', failed)
-    return () => {
-      element.removeEventListener('dom-ready', ready)
-      element.removeEventListener('did-fail-load', failed)
-      onGuest(null)
-    }
-  }, [webviewRef, onGuest, onError])
-
-  useEffect(() => {
-    const element = webviewRef.current
-    if (element && url && element.src !== url) element.src = url
-  }, [url, webviewRef])
-
-  return (
-    <webview
-      ref={webviewRef as never}
-      className="dev-preview-webview"
-      src={url}
-      partition={PREVIEW_PARTITION}
-      style={{ width, height }}
-    />
-  )
-}
 
 export function DevWorkbenchPane({
   port,
@@ -3347,3 +2949,5 @@ export function DevWorkbenchPane({
     </div>
   )
 }
+
+

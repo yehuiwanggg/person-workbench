@@ -710,7 +710,7 @@ npm run doctor
 ```
 
 **预期**
-- `npm run check`：typecheck、测试、原生抓屏冒烟、build 全过；当前基线 172 tests（含 tree-merge、tree-watch、tree-port、preview、log-line 等）。
+- `npm run check`：typecheck、测试、原生抓屏冒烟、build 全过；当前基线 170 tests（含 tree-merge、tree-watch、tree-port、log-line、shared 等；独立预览窗口的 preview 测试已随死路径删除）。
 - `npm run doctor`：全部 `[ok]`。
 - `npm run check` 已包含插件 `host-guard`、`find`、`port-claim`、`session-status`、`memory`、`reliability` 用例；需要单独定位插件问题时再跑：
   ```

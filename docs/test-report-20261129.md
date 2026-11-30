@@ -300,3 +300,11 @@ npm run doctor
 - 回归修复：拆分漏搬 `stripAnsi`/`ANSI_PATTERN`，项目第一条日志触发 `ReferenceError` 并杀死 DSH 宿主；已放回 `lib/shared.js` 并新增 `test/shared.test.mjs`（2 条）。前台 DSH + 应用引擎均实测启动 `tradeBeacon/frontend`，服务 running、日志 34 行、宿主存活，停止后 5173 释放。
 - 自动化：`npm run check` 170/170、typecheck 0、test:native 320×240 `pngBytes 7511`、build main 207.97 kB / preload 11.74 kB / renderer 1,456.30 kB / CSS 118.14 kB。
 - 未做：P1 拆 `DevWorkbenchPane`/样式/共享类型；P2 ESLint/CI/测试文件自动发现；`readTree` 仍为同步预算模型。
+
+## 26. 审计 P1（第一批）：渲染层辅助模块、TreeRow、EmbeddedPreview 与样式拆分（2026-11-30 19:35）
+
+- 结构：`DevWorkbenchPane.tsx` 3,349→2,953 行；抽出 `src/renderer/src/lib/dev-workbench-ui.ts`（存储键、路径/会话/格式化辅助、`FileTab` 等 UI 类型）、`src/renderer/src/components/TreeRow.tsx`、`src/renderer/src/components/EmbeddedPreview.tsx`；配置弹窗仍在面板内。
+- 样式：`styles.css` 按原顺序拆成 `styles/base.css`（597 行）、`styles/workbench.css`（871 行）、`styles/app.css`（3,249 行），入口只剩三条 `@import`；构建后 CSS 118.13 kB，与拆分前同量级。
+- 自动化：`npm run check` 170/170、typecheck 0、test:native 320×240 `pngBytes 7511`、build main 207.97 kB / preload 11.74 kB / renderer 1,456.46 kB / CSS 118.13 kB。
+- 真机：重载 9334 主窗口后 17 个顶层目录正常；点 `dy` 行数 17→24；启动 `tradeBeacon/frontend` 后内嵌 webview 正常显示首页；H5 guest `innerWidth=393 / innerHeight=852 / DPR=3`，DevTools 可用。
+- 限制：面板仍有约 3 千行；App/顶栏、配置弹窗、会话中心未拆；`app.css` 仍约 3.2 千行；本轮没有新增自动化用例（纯结构重排）。
