@@ -14,14 +14,7 @@ import type {
 } from 'react'
 import { GitDialog } from './GitDialog'
 import { EnvironmentDialog } from './EnvironmentDialog'
-import {
-  DEFAULT_H5_DEVICE_ID,
-  H5_DEVICES,
-  findH5Device,
-  h5DeviceLabel,
-  isLoopbackUrl,
-  toPhoneUrl,
-} from '../../shared/h5-devices'
+import { H5_DEVICES, h5DeviceLabel, isLoopbackUrl, toPhoneUrl } from '../../shared/h5-devices'
 import { DEFAULT_LAYOUT, MIN_DEV_SIDE_WIDTH } from '../../shared/layout'
 import type { RootSwitchRequest } from '../../shared/session-center'
 
@@ -49,8 +42,6 @@ import type {
   DevWorkbenchEvent,
 } from '../../shared/dev-workbench'
 import { mergeTreeEntries, replaceTreeDir } from '../../shared/tree-merge'
-import type { EmbeddedPreviewDevice } from '../../shared/preview'
-import type { WebviewElement } from './webview'
 
 // common 包已包含大部分前端/后端语言，这里补常见但不在 common 里的几种。
 hljs.registerLanguage('powershell', powershell)
@@ -70,7 +61,6 @@ import {
   api,
   baseName,
   collectRunnable,
-  DEVICE_KEY,
   elapsed,
   errorText,
   escapeCodeHtml,
@@ -81,10 +71,7 @@ import {
   MAX_OPEN_TABS,
   parentPath,
   pathKey,
-  PREVIEW_MODE_KEY,
-  readDeviceModes,
   readOpenTabs,
-  readPreviewModes,
   readSessionMap,
   relativeLabel,
   ROOT_KEY,
@@ -100,10 +87,10 @@ import type {
   FilePromptState,
   FileTab,
   FileTarget,
-  PreviewMode,
   ProjectConfigState,
   TabMenuState,
 } from './lib/dev-workbench-ui'
+import { useWorkbenchPreview } from './hooks/useWorkbenchPreview'
 
 
 interface Props {
@@ -157,15 +144,6 @@ export function DevWorkbenchPane({
     }
   })
   const [openPaths, setOpenPaths] = useState<string[]>(readOpenTabs)
-  // 每个应用记住自己的预览宽度：H5 项目下次切回来仍是手机宽度。
-  const [previewModes, setPreviewModes] = useState<Record<string, PreviewMode>>(readPreviewModes)
-  // 设备也按应用记：同一个项目下次切回 H5 还是上次选的机型。
-  const [deviceModes, setDeviceModes] = useState<Record<string, string>>(readDeviceModes)
-  const [previewGuestId, setPreviewGuestId] = useState<number | null>(null)
-  const [previewError, setPreviewError] = useState('')
-  const [previewStage, setPreviewStage] = useState({ width: 0, height: 0 })
-  const previewWebviewRef = useRef<WebviewElement | null>(null)
-  const previewStageRef = useRef<HTMLDivElement | null>(null)
   const [qrOpen, setQrOpen] = useState(false)
   const [qrUrl, setQrUrl] = useState('')
   const [qrImage, setQrImage] = useState('')
@@ -270,21 +248,7 @@ export function DevWorkbenchPane({
     }
   }, [openPaths])
 
-  useEffect(() => {
-    try {
-      localStorage.setItem(PREVIEW_MODE_KEY, JSON.stringify(previewModes))
-    } catch {
-      // 预览宽度只是视图偏好，写失败回退到 Web 即可。
-    }
-  }, [previewModes])
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(DEVICE_KEY, JSON.stringify(deviceModes))
-    } catch {
-      // 设备只是视图偏好，写失败回退到默认机型即可。
-    }
-  }, [deviceModes])
+  
 
   // 别的入口（例如插件面板）启动的服务也要出现在 tab 里，否则用户
   // 只能看到当前 activePath 的应用，跑着的服务会被藏起来。
@@ -712,82 +676,23 @@ export function DevWorkbenchPane({
   // 给 iframe 一个跟“这次运行”绑定的 key：切 tab / 重启服务时 React 会换掉
   // 整个 iframe，旧页面立即消失；否则浏览器会一直显示上一个项目的画面，
   // 直到新地址响应，用户会以为串台了。
-  const previewMode: PreviewMode = activePath
-    ? previewModes[sessionKey(activePath)] ?? 'web'
-    : 'web'
-  const setPreviewMode = useCallback(
-    (mode: PreviewMode): void => {
-      if (!activePath) return
-      setPreviewModes((current) => ({ ...current, [sessionKey(activePath)]: mode }))
-    },
-    [activePath],
-  )
-  const h5Device = findH5Device(
-    activePath ? deviceModes[sessionKey(activePath)] ?? DEFAULT_H5_DEVICE_ID : DEFAULT_H5_DEVICE_ID,
-  )
-  const setH5Device = useCallback(
-    (id: string): void => {
-      if (!activePath) return
-      setDeviceModes((current) => ({ ...current, [sessionKey(activePath)]: id }))
-    },
-    [activePath],
-  )
-  const h5PreviewScale =
-    previewMode === 'h5'
-      ? Math.max(
-          0.2,
-          Math.min(
-            1,
-            previewStage.width > 0 ? (previewStage.width - 24) / h5Device.width : 1,
-            previewStage.height > 0 ? (previewStage.height - 24) / h5Device.height : 1,
-          ),
-        )
-      : 1
-  // H5 只缩显示比例，逻辑视口始终等于设备宽度；webview 的 CSS 尺寸
-  // 保持设备逻辑尺寸，外层再套一个缩放后的盒子。
-  const h5FrameWidth = Math.round(h5Device.width * h5PreviewScale)
-  const h5FrameHeight = Math.round(h5Device.height * h5PreviewScale)
-
-  const handlePreviewGuest = useCallback((id: number | null): void => {
-    setPreviewGuestId(id)
-  }, [])
-
-  const handlePreviewError = useCallback((message: string): void => {
-    setPreviewError(message)
-  }, [])
-
-  // 设备档案变化时重新下发模拟参数；webview 保留当前页面，不重新加载。
-  useEffect(() => {
-    if (!previewGuestId) return
-    const device: EmbeddedPreviewDevice | null =
-      previewMode === 'h5'
-        ? { width: h5Device.width, height: h5Device.height, dpr: h5Device.dpr }
-        : null
-    void window.personWorkbench.preview
-      .setEmbeddedDevice(previewGuestId, device)
-      .then(() => setPreviewError(''))
-      .catch((error) => setPreviewError(errorText(error)))
-  }, [previewGuestId, previewMode, h5Device])
-
-  // 预览区尺寸变化时重算 H5 缩放，逻辑视口保持设备宽度，不被压扁。
-  useEffect(() => {
-    const element = previewStageRef.current
-    if (!element) return
-    const observer = new ResizeObserver((entries) => {
-      const rect = entries[0]?.contentRect
-      if (rect) setPreviewStage({ width: rect.width, height: rect.height })
-    })
-    observer.observe(element)
-    return () => observer.disconnect()
-  }, [hasPreview, view])
-
-  const refreshPreview = useCallback((): void => {
-    previewWebviewRef.current?.reload?.()
-  }, [])
-
-  const openPreviewDevtools = useCallback((): void => {
-    previewWebviewRef.current?.openDevTools?.()
-  }, [])
+  const {
+    previewMode,
+    setPreviewMode,
+    h5Device,
+    setH5Device,
+    h5PreviewScale,
+    h5FrameWidth,
+    h5FrameHeight,
+    previewStage,
+    previewStageRef,
+    previewWebviewRef,
+    previewError,
+    handlePreviewGuest,
+    handlePreviewError,
+    refreshPreview,
+    openPreviewDevtools,
+  } = useWorkbenchPreview(activePath, hasPreview, view)
 
   const openPreviewExternal = useCallback((): void => {
     if (!previewUrl) return

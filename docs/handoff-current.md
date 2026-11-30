@@ -2,6 +2,12 @@
 
 ## 当前状态（2026-11-30）
 
+- 2026-11-30 审计 P1（第六批）：预览状态收敛到 `useWorkbenchPreview`：
+  - 新增 `src/renderer/src/hooks/useWorkbenchPreview.ts`，把 Web/H5 偏好（localStorage 持久化）、机型、guest id、预览错误、stage 尺寸、两个 webview ref、H5 缩放、设备模拟 effect、ResizeObserver、刷新/DevTools 收进 hook；面板只保留 `previewUrl` 与“在系统浏览器打开”。
+  - `DevWorkbenchPane.tsx` 2,437→2,349 行；删除约 90 行 state/effect/callback 与 8 个不再使用的 import。
+  - 验证：`npm run ci` 171/171、lint 0、typecheck 0、build main 208.33 kB / preload 11.74 kB / renderer 1,456.71 kB / CSS 118.13 kB；真机选中 `tradeBeacon/frontend` 后内嵌预览正常，切 H5 后 guest `393×852 / DPR 3`，切回 Web 正常；停止服务后 5173 释放。
+  - 限制：ResizeObserver 仍需 `enabled/view` 变化触发；H5 设备切换只验证了默认机型。
+
 - 2026-11-30 审计 P1（第五批）：文件/树右键菜单合并：
   - 新增 `src/renderer/src/components/ContextMenu.tsx`，同时导出 `FileTabMenu`（tab 关闭/其他/右侧/全部）与 `FileContextMenu`（新建、启动/停止、构建小程序、配置、打开、重命名、删除、显示、复制、刷新），共用 `.file-menu` 样式。
   - `DevWorkbenchPane.tsx` 2,580→2,437 行；删除两段 `createPortal` 菜单 JSX，改为回传 `actions` 对象。

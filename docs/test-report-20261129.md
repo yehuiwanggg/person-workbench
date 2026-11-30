@@ -343,3 +343,11 @@ npm run doctor
 - 验证：`npm run ci` 退出码 0（lint 0、typecheck 0、171/171 tests、test:native `pngBytes 7511`、build renderer 1,455.98 kB）。
 - 真机：目录右键 8 项（新建文件/新建文件夹/配置启动命令/重命名/删除/资源管理器/复制路径/刷新），tab 右键 4 项，「全部关闭」后 tab 数 0，无 console 异常。
 - 未验证：菜单里的启动/停止、构建小程序、重命名/删除真实执行；菜单在窄屏下的定位。
+
+## 32. 审计 P1（第六批）：预览状态收敛到 hook（2026-11-30 20:55）
+
+- 新增 `src/renderer/src/hooks/useWorkbenchPreview.ts`：`previewModes/deviceModes`（localStorage）、`previewGuestId/previewError/previewStage`、`previewWebviewRef/previewStageRef`、`previewMode/h5Device/h5PreviewScale/h5Frame*`、设备模拟 effect、ResizeObserver、`refreshPreview/openPreviewDevtools`。
+- `DevWorkbenchPane.tsx` 2,437→2,349 行；删除旧 state/effect/callback 与 8 个 import。
+- 验证：`npm run ci` 171/171、lint 0、typecheck 0、build main 208.33 kB / preload 11.74 kB / renderer 1,456.71 kB / CSS 118.13 kB。
+- 真机：`tradeBeacon/frontend` 运行中，选中 tab 后内嵌 webview 出现；H5 guest `innerWidth=393 / innerHeight=852 / DPR=3`；切回 Web 正常；停止服务后 5173 释放。
+- 未验证：390 窄屏、非默认机型切换、窗口缩放后 H5 缩放重算。
