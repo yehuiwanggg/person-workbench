@@ -225,6 +225,8 @@ export function App(): ReactElement {
   const openSessionSeqRef = useRef(0)
   const [workbenchSwitching, setWorkbenchSwitching] = useState(false)
   const [sessionCenterOpen, setSessionCenterOpen] = useState(false)
+  // 顶栏直接新建会话：与弹窗内原按钮共用 createHistorySession，避免两套建会话逻辑。
+  const [creatingSession, setCreatingSession] = useState(false)
   const [rootRequest, setRootRequest] = useState<RootSwitchRequest | null>(null)
   const [taskDots, setTaskDots] = useState<Partial<Record<WorkbenchId, boolean>>>({})
   const rootRequestSeqRef = useRef(0)
@@ -716,6 +718,19 @@ export function App(): ReactElement {
     setSessionCenterOpen(false)
   }, [activeWorkbench, devRoot, sendOpenSession, state?.port])
 
+  const createSessionFromBar = useCallback(async (): Promise<void> => {
+    if (creatingSession) return
+    setCreatingSession(true)
+    try {
+      await createHistorySession()
+      setShellNotice('已新建会话')
+    } catch (failure) {
+      setShellNotice(failure instanceof Error ? failure.message : String(failure))
+    } finally {
+      setCreatingSession(false)
+    }
+  }, [createHistorySession, creatingSession])
+
   useEffect(() => {
     try {
       localStorage.setItem(WORKBENCH_STORAGE_KEY, activeWorkbench)
@@ -1042,6 +1057,15 @@ export function App(): ReactElement {
         >
           会话
         </button>
+        <button
+          type="button"
+          className="workbench-session-trigger is-new"
+          onClick={() => void createSessionFromBar()}
+          disabled={!url || creatingSession}
+          title="在当前工作台新建一个会话"
+        >
+          {creatingSession ? '创建中…' : '新建会话'}
+        </button>
       </nav>
 
       <main className="stage">
@@ -1173,7 +1197,6 @@ export function App(): ReactElement {
           activeSessionId={currentSessionId}
           onClose={() => setSessionCenterOpen(false)}
           onOpen={openHistorySession}
-          onCreate={createHistorySession}
         />
       ) : null}
       <SettingsDialog

@@ -43,7 +43,6 @@ interface Props {
   activeSessionId: string | null
   onClose: () => void
   onOpen: (session: WorkbenchSessionSummary) => Promise<void> | void
-  onCreate: () => Promise<void> | void
 }
 
 export function SessionCenter({
@@ -52,7 +51,6 @@ export function SessionCenter({
   activeSessionId,
   onClose,
   onOpen,
-  onCreate,
 }: Props): ReactElement {
   const [sessions, setSessions] = useState<WorkbenchSessionSummary[]>([])
   const [loading, setLoading] = useState(true)
@@ -60,7 +58,6 @@ export function SessionCenter({
   const [query, setQuery] = useState('')
   const [showArchived, setShowArchived] = useState(false)
   const [archived, setArchived] = useState<Record<string, boolean>>(readArchived)
-  const [creating, setCreating] = useState(false)
   const [openingId, setOpeningId] = useState<string | null>(null)
 
   const load = useCallback(async (): Promise<void> => {
@@ -159,18 +156,6 @@ export function SessionCenter({
     }
   }
 
-  const create = async (): Promise<void> => {
-    setCreating(true)
-    setError(null)
-    try {
-      await onCreate()
-    } catch (failure) {
-      setError(failure instanceof Error ? failure.message : String(failure))
-    } finally {
-      setCreating(false)
-    }
-  }
-
   return (
     <div className="session-center-overlay" onMouseDown={(event) => {
       if (event.target === event.currentTarget) onClose()
@@ -182,9 +167,6 @@ export function SessionCenter({
             <span>{label}</span>
           </div>
           <div className="session-center-actions">
-            <button type="button" className="session-center-new" onClick={() => void create()} disabled={creating}>
-              {creating ? '创建中…' : '新建会话'}
-            </button>
             <button type="button" className="session-center-close" onClick={onClose} title="关闭">
               ×
             </button>

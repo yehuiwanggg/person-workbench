@@ -2,6 +2,11 @@
 
 ## 当前状态（2026-11-30）
 
+- 2026-11-30 会话中心「新建会话」移到顶栏：
+  - `SessionCenter` 删除 header 内的新建按钮和 `onCreate` 属性，只保留搜索、归档、打开会话；顶栏「会话」右侧新增「新建会话」。
+  - 新按钮复用 `createHistorySession`，创建中禁用；成功关闭弹窗并 toast「已新建会话」，失败显示错误；不再有两套建会话逻辑。
+  - 验证：`npm run check` 172/172、typecheck 0、test:native 320×240 `pngBytes 7511`、build main 216.77 kB / preload 12.43 kB / renderer 1,455.96 kB / CSS 118.03 kB；真机 1424×861 顶栏「会话 / 新建会话」，弹窗 header 只剩关闭；点新建后 toast「已新建会话」，弹窗关闭。截图 `.shots/session-button-moved.png`。
+
 - 2026-11-30 预览改为主窗口内嵌 `<webview>`：
   - 主进程：`will-attach-webview` 对 `person-workbench-preview` partition 额外放行回环 http(s)（DSH webview 仍只允许引擎端口）；`did-attach-webview` 里 `will-navigate` 只允许回环，站外 http(s) 交给系统浏览器；新增 `preview:set-embedded-device`，校验 webContents 属于当前窗口且已加载回环地址，用 `enableDeviceEmulation` 设置设备逻辑视口/DPR/触摸；只对真正开过模拟的 guest 调 `disableDeviceEmulation`（Electron 43 对未开过的 guest 调用会杀主进程）。
   - 渲染层：删除独立预览窗口的 launcher 与自动打开逻辑；新增 `EmbeddedPreview` 组件，`<webview partition="person-workbench-preview">` 直接嵌在预览面板，`dom-ready` 后取 `getWebContentsId()` 并下发设备参数；H5 用 393×852 等逻辑尺寸 + 外层 ResizeObserver 缩放，Web 填满面板；工具条「刷新预览」「DevTools」「浏览器」分别 reload、`webview.openDevTools()`、回环外链；移除 `+ 新应用` 之外未再引入新入口。

@@ -3155,6 +3155,18 @@ body.dragging-side * {
   background: #f0f3f1;
 }
 
+.workbench-session-trigger.is-new {
+  margin-left: 8px;
+  border-color: #2f5d50;
+  background: #2f5d50;
+  color: #f2f8f5;
+}
+
+.workbench-session-trigger.is-new:hover:not(:disabled) {
+  border-color: #3a6b5c;
+  background: #3a6b5c;
+}
+
 /* 会话中心：原生壳的模态列表，不碰右侧 DSH 官方 UI。 */
 .session-center-overlay {
   position: fixed;
@@ -3207,12 +3219,6 @@ body.dragging-side * {
   display: flex;
   align-items: center;
   gap: 8px;
-}
-
-.session-center-new {
-  border-color: #2f5d50;
-  background: #2f5d50;
-  color: #f2f8f5;
 }
 
 .session-center-close {
