@@ -463,6 +463,8 @@ interface Props {
 
 interface EmbeddedPreviewProps {
   url: string
+  width: number
+  height: number
   webviewRef: MutableRefObject<WebviewElement | null>
   onGuest: (id: number | null) => void
   onError: (message: string) => void
@@ -470,7 +472,9 @@ interface EmbeddedPreviewProps {
 
 // 内嵌预览用 <webview> 而不是 iframe：它有自己的 DevTools 目标和真实的
 // 浏览上下文，同时仍然留在工作台面板里，不需要再开一个独立窗口。
-function EmbeddedPreview({ url, webviewRef, onGuest, onError }: EmbeddedPreviewProps) {
+// 宽高必须显式传给 webview：Electron 在元素初始高度为 0 时会按默认 150px
+// 建 guest，之后只改 CSS 高度不会同步到页面视口。
+function EmbeddedPreview({ url, width, height, webviewRef, onGuest, onError }: EmbeddedPreviewProps) {
   useEffect(() => {
     const element = webviewRef.current
     if (!element) return
@@ -504,6 +508,7 @@ function EmbeddedPreview({ url, webviewRef, onGuest, onError }: EmbeddedPreviewP
       className="dev-preview-webview"
       src={url}
       partition={PREVIEW_PARTITION}
+      style={{ width, height }}
     />
   )
 }
@@ -2774,20 +2779,24 @@ export function DevWorkbenchPane({
                     >
                       <EmbeddedPreview
                         url={previewUrl ?? ''}
+                        width={h5Device.width}
+                        height={h5Device.height}
                         webviewRef={previewWebviewRef}
                         onGuest={handlePreviewGuest}
                         onError={handlePreviewError}
                       />
                     </div>
                   </div>
-                ) : (
+                ) : previewStage.width > 0 && previewStage.height > 0 ? (
                   <EmbeddedPreview
                     url={previewUrl ?? ''}
+                    width={Math.round(previewStage.width)}
+                    height={Math.round(previewStage.height)}
                     webviewRef={previewWebviewRef}
                     onGuest={handlePreviewGuest}
                     onError={handlePreviewError}
                   />
-                )}
+                ) : null}
                 {previewError ? <div className="dev-preview-error">{previewError}</div> : null}
               </div>
             ) : null}

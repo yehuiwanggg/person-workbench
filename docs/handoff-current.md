@@ -2,6 +2,14 @@
 
 ## 当前状态（2026-11-30）
 
+- 2026-11-30 内嵌预览只显示顶部 150px 修复：
+  - 症状：Web 预览的 webview 元素已 576×609，页面 guest 的 `innerHeight` 仍是 150，页面被截在顶部。
+  - 根因一：`.dev-preview-webview` 的 `display:block` 覆盖了 webview shadow DOM 里的 `:host { display:flex }`，内部 iframe 的 `flex:1 1 auto` 失去高度来源，退到默认 150px。
+  - 根因二：首次挂载时预览区还没量到尺寸，Electron 按默认 150px 创建 guest；之后只改 CSS 高度，guest 视口不跟随。
+  - 修复：`EmbeddedPreview` 增加 `width/height` 并在 `<webview>` 上用内联 `style` 明确尺寸；Web 模式等 `previewStage` 量到非零尺寸后再挂载，H5 直接传设备逻辑宽高；`.dev-preview-webview` 改回 `display:flex`。
+  - 验证：1440×900 下 webview 576×609、guest `innerHeight=609`；窗口缩到 1280×820 后 webview 576×529、guest `innerHeight=529`；H5 仍为 393×852/DPR 3；截图 `.shots/preview-height-fixed.png`。`npm run check` 172/172、typecheck 0、test:native 320×240 `pngBytes 13710`、build main 216.77 kB / preload 12.43 kB / renderer 1,456.30 kB / CSS 118.14 kB。
+  - 限制：窗口不可见（最小化/被遮挡）时 ResizeObserver/rAF 不触发，预览尺寸要等窗口重新可见后才更新。
+
 - 2026-11-30 会话中心「新建会话」移到顶栏：
   - `SessionCenter` 删除 header 内的新建按钮和 `onCreate` 属性，只保留搜索、归档、打开会话；顶栏「会话」右侧新增「新建会话」。
   - 新按钮复用 `createHistorySession`，创建中禁用；成功关闭弹窗并 toast「已新建会话」，失败显示错误；不再有两套建会话逻辑。

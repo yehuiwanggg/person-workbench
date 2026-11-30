@@ -281,3 +281,13 @@ npm run doctor
 - 自动化：`npm run check` 172/172、typecheck 0、test:native 320×240 `pngBytes 7476`、build main 216.77 kB / preload 12.43 kB / renderer 1,455.70 kB / CSS 117.88 kB。
 - 真机：tradeBeacon frontend（localhost:5173）Web 预览 576×609；切 H5 后 guest `innerWidth=393 / innerHeight=852 / DPR=3`；Web↔H5 连续 3 轮无崩溃；DevTools 出现独立 `devtools://` target；截图 `.shots/embedded-preview-final.png`、`.shots/embedded-h5.png`。
 - 未验证/限制：390 窄屏、旋转、触屏手势未复测；DevTools 仍是独立窗口；旧 `preview-window.ts` 仍保留但 UI 不再调用。
+
+## 24. 内嵌预览只显示顶部 150px 修复（2026-11-30 18:38）
+
+- 现象：内嵌预览元素本身 576×609，但 guest 页面 `innerHeight` 只有 150，页面只显示顶部。
+- 根因一：`.dev-preview-webview { display:block }` 覆盖了 webview shadow DOM 的 `:host { display:flex }`，内部 iframe 的 `flex:1 1 auto` 没有高度来源，退回默认 150px。
+- 根因二：首次挂载时预览区还没量到尺寸，guest 按 150px 创建；之后只改 CSS 高度，guest 视口不跟随。
+- 修复：`EmbeddedPreview` 接收 `width/height` 并内联到 `<webview style>`；Web 模式等 `previewStage` 量到非零尺寸后再挂载，H5 传设备逻辑宽高；CSS 改回 `display:flex`。
+- 验证：1440×900 下 webview 576×609、guest `innerHeight=609`；窗口缩到 1280×820 后 webview 576×529、guest `innerHeight=529`；H5 仍 393×852/DPR 3；截图 `.shots/preview-height-fixed.png`。
+- 回归：`npm run check` 172/172、typecheck 0、test:native 320×240 `pngBytes 13710`、build main 216.77 kB / preload 12.43 kB / renderer 1,456.30 kB / CSS 118.14 kB。
+- 未验证/限制：窗口最小化或被遮挡时 ResizeObserver/rAF 暂停，预览尺寸要等窗口重新可见后才更新。
