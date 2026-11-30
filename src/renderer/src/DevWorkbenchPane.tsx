@@ -31,7 +31,6 @@ import type {
   DevScanResponse,
   DevSessionCreateResponse,
   DevStateSnapshot,
-  DevTarget,
   DevTreeEntry,
   DevTreeResponse,
   DevWorkspace,
@@ -82,7 +81,6 @@ import type {
   FileMenuState,
   FilePromptState,
   FileTarget,
-  ProjectConfigState,
 } from './lib/dev-workbench-ui'
 import { useWorkbenchPreview } from './hooks/useWorkbenchPreview'
 import { useWorkbenchTree } from './hooks/useWorkbenchTree'
@@ -90,6 +88,7 @@ import { useWorkbenchFiles } from './hooks/useWorkbenchFiles'
 import { useWorkbenchLogs } from './hooks/useWorkbenchLogs'
 import { useWorkbenchState } from './hooks/useWorkbenchState'
 import { useWorkbenchProjects } from './hooks/useWorkbenchProjects'
+import { useWorkbenchActions } from './hooks/useWorkbenchActions'
 
 
 interface Props {
@@ -168,14 +167,11 @@ export function DevWorkbenchPane({
   const [previewTab, setPreviewTab] = useState<'app' | 'file'>('app')
   const [fileMenu, setFileMenu] = useState<FileMenuState | null>(null)
   const [filePrompt, setFilePrompt] = useState<FilePromptState | null>(null)
-  const [projectConfig, setProjectConfig] = useState<ProjectConfigState | null>(null)
-  const [projectSaving, setProjectSaving] = useState(false)
   const [fileBusy, setFileBusy] = useState(false)
   const [query, setQuery] = useState('')
   const [results, setResults] = useState<DevFindItem[] | null>(null)
   const [searching, setSearching] = useState(false)
   const [reloadKey, setReloadKey] = useState(0)
-  const [busy, setBusy] = useState<string | null>(null)
   const [notice, setNotice] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null)
   const {
     fileTabs,
@@ -717,24 +713,6 @@ export function DevWorkbenchPane({
 
 
   // 文件树跟随磁盘：让壳监听当前根目录，变化时只重读受影响的目录。
-  const runAction = useCallback(
-    async (key: string, task: () => Promise<unknown>, okText: string): Promise<boolean> => {
-      setBusy(key)
-      setNotice(null)
-      try {
-        await task()
-        setNotice({ tone: 'ok', text: okText })
-        await refreshState()
-        return true
-      } catch (error) {
-        setNotice({ tone: 'error', text: errorText(error) })
-        return false
-      } finally {
-        setBusy(null)
-      }
-    },
-    [refreshState],
-  )
 
   const addTab = useCallback((path: string): void => {
     setOpenPaths((current) => {
@@ -765,127 +743,36 @@ export function DevWorkbenchPane({
     [loadEnvironment],
   )
 
-  const startTarget = useCallback(
-    (path: string): void => {
-      setActivePath(path)
-      const known = previewKnownFor(path)
-      // 没有已知预览地址时先看日志：启动失败/纯命令行项目停在预览页只会是一片空白。
-      autoPreviewPathRef.current = known ? null : path
-      setView(known ? 'preview' : 'logs')
-      addTab(path)
-      void runAction(
-        'start',
-        async () => {
-          const env = await envFor(path)
-          return api().request('/server', 'POST', { action: 'start', path, env })
-        },
-        '已启动',
-      )
-    },
-    [addTab, envFor, previewKnownFor, runAction],
-  )
-
-  const openProjectConfig = useCallback((item: DevRunnable): void => {
-    setFileMenu(null)
-    if (item.path) setActivePath(item.path)
-    setProjectConfig({
-      path: item.path,
-      name: item.name || baseName(item.path),
-      devCommand: item.devCommand ?? '',
-      buildCommand: item.buildCommand ?? '',
-      port: item.port ? String(item.port) : '',
-      miniprogram: Boolean(item.miniprogram),
-    })
-  }, [])
-
-  const buildProjectAt = useCallback(
-    (path: string): void => {
-      if (!path) return
-      void runAction(
-        'build',
-        async () => {
-          const env = await envFor(path)
-          return api().request('/build', 'POST', { path, env })
-        },
-        '已开始构建',
-      )
-    },
-    [envFor, runAction],
-  )
-
-  const launchProject = useCallback(
-    (item: DevRunnable): void => {
-      if (item.miniprogram) {
-        // 小程序没有可启动的服务：先把它设为当前项目，有构建命令就直接构建，
-        // 没有就打开配置让用户填 build:mp-weixin。
-        setActivePath(item.path)
-        setOpenPaths((current) => (current.some((path) => samePath(path, item.path)) ? current : [...current, item.path]))
-        if (item.buildCommand) buildProjectAt(item.path)
-        else openProjectConfig(item)
-        return
-      }
-      if (!item.runnable) {
-        // HBuilderX 这类工程没有命令行启动方式，点图标先让用户填命令。
-        openProjectConfig(item)
-        return
-      }
-      startTarget(item.path)
-    },
-    [buildProjectAt, openProjectConfig, startTarget],
-  )
-
-  const stopProject = useCallback(
-    (path: string): void => {
-      void runAction(
-        'stop',
-        () => api().request('/server', 'POST', { action: 'stop', path }),
-        '已停止',
-      )
-    },
-    [runAction],
-  )
-
-  const saveProjectConfig = useCallback(async (): Promise<void> => {
-    if (!projectConfig || projectSaving || !root) return
-    const portText = projectConfig.port.trim()
-    const port = portText ? Number(portText) : null
-    // 小程序没有端口；只校验并保存构建命令。
-    if (!projectConfig.miniprogram && port !== null && (!Number.isInteger(port) || port < 1 || port > 65535)) {
-      setNotice({ tone: 'error', text: '端口需在 1–65535 之间' })
-      return
-    }
-    setProjectSaving(true)
-    try {
-      const added = await api().request<{ project?: { id?: string } }>('/workspace', 'POST', {
-        action: 'add',
-        path: projectConfig.path,
-      })
-      const id = added?.project?.id
-      if (!id) throw new Error('项目登记失败')
-      await api().request('/workspace', 'POST', {
-        action: 'update',
-        id,
-        patch: {
-          devCommand: projectConfig.devCommand.trim(),
-          buildCommand: projectConfig.buildCommand.trim(),
-          port: projectConfig.miniprogram ? null : port,
-        },
-      })
-      setProjectConfig(null)
-      setNotice({ tone: 'ok', text: '启动配置已保存' })
-      await refreshState()
-      const result = await api().request<DevScanResponse>(
-        `/scan?path=${encodeURIComponent(root)}`,
-      )
-      setScan(result)
-    } catch (error) {
-      setNotice({ tone: 'error', text: errorText(error) })
-    } finally {
-      setProjectSaving(false)
-    }
-  }, [projectConfig, projectSaving, refreshState, root, setScan])
-
-  // 会话中心点开其他项目的会话时，由壳层发 rootRequest；这里像用户自己切项目一样
+  const {
+    busy,
+    projectConfig,
+    setProjectConfig,
+    projectSaving,
+    runAction,
+    startTarget,
+    stopProject,
+    buildProjectAt,
+    buildProject,
+    deployProject,
+    openProjectConfig,
+    launchProject,
+    saveProjectConfig,
+  } = useWorkbenchActions({
+    port,
+    root,
+    activePath,
+    skipBuild,
+    setActivePath,
+    addTab,
+    closeMenus: () => setFileMenu(null),
+    envFor,
+    previewKnownFor,
+    setView,
+    autoPreviewPathRef,
+    setNotice,
+    refreshState,
+    setScan,
+  })
   // 先处理未保存文件，再切 root。切完后的会话恢复交给上面的映射 effect。
   useEffect(() => {
     if (!rootRequest || rootRequest.seq === handledRootRequestRef.current) return
@@ -992,26 +879,6 @@ export function DevWorkbenchPane({
     )
   }
 
-  const buildProject = (): void => {
-    if (activePath) buildProjectAt(activePath)
-  }
-
-  const deployProject = (target?: DevTarget): void => {
-    if (!activePath) return
-    void runAction(
-      'deploy',
-      async () => {
-        const env = await envFor(activePath)
-        return api().request('/deploy', 'POST', {
-          path: activePath,
-          target: target?.id ?? '',
-          skipBuild,
-          env,
-        })
-      },
-      '已开始部署',
-    )
-  }
 
   const pickFolder = (): void => {
     void api()

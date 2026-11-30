@@ -2,6 +2,12 @@
 
 ## 当前状态（2026-11-30）
 
+- 2026-11-30 审计 P1（第十二批）：项目动作收敛到 `useWorkbenchActions`：
+  - 新增 `src/renderer/src/hooks/useWorkbenchActions.ts`，收进 busy、projectConfig/projectSaving、runAction、startTarget/stopProject、buildProjectAt/buildProject、deployProject、openProjectConfig、launchProject、saveProjectConfig。
+  - `DevWorkbenchPane.tsx` 1,877→1,751 行；root/activePath/openPaths 选择、ctrl+s 与 JSX 仍在面板。
+  - 验证：`npm run ci` 171/171、lint 0、typecheck 0、build renderer 1,461.83 kB；真机点「启动」后 tab「运行中」且预览出现，点「停止」后「未运行」、预览消失、5173 释放；water_app 图标打开「构建配置」弹窗，Esc 关闭。
+  - 限制：本轮未重测保存配置、构建、部署的成功路径。
+
 - 2026-11-30 审计 P1（第十一批）：项目派生视图收敛到 `useWorkbenchProjects`：
   - 新增 `src/renderer/src/hooks/useWorkbenchProjects.ts`，收进 rootProject/activeProject/targetOptions/activeTarget/server/serverForPath/projectByPath/projectForPath/serverStatusForPath/activeEntry/isMiniprogram/activeBuildCommand/targets/running/starting。
   - `DevWorkbenchPane.tsx` 1,948→1,877 行；启停/构建/部署/配置保存动作仍留在面板，等下一批 `useWorkbenchActions`。

@@ -391,3 +391,11 @@ npm run doctor
 - 验证：`npm run ci` 171/171、lint 0、typecheck 0、build renderer 1,460.60 kB。
 - 真机：重载后 17 个顶层目录、5 个项目图标；外部启动 tradeBeacon/frontend 后 tab 显示「运行中」。
 - 未验证：项目动作（启动/停止/构建/部署/配置保存）在下一批 hook 后需重测。
+
+## 38. 审计 P1（第十二批）：项目动作收敛到 hook（2026-11-30 21:42）
+
+- 新增 `src/renderer/src/hooks/useWorkbenchActions.ts`：busy、projectConfig/projectSaving、runAction、startTarget/stopProject、buildProjectAt/buildProject、deployProject、openProjectConfig、launchProject、saveProjectConfig。
+- `DevWorkbenchPane.tsx` 1,877→1,751 行；root/activePath/openPaths 选择、Ctrl+S、JSX 仍在面板。
+- 验证：`npm run ci` 171/171、lint 0、typecheck 0、build renderer 1,461.83 kB。
+- 真机：点「启动」→ tab「运行中」+ 预览出现；点「停止」→「未运行」、预览消失、5173 释放；water_app 图标打开「构建配置」弹窗，Esc 关闭。
+- 未验证：保存配置、构建、部署成功路径。
