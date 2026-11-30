@@ -66,7 +66,6 @@ import {
   isPathUnder,
   MAX_OPEN_TABS,
   parentPath,
-  readOpenTabs,
   readSessionMap,
   relativeLabel,
   ROOT_KEY,
@@ -74,7 +73,6 @@ import {
   SESSION_KEY,
   serverLabel,
   sessionKey,
-  TABS_KEY,
   tabClosable,
 } from './lib/dev-workbench-ui'
 import type {
@@ -89,6 +87,7 @@ import { useWorkbenchLogs } from './hooks/useWorkbenchLogs'
 import { useWorkbenchState } from './hooks/useWorkbenchState'
 import { useWorkbenchProjects } from './hooks/useWorkbenchProjects'
 import { useWorkbenchActions } from './hooks/useWorkbenchActions'
+import { useWorkbenchWorkspace } from './hooks/useWorkbenchWorkspace'
 
 
 interface Props {
@@ -115,17 +114,20 @@ export function DevWorkbenchPane({
   maxDevSideWidth,
   onDevSideWidthChange,
 }: Props): ReactElement {
-  const [root, setRoot] = useState<string | null>(null)
+  const {
+    root,
+    setRoot,
+    recentRoots,
+    setRecentRoots,
+    activePath,
+    setActivePath,
+    openPaths,
+    setOpenPaths,
+    openPathsRef,
+    addTab,
+    closeTab,
+  } = useWorkbenchWorkspace()
   const handledRootRequestRef = useRef(0)
-  const [recentRoots, setRecentRoots] = useState<string[]>(() => {
-    try {
-      const raw = localStorage.getItem(HISTORY_KEY)
-      const parsed: unknown = raw ? JSON.parse(raw) : []
-      return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === 'string') : []
-    } catch {
-      return []
-    }
-  })
   const [workspaces, setWorkspaces] = useState<DevWorkspace[]>([])
   // SSE 事件只做“该刷新了”的提醒，真正的状态仍以 /state、/logs 的返回为准。
   const serverIdRef = useRef<string | null>(null)
@@ -135,16 +137,6 @@ export function DevWorkbenchPane({
   const [environment, setEnvironment] = useState<EnvironmentState | null>(null)
   const [envOpen, setEnvOpen] = useState(false)
   const [gitPath, setGitPath] = useState<string | null>(null)
-  const [activePath, setActivePath] = useState<string | null>(() => {
-    // 先恢复上次选中的运行目标；否则首帧 activePath=null 的 effect 会先清掉
-    // localStorage，随后 root 初始化只能退回第一个 tab，刷新后选中项会丢。
-    try {
-      return localStorage.getItem(ACTIVE_KEY)
-    } catch {
-      return null
-    }
-  })
-  const [openPaths, setOpenPaths] = useState<string[]>(readOpenTabs)
   const [qrOpen, setQrOpen] = useState(false)
   const [qrUrl, setQrUrl] = useState('')
   const [qrImage, setQrImage] = useState('')
@@ -229,7 +221,6 @@ export function DevWorkbenchPane({
   const onOpenSessionRef = useRef(onOpenSession)
   const onRootChangeRef = useRef(onRootChange)
   const linkingRef = useRef<string | null>(null)
-  const openPathsRef = useRef(openPaths)
 
   useEffect(() => {
     onOpenSessionRef.current = onOpenSession
@@ -243,16 +234,6 @@ export function DevWorkbenchPane({
     onRootChangeRef.current(root)
   }, [root])
 
-  useEffect(() => {
-    openPathsRef.current = openPaths
-    try {
-      localStorage.setItem(TABS_KEY, JSON.stringify(openPaths))
-    } catch {
-      // 标签只是视图状态，localStorage 写失败不影响本次使用。
-    }
-  }, [openPaths])
-
-  
 
   // 别的入口（例如插件面板）启动的服务也要出现在 tab 里，否则用户
   // 只能看到当前 activePath 的应用，跑着的服务会被藏起来。
@@ -268,7 +249,7 @@ export function DevWorkbenchPane({
       }
       return next
     })
-  }, [snapshot])
+  }, [snapshot, setOpenPaths])
 
   useEffect(() => {
     if (!port) {
@@ -303,7 +284,7 @@ export function DevWorkbenchPane({
     return () => {
       alive = false
     }
-  }, [port, setTree, setTreeError, setSnapshot])
+  }, [port, setTree, setTreeError, setSnapshot, setRoot])
 
   useEffect(() => {
     if (!root || !port) return
@@ -370,12 +351,10 @@ export function DevWorkbenchPane({
     return () => {
       alive = false
     }
-  }, [root, port, reloadKey, resetTree, setTree, setTreeError, setSnapshot, setScan])
+  }, [root, port, reloadKey, resetTree, setTree, setTreeError, setSnapshot, setScan, openPathsRef, setActivePath, setRecentRoots])
 
   useEffect(() => {
     if (!port) return
-    if (activePath) localStorage.setItem(ACTIVE_KEY, activePath)
-    else localStorage.removeItem(ACTIVE_KEY)
     if (!activePath) return
     let alive = true
     void (async () => {
@@ -712,24 +691,6 @@ export function DevWorkbenchPane({
   }, [server?.id])
 
 
-  // 文件树跟随磁盘：让壳监听当前根目录，变化时只重读受影响的目录。
-
-  const addTab = useCallback((path: string): void => {
-    setOpenPaths((current) => {
-      if (current.some((item) => samePath(item, path))) return current
-      return [...current, path].slice(-MAX_OPEN_TABS)
-    })
-  }, [])
-
-  const closeTab = useCallback(
-    (path: string): void => {
-      const next = openPaths.filter((item) => !samePath(item, path))
-      setOpenPaths(next)
-      if (samePath(activePath, path)) setActivePath(next[0] ?? null)
-    },
-    [activePath, openPaths],
-  )
-
   const envFor = useCallback(
     async (path: string): Promise<Record<string, string>> => {
       // 每次启动都重新解析，避免用户刚改完环境还拿旧变量。
@@ -783,7 +744,7 @@ export function DevWorkbenchPane({
       return
     }
     setRoot(rootRequest.path)
-  }, [discardFileEdit, root, rootRequest])
+  }, [discardFileEdit, root, rootRequest, setRoot])
 
   useEffect(() => {
     if (!fileEditing || previewTab !== 'file') return

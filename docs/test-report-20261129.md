@@ -399,3 +399,11 @@ npm run doctor
 - 验证：`npm run ci` 171/171、lint 0、typecheck 0、build renderer 1,461.83 kB。
 - 真机：点「启动」→ tab「运行中」+ 预览出现；点「停止」→「未运行」、预览消失、5173 释放；water_app 图标打开「构建配置」弹窗，Esc 关闭。
 - 未验证：保存配置、构建、部署成功路径。
+
+## 39. 审计 P1（第十三批）：工作区选择收敛到 hook（2026-11-30 21:52）
+
+- 新增 `src/renderer/src/hooks/useWorkbenchWorkspace.ts`：root/recentRoots/activePath/openPaths、TABS_KEY/ACTIVE_KEY 持久化、openPathsRef、addTab/closeTab。
+- `DevWorkbenchPane.tsx` 1,751→1,716 行；根目录加载与 rootRequest 拦截仍在面板。
+- 验证：`npm run ci` 171/171、lint 0、typecheck 0、build renderer 1,462.44 kB。
+- 真机：重载恢复上次 active tab、17 个顶层目录；切到 tradeBeacon/frontend 后刷新仍保持该 tab。
+- 未验证：切换根目录后的默认 active tab 选择、rootRequest 跨项目切换。

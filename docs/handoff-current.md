@@ -2,6 +2,12 @@
 
 ## 当前状态（2026-11-30）
 
+- 2026-11-30 审计 P1（第十三批）：工作区选择收敛到 `useWorkbenchWorkspace`：
+  - 新增 `src/renderer/src/hooks/useWorkbenchWorkspace.ts`，收进 root/recentRoots/activePath/openPaths、TABS_KEY/ACTIVE_KEY 持久化、openPathsRef、addTab/closeTab。
+  - `DevWorkbenchPane.tsx` 1,751→1,716 行；根目录加载（tree/state/scan）仍由面板编排。
+  - 验证：`npm run ci` 171/171、lint 0、typecheck 0、build renderer 1,462.44 kB；真机重载恢复上次 active tab、17 个顶层目录；切到 frontend tab 后刷新仍保持该 tab。
+  - 限制：根目录初始化与 rootRequest 拦截仍在面板。
+
 - 2026-11-30 审计 P1（第十二批）：项目动作收敛到 `useWorkbenchActions`：
   - 新增 `src/renderer/src/hooks/useWorkbenchActions.ts`，收进 busy、projectConfig/projectSaving、runAction、startTarget/stopProject、buildProjectAt/buildProject、deployProject、openProjectConfig、launchProject、saveProjectConfig。
   - `DevWorkbenchPane.tsx` 1,877→1,751 行；root/activePath/openPaths 选择、ctrl+s 与 JSX 仍在面板。
