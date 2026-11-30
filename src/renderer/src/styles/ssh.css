@@ -1,0 +1,398 @@
+/* 顶部工具条横跨两列：上传/新建在终端上方，终端从工具条下方开始。 */
+.ssh-toolbar {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  border-bottom: 1px solid #e3e7e4;
+  background: #fff;
+}
+
+.ssh-toolbar .ssh-pane-head {
+  border-bottom: 0;
+}
+
+/* 文件与终端并排：文件树在左、交互终端在右，窄窗口由外层布局回退。 */
+.ssh-split {
+  display: grid;
+  flex: 1;
+  min-height: 0;
+  grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr);
+}
+
+.ssh-pane-head {
+  display: flex;
+  flex: 0 0 26px;
+  min-width: 0;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px;
+  border-bottom: 1px solid #e3e7e4;
+  color: #66736c;
+  font-size: 10px;
+}
+
+.ssh-pane-head .ssh-muted {
+  min-width: 0;
+  margin-left: auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ssh-split .ssh-files,
+.ssh-split .ssh-terminal-pane {
+  min-width: 0;
+}
+
+.ssh-split .ssh-file-actions {
+  flex-wrap: wrap;
+}
+
+/* 并排时列宽有限，时间列优先级最低；保留文件名和大小。 */
+.ssh-split .ssh-file-meta:last-of-type {
+  display: none;
+}
+
+.ssh-tabs {
+  display: flex;
+  flex: 0 0 28px;
+  align-items: center;
+  gap: 3px;
+  padding: 0 8px;
+  border-bottom: 1px solid #e3e7e4;
+}
+
+.ssh-tabs button {
+  height: 21px;
+  border-color: transparent;
+  background: transparent;
+  color: #66736c;
+}
+
+.ssh-tabs button.is-active {
+  border-color: #cfd8d2;
+  background: #f4f8f5;
+  color: #24332b;
+}
+
+.ssh-path-hint {
+  min-width: 0;
+  margin-left: auto;
+  overflow: hidden;
+  color: #8a968f;
+  font-size: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ssh-files {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+}
+
+.ssh-files.is-hidden,
+.ssh-terminal-pane.is-hidden,
+.ssh-term-wrap.is-hidden {
+  display: none;
+}
+
+.ssh-pathbar {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 4px;
+  padding: 5px 8px 0;
+}
+
+.ssh-pathbar input {
+  flex: 1;
+}
+
+.ssh-file-actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 8px;
+}
+
+.ssh-muted {
+  color: #8a968f;
+  font-size: 10px;
+}
+
+.ssh-folder-form {
+  display: flex;
+  gap: 4px;
+  padding: 0 8px 5px;
+}
+
+.ssh-files-list {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  border-top: 1px solid #eef2ee;
+}
+
+.ssh-file-row {
+  display: flex;
+  align-items: center;
+  border-bottom: 1px solid #f1f4f2;
+}
+
+.ssh-file-row:hover {
+  background: #f7faf8;
+}
+
+.ssh-file-main {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  height: 26px;
+  align-items: center;
+  gap: 5px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  text-align: left;
+}
+
+.ssh-file-icon {
+  width: 10px;
+  color: #7d8a83;
+  font-size: 10px;
+}
+
+.ssh-file-name {
+  min-width: 0;
+  overflow: hidden;
+  color: #2a332e;
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ssh-file-meta {
+  flex: 0 0 auto;
+  color: #8a968f;
+  font-size: 10px;
+}
+
+.ssh-file-delete {
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border-color: transparent;
+  background: transparent;
+  color: #a5776e;
+}
+
+.ssh-file-delete:hover:not(:disabled) {
+  background: #fff1ef;
+}
+
+.ssh-uploads {
+  flex: 0 0 auto;
+  max-height: 86px;
+  overflow: auto;
+  border-top: 1px solid #e3e7e4;
+  padding: 4px 8px;
+}
+
+.ssh-upload {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  height: 20px;
+  font-size: 10px;
+}
+
+.ssh-upload-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ssh-upload-error {
+  color: #9b4238;
+}
+
+.ssh-terminal-pane {
+  display: flex;
+  flex: 1;
+  min-height: 120px;
+  flex-direction: column;
+  border-left: 1px solid #e3e7e4;
+  background: #111614;
+}
+
+.ssh-term-wrap {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+  padding: 6px 4px 4px 8px;
+}
+
+.ssh-term {
+  flex: 1;
+  min-height: 0;
+}
+
+.ssh-term .xterm {
+  height: 100%;
+}
+
+.ssh-term .xterm-viewport {
+  background: #111614 !important;
+}
+
+.ssh-term-error {
+  flex: 0 0 auto;
+  padding: 3px 0;
+  color: #e5a69d;
+  font-size: 10px;
+}
+
+.file-menu-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+}
+
+.file-menu {
+  position: fixed;
+  width: 190px;
+  padding: 4px;
+  border: 1px solid #d8ded9;
+  border-radius: 6px;
+  background: #ffffff;
+  box-shadow: 0 10px 30px rgba(20, 30, 24, 0.18);
+}
+
+.file-menu button {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: #2a332e;
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.file-menu button:hover {
+  background: #eef4f0;
+}
+
+.file-menu button.is-danger {
+  color: #b42318;
+}
+
+.file-menu button.is-danger:hover {
+  background: #fff1ef;
+}
+
+.file-menu-sep {
+  height: 1px;
+  margin: 4px 6px;
+  background: #edf0ee;
+}
+
+.file-dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgba(20, 28, 24, 0.28);
+}
+
+.file-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: min(340px, calc(100vw - 40px));
+  padding: 14px;
+  border: 1px solid #d8ded9;
+  border-radius: 8px;
+  background: #ffffff;
+  box-shadow: 0 24px 64px rgba(15, 23, 19, 0.2);
+}
+
+.file-dialog-title {
+  color: #1f2a24;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.file-dialog input {
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid #cfd8d1;
+  border-radius: 5px;
+  background: #fff;
+  color: #1f2a24;
+  font: inherit;
+  font-size: 12px;
+}
+
+.project-config-dialog {
+  width: min(520px, calc(100vw - 40px));
+}
+
+.project-config-path {
+  overflow-wrap: anywhere;
+  font-size: 11px;
+}
+
+.project-config-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  color: #5d6a63;
+  font-size: 12px;
+}
+
+.file-dialog input:focus {
+  outline: 1px solid #2f5d50;
+  outline-offset: -1px;
+}
+
+.file-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.file-dialog-actions button {
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid #cfd8d1;
+  border-radius: 4px;
+  background: #fff;
+  color: #3f4a44;
+  font: inherit;
+  font-size: 11px;
+}
+
+.file-dialog-actions button.primary {
+  border-color: #2f5d50;
+  background: #2f5d50;
+  color: #fff;
+}
+
+.file-dialog-actions button:disabled {
+  opacity: 0.5;
+}
+

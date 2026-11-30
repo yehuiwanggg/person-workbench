@@ -1,0 +1,360 @@
+/* 设置与快捷键：沿用壳的浅色控件，不新增视觉体系。 */
+.settings-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgba(20, 28, 24, 0.3);
+}
+
+.settings-panel {
+  display: flex;
+  flex-direction: column;
+  width: min(560px, calc(100vw - 40px));
+  max-height: min(720px, calc(100vh - 40px));
+  overflow: hidden;
+  border: 1px solid #d8ded9;
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: 0 24px 64px rgba(15, 23, 19, 0.22);
+}
+
+/* 面板用程序聚焦以便键盘操作，但不显示浏览器的橙色默认焦点框。 */
+.settings-panel:focus,
+.settings-panel:focus-visible {
+  outline: none;
+}
+
+.settings-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex: 0 0 46px;
+  height: 46px;
+  padding: 0 14px 0 16px;
+  border-bottom: 1px solid #edf0ee;
+}
+
+.settings-head h2 {
+  margin: 0;
+  color: #1f2a24;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.settings-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: #6a7670;
+  font-size: 18px;
+  line-height: 1;
+}
+
+.settings-close:hover:not(:disabled) {
+  background: #f0f3f1;
+  color: #1f2a24;
+}
+
+.settings-body {
+  padding: 16px;
+  overflow: auto;
+}
+
+.settings-section-title {
+  margin-bottom: 6px;
+  color: #6a7670;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+
+.shortcut-list {
+  border-top: 1px solid #edf0ee;
+}
+
+.shortcut-row {
+  display: grid;
+  grid-template-columns: 148px minmax(0, 1fr);
+  gap: 6px 16px;
+  align-items: center;
+  padding: 12px 0;
+  border-bottom: 1px solid #edf0ee;
+}
+
+.shortcut-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.shortcut-name strong {
+  color: #1f2a24;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.scope {
+  padding: 1px 6px;
+  border-radius: 3px;
+  font-size: 10px;
+  line-height: 16px;
+  white-space: nowrap;
+}
+
+.scope-global {
+  background: #eaf4ef;
+  color: #2f5d50;
+}
+
+.scope-local {
+  background: #f3f1ec;
+  color: #7a6a55;
+}
+
+.shortcut-control {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  min-width: 0;
+}
+
+.shortcut-key {
+  min-width: 168px;
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid #cfd8d1;
+  border-radius: 5px;
+  background: #fbfcfb;
+  color: #2a332e;
+  font-family: "Cascadia Mono", "Consolas", "Courier New", monospace;
+  font-size: 12px;
+  text-align: center;
+}
+
+.shortcut-key:hover:not(:disabled) {
+  border-color: #afbeb5;
+}
+
+.shortcut-key.is-recording {
+  border-color: #c8763f;
+  background: #fff8f2;
+  color: #9a5429;
+}
+
+.shortcut-clear {
+  height: 28px;
+  padding: 0 8px;
+  border-color: transparent;
+  background: transparent;
+  color: #6a7670;
+  font-size: 11px;
+}
+
+.shortcut-clear:hover:not(:disabled) {
+  background: #f0f3f1;
+  color: #1f2a24;
+}
+
+.shortcut-hint {
+  grid-column: 2;
+  color: #7a857f;
+  font-size: 11px;
+}
+
+.shortcut-error {
+  grid-column: 2;
+  color: #b42318;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.settings-error {
+  margin-top: 12px;
+  padding: 8px 10px;
+  border: 1px solid #e6b8b3;
+  border-radius: 5px;
+  background: #fff5f3;
+  color: #b42318;
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+.settings-footer {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.settings-state {
+  margin-right: auto;
+  color: #7a857f;
+  font-size: 11px;
+}
+
+.settings-section-gap {
+  margin-top: 18px;
+}
+
+.notification-settings {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px 12px;
+  flex-wrap: wrap;
+}
+
+.notification-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  color: #2a332e;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.notification-toggle input {
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  accent-color: #2f5d50;
+}
+
+.notification-preset {
+  flex: 1 1 120px;
+}
+
+.notification-volume {
+  flex: 0 1 150px;
+}
+
+.notification-volume input[type="range"] {
+  width: 100%;
+  height: 28px;
+  padding: 0;
+  accent-color: #2f5d50;
+}
+
+.notification-test {
+  height: 28px;
+  padding: 0 10px;
+  border-color: #cfd8d1;
+  background: #fbfcfb;
+  color: #2a332e;
+}
+
+@media (max-width: 520px) {
+  .notification-settings {
+    align-items: stretch;
+  }
+
+  .notification-preset,
+  .notification-volume {
+    flex-basis: 100%;
+  }
+}
+
+.notification-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  color: #6a7670;
+  font-size: 11px;
+}
+
+.notification-field input,
+.notification-field select {
+  width: 100%;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid #d8ded9;
+  border-radius: 5px;
+  background: #ffffff;
+  color: #2a332e;
+  font: inherit;
+  font-size: 11px;
+}
+
+.notification-field input:focus,
+.notification-field select:focus {
+  border-color: #9db4a8;
+  outline: none;
+}
+
+.shell-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 18px;
+  z-index: 80;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: min(560px, calc(100vw - 32px));
+  padding: 8px 8px 8px 14px;
+  border-radius: 7px;
+  background: #7a2a24;
+  color: #ffe8e4;
+  font-size: 12px;
+  box-shadow: 0 14px 36px rgba(15, 23, 19, 0.28);
+  transform: translateX(-50%);
+}
+
+.shell-toast span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.shell-toast button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  flex: none;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: #ffe8e4;
+  font-size: 15px;
+  line-height: 1;
+}
+
+.shell-toast button:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+@media (max-width: 520px) {
+  .shortcut-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+
+  .shortcut-control {
+    justify-content: flex-start;
+  }
+
+  .shortcut-key {
+    min-width: 0;
+    flex: 1;
+  }
+
+  .shortcut-hint,
+  .shortcut-error {
+    grid-column: 1;
+  }
+}
+

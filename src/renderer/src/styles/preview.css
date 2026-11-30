@@ -1,0 +1,416 @@
+/* Web / H5 只切当前实例的预览宽度，不改变项目或服务。 */
+.dev-view-mode {
+  display: flex;
+  flex: 0 0 auto;
+  overflow: hidden;
+  border: 1px solid #dde3df;
+  border-radius: 5px;
+}
+
+.dev-view-mode button {
+  height: 24px;
+  padding: 0 8px;
+  border: 0;
+  background: #fff;
+  color: #68756e;
+  font-size: 10px;
+}
+
+.dev-view-mode button + button {
+  border-left: 1px solid #e7ebe8;
+}
+
+.dev-view-mode button.is-active {
+  background: #eef5ef;
+  color: #2f5d50;
+  font-weight: 600;
+}
+
+.dev-view-mode button:disabled {
+  opacity: 0.5;
+}
+
+/* 热更新开关：状态点复用运行实例的颜色语义，避免再多一套颜色。 */
+.dev-hot {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex: 0 0 auto;
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid #dde3df;
+  border-radius: 5px;
+  background: #fff;
+  color: #68756e;
+  font-size: 10px;
+}
+
+.dev-hot.is-on {
+  border-color: #cfe0d5;
+  background: #eef5ef;
+  color: #2f5d50;
+}
+
+.dev-hot:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.dev-hot-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #9aa5a0;
+}
+
+.dev-hot-dot.is-watching,
+.dev-hot-dot.is-compiled {
+  background: #2f8a5f;
+}
+
+.dev-hot-dot.is-compiling,
+.dev-hot-dot.is-needs-devtools {
+  background: #b7791f;
+}
+
+.dev-hot-dot.is-error {
+  background: #c0392b;
+}
+
+.dev-preview-head .dev-actions {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  margin-left: auto;
+  row-gap: 5px;
+}
+
+.dev-server-line {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex: 0 0 28px;
+  height: 28px;
+  padding: 0 10px;
+  overflow: hidden;
+  border-bottom: 1px solid #edf0ee;
+  color: #5f6d65;
+  font-size: 10px;
+}
+
+.dev-server-line .dev-muted:first-of-type {
+  min-width: 0;
+}
+
+.dev-dot {
+  flex: 0 0 auto;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #9aa5a0;
+}
+
+.dev-dot.running {
+  background: #2f8a5f;
+}
+
+.dev-dot.starting,
+.dev-dot.installing {
+  background: #b7791f;
+}
+
+.dev-dot.error,
+.dev-dot.exited {
+  background: #c0392b;
+}
+
+.dev-spacer {
+  flex: 1;
+}
+
+.dev-preview-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  background: #ffffff;
+}
+
+.dev-preview-stage {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+  overflow: hidden;
+  background: #eef1ef;
+}
+
+.dev-preview-stage.is-h5 {
+  background: #e7ebe8;
+}
+
+.dev-preview-webview {
+  /* webview 的 shadow DOM 用 :host { display:flex } 让内部 iframe 撑满；
+     外层若改成 block，iframe 会退回默认 150px 高。 */
+  display: flex;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: #ffffff;
+}
+
+.dev-preview-stage > .dev-preview-webview {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+.dev-preview-phone {
+  position: relative;
+  flex: 0 0 auto;
+  overflow: hidden;
+  border-radius: 18px;
+  background: #ffffff;
+  box-shadow:
+    0 12px 32px rgba(20, 32, 26, 0.18),
+    0 0 0 1px rgba(20, 32, 26, 0.12);
+}
+
+.dev-preview-phone-inner {
+  transform-origin: top left;
+}
+
+.dev-preview-phone-inner .dev-preview-webview {
+  width: 100%;
+  height: 100%;
+}
+
+.dev-preview-error {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 12px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(180, 35, 24, 0.92);
+  color: #ffffff;
+  font-size: 12px;
+}
+
+.dev-preview-surface {
+  position: absolute;
+  inset: 0;
+}
+
+.dev-preview-surface[aria-hidden='true'] {
+  visibility: hidden;
+}
+
+/* H5 预览：给 iframe 一个手机宽度，uni-app / 移动端页面才会走窄屏布局。 */
+.dev-preview-surface.is-h5 {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 14px;
+  overflow: auto;
+  background: #edf1ee;
+}
+
+.dev-h5-scale {
+  position: relative;
+  flex: 0 0 auto;
+}
+
+/* 边框用 box-shadow，不占 iframe 的视口；缩放只作用于外框，
+   iframe 内部仍是 393×852 这类设备逻辑尺寸。 */
+.dev-h5-frame {
+  position: absolute;
+  top: 0;
+  left: 0;
+  overflow: hidden;
+  border-radius: 22px;
+  background: #ffffff;
+  box-shadow:
+    0 0 0 1px rgba(31, 35, 33, 0.22),
+    0 18px 46px rgba(15, 23, 18, 0.18);
+  transform-origin: top left;
+}
+
+.dev-h5-frame .dev-frame {
+  border-radius: 15px;
+}
+
+.dev-h5-safe {
+  position: absolute;
+  left: 0;
+  right: 0;
+  z-index: 3;
+  pointer-events: none;
+  border-color: rgba(189, 117, 64, 0.62);
+  border-style: dashed;
+}
+
+.dev-h5-safe-top {
+  top: 0;
+  border-bottom-width: 1px;
+  background: linear-gradient(to bottom, rgba(189, 117, 64, 0.12), rgba(189, 117, 64, 0.02));
+}
+
+.dev-h5-safe-bottom {
+  bottom: 0;
+  border-top-width: 1px;
+  background: linear-gradient(to top, rgba(189, 117, 64, 0.12), rgba(189, 117, 64, 0.02));
+}
+
+.dev-device-select {
+  flex: 0 1 236px;
+  min-width: 150px;
+  max-width: 236px;
+  height: 24px;
+  padding: 0 6px;
+  border: 1px solid #dde3df;
+  border-radius: 5px;
+  background: #fff;
+  color: #48564f;
+  font-size: 10px;
+}
+
+.dev-safe-toggle,
+.dev-phone-access {
+  flex: 0 0 auto;
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid #dde3df;
+  border-radius: 5px;
+  background: #fff;
+  color: #68756e;
+  font-size: 10px;
+}
+
+.dev-safe-toggle.is-on {
+  border-color: #cfe0d5;
+  background: #eef5ef;
+  color: #2f5d50;
+}
+
+.dev-safe-toggle:disabled,
+.dev-phone-access:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.dev-frame {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: #fff;
+}
+
+/* 换 iframe 时盖住旧文档：新地址没响应前不能让人看到上一个项目的画面。 */
+.dev-frame-loading {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  background: #ffffff;
+  color: #66736c;
+  font-size: 12px;
+}
+
+.dev-frame-loading button {
+  height: 24px;
+  padding: 0 10px;
+  border: 1px solid #cfd8d1;
+  border-radius: 4px;
+  background: #fff;
+  color: #2f5d50;
+  font-size: 11px;
+}
+
+.dev-empty {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  color: #7a8680;
+  font-size: 12px;
+}
+
+.dev-logs {
+  height: 100%;
+  margin: 0;
+  padding: 10px;
+  overflow: auto;
+  background: #fbfcfb;
+  color: #3f4a44;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+}
+
+.dev-logs .log-error {
+  color: #b42318;
+}
+
+.dev-logs .log-warn {
+  color: #9a6700;
+}
+
+.dev-logs .log-success {
+  color: #1a7f4b;
+}
+
+.dev-build-line {
+  flex: 0 0 26px;
+  height: 26px;
+  padding: 0 10px;
+  overflow: hidden;
+  border-top: 1px solid #edf0ee;
+  color: #66736c;
+  font-size: 10px;
+  line-height: 26px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dev-toast {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  z-index: 5;
+  max-width: 70%;
+  padding: 6px 9px;
+  border: 1px solid #d8ded9;
+  border-radius: 6px;
+  background: #ffffff;
+  box-shadow: 0 8px 24px rgba(15, 23, 19, 0.12);
+  color: #3f4a44;
+  font-size: 11px;
+  line-height: 1.4;
+  word-break: break-word;
+}
+
+.dev-toast.ok {
+  border-color: #2f5d50;
+  color: #2f7d5f;
+}
+
+.dev-toast.error {
+  border-color: #e6b8b3;
+  color: #b42318;
+}
+
+@media (max-width: 1200px) {
+  .dev-side {
+    flex-basis: 240px;
+  }
+}
+
+
+
