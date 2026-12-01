@@ -20,7 +20,7 @@ function hasBom(bytes: Uint8Array): boolean {
   return bytes.length >= 3 && bytes[0] === UTF8_BOM[0] && bytes[1] === UTF8_BOM[1] && bytes[2] === UTF8_BOM[2]
 }
 
-function detectLineEnding(bytes: Uint8Array): TextLineEnding {
+export function detectLineEnding(bytes: Uint8Array): TextLineEnding {
   let crlf = 0
   let lf = 0
   for (let i = 0; i < bytes.length; i += 1) {

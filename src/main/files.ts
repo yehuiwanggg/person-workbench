@@ -1,11 +1,33 @@
 import { ipcMain, shell } from 'electron'
 import { randomUUID } from 'node:crypto'
-import { lstat, mkdir, readFile as readFileBytes, realpath, rename, unlink, writeFile } from 'node:fs/promises'
+import {
+  lstat,
+  mkdir,
+  open,
+  readFile as readFileBytes,
+  realpath,
+  rename,
+  unlink,
+  writeFile,
+} from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path'
-import type { FilePreviewResult, FileWriteResult } from '../shared/file-preview'
-import { imageMimeFor, MAX_TEXT_PREVIEW_BYTES, previewKindFor } from '../shared/file-preview'
+import type {
+  FilePreviewResult,
+  FileWriteResult,
+  HexWindowResult,
+  PreviewEncoding,
+  TextWindowResult,
+} from '../shared/file-preview'
+import {
+  MAX_HEX_WINDOW_BYTES,
+  MAX_IMAGE_PREVIEW_BYTES,
+  MAX_TEXT_PREVIEW_BYTES,
+  MAX_TEXT_WINDOW_LINES,
+} from '../shared/file-preview'
 import { isPathInside, validateEntryName } from './file-path'
-import { decodeTextFile, encodeTextFile, textBufferVersion } from './text-file'
+import { sniffFile } from './file-sniff'
+import { buildLineIndex, readLineWindow, type LineIndex } from './text-index'
+import { decodeTextFile, detectLineEnding, encodeTextFile, normalizeLineEndings, textBufferVersion } from './text-file'
 
 interface EntryInput {
   root?: unknown
@@ -19,6 +41,24 @@ interface WriteInput extends EntryInput {
   expectedVersion?: unknown
   force?: unknown
 }
+
+interface WindowInput extends EntryInput {
+  start?: unknown
+  count?: unknown
+  offset?: unknown
+  length?: unknown
+}
+
+const HEAD_BYTES = 16 * 1024
+const TEXT_CACHE_LIMIT = 3
+
+interface CachedText {
+  bytes: Buffer
+  index: LineIndex
+}
+
+// 大文件只缓存最近 3 个：索引和原始字节都留在主进程，渲染层只拿行窗口。
+const textCache = new Map<string, CachedText>()
 
 async function rootOf(value: unknown): Promise<string> {
   const path = typeof value === 'string' ? value.trim() : ''
@@ -110,9 +150,74 @@ async function revealEntry(value: unknown): Promise<void> {
   shell.showItemInFolder(target)
 }
 
+async function readSlice(target: string, offset: number, length: number, total: number): Promise<Buffer> {
+  const start = Math.max(0, Math.min(offset, total))
+  const size = Math.max(0, Math.min(length, total - start))
+  if (size === 0) return Buffer.alloc(0)
+  const handle = await open(target, 'r')
+  try {
+    const buffer = Buffer.alloc(size)
+    let read = 0
+    while (read < size) {
+      const result = await handle.read(buffer, read, size - read, start + read)
+      if (result.bytesRead === 0) break
+      read += result.bytesRead
+    }
+    return buffer.subarray(0, read)
+  } finally {
+    await handle.close()
+  }
+}
+
+async function hexWindow(target: string, total: number, offset: number, length: number): Promise<HexWindowResult> {
+  const start = Math.max(0, Math.min(offset, total))
+  const size = Math.max(0, Math.min(length, MAX_HEX_WINDOW_BYTES, total - start))
+  const bytes = await readSlice(target, start, size, total)
+  return { offset: start, total, dataBase64: bytes.toString('base64') }
+}
+
+function decodeSmallText(
+  bytes: Buffer,
+  encoding: PreviewEncoding,
+): { text: string; lineEnding: 'lf' | 'crlf'; bom: boolean; editable: boolean } {
+  if (encoding === 'utf8' || encoding === 'utf8-bom') {
+    return decodeTextFile(bytes)
+  }
+  if (encoding === 'gbk') {
+    const text = new TextDecoder('gbk').decode(bytes)
+    return { text: normalizeLineEndings(text), lineEnding: detectLineEnding(bytes), bom: false, editable: false }
+  }
+  const text = new TextDecoder(encoding === 'utf16be' ? 'utf-16be' : 'utf-16le').decode(bytes)
+  return { text: normalizeLineEndings(text), lineEnding: detectLineEnding(bytes), bom: true, editable: false }
+}
+
+async function loadTextEntry(target: string, size: number, mtimeMs: number): Promise<CachedText> {
+  const key = `${target}\0${size}\0${mtimeMs}`
+  const cached = textCache.get(key)
+  if (cached) {
+    // Map 的插入顺序就是 LRU 顺序；命中后挪到末尾。
+    textCache.delete(key)
+    textCache.set(key, cached)
+    return cached
+  }
+  const bytes = await readFileBytes(target)
+  const head = bytes.subarray(0, Math.min(bytes.length, HEAD_BYTES))
+  const sniffed = sniffFile(head)
+  if (sniffed.kind !== 'text') throw new Error('文件不是文本')
+  const index = buildLineIndex(bytes, sniffed.encoding)
+  const entry = { bytes, index }
+  textCache.set(key, entry)
+  while (textCache.size > TEXT_CACHE_LIMIT) {
+    const oldest = textCache.keys().next().value
+    if (oldest === undefined) break
+    textCache.delete(oldest)
+  }
+  return entry
+}
+
 /**
  * 只读预览：路径必须落在工作区内，且不允许把 .git 里的凭据/配置带出来。
- * 文本按 UTF-8 解码；二进制与超限文件只返回类型，由界面引导用默认程序打开。
+ * 能否预览由内容嗅探决定；文本/图片/二进制都会返回结果，具体展示交给面板。
  */
 async function readPreview(value: unknown): Promise<FilePreviewResult> {
   const input = inputOf(value)
@@ -123,43 +228,104 @@ async function readPreview(value: unknown): Promise<FilePreviewResult> {
   if (!info.isFile()) throw new Error('只能预览文件')
   const name = basename(target)
   const size = info.size
-  const kind = previewKindFor(name, size)
-  const base = { path: target, name, size }
+  const head = await readSlice(target, 0, Math.min(HEAD_BYTES, size), size)
+  const sniffed = sniffFile(head)
+  const base = { path: target, name, size, encoding: sniffed.encoding }
 
-  if (kind === 'too-large') {
-    return { ...base, kind, reason: '文件超过预览大小限制' }
-  }
-  if (kind === 'unsupported') {
-    return { ...base, kind, reason: '暂不支持这种文件类型' }
-  }
-  if (kind === 'image') {
+  if (sniffed.kind === 'image') {
+    if (size > MAX_IMAGE_PREVIEW_BYTES) {
+      return {
+        ...base,
+        kind: 'binary',
+        mime: sniffed.mime,
+        version: `${size}:${Math.trunc(info.mtimeMs)}`,
+        hexWindow: await hexWindow(target, size, 0, MAX_HEX_WINDOW_BYTES),
+        reason: '图片超过 10MB，可用默认程序打开',
+      }
+    }
     const bytes = await readFileBytes(target)
-    const mime = imageMimeFor(name) ?? 'application/octet-stream'
     return {
       ...base,
-      kind,
-      mime,
-      dataUrl: `data:${mime};base64,${bytes.toString('base64')}`,
+      kind: 'image',
+      mime: sniffed.mime,
+      dataUrl: `data:${sniffed.mime ?? 'application/octet-stream'};base64,${bytes.toString('base64')}`,
+    }
+  }
+
+  if (sniffed.kind === 'binary') {
+    return {
+      ...base,
+      kind: 'binary',
+      version: `${size}:${Math.trunc(info.mtimeMs)}`,
+      hexWindow: await hexWindow(target, size, 0, MAX_HEX_WINDOW_BYTES),
+    }
+  }
+
+  if (size > MAX_TEXT_PREVIEW_BYTES) {
+    const entry = await loadTextEntry(target, size, info.mtimeMs)
+    return {
+      ...base,
+      kind: 'text',
+      version: `${size}:${Math.trunc(info.mtimeMs)}`,
+      lineEnding: entry.index.lineEnding,
+      bom: entry.index.bom,
+      editable: false,
+      large: { lineCount: entry.index.offsets.length, byteLength: size },
+      reason: '文件较大，按窗口只读预览',
     }
   }
 
   const bytes = await readFileBytes(target)
-  // 扩展名像文本但内容含 NUL，通常是伪装成文本的二进制，不能直接塞进 <pre>。
-  if (bytes.includes(0)) {
-    return { ...base, kind: 'binary', reason: '文件包含二进制内容' }
-  }
-  const decoded = decodeTextFile(bytes)
-  const clipped = bytes.byteLength > MAX_TEXT_PREVIEW_BYTES
+  const decoded = decodeSmallText(bytes, sniffed.encoding)
   return {
     ...base,
     kind: 'text',
-    text: clipped ? decoded.text.slice(0, MAX_TEXT_PREVIEW_BYTES) : decoded.text,
+    text: decoded.text,
     version: textBufferVersion(bytes),
     lineEnding: decoded.lineEnding,
     bom: decoded.bom,
     editable: decoded.editable,
-    ...(clipped ? { reason: '文件较大，仅显示前 512 KB' } : {}),
   }
+}
+
+async function readTextWindow(value: unknown): Promise<TextWindowResult> {
+  const input = inputOf(value) as WindowInput
+  const root = await rootOf(input.root)
+  const target = await existingInside(root, input.path)
+  assertNotGitPath(root, target)
+  const info = await lstat(target)
+  if (!info.isFile()) throw new Error('只能预览文件')
+  const startValue = typeof input.start === 'number' && Number.isFinite(input.start) ? input.start : 0
+  const countValue = typeof input.count === 'number' && Number.isFinite(input.count) ? input.count : 200
+  const entry = await loadTextEntry(target, info.size, info.mtimeMs)
+  const total = entry.index.offsets.length
+  const start = Math.max(0, Math.min(Math.floor(startValue), total))
+  const count = Math.max(1, Math.min(MAX_TEXT_WINDOW_LINES, Math.floor(countValue)))
+  return {
+    lines: readLineWindow(entry.bytes, entry.index, start, count),
+    start,
+    total,
+    encoding: entry.index.encoding,
+    lineEnding: entry.index.lineEnding,
+    bom: entry.index.bom,
+  }
+}
+
+async function readHexWindow(value: unknown): Promise<HexWindowResult> {
+  const input = inputOf(value) as WindowInput
+  const root = await rootOf(input.root)
+  const target = await existingInside(root, input.path)
+  assertNotGitPath(root, target)
+  const info = await lstat(target)
+  if (!info.isFile()) throw new Error('只能预览文件')
+  const offsetValue = typeof input.offset === 'number' && Number.isFinite(input.offset) ? input.offset : 0
+  const lengthValue = typeof input.length === 'number' && Number.isFinite(input.length) ? input.length : MAX_HEX_WINDOW_BYTES
+  return hexWindow(
+    target,
+    info.size,
+    Math.max(0, Math.floor(offsetValue)),
+    Math.max(1, Math.floor(lengthValue)),
+  )
 }
 
 /**
@@ -221,5 +387,7 @@ export function registerFilesIpc(): void {
   ipcMain.handle('files:trash', (_event, value: unknown) => trashEntry(value))
   ipcMain.handle('files:reveal', (_event, value: unknown) => revealEntry(value))
   ipcMain.handle('files:read', (_event, value: unknown) => readPreview(value))
+  ipcMain.handle('files:read-text', (_event, value: unknown) => readTextWindow(value))
+  ipcMain.handle('files:read-hex', (_event, value: unknown) => readHexWindow(value))
   ipcMain.handle('files:write', (_event, value: unknown) => writePreview(value))
 }

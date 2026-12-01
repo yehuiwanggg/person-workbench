@@ -1,28 +1,58 @@
 /**
- * 文件预览的共享契约与轻量判定。真正的字节读取在主进程完成，
- * 这里只决定“按文件名和大小，应该走哪种预览”，避免渲染层碰文件系统。
+ * 文件预览的共享契约。
+ *
+ * 能否预览不再由扩展名或大小决定：主进程按内容嗅探出 text/image/binary，
+ * 渲染面板再决定用文本、十六进制还是图片展示。扩展名只用于语法高亮和
+ * 图片 MIME 兜底。
  */
 export const MAX_TEXT_PREVIEW_BYTES = 512 * 1024
 export const MAX_IMAGE_PREVIEW_BYTES = 10 * 1024 * 1024
+export const MAX_TEXT_WINDOW_LINES = 500
+export const MAX_HEX_WINDOW_BYTES = 8192
 
-export type FilePreviewKind = 'text' | 'image' | 'binary' | 'too-large' | 'unsupported'
+export type FilePreviewKind = 'text' | 'image' | 'binary'
 export type TextLineEnding = 'lf' | 'crlf'
+export type PreviewEncoding = 'utf8' | 'utf8-bom' | 'gbk' | 'utf16le' | 'utf16be' | 'binary'
 
 export interface FilePreviewResult {
   path: string
   name: string
   size: number
   kind: FilePreviewKind
-  text?: string
-  dataUrl?: string
   mime?: string
-  reason?: string
-  /** 原始字节的 sha256；保存时用它做冲突检测。 */
+  /** 小图片的内联数据；大图片不内联。 */
+  dataUrl?: string
+  /** 小文本全文；大文本只给窗口，由面板按需拉取。 */
+  text?: string
+  /** 二进制首窗，面板决定是否继续加载。 */
+  hexWindow?: HexWindowResult
+  encoding?: PreviewEncoding
+  /** 原始字节的 sha256；大文件用 size:mtime，仅用于判断文件是否变化。 */
   version?: string
   lineEnding?: TextLineEnding
   bom?: boolean
-  /** 无效 UTF-8 的文本只能看，不能写回。 */
+  /** 只有小文本（≤512KB 且有效 UTF-8）允许编辑。 */
   editable?: boolean
+  /** 大文本的元信息；有值时 text 不返回全文。 */
+  large?: { lineCount: number; byteLength: number }
+  reason?: string
+}
+
+export interface TextWindowResult {
+  lines: string[]
+  /** 请求的起始行号（0 基）。 */
+  start: number
+  total: number
+  encoding: PreviewEncoding
+  lineEnding: TextLineEnding
+  bom: boolean
+}
+
+export interface HexWindowResult {
+  offset: number
+  total: number
+  /** 窗口原始字节的 base64；渲染层格式化成 16 字节一行。 */
+  dataBase64: string
 }
 
 export interface FileWriteResult {
@@ -49,44 +79,6 @@ const IMAGE_MIME: Record<string, string> = {
   '.svg': 'image/svg+xml',
 }
 
-const TEXT_EXTENSIONS = new Set([
-  '.txt', '.md', '.mdx', '.markdown', '.json', '.jsonc', '.js', '.jsx', '.mjs', '.cjs',
-  '.ts', '.tsx', '.css', '.scss', '.sass', '.less', '.html', '.htm', '.xml',
-  '.yml', '.yaml', '.toml', '.ini', '.cfg', '.conf', '.properties', '.env',
-  '.sh', '.bash', '.zsh', '.ps1', '.psm1', '.bat', '.cmd', '.java', '.kt',
-  '.kts', '.groovy', '.gradle', '.py', '.rb', '.go', '.rs', '.c', '.h', '.cc',
-  '.cpp', '.hpp', '.cs', '.php', '.sql', '.vue', '.svelte', '.astro', '.log',
-  '.csv', '.tsv', '.lock', '.sum', '.mod', '.http', '.rest', '.graphql', '.gql',
-  '.proto', '.prisma', '.tf', '.tfvars', '.hcl', '.csproj', '.sln', '.props',
-  '.targets', '.plist', '.tex', '.bib', '.ipynb', '.vtt', '.srt', '.gitconfig',
-  '.gitmodules', '.htaccess', '.npmignore', '.eslintignore', '.prettierignore',
-  '.dockerignore', '.browserslistrc', '.nvmrc', '.yarnrc', '.babelrc',
-])
-
-const TEXT_NAMES = new Set([
-  'dockerfile', 'makefile', 'license', 'readme', 'changelog', '.gitignore',
-  '.gitattributes', '.npmrc', '.editorconfig', '.prettierrc', '.eslintrc',
-  'dockerignore', 'editorconfig', 'env', 'jenkinsfile', 'procfile', 'vagrantfile',
-  'gemfile', 'rakefile', 'podfile', 'brewfile', 'cmakelists.txt',
-])
-
-/**
- * .env 家族没有统一扩展名：.env、.env.local、.env.development 都要按文本打开。
- * 有些项目会导出成不带点的 env / env.example，也一并兼容。
- */
-function isEnvFile(lower: string): boolean {
-  return lower === '.env' || lower.startsWith('.env.') || lower === 'env' || lower.startsWith('env.')
-}
-
-/** 这些扩展名即使不大也不该按文本读：读进来只会是乱码或白白占内存。 */
-const BINARY_EXTENSIONS = new Set([
-  '.zip', '.gz', '.tar', '.7z', '.rar', '.jar', '.war', '.class', '.pyc', '.pyd',
-  '.exe', '.dll', '.so', '.dylib', '.bin', '.dat', '.db', '.sqlite', '.pdf',
-  '.doc', '.docx', '.xls', '.xlsx', '.ppt', '.pptx', '.woff', '.woff2', '.ttf',
-  '.otf', '.eot', '.mp3', '.mp4', '.mov', '.avi', '.mkv', '.webm', '.wav',
-  '.ogg', '.flac', '.wasm', '.node', '.o', '.obj', '.lib', '.a', '.pak', '.asar',
-])
-
 export function extensionOf(name: string): string {
   const index = name.lastIndexOf('.')
   return index <= 0 ? '' : name.slice(index).toLowerCase()
@@ -94,11 +86,6 @@ export function extensionOf(name: string): string {
 
 export function imageMimeFor(name: string): string | null {
   return IMAGE_MIME[extensionOf(name)] ?? null
-}
-
-export function isTextPreviewName(name: string): boolean {
-  const lower = name.toLowerCase()
-  return isEnvFile(lower) || TEXT_NAMES.has(lower) || TEXT_EXTENSIONS.has(extensionOf(lower))
 }
 
 // 文件预览的语法标记只做展示用；未登记的文件回退纯文本，不影响能否预览。
@@ -167,21 +154,4 @@ const LANGUAGE_BY_NAME: Record<string, string> = {
 export function syntaxLanguageFor(name: string): string | null {
   const lower = name.toLowerCase()
   return LANGUAGE_BY_NAME[lower] ?? LANGUAGE_BY_EXTENSION[extensionOf(lower)] ?? null
-}
-
-export function previewKindFor(
-  name: string,
-  size: number,
-): 'text' | 'image' | 'too-large' | 'unsupported' {
-  if (imageMimeFor(name)) {
-    return size > MAX_IMAGE_PREVIEW_BYTES ? 'too-large' : 'image'
-  }
-  if (isTextPreviewName(name)) {
-    return size > MAX_TEXT_PREVIEW_BYTES ? 'too-large' : 'text'
-  }
-  // 未知扩展名如果不在二进制名单里，按文本试读：真正是否二进制由主进程的
-  // NUL 检查决定。这样 .env.development、.dockerignore、protoc 配置这类
-  // 没有统一扩展名的项目文件不用逐个加白名单。
-  if (BINARY_EXTENSIONS.has(extensionOf(name.toLowerCase()))) return 'unsupported'
-  return size > MAX_TEXT_PREVIEW_BYTES ? 'too-large' : 'text'
 }

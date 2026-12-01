@@ -177,6 +177,8 @@ export function DevWorkbenchPane({
     fileSaving,
     fileSaveError,
     fileDirty,
+    fileView,
+    setFileView,
     discardFileEdit,
     previewFile,
     closeFileTab,
@@ -1029,7 +1031,8 @@ export function DevWorkbenchPane({
 
   // 一次高亮整份文件，再和左侧行号一起渲染；按行高亮会打断跨行的注释/字符串。
   const fileCode = useMemo(() => {
-    if (filePreview?.kind !== 'text') return null
+    // 大文件只走虚拟列表，不能把全文交给 highlight.js。
+    if (filePreview?.kind !== 'text' || filePreview.large) return null
     const source = (filePreview.text ?? '').split('\n').slice(0, 4000).join('\n')
     const language = syntaxLanguageFor(filePreview.name)
     let html: string
@@ -1512,7 +1515,9 @@ export function DevWorkbenchPane({
               saving={fileSaving}
               saveError={fileSaveError}
               dirty={fileDirty}
+              view={fileView}
               code={fileCode}
+              onViewChange={setFileView}
               onEdit={startFileEditing}
               onCancelEdit={cancelFileEditing}
               onSave={() => void saveFileEdits()}

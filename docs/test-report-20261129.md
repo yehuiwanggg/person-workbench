@@ -506,3 +506,13 @@ npm run doctor
 - 新增单测覆盖 `.env.development`、`dockerignore`、未知扩展名、woff2/zip/exe；`npm test` 172/172、lint 0、`npm run ci` 通过。
 - 真实文件 `D:\project\yongnian-app-frontend-new\.env.development`（578 B）经验证返回 text、editable。
 - 生效条件：主进程代码，需重启应用；仅刷新页面不生效。
+
+## 53. 文件预览改为内容嗅探与面板三视图（2026-12-01 12:05）
+
+- 需求：能否预览不再由扩展名/大小在打开前判死；主进程按内容嗅探，面板决定文本/十六进制/图片。
+- 新增 `src/main/file-sniff.ts`（magic/BOM/NUL/UTF-8/GBK）、`src/main/text-index.ts`（行偏移 + 窗口解码）；`readPreview` 改为 text/image/binary，新增 `files:read-text`、`files:read-hex`。
+- 渲染层：`FilePreview` 三视图；`LargeTextPreview` 虚拟列表；`HexPreview` 分页；`FileTab` 增加 `view`，小文本编辑/版本冲突路径保持原样。
+- 验证数据：50MB / 437,833 行中文 txt 冷打开到首行 128ms（主进程 read 79ms），行窗口 1ms；50MB 十六进制首屏 4KB 正常；PNG 图片、NUL 二进制、`.env`、未知扩展名文本、GBK 文本均打开成功；GBK 标记为只读。
+- 自动化：新增 `test/file-sniff.test.ts` 7 条、`test/text-index.test.ts` 7 条；`npm run ci` 182/182、lint 0、typecheck 0、test:native 320×240 `pngBytes 7476`、build main 216.62 kB / preload 12.00 kB / renderer 1,473.97 kB / CSS 120.47 kB。
+- 未验证：真实 50MB 滚动全程内存曲线、UTF-16 大文件、超过 10MB 图片、390 窄屏。
+- 截图：`.shots/preview-large-text.png`、`.shots/preview-binary-hex.png`。

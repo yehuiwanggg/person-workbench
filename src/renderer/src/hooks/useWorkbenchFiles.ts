@@ -1,9 +1,23 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { FilePreviewResult } from '../../../shared/file-preview'
-import type { FileTab, TabMenuState } from '../lib/dev-workbench-ui'
+import type { FileTab, FileView, TabMenuState } from '../lib/dev-workbench-ui'
 import { api, baseName, errorText, samePath } from '../lib/dev-workbench-ui'
 
 type Notice = { tone: 'ok' | 'error'; text: string } | null
+
+function defaultViewFor(preview: FilePreviewResult): FileView {
+  if (preview.kind === 'image') return 'image'
+  if (preview.kind === 'binary') return 'hex'
+  return 'text'
+}
+
+function viewAvailable(view: FileView, preview: FilePreviewResult | null): boolean {
+  if (!preview) return false
+  if (view === 'image') return preview.kind === 'image'
+  if (view === 'text') return preview.kind === 'text'
+  // 文本、图片、二进制都可以看十六进制。
+  return true
+}
 
 interface Options {
   root: string | null
@@ -27,6 +41,7 @@ export function useWorkbenchFiles({ root, setSelected, setPreviewTab, setNotice 
   const fileDraft = activeFileTab?.draft ?? ''
   const fileSaving = activeFileTab?.saving ?? false
   const fileSaveError = activeFileTab?.saveError ?? null
+  const fileView: FileView = activeFileTab?.view ?? 'text'
   const fileDirty = Boolean(
     activeFileTab?.editing &&
       activeFileTab.preview?.kind === 'text' &&
@@ -74,6 +89,7 @@ export function useWorkbenchFiles({ root, setSelected, setPreviewTab, setNotice 
           saving: false,
           saveError: null,
           seq,
+          view: existing?.view ?? 'text',
         }
         return existing
           ? current.map((tab) => (samePath(tab.path, path) ? next : tab))
@@ -95,7 +111,13 @@ export function useWorkbenchFiles({ root, setSelected, setPreviewTab, setNotice 
         setFileTabs((current) =>
           current.map((tab) =>
             samePath(tab.path, path) && tab.seq === seq
-              ? { ...tab, preview: result, loading: false, error: null }
+              ? {
+                  ...tab,
+                  preview: result,
+                  loading: false,
+                  error: null,
+                  view: viewAvailable(tab.view, result) ? tab.view : defaultViewFor(result),
+                }
               : tab,
           ),
         )
@@ -281,6 +303,17 @@ export function useWorkbenchFiles({ root, setSelected, setPreviewTab, setNotice 
     }
   }, [activeFileTab, root])
 
+  const setFileView = useCallback(
+    (view: FileView): void => {
+      const path = activeFileTab?.path
+      if (!path) return
+      setFileTabs((current) =>
+        current.map((tab) => (samePath(tab.path, path) ? { ...tab, view } : tab)),
+      )
+    },
+    [activeFileTab],
+  )
+
   return {
     fileTabs,
     setFileTabs,
@@ -298,6 +331,8 @@ export function useWorkbenchFiles({ root, setSelected, setPreviewTab, setNotice 
     fileSaving,
     fileSaveError,
     fileDirty,
+    fileView,
+    setFileView,
     discardFileEdit,
     previewFile,
     closeFileTab,

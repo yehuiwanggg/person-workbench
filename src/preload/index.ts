@@ -20,7 +20,12 @@ import type {
   SshUploadResult,
 } from '../shared/ssh'
 import type { HotReloadAddResult, HotReloadInspection, HotReloadStatus } from '../shared/hot-reload'
-import type { FilePreviewResult, FileWriteResult } from '../shared/file-preview'
+import type {
+  FilePreviewResult,
+  FileWriteResult,
+  HexWindowResult,
+  TextWindowResult,
+} from '../shared/file-preview'
 import type { SystemSnapshot } from '../shared/system'
 import type { NetworkApi } from '../shared/network'
 import type { EmbeddedPreviewDevice } from '../shared/preview'
@@ -103,6 +108,10 @@ const api: PersonWorkbenchApi = {
       ipcRenderer.invoke('files:reveal', { root, path }) as Promise<void>,
     readFile: (root: string, path: string) =>
       ipcRenderer.invoke('files:read', { root, path }) as Promise<FilePreviewResult>,
+    readTextWindow: (root: string, path: string, start: number, count: number) =>
+      ipcRenderer.invoke('files:read-text', { root, path, start, count }) as Promise<TextWindowResult>,
+    readHexWindow: (root: string, path: string, offset: number, length: number) =>
+      ipcRenderer.invoke('files:read-hex', { root, path, offset, length }) as Promise<HexWindowResult>,
     writeFile: (root: string, path: string, text: string, expectedVersion: string, force = false) =>
       ipcRenderer.invoke('files:write', { root, path, text, expectedVersion, force }) as Promise<FileWriteResult>,
   },

@@ -1,5 +1,8 @@
 import type { FilePreviewResult } from '../../../shared/file-preview'
+import type { FileView } from '../lib/dev-workbench-ui'
 import { baseName, fileSizeLabel, relativeLabel } from '../lib/dev-workbench-ui'
+import { HexPreview } from './HexPreview'
+import { LargeTextPreview } from './LargeTextPreview'
 
 interface FilePreviewProps {
   path: string | null
@@ -12,7 +15,9 @@ interface FilePreviewProps {
   saving: boolean
   saveError: string | null
   dirty: boolean
+  view: FileView
   code: { html: string; lines: number } | null
+  onViewChange: (view: FileView) => void
   onEdit: () => void
   onCancelEdit: () => void
   onSave: () => void
@@ -33,7 +38,9 @@ export function FilePreview({
   saving,
   saveError,
   dirty,
+  view,
   code,
+  onViewChange,
   onEdit,
   onCancelEdit,
   onSave,
@@ -41,6 +48,12 @@ export function FilePreview({
   onReload,
   onExternal,
 }: FilePreviewProps): JSX.Element {
+  const canText = preview?.kind === 'text'
+  const canImage = preview?.kind === 'image'
+  const canHex = Boolean(preview)
+  const activeView: FileView =
+    view === 'image' && !canImage ? 'hex' : view === 'text' && !canText ? 'hex' : view
+
   return (
     <div className="dev-file-preview">
       <div className="dev-file-head">
@@ -51,7 +64,38 @@ export function FilePreview({
         {preview ? <span className="dev-muted">{fileSizeLabel(preview.size)}</span> : null}
         {dirty ? <span className="dev-file-dirty">未保存</span> : null}
         <span className="dev-spacer" />
-        {preview?.kind === 'text' && preview.editable ? (
+        {preview && !editing ? (
+          <span className="dev-file-views">
+            {canText ? (
+              <button
+                type="button"
+                className={activeView === 'text' ? 'is-active' : ''}
+                onClick={() => onViewChange('text')}
+              >
+                文本
+              </button>
+            ) : null}
+            {canHex ? (
+              <button
+                type="button"
+                className={activeView === 'hex' ? 'is-active' : ''}
+                onClick={() => onViewChange('hex')}
+              >
+                十六进制
+              </button>
+            ) : null}
+            {canImage ? (
+              <button
+                type="button"
+                className={activeView === 'image' ? 'is-active' : ''}
+                onClick={() => onViewChange('image')}
+              >
+                图片
+              </button>
+            ) : null}
+          </span>
+        ) : null}
+        {preview?.kind === 'text' && preview.editable && activeView === 'text' ? (
           editing ? (
             <>
               <button type="button" onClick={onSave} disabled={saving || !dirty}>
@@ -89,7 +133,13 @@ export function FilePreview({
               重试
             </button>
           </div>
-        ) : preview?.kind === 'text' && editing ? (
+        ) : !preview ? null : activeView === 'hex' ? (
+          <HexPreview key={preview.version ?? preview.path} root={root} path={preview.path} />
+        ) : activeView === 'image' && preview.kind === 'image' ? (
+          <div className="dev-file-image">
+            <img src={preview.dataUrl} alt={preview.name} draggable={false} />
+          </div>
+        ) : activeView === 'text' && preview.kind === 'text' && editing ? (
           <div className="dev-file-editor">
             <textarea
               value={draft}
@@ -101,7 +151,15 @@ export function FilePreview({
               aria-label={`编辑 ${preview.name}`}
             />
           </div>
-        ) : preview?.kind === 'text' && code ? (
+        ) : activeView === 'text' && preview.kind === 'text' && preview.large ? (
+          <LargeTextPreview
+            key={preview.version ?? preview.path}
+            root={root}
+            path={preview.path}
+            total={preview.large.lineCount}
+            encoding={preview.encoding ?? 'utf8'}
+          />
+        ) : activeView === 'text' && preview.kind === 'text' && code ? (
           <div className="dev-file-code">
             <div className="dev-code-gutter" aria-hidden="true">
               {Array.from({ length: code.lines }, (_, index) => (
@@ -115,19 +173,17 @@ export function FilePreview({
               />
             </pre>
           </div>
-        ) : preview?.kind === 'image' ? (
-          <div className="dev-file-image">
-            <img src={preview.dataUrl} alt={preview.name} draggable={false} />
-          </div>
-        ) : preview ? (
+        ) : activeView === 'text' && preview.kind === 'text' ? (
+          <pre className="dev-file-plain">{preview.text ?? ''}</pre>
+        ) : (
           <div className="dev-file-empty">
-            <span>{preview.reason ?? '无法预览这个文件'}</span>
+            <span>{preview.reason ?? '没有可用的展示方式'}</span>
             <button type="button" onClick={onExternal}>
               用默认程序打开
             </button>
           </div>
-        ) : null}
-        {!editing && preview?.kind === 'text' && (preview.text?.split('\n').length ?? 0) > 4000 ? (
+        )}
+        {!editing && preview?.kind === 'text' && !preview.large && (preview.text?.split('\n').length ?? 0) > 4000 ? (
           <div className="dev-file-note">文件较长，仅显示前 4000 行。</div>
         ) : null}
       </div>

@@ -1,8 +1,17 @@
 # person-workbench handoff
 
-## 当前状态（2026-11-30）
+## 当前状态（2026-12-01）
 
-- 2026-12-01 扩大文件预览类型：
+- 2026-12-01 文件预览改为内容嗅探 + 面板三视图：
+  - 新增 `src/main/file-sniff.ts`：按图片 magic、BOM、NUL、UTF-8/GBK 解码嗅探，扩展名不再决定能否预览。
+  - 新增 `src/main/text-index.ts`：LF/CRLF 行偏移索引，按行窗口解码；UTF-8/UTF-8 BOM/GBK/UTF-16 均可读。
+  - `src/main/files.ts`：`readPreview` 返回 text/image/binary 三态；小文本保留 512KB 编辑上限与 sha256 版本冲突；大文本只返回 `large` 元信息和行窗口；二进制返回首窗十六进制；新增 `files:read-text`、`files:read-hex`。
+  - 渲染层：`FilePreview` 增加「文本 / 十六进制 / 图片」视图切换；新增 `LargeTextPreview`（固定行高虚拟列表，200 行一窗）与 `HexPreview`（4KB 一页）；`FileTab` 增加 `view`。
+  - 验证：50MB / 437,833 行中文 txt 冷打开到首行 128ms（主进程 read 79ms），滚动窗口 1ms；未知扩展名文本、NUL 二进制、PNG、`.env`、GBK 文本均按预期；小文本编辑/保存/冲突路径未改。
+  - `npm run ci` 182/182、lint 0、typecheck 0、test:native `pngBytes 7476`、build main 216.62 kB / preload 12.00 kB / renderer 1,473.97 kB / CSS 120.47 kB；截图 `.shots/preview-large-text.png`、`.shots/preview-binary-hex.png`。
+  - 限制：大文件只读、不提供搜索/自动保存；超过 10MB 的图片降级为十六进制 + 默认程序；十六进制按页加载，不做全文映射。
+
+- 2026-12-01 扩大文件预览类型（历史，已被内容嗅探取代）：
   - `.env` 家族（`.env`、`.env.local`、`.env.development`、`.env.production.local`）和无点的 `env`/`env.example` 按文本预览。
   - 增加 `.dockerignore`、`.eslintignore`、`.prettierignore`、`.browserslistrc`、`.nvmrc` 等点文件；`.mdx`、`.lock`、`.csproj`、`.graphql`、`.proto`、`.tf`、`.ipynb` 等扩展名。
   - 未知扩展名不再一律拒绝：小于 512 KB 且不在二进制名单（zip/fonts/media/exe/db/pdf 等）里就按文本试读，主进程仍用 NUL 检查兜底二进制。

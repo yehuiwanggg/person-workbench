@@ -155,6 +155,8 @@ export interface FilePromptState {
 }
 
 // 每个打开的文件一份独立状态：切 tab 不丢草稿，关闭前只确认脏的那一份。
+export type FileView = 'text' | 'hex' | 'image'
+
 export interface FileTab {
   path: string
   preview: FilePreviewResult | null
@@ -165,6 +167,7 @@ export interface FileTab {
   saving: boolean
   saveError: string | null
   seq: number
+  view: FileView
 }
 
 export interface TabMenuState {
