@@ -525,3 +525,14 @@ npm run doctor
 - 验证：开发页 61 条 / 4 页；第 1 页 `project 40` 条，第 2 页 `demo-app`、`pw-edit-test`、`pw-files-test`、`frontend` 共 9 条；设计页 1 条不显示分页。
 - `npm run ci`：189/189 tests、lint 0、typecheck 0、build renderer 1,476.79 kB。
 - 截图：`.shots/session-grouped.png`。
+
+## 55. 会话中心改为双栏树形 + 固定 10 条分页（2026-12-01 15:00）
+
+- 需求：按工作台区分组、像 DSH 工作区一样用树形显示；同时修正上一版“单个项目 40 条独占一页”导致一页 40 行的问题。
+- 左侧树：工作台节点 → 开发项目子节点（名称/会话数/路径）；设计/记忆为单节点；默认选中当前工作台和当前项目。
+- 右侧列表：只显示选中项；搜索过滤同步到树计数；当前分类无命中时自动跳到第一个有结果的项目/工作台；无匹配显示空态。
+- 分页：每页最多 10 条，页内按项目重新分组，组头显示项目总会话数；设计/记忆按 10 条一页。
+- 拆分：`lib/session-center-model.ts`（6 条单测覆盖过滤、分组、树、选择、分页）、`lib/session-archive.ts`、`components/SessionTree.tsx`、`components/SessionList.tsx`；`SessionCenter.tsx` 只做编排。
+- 真机：1440×861 弹窗 938×678、树 237px；默认项目 40 条 / 4 页、10 行/页；开发全部 61 条 / 7 页；设计 1 条无分页；搜索 `frontend` 自动切到 frontend（5 条），无结果词显示空态；翻页后列表 `scrollTop=0`；点会话后弹窗关闭。
+- `npm test`：195/195；`npm run ci` 通过；lint 0、typecheck 0；build renderer 1,485.12 kB / CSS 124.89 kB。
+- 截图：`.shots/session-tree-1440.png`。
