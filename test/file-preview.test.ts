@@ -29,6 +29,20 @@ test('无扩展名常见项目文件按文本处理', () => {
   assert.equal(isTextPreviewName('LICENSE'), true)
 })
 
+test('env 家族与点文件按文本预览，已知二进制仍拒绝', () => {
+  assert.equal(previewKindFor('.env', 100), 'text')
+  assert.equal(previewKindFor('.env.development', 100), 'text')
+  assert.equal(previewKindFor('.env.production.local', 100), 'text')
+  assert.equal(previewKindFor('env.example', 100), 'text')
+  assert.equal(previewKindFor('dockerignore', 100), 'text')
+  assert.equal(previewKindFor('.dockerignore', 100), 'text')
+  // 未登记扩展名先按文本试读，主进程再用 NUL 判断是否真的是二进制。
+  assert.equal(previewKindFor('notes.xyz', 100), 'text')
+  assert.equal(previewKindFor('font.woff2', 100), 'unsupported')
+  assert.equal(previewKindFor('archive.zip', 100), 'unsupported')
+  assert.equal(previewKindFor('app.exe', 100), 'unsupported')
+})
+
 test('超过大小限制时不再预览', () => {
   assert.equal(previewKindFor('big.log', MAX_TEXT_PREVIEW_BYTES + 1), 'too-large')
   assert.equal(previewKindFor('big.png', MAX_IMAGE_PREVIEW_BYTES + 1), 'too-large')

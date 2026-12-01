@@ -2,6 +2,13 @@
 
 ## 当前状态（2026-11-30）
 
+- 2026-12-01 扩大文件预览类型：
+  - `.env` 家族（`.env`、`.env.local`、`.env.development`、`.env.production.local`）和无点的 `env`/`env.example` 按文本预览。
+  - 增加 `.dockerignore`、`.eslintignore`、`.prettierignore`、`.browserslistrc`、`.nvmrc` 等点文件；`.mdx`、`.lock`、`.csproj`、`.graphql`、`.proto`、`.tf`、`.ipynb` 等扩展名。
+  - 未知扩展名不再一律拒绝：小于 512 KB 且不在二进制名单（zip/fonts/media/exe/db/pdf 等）里就按文本试读，主进程仍用 NUL 检查兜底二进制。
+  - 验证：新增 1 条单测，`npm test` 172/172、lint 0、`npm run ci` 通过；真实 `.env.development` 走 `previewKindFor + decodeTextFile` 返回 text、可编辑。
+  - 注意：判定在主进程，**需要重启应用**（不是只刷新页面）才生效。
+
 - 2026-12-01 修复文件/目录右键菜单不关闭：
   - 现象：在左侧目录右键点「启动」后菜单仍停在那里。
   - 根因：`ContextMenu.tsx` 的菜单项只执行动作，没有在点击后调 `onDismiss`；外部点击/点遮罩才能关。

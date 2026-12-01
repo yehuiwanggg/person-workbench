@@ -498,3 +498,11 @@ npm run doctor
 - 根因：`lib/routes/files.js` 的 `return sendJson(...)` 返回 `undefined`，`router.js` 的 `if (await handleFilesReadRoute(...)) return` 判假后继续走到 405 `sendError`；响应头已发出，第二次 `writeHead` 报 `ERR_HTTP_HEADERS_SENT`，gzip 中间件下连接被销毁。
 - 修法：`if ((await handleFilesReadRoute(...)) || res.headersSent) return`，并加注释。
 - 验证：`npm run ci` 171/171、lint 0、typecheck 0；临时 DSH 上 `/tree`、`/scan`、`/file` 带 `Accept-Encoding: gzip` 全部 200（修复前 Empty reply），identity 正常。
+
+## 52. 扩大文件预览类型（2026-12-01 11:30）
+
+- `.env` 家族、无点 `env`/`env.example`、常见点文件与配置扩展名加入文本预览。
+- 未知扩展名改为「小于 512 KB 且不在二进制名单内则按文本试读」，主进程 NUL 检查兜底；zip/字体/媒体/可执行/PDF 等仍拒绝。
+- 新增单测覆盖 `.env.development`、`dockerignore`、未知扩展名、woff2/zip/exe；`npm test` 172/172、lint 0、`npm run ci` 通过。
+- 真实文件 `D:\project\yongnian-app-frontend-new\.env.development`（578 B）经验证返回 text、editable。
+- 生效条件：主进程代码，需重启应用；仅刷新页面不生效。

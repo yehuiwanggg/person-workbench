@@ -50,18 +50,41 @@ const IMAGE_MIME: Record<string, string> = {
 }
 
 const TEXT_EXTENSIONS = new Set([
-  '.txt', '.md', '.markdown', '.json', '.jsonc', '.js', '.jsx', '.mjs', '.cjs',
+  '.txt', '.md', '.mdx', '.markdown', '.json', '.jsonc', '.js', '.jsx', '.mjs', '.cjs',
   '.ts', '.tsx', '.css', '.scss', '.sass', '.less', '.html', '.htm', '.xml',
   '.yml', '.yaml', '.toml', '.ini', '.cfg', '.conf', '.properties', '.env',
   '.sh', '.bash', '.zsh', '.ps1', '.psm1', '.bat', '.cmd', '.java', '.kt',
   '.kts', '.groovy', '.gradle', '.py', '.rb', '.go', '.rs', '.c', '.h', '.cc',
   '.cpp', '.hpp', '.cs', '.php', '.sql', '.vue', '.svelte', '.astro', '.log',
-  '.csv', '.tsv',
+  '.csv', '.tsv', '.lock', '.sum', '.mod', '.http', '.rest', '.graphql', '.gql',
+  '.proto', '.prisma', '.tf', '.tfvars', '.hcl', '.csproj', '.sln', '.props',
+  '.targets', '.plist', '.tex', '.bib', '.ipynb', '.vtt', '.srt', '.gitconfig',
+  '.gitmodules', '.htaccess', '.npmignore', '.eslintignore', '.prettierignore',
+  '.dockerignore', '.browserslistrc', '.nvmrc', '.yarnrc', '.babelrc',
 ])
 
 const TEXT_NAMES = new Set([
   'dockerfile', 'makefile', 'license', 'readme', 'changelog', '.gitignore',
   '.gitattributes', '.npmrc', '.editorconfig', '.prettierrc', '.eslintrc',
+  'dockerignore', 'editorconfig', 'env', 'jenkinsfile', 'procfile', 'vagrantfile',
+  'gemfile', 'rakefile', 'podfile', 'brewfile', 'cmakelists.txt',
+])
+
+/**
+ * .env 家族没有统一扩展名：.env、.env.local、.env.development 都要按文本打开。
+ * 有些项目会导出成不带点的 env / env.example，也一并兼容。
+ */
+function isEnvFile(lower: string): boolean {
+  return lower === '.env' || lower.startsWith('.env.') || lower === 'env' || lower.startsWith('env.')
+}
+
+/** 这些扩展名即使不大也不该按文本读：读进来只会是乱码或白白占内存。 */
+const BINARY_EXTENSIONS = new Set([
+  '.zip', '.gz', '.tar', '.7z', '.rar', '.jar', '.war', '.class', '.pyc', '.pyd',
+  '.exe', '.dll', '.so', '.dylib', '.bin', '.dat', '.db', '.sqlite', '.pdf',
+  '.doc', '.docx', '.xls', '.xlsx', '.ppt', '.pptx', '.woff', '.woff2', '.ttf',
+  '.otf', '.eot', '.mp3', '.mp4', '.mov', '.avi', '.mkv', '.webm', '.wav',
+  '.ogg', '.flac', '.wasm', '.node', '.o', '.obj', '.lib', '.a', '.pak', '.asar',
 ])
 
 export function extensionOf(name: string): string {
@@ -75,7 +98,7 @@ export function imageMimeFor(name: string): string | null {
 
 export function isTextPreviewName(name: string): boolean {
   const lower = name.toLowerCase()
-  return TEXT_NAMES.has(lower) || TEXT_EXTENSIONS.has(extensionOf(lower))
+  return isEnvFile(lower) || TEXT_NAMES.has(lower) || TEXT_EXTENSIONS.has(extensionOf(lower))
 }
 
 // 文件预览的语法标记只做展示用；未登记的文件回退纯文本，不影响能否预览。
@@ -156,5 +179,9 @@ export function previewKindFor(
   if (isTextPreviewName(name)) {
     return size > MAX_TEXT_PREVIEW_BYTES ? 'too-large' : 'text'
   }
-  return 'unsupported'
+  // 未知扩展名如果不在二进制名单里，按文本试读：真正是否二进制由主进程的
+  // NUL 检查决定。这样 .env.development、.dockerignore、protoc 配置这类
+  // 没有统一扩展名的项目文件不用逐个加白名单。
+  if (BINARY_EXTENSIONS.has(extensionOf(name.toLowerCase()))) return 'unsupported'
+  return size > MAX_TEXT_PREVIEW_BYTES ? 'too-large' : 'text'
 }

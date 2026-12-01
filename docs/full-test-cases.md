@@ -158,7 +158,7 @@ http.createServer((_, res) => {
 
 **预期**
 - `npm ci` 成功，无 `EBUSY`/权限错误。
-- `npm run ci`：lint、typecheck、当前基线 171 个测试、原生抓屏、build 全过（具体数字以当次输出为准）。
+- `npm run ci`：lint、typecheck、当前基线 172 个测试、原生抓屏、build 全过（具体数字以当次输出为准）。
 - `npm run doctor`：Node、Electron、DSH、插件链接、profile 全部 `[ok]`。
 - 窗口出现，左侧工作台和右侧 DSH 页面可见；右侧不是空白/错误页。
 
@@ -260,6 +260,7 @@ http.createServer((_, res) => {
 4. 按 `Ctrl+S` 保存；再修改内容，不保存直接切另一个文件。
 5. 在外部用编辑器改同一文件，再在应用内保存。
 6. 打开一张 PNG（可用截图文件）和 `package-lock.json`（大文件）。
+7. 打开 `.env.development`、`.dockerignore`、`.editorconfig`，以及一个未知扩展名的文本文件（如 `notes.xyz`）；再打开 `.woff2`/`.zip`。
 
 **预期**
 - 文本文件可预览、高亮；行号滚动时固定。
@@ -267,6 +268,7 @@ http.createServer((_, res) => {
 - 未保存切换文件先弹确认，取消则留在原文件。
 - 外部修改后保存弹冲突提示；取消不覆盖，确认后才覆盖。
 - 图片正常显示；超大/二进制/PDF 等给出引导，不崩溃。
+- `.env` 家族、点文件、无扩展名配置和未知扩展名的小文本按纯文本预览；已知二进制扩展名仍提示不支持。
 - `.git/config`、工作区外路径被拒绝。
 
 **证据**：高亮、编辑、冲突提示截图；磁盘文件内容。
@@ -710,7 +712,7 @@ npm run doctor
 ```
 
 **预期**
-- `npm run ci`：lint、typecheck、测试、原生抓屏冒烟、build 全过；当前基线 171 tests（含 tree-merge、tree-watch、tree-port、log-line、shared 等；独立预览窗口的 preview 测试已随死路径删除）。
+- `npm run ci`：lint、typecheck、测试、原生抓屏冒烟、build 全过；当前基线 172 tests（含 tree-merge、tree-watch、tree-port、log-line、shared 等；独立预览窗口的 preview 测试已随死路径删除）。
 - `npm run doctor`：全部 `[ok]`。
 - `npm test` 由 `scripts/run-tests.mjs` 自动发现，已包含插件 `host-guard`、`find`、`port-claim`、`session-status`、`memory`、`reliability`、`tree-port` 用例；需要单独定位插件问题时再跑：
   ```
