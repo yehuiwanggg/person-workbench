@@ -375,6 +375,10 @@
   gap: 6px;
 }
 
+.dev-maven {
+  margin-top: 6px;
+}
+
 .dev-actions button,
 .dev-form button,
 .dev-target button {

@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react'
 import type { MutableRefObject } from 'react'
-import type { DevRunnable, DevScanResponse, DevTarget } from '../../../shared/dev-workbench'
+import type { DevRunnable, DevScanResponse, DevTarget, MavenGoal } from '../../../shared/dev-workbench'
 import type { ProjectConfigState } from '../lib/dev-workbench-ui'
 import { api, baseName, errorText } from '../lib/dev-workbench-ui'
 
@@ -151,6 +151,21 @@ export function useWorkbenchActions({
     if (activePath) buildProjectAt(activePath)
   }, [activePath, buildProjectAt])
 
+  const mavenGoal = useCallback(
+    (goal: MavenGoal): void => {
+      if (!activePath) return
+      void runAction(
+        `maven-${goal}`,
+        async () => {
+          const env = await envFor(activePath)
+          return api().request('/maven', 'POST', { path: activePath, goal, env })
+        },
+        goal === 'clean' ? 'Maven clean 已开始' : 'Maven install 已开始',
+      )
+    },
+    [activePath, envFor, runAction],
+  )
+
   const deployProject = useCallback(
     (target?: DevTarget): void => {
       if (!activePath) return
@@ -221,6 +236,7 @@ export function useWorkbenchActions({
     stopProject,
     buildProjectAt,
     buildProject,
+    mavenGoal,
     deployProject,
     openProjectConfig,
     launchProject,

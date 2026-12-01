@@ -17,14 +17,22 @@ export async function buildPlan(project, resolved) {
     return steps
   }
 
+  export function mavenPlan(goal) {
+    // Maven 生命周期动作单独走，不拼项目里的 install/build 命令：
+    // 用户要的是和 IDEA 里点 Clean / Install 一样的结果，命令必须可预期。
+    if (goal === 'clean') return [{ phase: 'maven-clean', command: 'mvn -q clean' }]
+    if (goal === 'install') return [{ phase: 'maven-install', command: 'mvn -q -DskipTests install' }]
+    throw new Error('Maven 目标只支持 clean 或 install')
+  }
+
   /**
    * 真正跑一次构建，等它结束并返回结果（内部方法，调用方决定要不要记一条记录）。
    *
    * 各步用 `&&` 串成一条命令：只有一个进程，中途失败自然截断，
    * 日志顺序和真实执行顺序一致，也不会在插件重载后留下孤儿。
    */
-export async function performBuild(project, resolved, extraEnv = {}) {
-    const steps = await this.buildPlan(project, resolved)
+export async function performBuild(project, resolved, extraEnv = {}, options = {}) {
+    const steps = options.goal ? mavenPlan(options.goal) : await this.buildPlan(project, resolved)
     if (!steps.length) {
       throw new Error('这个文件夹里没有构建步骤：既不缺依赖，也没有识别到构建命令')
     }
@@ -55,10 +63,12 @@ export async function performBuild(project, resolved, extraEnv = {}) {
    *
    * 构建动辄几十秒到几分钟，HTTP 必须马上回；结果靠 SSE 的 `jobs` 消息推给界面。
    */
-export async function build(id, extraEnv = {}) {
+export async function build(id, extraEnv = {}, options = {}) {
     const project = this.project(id)
     if (!project) throw new Error('项目不存在')
+    const goal = options.goal === 'clean' || options.goal === 'install' ? options.goal : ''
     const resolved = await this.resolveProject(project)
+    const label = goal === 'clean' ? 'Maven clean' : goal === 'install' ? 'Maven install' : '构建'
     const job = {
       id: `job-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
       projectId: id,
@@ -66,7 +76,7 @@ export async function build(id, extraEnv = {}) {
       name: project.name || baseName(project.path),
       kind: 'build',
       status: 'running',
-      phase: 'build',
+      phase: goal ? `maven-${goal}` : 'build',
       startedAt: Date.now(),
       finishedAt: 0,
       duration: 0,
@@ -76,14 +86,16 @@ export async function build(id, extraEnv = {}) {
       artifacts: [],
       output: '',
     }
+    // goal 只影响记录展示和实际命令；kind 仍保持 build，复用发布区「上次构建」和现有 job 流。
+    if (goal) job.goal = goal
     this.jobs.unshift(job)
     if (this.jobs.length > JOB_RING) this.jobs.length = JOB_RING
     this.broadcast({ type: 'jobs', jobs: this.jobs })
-    this.pushActivity({ kind: 'process', projectId: id, title: `开始构建：${job.name}`, detail: '' })
+    this.pushActivity({ kind: 'process', projectId: id, title: `开始${label}：${job.name}`, detail: '' })
 
     void (async () => {
       try {
-        const result = await this.performBuild(project, resolved, extraEnv)
+        const result = await this.performBuild(project, resolved, extraEnv, { goal })
         job.command = result.command
         job.phases = result.phases
         job.exitCode = result.code
@@ -102,21 +114,41 @@ export async function build(id, extraEnv = {}) {
         job.phase = 'done'
         this.broadcast({ type: 'jobs', jobs: this.jobs })
         const seconds = Math.max(1, Math.round(job.duration / 1000))
+        const failed = job.status !== 'success'
         this.pushActivity({
-          kind: job.status === 'success' ? 'result' : 'error',
+          kind: failed ? 'error' : 'result',
           projectId: id,
-          title: `${job.status === 'success' ? '构建完成' : '构建失败'}：${job.name}（${seconds}s）`,
+          title: `${label}${failed ? '失败' : '完成'}：${job.name}（${seconds}s）`,
           detail: job.artifacts.length
             ? job.artifacts.map((item) => `${item.name} ${item.files} 个文件`).join('，')
             : lastLines(job.output, 6),
         })
         await this.notifyIfEnabled(
-          `**${job.name}** ${job.status === 'success' ? '构建完成' : '构建失败'}（${seconds}s）\n> ${lastLines(job.output, 6) || '无输出'}`,
+          `**${job.name}** ${label}${failed ? '失败' : '完成'}（${seconds}s）\n> ${lastLines(job.output, 6) || '无输出'}`,
         ).catch(() => {})
       }
     })()
 
     return job
+  }
+
+  /**
+   * Maven 生命周期动作：clean / install。
+   *
+   * 只接受目录里确实有 pom.xml 的工程，避免用户在 Node 项目上点按钮后
+   * 得到一句难懂的 mvn 报错；具体执行仍复用 build 的后台 job、SSE 和通知。
+   */
+export async function maven(id, goal, extraEnv = {}) {
+    const project = this.project(id)
+    if (!project) throw new Error('项目不存在')
+    if (goal !== 'clean' && goal !== 'install') {
+      throw new Error('Maven 目标只支持 clean 或 install')
+    }
+    const pom = await stat(resolve(project.path, 'pom.xml')).catch(() => null)
+    if (!pom || !pom.isFile()) {
+      throw new Error('这个目录不是 Maven 项目：没有找到 pom.xml')
+    }
+    return this.build(id, extraEnv, { goal })
   }
 
   /** 解析部署目标：spec 命中目标 id 就用目标参数，否则按旧的四通道名走。 */
@@ -567,4 +599,4 @@ export async function sendWecom(webhook, text) {
   // ------------------------------------------------------------ 生命周期
 
 
-export const buildMethods = { buildPlan, performBuild, build, resolveTarget, deploy, rollback, publish, configureGitRemote, gitAction, runPublish, trackJenkins, notifyIfEnabled, sendWecom }
+export const buildMethods = { buildPlan, mavenPlan, performBuild, build, maven, resolveTarget, deploy, rollback, publish, configureGitRemote, gitAction, runPublish, trackJenkins, notifyIfEnabled, sendWecom }

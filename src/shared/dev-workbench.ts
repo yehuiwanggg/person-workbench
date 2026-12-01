@@ -77,6 +77,8 @@ export interface DevServer {
   phases?: unknown[]
 }
 
+export type MavenGoal = 'clean' | 'install'
+
 export interface DevJob {
   id: string
   projectId?: string
@@ -85,6 +87,8 @@ export interface DevJob {
   kind?: string
   status?: string
   phase?: string
+  // Maven clean/install 复用 build job，用 goal 区分动作和日志标题。
+  goal?: MavenGoal
   startedAt?: number
   finishedAt?: number
   duration?: number

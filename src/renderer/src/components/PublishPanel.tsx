@@ -1,5 +1,5 @@
 import { createPortal } from 'react-dom'
-import type { DevDeploy, DevTarget } from '../../../shared/dev-workbench'
+import type { DevDeploy, DevTarget, MavenGoal } from '../../../shared/dev-workbench'
 import { baseName } from '../lib/dev-workbench-ui'
 import { SshPanel } from '../SshPanel'
 
@@ -11,6 +11,7 @@ export interface PublishPanelProps {
   activePath: string | null
   targets: DevTarget[]
   busy: string | null
+  isMaven: boolean
   lastDeploy: DevDeploy | null
   skipBuild: boolean
   onTab: (tab: PublishTab) => void
@@ -18,6 +19,7 @@ export interface PublishPanelProps {
   onGit: () => void
   onDeploy: (target: DevTarget) => void
   onBuild: () => void
+  onMaven: (goal: MavenGoal) => void
 }
 
 export function PublishPanel({
@@ -26,6 +28,7 @@ export function PublishPanel({
   activePath,
   targets,
   busy,
+  isMaven,
   lastDeploy,
   skipBuild,
   onTab,
@@ -33,6 +36,7 @@ export function PublishPanel({
   onGit,
   onDeploy,
   onBuild,
+  onMaven,
 }: PublishPanelProps) {
   return createPortal(
     <section className="dev-section dev-publish">
@@ -83,6 +87,27 @@ export function PublishPanel({
                   跳过构建
                 </label>
               </div>
+              {isMaven ? (
+                <div className="dev-actions dev-maven">
+                  <span className="dev-muted">Maven</span>
+                  <button
+                    type="button"
+                    onClick={() => onMaven('clean')}
+                    disabled={!activePath || Boolean(busy)}
+                    title="mvn -q clean"
+                  >
+                    Clean
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onMaven('install')}
+                    disabled={!activePath || Boolean(busy)}
+                    title="mvn -q -DskipTests install"
+                  >
+                    Install
+                  </button>
+                </div>
+              ) : null}
               {lastDeploy ? (
                 <div className="dev-muted">
                   上次部署：{lastDeploy.status || ''} · {lastDeploy.targetName || lastDeploy.target || ''}

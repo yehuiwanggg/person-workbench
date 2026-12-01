@@ -12,10 +12,13 @@ export function sendJson(res, status, payload) {
     'cache-control': 'no-store',
   })
   res.end(body)
+  // 路由处理器用返回值表示“已处理”，router 看到 true 就不再匹配后面的路由。
+  // 如果这里返回 undefined，响应结束后还会继续走下一组 handler，最后再写一次 404。
+  return true
 }
 
 export function sendError(res, status, message) {
-  sendJson(res, status, { ok: false, error: message })
+  return sendJson(res, status, { ok: false, error: message })
 }
 
 export function readBody(req, maxBytes = MAX_BODY_BYTES) {

@@ -1,11 +1,23 @@
-// /server /build /deploy /snapshots /rollback /publish /notify /mode：
-// 运行、构建、部署、产物与通知。这里只做参数校验和调度，进程与产物细节都在 Workbench。
+// /server /build /maven /deploy /snapshots /rollback /publish /notify /mode：
+// 运行、构建、Maven 生命周期、部署、产物与通知。这里只做参数校验和调度，进程与产物细节都在 Workbench。
 import { clip, str } from '../shared.js'
 import { sendError, sendJson } from '../http.js'
 
 export async function handleServerRoute({ route, body, res, wb, deps }) {
   const { sanitizeEnv, listArtifactSnapshots } = deps
   switch (route) {
+    case '/maven': {
+      // 只跑 Maven 生命周期目标；目录校验在 Workbench.maven，避免 Node 项目误触。
+      const wanted = str(body.id)
+      const project = wanted ? wb.project(wanted) : await wb.ensureProject(str(body.path))
+      if (!project) return sendError(res, 400, '项目不存在')
+      const goal = str(body.goal)
+      if (goal !== 'clean' && goal !== 'install') {
+        return sendError(res, 400, 'Maven 目标只支持 clean 或 install')
+      }
+      const job = await wb.maven(project.id, goal, sanitizeEnv(body.env))
+      return sendJson(res, 202, { ok: true, job })
+    }
     case '/build': {
       // 只构建、不启动：产物检查 / CI 前先跑一遍都走这里。
       const wanted = str(body.id)

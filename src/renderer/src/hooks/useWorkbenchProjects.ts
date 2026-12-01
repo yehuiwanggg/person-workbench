@@ -69,6 +69,7 @@ export function useWorkbenchProjects({ snapshot, scan, root, activePath }: Optio
       add({
         path: project.path,
         name: project.name || baseName(project.path),
+        kind: detected?.kind ?? undefined,
         devCommand,
         buildCommand: project.buildCommand || detected?.buildCommand,
         testCommand: detected?.testCommand,
@@ -98,6 +99,12 @@ export function useWorkbenchProjects({ snapshot, scan, root, activePath }: Optio
   const activeEntry = activePath ? projectForPath(activePath) : null
   const isMiniprogram = Boolean(activeEntry?.miniprogram)
   const activeBuildCommand = activeEntry?.buildCommand || activeProject?.buildCommand || ''
+  // Gradle 也可能是 kind=java / framework=spring，不能只看 kind；
+  // 以探测出的 Maven 命令为准，framework=maven 兜底没有构建命令的库模块。
+  const isMaven =
+    activeEntry?.framework === 'maven' ||
+    activeProject?.detected?.framework === 'maven' ||
+    /(^|[\\/\s])mvnw?(?:\.cmd)?\b/i.test(activeBuildCommand)
   const targets = activeProject?.targets ?? []
   const running = server?.status === 'running'
   const starting = server?.status === 'starting' || server?.status === 'installing'
@@ -114,6 +121,7 @@ export function useWorkbenchProjects({ snapshot, scan, root, activePath }: Optio
     serverStatusForPath,
     activeEntry,
     isMiniprogram,
+    isMaven,
     activeBuildCommand,
     targets,
     running,

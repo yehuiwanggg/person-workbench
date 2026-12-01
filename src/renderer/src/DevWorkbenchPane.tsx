@@ -458,6 +458,7 @@ export function DevWorkbenchPane({
     projectForPath,
     serverStatusForPath,
     isMiniprogram,
+    isMaven,
     activeBuildCommand,
     targets,
     running,
@@ -684,6 +685,7 @@ export function DevWorkbenchPane({
     stopProject,
     buildProjectAt,
     buildProject,
+    mavenGoal,
     deployProject,
     openProjectConfig,
     launchProject,
@@ -1187,6 +1189,7 @@ export function DevWorkbenchPane({
                 activePath={activePath}
                 targets={targets}
                 busy={busy}
+                isMaven={isMaven}
                 lastDeploy={lastDeploy}
                 skipBuild={skipBuild}
                 onTab={setPublishTab}
@@ -1194,6 +1197,7 @@ export function DevWorkbenchPane({
                 onGit={() => setGitPath(activePath)}
                 onDeploy={deployProject}
                 onBuild={buildProject}
+                onMaven={mavenGoal}
               />
             ) : null
           }
@@ -1498,7 +1502,8 @@ export function DevWorkbenchPane({
           />
           {lastBuild ? (
             <div className="dev-build-line">
-              构建：{lastBuild.status || ''} · {lastBuild.name || ''}
+              {lastBuild.goal ? `Maven ${lastBuild.goal}：` : '构建：'}
+              {lastBuild.status || ''} · {lastBuild.name || ''}
               {lastBuild.duration ? ` · ${elapsed(lastBuild.duration)}` : ''}
             </div>
           ) : null}

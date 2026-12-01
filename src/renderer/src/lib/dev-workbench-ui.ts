@@ -211,6 +211,7 @@ export function collectRunnable(
     add({
       path: project.path,
       name: project.name,
+      kind: project.detected.kind ?? undefined,
       devCommand: project.detected.devCommand,
       buildCommand: project.detected.buildCommand,
       testCommand: project.detected.testCommand,
