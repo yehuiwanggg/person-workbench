@@ -2,6 +2,12 @@
 
 ## 当前状态（2026-11-30）
 
+- 2026-12-01 修复文件/目录右键菜单不关闭：
+  - 现象：在左侧目录右键点「启动」后菜单仍停在那里。
+  - 根因：`ContextMenu.tsx` 的菜单项只执行动作，没有在点击后调 `onDismiss`；外部点击/点遮罩才能关。
+  - 修法：`.file-menu` 根节点加 `onClick={onDismiss}`，文件菜单与 tab 菜单共用；按钮自身 `onClick` 先执行，再冒泡关闭菜单。
+  - 验证：`npm run ci` 171/171、lint 0、build 通过；真机右键 futures-lab 点「启动」后 `.file-menu` 数量为 0，服务进入启动流程（该临时项目自身 exited，与菜单无关）。
+
 - 2026-12-01 修复只读文件路由双重响应：
   - 现象：左栏文件树/目录选择/文件预览报 `devwb:request fetch failed`。
   - 根因：`lib/routes/files.js` 的 `return sendJson(...)` 返回 undefined，`router.js` 的 `if (await handleFilesReadRoute(...))` 判假后继续落到 405 分支，对已发响应再次 `writeHead`；DSH gzip 中间件下直接销毁连接。

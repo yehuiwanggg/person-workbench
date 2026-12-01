@@ -42,6 +42,7 @@ export function FileTabMenu({ menu, tabs, onClose, onDismiss }: TabMenuProps) {
         style={{ left: menu.x, top: menu.y }}
         role="menu"
         onMouseDown={(event) => event.stopPropagation()}
+        onClick={onDismiss}
       >
         <button type="button" role="menuitem" onClick={() => onClose([menu.path])}>
           关闭
@@ -94,6 +95,7 @@ export function FileContextMenu({ menu, root, projectFor, statusFor, actions, on
         style={{ left: menu.x, top: menu.y }}
         role="menu"
         onMouseDown={(event) => event.stopPropagation()}
+        onClick={onDismiss}
       >
         <button type="button" role="menuitem" onClick={actions.createFile}>
           新建文件
