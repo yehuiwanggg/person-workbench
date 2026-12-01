@@ -9,6 +9,7 @@
   - 拆分：新增 `src/renderer/src/lib/session-center-model.ts`（过滤、分组、树、选择、分页纯函数）、`lib/session-archive.ts`（本机归档读写）、`components/SessionTree.tsx`、`components/SessionList.tsx`；`SessionCenter.tsx` 只保留加载、选择、归档和打开会话的编排。
   - 验证：1440×861 下弹窗 938×678、树 237px；默认项目 40 条 / 4 页、每页 10 行；开发全部 61 条 / 7 页；设计 1 条无分页；搜索 `frontend` 从 project 自动切到 frontend（5 条）；搜索不存在词显示空态；点会话后弹窗关闭、会话切换调用保持原逻辑。
   - `npm test` 195/195、`npm run ci` 通过、lint 0、typecheck 0、build renderer 1,485.12 kB / CSS 124.89 kB；截图 `.shots/session-tree-1440.png`。
+  - 弹窗从“顶部固定 92px”改为垂直居中（`align-items:center` + 24px 内边距），会话少的短弹窗不再贴顶；窄屏 10px 内边距。
   - 限制：树没做虚拟滚动，项目很多时整树滚动；分页会拆开大项目（页面内重复组头），不提供重命名/自定义分组。
 
 - 2026-12-01 会话中心按项目分组 + 分页（历史，已被上一条树形会话中心取代）：

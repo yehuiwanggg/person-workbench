@@ -94,9 +94,10 @@
   inset: 0;
   z-index: 300;
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: center;
-  padding-top: 92px;
+  padding: 24px;
+  overflow-y: auto;
   background: rgba(16, 24, 20, 0.26);
 }
 
@@ -569,7 +570,7 @@
 
 @media (max-width: 760px) {
   .session-center-overlay {
-    padding-top: 48px;
+    padding: 10px;
   }
 
   .session-center {
