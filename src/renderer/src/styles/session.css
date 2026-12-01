@@ -212,6 +212,7 @@
 }
 
 .session-center-list {
+  flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
   padding: 8px 10px 14px;
@@ -222,11 +223,58 @@
 }
 
 .session-group-title {
-  padding: 10px 8px 5px;
-  color: #7d8a82;
-  font-size: 11px;
+  position: sticky;
+  top: -8px;
+  z-index: 2;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0 -2px;
+  padding: 9px 8px 6px;
+  border-bottom: 1px solid #eef2ef;
+  background: #fbfcfa;
+}
+
+.session-group-name {
+  flex: 0 0 auto;
+  color: #3d4b43;
+  font-size: 12px;
   font-weight: 600;
-  letter-spacing: 0.02em;
+}
+
+.session-group-count {
+  flex: 0 0 auto;
+  padding: 0 5px;
+  border-radius: 8px;
+  color: #5f6f66;
+  font-size: 10px;
+  background: #edf2ee;
+}
+
+.session-group-path {
+  min-width: 0;
+  overflow: hidden;
+  color: #98a39c;
+  font-size: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.session-center-pager {
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+  gap: 8px;
+  padding: 8px 14px;
+  border-top: 1px solid #e7ece8;
+  color: #6f7d74;
+  font-size: 11px;
+  background: #f7faf8;
+}
+
+.session-center-pager button {
+  min-height: 26px;
+  padding: 0 10px;
 }
 
 .session-row {

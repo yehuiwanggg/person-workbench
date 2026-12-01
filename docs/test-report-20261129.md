@@ -516,3 +516,12 @@ npm run doctor
 - 自动化：新增 `test/file-sniff.test.ts` 7 条、`test/text-index.test.ts` 7 条；`npm run ci` 182/182、lint 0、typecheck 0、test:native 320×240 `pngBytes 7476`、build main 216.62 kB / preload 12.00 kB / renderer 1,473.97 kB / CSS 120.47 kB。
 - 未验证：真实 50MB 滚动全程内存曲线、UTF-16 大文件、超过 10MB 图片、390 窄屏。
 - 截图：`.shots/preview-large-text.png`、`.shots/preview-binary-hex.png`。
+
+## 54. 会话中心按项目分组与分页（2026-12-01 14:40）
+
+- 需求：会话历史已有项目分类但视觉上看不出分组，全部混在一起；增加按项目分类显示和分页。
+- 开发会话按 `cwd` 分组，组头显示项目名、会话数、路径，sticky；分页按项目整组切，避免同一项目被拆页；单项目超过 10 条时独占一页。
+- 设计/记忆没有项目分组，按 10 条一页；搜索/归档/切工作台回第 1 页，翻页后列表滚回顶部。
+- 验证：开发页 61 条 / 4 页；第 1 页 `project 40` 条，第 2 页 `demo-app`、`pw-edit-test`、`pw-files-test`、`frontend` 共 9 条；设计页 1 条不显示分页。
+- `npm run ci`：189/189 tests、lint 0、typecheck 0、build renderer 1,476.79 kB。
+- 截图：`.shots/session-grouped.png`。

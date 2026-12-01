@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactElement } from 'react'
 import type { WorkbenchSessionList, WorkbenchSessionSummary } from '../../shared/session-center'
 import { WORKBENCHES, type WorkbenchId } from '../../shared/workbench'
 
 const ARCHIVE_KEY = 'person-workbench.session-archive.v1'
+const PAGE_SIZE = 10
 
 function readArchived(): Record<string, boolean> {
   try {
@@ -59,6 +60,8 @@ export function SessionCenter({
   const [showArchived, setShowArchived] = useState(false)
   const [archived, setArchived] = useState<Record<string, boolean>>(readArchived)
   const [openingId, setOpeningId] = useState<string | null>(null)
+  const [page, setPage] = useState(0)
+  const listRef = useRef<HTMLDivElement | null>(null)
 
   const load = useCallback(async (): Promise<void> => {
     setLoading(true)
@@ -129,6 +132,50 @@ export function SessionCenter({
     })
   }, [activeWorkbench, devRoot, label, visible])
 
+  // 按项目分组分页：同一项目不会被拆到两页；单个项目超过一页时独占一页。
+  const pages = useMemo(() => {
+    // 开发和设计/记忆不同：开发按项目整组翻页，设计/记忆没有项目分组，直接按条数切。
+    if (activeWorkbench !== 'dev') {
+      const chunks: Array<Array<{ key: string; label: string; sessions: WorkbenchSessionSummary[] }>> = []
+      for (let index = 0; index < visible.length; index += PAGE_SIZE) {
+        chunks.push([
+          { key: activeWorkbench, label, sessions: visible.slice(index, index + PAGE_SIZE) },
+        ])
+      }
+      return chunks.length > 0 ? chunks : [[]]
+    }
+    const result: Array<Array<(typeof groups)[number]>> = []
+    let current: Array<(typeof groups)[number]> = []
+    let count = 0
+    for (const group of groups) {
+      if (current.length > 0 && count + group.sessions.length > PAGE_SIZE) {
+        result.push(current)
+        current = []
+        count = 0
+      }
+      current.push(group)
+      count += group.sessions.length
+    }
+    if (current.length > 0) result.push(current)
+    return result.length > 0 ? result : [[]]
+  }, [activeWorkbench, groups, label, visible])
+  const pageCount = pages.length
+  const activePage = Math.min(page, pageCount - 1)
+  const pageGroups = pages[activePage] ?? []
+  const totalSessions = groups.reduce((sum, group) => sum + group.sessions.length, 0)
+
+  useEffect(() => {
+    setPage(0)
+  }, [activeWorkbench, query, showArchived])
+
+  useEffect(() => {
+    if (page > pageCount - 1) setPage(pageCount - 1)
+  }, [page, pageCount])
+
+  useEffect(() => {
+    if (listRef.current) listRef.current.scrollTop = 0
+  }, [activePage])
+
   const archivedCount = useMemo(
     () => sessions.filter((session) => session.workbench === activeWorkbench && archived[session.id]).length,
     [activeWorkbench, archived, sessions],
@@ -195,10 +242,16 @@ export function SessionCenter({
         ) : visible.length === 0 ? (
           <div className="session-center-empty">{query ? '没有匹配的会话' : '还没有会话'}</div>
         ) : (
-          <div className="session-center-list">
-            {groups.map((group) => (
+          <div className="session-center-list" ref={listRef}>
+            {pageGroups.map((group) => (
               <section key={group.key} className="session-group">
-                {activeWorkbench === 'dev' ? <div className="session-group-title">{group.label}</div> : null}
+                {activeWorkbench === 'dev' ? (
+                  <div className="session-group-title">
+                    <span className="session-group-name">{group.label}</span>
+                    <span className="session-group-count">{group.sessions.length}</span>
+                    <span className="session-group-path">{group.key}</span>
+                  </div>
+                ) : null}
                 {group.sessions.map((session) => {
                   const isArchived = Boolean(archived[session.id])
                   return (
@@ -235,6 +288,28 @@ export function SessionCenter({
             ))}
           </div>
         )}
+        {pageCount > 1 ? (
+          <footer className="session-center-pager">
+            <span>
+              第 {activePage + 1} / {pageCount} 页 · 共 {totalSessions} 个会话
+            </span>
+            <span className="dev-spacer" />
+            <button
+              type="button"
+              onClick={() => setPage((current) => Math.max(0, current - 1))}
+              disabled={activePage === 0}
+            >
+              上一页
+            </button>
+            <button
+              type="button"
+              onClick={() => setPage((current) => Math.min(pageCount - 1, current + 1))}
+              disabled={activePage >= pageCount - 1}
+            >
+              下一页
+            </button>
+          </footer>
+        ) : null}
       </section>
     </div>
   )
