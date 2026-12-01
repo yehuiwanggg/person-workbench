@@ -2,6 +2,7 @@ import { dialog, ipcMain, shell, type BrowserWindow, type WebContents } from 'el
 import { get as httpGet, type ClientRequest } from 'node:http'
 import { isSafeHostRoute } from '../shared/dev-workbench-route'
 import { consumeSseChunk, sseFrameData } from '../shared/sse'
+import { requestWorkbench } from './dev-workbench-request'
 import { resolveOpenTarget } from './open-path'
 import { WorkbenchTreeWatcher } from './tree-watch'
 
@@ -212,8 +213,9 @@ export function registerDevWorkbenchIpc(
       init.body = JSON.stringify(request.body ?? {})
     }
 
-    const response = await fetch(`http://127.0.0.1:${port}${PREFIX}${route}`, init)
-    const text = await response.text()
+    const url = `http://127.0.0.1:${port}${PREFIX}${route}`
+    const response = await requestWorkbench(url, init, method === 'GET')
+    const text = response.text
     let data: unknown = null
     try {
       data = text ? JSON.parse(text) : null
