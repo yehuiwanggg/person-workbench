@@ -491,3 +491,10 @@ npm run doctor
 - 方法清单与拆分前逐一比对：61/61，无缺失/多余。拆完停止后端结构重构。
 - 修完漏导入后：`npm run lint` 0 problems、`npm run ci` 171/171、typecheck 0、test:native 320×240 `pngBytes 7511`、build main 208.33 kB / preload 11.74 kB / renderer 1,463.21 kB / CSS 118.14 kB。
 - 重启 DSH 后实测：/state 200（17 项目 / 17 server 记录）、/sessions 200（78 条）、/tree 20,132 B、/scan 7,796 B；`/server start` 启动 tradeBeacon/frontend 后 running，/logs 5 行，`/server stop` 返回 stopped，DSH 宿主未退出（appendLog/stripAnsi 路径正常）。
+
+## 51. 修复只读文件路由双重响应（2026-12-01 10:43）
+
+- 现象：左侧文件树、目录选择、文件预览报 `devwb:request fetch failed`。
+- 根因：`lib/routes/files.js` 的 `return sendJson(...)` 返回 `undefined`，`router.js` 的 `if (await handleFilesReadRoute(...)) return` 判假后继续走到 405 `sendError`；响应头已发出，第二次 `writeHead` 报 `ERR_HTTP_HEADERS_SENT`，gzip 中间件下连接被销毁。
+- 修法：`if ((await handleFilesReadRoute(...)) || res.headersSent) return`，并加注释。
+- 验证：`npm run ci` 171/171、lint 0、typecheck 0；临时 DSH 上 `/tree`、`/scan`、`/file` 带 `Accept-Encoding: gzip` 全部 200（修复前 Empty reply），identity 正常。

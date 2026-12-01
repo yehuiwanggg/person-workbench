@@ -37,7 +37,10 @@ export async function handleRequest(req, res, wb, ctx, deps = {}) {
   }
 
   try {
-    if (await handleFilesReadRoute({ route, method, url, res, wb, deps })) return
+    // files 路由用 sendJson 发送后返回 undefined；不能只靠返回值判断是否已处理，
+    // 否则会继续落到下面的 405 分支，在已发出的响应上再次 writeHead
+    // （gzip 中间件下会直接销毁连接，前端只看到 fetch failed）。
+    if ((await handleFilesReadRoute({ route, method, url, res, wb, deps })) || res.headersSent) return
     if (method === 'GET' && route === '/events') {
       res.writeHead(200, {
         'content-type': 'text/event-stream; charset=utf-8',

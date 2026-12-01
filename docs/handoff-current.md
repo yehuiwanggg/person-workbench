@@ -2,6 +2,12 @@
 
 ## 当前状态（2026-11-30）
 
+- 2026-12-01 修复只读文件路由双重响应：
+  - 现象：左栏文件树/目录选择/文件预览报 `devwb:request fetch failed`。
+  - 根因：`lib/routes/files.js` 的 `return sendJson(...)` 返回 undefined，`router.js` 的 `if (await handleFilesReadRoute(...))` 判假后继续落到 405 分支，对已发响应再次 `writeHead`；DSH gzip 中间件下直接销毁连接。
+  - 修法：router 判断改为 `(await handleFilesReadRoute(...)) || res.headersSent`，并写中文注释说明。
+  - 验证：`npm run ci` 171/171、lint 0、typecheck 0；临时 DSH 上 `/tree`、`/scan`、`/file` 带 gzip 均 200（此前 Empty reply），identity 也正常。
+
 - 2026-11-30 审计 P1（第二十四批）：`index.js` 按域拆到 `lib/workbench/*`：
   - 顶层常量/工具函数移入 `lib/workbench/common.js`（57 个导出）；`Workbench` 的 61 个方法按域拆成 `lib/workbench/server.js`（14 个）、`events.js`（18 个）、`build.js`（13 个），均为导出函数，index 里 `Object.assign(Workbench.prototype, ...)` 装回原型。
   - `index.js` 2,547→419 行；方法数与拆分前 61/61 一致。拆完不再调整后端结构。
