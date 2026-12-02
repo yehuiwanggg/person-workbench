@@ -8,8 +8,8 @@
   - 触发：模型调 `design_open` 为权威入口；`session/event` 的 user/message 命中「设计稿/设计一下/画个界面/原型图/落地页/海报」等具体短语时 30 秒节流兜底；两者广播 `{type:'design',action:'open'}`，经主进程 SSE watcher → `design:signal` → App 自动切 tab。
   - 画布：多 iframe、按 kind 设备框、ResizeObserver 等比缩放、文件变更 SSE 自动刷新、点选元素经 picker postMessage 回传、设计变量读取 `tokens.css`、简版版本快照/恢复；「交给开发」把设计路径/文件/选中元素/目标框架插入 DSH composer。
   - 文件：`src/shared/design.ts`、`DesignPane.tsx`、`styles/design.css`、`test/design.test.ts`；`task-notifications`/`preload`/`types`/`main/index`/`workbench.ts`/`App.tsx` 接入。
-  - 验证：`npm run check` 38 文件 210/210、typecheck 0、native 通过、build main 219.25 kB / preload 12.28 kB / renderer 1,513.22 kB / CSS 130.63 kB；插件 design 测试通过（静态服务/路径穿越/Host/picker/版本/工具注册/关键词节流）；真机 1440×861：新建设计屏、1280×800 iframe、picker 选中 `.action`、交给开发插入 composer、`/design/open` 自动切 tab、改文件 iframe `?v=4→6`；截图 `.shots/design-01.png`。
-  - 限制：模型侧 `design_open` 真实调用未完成——DeepSeek 账号本轮额度用尽（`ACCOUNT_QUOTA`），GLM-5 返回 `AUTH`（密钥无效）；工具注册/execute 已由单测覆盖，等额度/密钥恢复后补一次真机模型调用。设计服务器和版本快照在宿主内存，DSH 重启后重建；版本只存设计文件，不存 exports/refs；设计稿是 HTML 视觉源，转 React/Vue 仍由 DSH 按稿实现。
+  - 验证：`npm run check` 38 文件 210/210、typecheck 0、native 通过、build main 219.25 kB / preload 12.28 kB / renderer 1,513.33 kB / CSS 130.63 kB；插件 design 测试通过（静态服务/路径穿越/Host/picker/版本/工具注册/关键词节流）；真机 1440×861：新建设计屏、1280×800 iframe、picker 选中 `.action`、交给开发插入 composer、`/design/open` 自动切 tab、改文件 iframe `?v=4→6`；截图 `.shots/design-01.png`。模型真机调用也已验证：会话切到 `qwen-token-plan-cn/deepseek-v4.1-flash` 后，插件时间线出现两次 `design_open`（11:29:33、11:39:45，参数 `D:\project\design`），界面回复「已打开」。
+  - 限制：DeepSeek 账号本轮额度用尽（`ACCOUNT_QUOTA`），GLM-5 返回 `AUTH`（密钥无效），目前靠 qwen-token-plan 路由完成真机调用；设计目录为空时 `design_open` 只广播打开、不产生版本快照（没有可存文件）。设计服务器和版本快照在宿主内存，DSH 重启后重建；版本只存设计文件，不存 exports/refs；设计稿是 HTML 视觉源，转 React/Vue 仍由 DSH 按稿实现。
   - 真机时 `devwb:request` 的「目录不存在」循环定位为 localStorage `dev-root` 指向已删除的 `.tmp-maven-live\project`；重置到 `D:\project` 后停止，不是设计功能缺陷。
 
 - 2026-12-01/02 工作台增加 Maven Clean / Install 与实时日志：
@@ -694,7 +694,7 @@ Node 24.9+ 默认自动找 DSH Desktop 自带运行时；其他机器设置 `PER
 - 主进程热重启会重启 DSH 引擎（几秒），不会丢登录态。
 - 未做安装包；`@deepseek-ai/dsh` 若打进 asar，spawn 需要 asarUnpack，当前只覆盖开发运行。
 - 还没有场景标签、worker 控制室、审批/产物面板。
-- 设计工作台 v1 只做画布/多屏/设备框/点选/变量/简版版本；没有素材管理、导出图片、扫码手机预览、原型连线、预览里直接改源文件；设计稿是 HTML 视觉源，转 React/Vue 仍由 DSH 按稿实现；`design_open` 的模型真实调用待额度/密钥恢复后补测；设计服务器和版本快照只在宿主内存，DSH 重启后重建；设计 tab 复用项目会话，旧设计专用会话保留但不自动迁移；`design.assets` 仍是 planned。
+- 设计工作台 v1 只做画布/多屏/设备框/点选/变量/简版版本；没有素材管理、导出图片、扫码手机预览、原型连线、预览里直接改源文件；设计稿是 HTML 视觉源，转 React/Vue 仍由 DSH 按稿实现；`design_open` 已由 qwen-token-plan 路由真机验证；设计服务器和版本快照只在宿主内存，DSH 重启后重建；设计 tab 复用项目会话，旧设计专用会话保留但不自动迁移；`design.assets` 仍是 planned。
 - 记忆页现在是本地项目记忆 v7：按项目根目录 hash 分文件，支持规则/决策/坑/进度/笔记的存储、分类、关键词搜索、证据/来源/状态/有效期，以及「从开发会话提炼」→候选编辑/审核→同主题替代。项目级「自动提炼」默认关闭；打开后每轮对话结束最多每 2 分钟生成一次候选，默认仍需人工接受。再打开「自动写入」后，自动提炼的候选会直接成为 active 记忆（保留会话证据、标记为模型推断/未确认）；无证据、重复和同主题冲突会跳过，不自动替代旧结论；手动提炼始终进入候选审核。注入通过插件 `agent/pre-step` 按项目 cwd 最长前缀匹配，不会跨项目：首轮最多 5 条/1500 字，同一会话后续只补与当前问题相关的未注入增量，最多 3 条/800 字；同一会话按 id/文本去重，无命中不注入。`GET /memory/trace` 只保留最近 20 条内存 trace，DSH 重启清空；核对完整注入仍依赖会话 transcript。语义检索不是 embedding：页面「语义」和注入前的查询扩展依赖当前 DSH 模型，模型不可用/超时退化为字面检索；页面语义搜索会额外调用一次小模型，注入仅对 ≥5 条记忆的项目调用。没有跨项目聚合，也不会读写 `~/.dsh/memory-keeper`。提炼会把该会话文本发给当前 DSH 模型，调用失败或模型不可用不会写入任何内容；服务端不做保留。单项目最多 500 条、单条 8000 字、待审候选最多 50 条；删除 userData 会丢活动和项目记忆，项目改名/移动后会视为新项目。工作台会话中心只列宿主 `sessionQuery` 能读到的会话，列表最多 80 条；归档是本机显示偏好，不删除 DSH 会话；绿点只覆盖当前 dev/design/memory 映射会话，历史里的旧会话完成不会点亮。
 - Hindsight 应用侧已移除（页面、设置、IPC、类型、测试），工作台不再要求 API Token 或 bank 配置；DSH 桌面 profile 里此前手工安装的 Hindsight 插件与本工作台无关，不影响记忆页。
 - 项目记忆保存前用版本比对避免静默覆盖，但不是文件锁；并发写仍以最后一次原子替换为准。
