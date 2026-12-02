@@ -55,12 +55,12 @@ test('能力清单 id 唯一、所属区域合法', () => {
   assert.ok(ids.has('shell.screenshot'))
 })
 
-test('设计画布与原型已落地，素材仍保持计划状态', () => {
+test('设计画布、素材与原型均已落地', () => {
   const design = APP_CAPABILITIES.filter(item => item.workbench === 'design')
   assert.ok(design.length > 0)
   assert.equal(design.find(item => item.id === 'design.canvas')?.status, 'ready')
   assert.equal(design.find(item => item.id === 'design.prototype')?.status, 'ready')
-  assert.equal(design.find(item => item.id === 'design.assets')?.status, 'planned')
+  assert.equal(design.find(item => item.id === 'design.assets')?.status, 'ready')
 })
 
 test('工作台标题与短标签可用于 tab 和活动徽标', () => {

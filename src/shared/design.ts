@@ -45,6 +45,17 @@ export interface DesignVariable {
   file: string
 }
 
+export type DesignAssetType = 'image' | 'font'
+
+export interface DesignAsset {
+  rel: string
+  name: string
+  ext: string
+  type: DesignAssetType
+  size: number
+  mtime: number
+}
+
 export interface DesignState {
   ok: true
   root: string
@@ -52,6 +63,7 @@ export interface DesignState {
   port: number
   files: DesignFile[]
   variables: DesignVariable[]
+  assets: DesignAsset[]
   versions: DesignVersion[]
   updatedAt: number
 }
@@ -109,4 +121,11 @@ export function projectRootOfDesign(designRoot: string): string {
 export function sameDesignRoot(left: string | null, right: string | null): boolean {
   if (!left || !right) return left === right
   return trimRoot(left).replace(/\//g, '\\').toLowerCase() === trimRoot(right).replace(/\//g, '\\').toLowerCase()
+}
+
+export function formatBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes < 0) return '—'
+  if (bytes < 1024) return `${Math.round(bytes)} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(bytes < 10 * 1024 ? 1 : 0)} KB`
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`
 }

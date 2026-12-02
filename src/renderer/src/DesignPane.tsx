@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ReactElement } from 'react'
 import type {
+  DesignAsset,
   DesignFile,
   DesignKind,
   DesignSelection,
@@ -9,6 +10,7 @@ import type {
   DesignVersion,
 } from '../../shared/design'
 import { DESIGN_KIND_LABELS } from '../../shared/design'
+import { DesignAssetList } from './DesignAssetList'
 
 interface DesignPaneProps {
   root: string | null
@@ -117,7 +119,8 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
         { root },
       )
       if (!next?.ok || !Array.isArray(next.files)) throw new Error('设计状态无效')
-      setState(next)
+      const assets = Array.isArray(next.assets) ? next.assets : []
+      setState({ ...next, assets })
       setSelectedRel((current) => (
         current && next.files.some(file => file.rel === current) ? current : next.files[0]?.rel ?? null
       ))
@@ -262,6 +265,21 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
       .writeText(`${name}: ${variable.value};`)
       .then(() => setNotice(`已复制 ${name}`))
       .catch(() => setNotice('复制失败'))
+  }
+
+  const copyAsset = (asset: DesignAsset): void => {
+    void window.personWorkbench.clipboard
+      .writeText(asset.rel)
+      .then(() => setNotice(`已复制 ${asset.rel}`))
+      .catch(() => setNotice('复制失败'))
+  }
+
+  const insertAsset = (asset: DesignAsset): void => {
+    if (!state) return
+    void run(async () => {
+      const inserted = await onHandoff(`参考设计素材：${asset.rel}（设计目录：${state.root}）`)
+      setNotice(inserted ? '已插入素材引用' : '已复制到剪贴板')
+    })
   }
 
   const handoff = (): void => {
@@ -425,6 +443,12 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
                 <p className="design-muted">未选中元素</p>
               )}
             </section>
+            <DesignAssetList
+              origin={state.origin}
+              assets={state.assets}
+              onCopy={copyAsset}
+              onInsert={insertAsset}
+            />
             <section className="design-side-section">
               <h3>设计变量</h3>
               {state.variables.length ? (

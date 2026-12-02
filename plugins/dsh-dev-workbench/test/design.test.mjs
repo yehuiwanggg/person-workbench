@@ -12,6 +12,7 @@ import {
   parseDesignMeta,
   readDesignVariables,
 } from '../lib/design/static-server.js'
+import { listDesignAssets } from '../lib/design/assets.js'
 import { captureVersion, listVersions, restoreVersion } from '../lib/design/versions.js'
 import { registerDesignTool } from '../lib/design/tool.js'
 import { eventsMethods } from '../lib/workbench/events.js'
@@ -67,6 +68,28 @@ try {
     { name: '--brand', value: '#2f5d50', file: 'tokens.css' },
     { name: '--radius', value: '12px', file: 'tokens.css' },
   ])
+
+  await mkdir(join(root, 'assets'), { recursive: true })
+  await mkdir(join(root, 'refs'), { recursive: true })
+  await writeFile(join(root, 'assets', 'logo.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47]))
+  await writeFile(join(root, 'assets', 'font.woff2'), 'wOF2')
+  await writeFile(join(root, 'assets', 'notes.txt'), 'ignore')
+  await writeFile(join(root, 'refs', 'ref.jpg'), Buffer.from([0xff, 0xd8, 0xff]))
+  await writeFile(join(root, '.hidden.png'), Buffer.from([0x89]))
+  await writeFile(join(root, 'node_modules', 'ignored.png'), Buffer.from([0x89]))
+
+  const assets = listDesignAssets(root)
+  assert.deepEqual(assets.map((asset) => asset.rel), [
+    'assets/logo.png',
+    'refs/ref.jpg',
+    'assets/font.woff2',
+  ])
+  assert.equal(assets[0].type, 'image')
+  assert.equal(assets[0].ext, 'png')
+  assert.equal(assets[1].type, 'image')
+  assert.equal(assets[2].type, 'font')
+  assert.equal(assets.some((asset) => asset.rel.includes('hidden')), false)
+  assert.equal(assets.some((asset) => asset.rel.includes('node_modules')), false)
 
   const created = createDesignScreen(root, 'web')
   assert.equal(created, 'screen-1.html')

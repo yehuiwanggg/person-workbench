@@ -148,8 +148,8 @@ export const APP_CAPABILITIES: readonly AppCapability[] = [
     id: 'design.assets',
     workbench: 'design',
     title: '素材与图片预览',
-    detail: '图片、字体与设计素材管理',
-    status: 'planned',
+    detail: '图片/字体浏览、路径复制与素材引用',
+    status: 'ready',
   },
   {
     id: 'design.prototype',

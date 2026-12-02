@@ -1,4 +1,5 @@
 import { basename, join, resolve } from 'node:path'
+import { listDesignAssets } from '../design/assets.js'
 import {
   DesignServer,
   createDesignScreen,
@@ -76,6 +77,10 @@ export const designMethods = {
 
   designVariableList(root) {
     return readDesignVariables(root)
+  },
+
+  designAssetList(root) {
+    return listDesignAssets(root)
   },
 
   designCreateScreen(root, kind) {

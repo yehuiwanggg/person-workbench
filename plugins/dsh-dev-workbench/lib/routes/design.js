@@ -38,6 +38,7 @@ export async function handleDesignRoute({ route, body, res, wb }) {
       const info = await wb.ensureDesignServer(root)
       const files = wb.designFileList(root)
       const variables = wb.designVariableList(root)
+      const assets = wb.designAssetList(root)
       const versions = wb.designVersionList(root)
       sendJson(res, 200, {
         ok: true,
@@ -46,6 +47,7 @@ export async function handleDesignRoute({ route, body, res, wb }) {
         port: info.port,
         files,
         variables,
+        assets,
         versions,
         updatedAt: files.reduce((latest, file) => Math.max(latest, file.mtime || 0), Date.now()),
       })

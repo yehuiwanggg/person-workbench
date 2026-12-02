@@ -3,6 +3,7 @@ import test from 'node:test'
 import {
   DESIGN_KIND_SIZES,
   designDirOf,
+  formatBytes,
   projectRootOfDesign,
   sameDesignRoot,
 } from '../src/shared/design'
@@ -33,4 +34,13 @@ test('keeps stable viewport sizes for every design kind', () => {
   assert.deepEqual(DESIGN_KIND_SIZES.web, { width: 1280, height: 800 })
   assert.equal(DESIGN_KIND_SIZES.poster.width, 1080)
   assert.equal(DESIGN_KIND_SIZES.slides.height, 720)
+})
+
+test('formats design asset sizes for the sidebar', () => {
+  assert.equal(formatBytes(0), '0 B')
+  assert.equal(formatBytes(900), '900 B')
+  assert.equal(formatBytes(2048), '2.0 KB')
+  assert.equal(formatBytes(40 * 1024), '40 KB')
+  assert.equal(formatBytes(5 * 1024 * 1024), '5.0 MB')
+  assert.equal(formatBytes(-1), '—')
 })

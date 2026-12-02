@@ -16,7 +16,7 @@ function cspPlugin(): Plugin {
         "default-src 'self'",
         dev ? "script-src 'self' 'unsafe-inline' 'unsafe-eval'" : "script-src 'self'",
         "style-src 'self' 'unsafe-inline'",
-        "img-src 'self' data: blob:",
+        "img-src 'self' data: blob: http://127.0.0.1:* http://localhost:*",
         "font-src 'self' data:",
         dev ? "connect-src 'self' ws://localhost:* ws://127.0.0.1:*" : "connect-src 'none'",
         "frame-src http://localhost:* http://127.0.0.1:*",
