@@ -1,6 +1,8 @@
 import { serverMethods } from './lib/workbench/server.js'
 import { eventsMethods } from './lib/workbench/events.js'
 import { buildMethods } from './lib/workbench/build.js'
+import { designMethods } from './lib/workbench/design.js'
+import { registerDesignTool } from './lib/design/tool.js'
 /**
  * dsh-dev-workbench — 宿主半边。
  *
@@ -78,6 +80,12 @@ export class Workbench {
     this.lastRoot = ''
     /** 最近几次「改动快照」，只为了让 /diff 找回 summary.files 的索引。 */
     this.changeSets = new Map()
+    /** 设计目录 → 独立静态预览服务器；随宿主进程存在，重启后按 root 重建。 */
+    this.designServers = new Map()
+    /** 设计目录 → 内存版本快照（最多 40 版）。 */
+    this.designVersions = new Map()
+    /** 关键词兜底的节流表：sessionId → 上次自动切设计 tab 的时间。 */
+    this.designSignals = new Map()
     /** SSE 连接集合。 */
     this.streams = new Set()
     this.keepalive = null
@@ -346,6 +354,7 @@ export class Workbench {
       }
     }
     this.streams.clear()
+    this.closeDesignServers()
     void this.stopAll()
   }
 }
@@ -357,7 +366,7 @@ export { memoryTranscript, parseMemoryCandidates, parseMemorySemanticTerms, reda
 // ---------------------------------------------------------------- 插件入口
 
 // 方法按域拆到 lib/workbench/*.js，用 mixin 装回原型：拆的是文件，不是对象模型。
-Object.assign(Workbench.prototype, serverMethods, eventsMethods, buildMethods)
+Object.assign(Workbench.prototype, serverMethods, eventsMethods, buildMethods, designMethods)
 
 export const name = 'dsh-dev-workbench'
 
@@ -390,5 +399,12 @@ export function apply(ctx, config) {
       }),
     })
     inner.effect(() => disposer, 'dev-workbench: http routes')
+  })
+
+  // 设计触发工具也是可选依赖：没有 tools 服务时只是少一个模型入口，
+  // 工作台其余功能（HTTP/预览/记忆）仍要能加载。
+  ctx.inject(['tools'], (inner) => {
+    const disposer = registerDesignTool(inner, workbench)
+    if (typeof disposer === 'function') inner.effect(() => disposer, 'dev-workbench: design tool')
   })
 }

@@ -1,4 +1,5 @@
 import type { BootApi } from './boot'
+import type { DesignApi } from './design'
 import type { DevWorkbenchApi } from './dev-workbench'
 import type { EnvironmentApi } from './environment'
 import type { FileTreeApi } from './file-ops'
@@ -55,6 +56,7 @@ export interface PersonWorkbenchApi {
   settings: SettingsApi
   screenshot: ScreenshotApi
   task: TaskApi
+  design: DesignApi
   workbench: WorkbenchApi
   memory: MemoryApi
   ssh: SshApi

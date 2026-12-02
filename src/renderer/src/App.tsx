@@ -16,6 +16,7 @@ import { matchesAccelerator } from '../../shared/settings'
 import type { SettingsState } from '../../shared/settings'
 import type { DshState } from '../../shared/types'
 import type { DevSessionCreateResponse } from '../../shared/dev-workbench'
+import { designDirOf, projectRootOfDesign, sameDesignRoot } from '../../shared/design'
 import type {
   RootSwitchRequest,
   WorkbenchSessionSummary,
@@ -221,6 +222,10 @@ export function App(): ReactElement {
   const [activeWorkbench, setActiveWorkbench] = useState<WorkbenchId>(readActiveWorkbench)
   const [devRoot, setDevRoot] = useState<string | null>(null)
   const [devSessionId, setDevSessionId] = useState<string | null>(null)
+  // 设计稿固定落在项目根的 design/；根目录切换时一起复位。
+  const [designRoot, setDesignRoot] = useState<string | null>(null)
+  // 设计服务器文件变化只推进这个序号，由 DesignPane 重新拉状态并刷新 iframe。
+  const [designChangeSeq, setDesignChangeSeq] = useState(0)
   // 每次打开会话递增；旧会话的延迟重试必须失效，否则快速切 tab 后会被旧事件抢回去。
   const openSessionSeqRef = useRef(0)
   const [workbenchSwitching, setWorkbenchSwitching] = useState(false)
@@ -234,6 +239,11 @@ export function App(): ReactElement {
   const pendingDevHistoryRef = useRef<{ path: string; sessionId: string } | null>(null)
   const activeWorkbenchRef = useRef(activeWorkbench)
   const devSessionIdRef = useRef<string | null>(null)
+  const devRootRef = useRef<string | null>(null)
+  // 设计信号若来自另一个项目，先请求切根；等 DevWorkbenchPane 切成功后再打开画布。
+  const pendingDesignOpenRef = useRef<string | null>(null)
+  const designSessionPromiseRef = useRef<Promise<string | null> | null>(null)
+  const designSessionPromiseRootRef = useRef<string | null>(null)
   const workbenchSessionsRef = useRef<WorkbenchSessions>(readWorkbenchSessions())
   const workbenchSeqRef = useRef(0)
   const workbenchRestoredRef = useRef(false)
@@ -526,6 +536,45 @@ export function App(): ReactElement {
     chatRef.current = element
   }, [])
 
+  // 设计 tab 复用当前项目会话；项目还没有会话时才新建，避免每开一次设计就多一个空会话。
+  const ensureDesignSession = useCallback(async (root: string): Promise<string | null> => {
+    const projectRoot = projectRootOfDesign(root)
+    if (!projectRoot) return null
+    const current = devSessionIdRef.current
+    if (current && devRootRef.current && devSessionKey(devRootRef.current) === devSessionKey(projectRoot)) {
+      return current
+    }
+    const mapped = devSessionForRoot(projectRoot)
+    if (mapped) {
+      setDevSessionId(mapped)
+      return mapped
+    }
+    if (designSessionPromiseRef.current && designSessionPromiseRootRef.current === projectRoot) {
+      return designSessionPromiseRef.current
+    }
+    const promise = (async () => {
+      try {
+        const created = await window.personWorkbench.devWorkbench.request<DevSessionCreateResponse>(
+          '/session',
+          'POST',
+          { path: projectRoot },
+        )
+        if (!created?.sessionId) return null
+        setDevSessionForRoot(projectRoot, created.sessionId)
+        setDevSessionId(created.sessionId)
+        return created.sessionId
+      } catch {
+        return null
+      } finally {
+        designSessionPromiseRef.current = null
+        designSessionPromiseRootRef.current = null
+      }
+    })()
+    designSessionPromiseRef.current = promise
+    designSessionPromiseRootRef.current = projectRoot
+    return promise
+  }, [])
+
   const recordActivity = useCallback((
     workbenchId: WorkbenchArea,
     title: string,
@@ -560,6 +609,47 @@ export function App(): ReactElement {
       if (sessionId) sendOpenSession(sessionId)
       return
     }
+    if (id === 'design') {
+      const root = designRoot ?? (devRoot ? designDirOf(devRoot) : null)
+      if (!root) {
+        setWorkbenchSwitching(false)
+        setShellNotice('请先在左侧打开一个项目')
+        return
+      }
+      setDesignRoot(root)
+      const projectRoot = projectRootOfDesign(root)
+      // 设计稿所在项目和开发页当前项目不一致时，先让 DevWorkbenchPane 切根；
+      // 直接在这里开另一个项目的会话会让左栏和右栏指向两个项目。
+      if (devRoot && devSessionKey(devRoot) !== devSessionKey(projectRoot)) {
+        pendingDesignOpenRef.current = root
+        setRootRequest({ path: projectRoot, seq: ++rootRequestSeqRef.current })
+        setWorkbenchSwitching(false)
+        return
+      }
+      const mapped = devSessionForRoot(projectRoot)
+      if (devSessionId && devRoot && devSessionKey(devRoot) === devSessionKey(projectRoot)) {
+        setWorkbenchSwitching(false)
+        sendOpenSession(devSessionId)
+        return
+      }
+      if (mapped) {
+        // 设计复用项目会话：映射里已有会话时也要写回 state/ref，
+        // 否则 currentSessionId 和 turn 归属还停留在旧值。
+        setDevSessionId(mapped)
+        devSessionIdRef.current = mapped
+        setWorkbenchSwitching(false)
+        sendOpenSession(mapped)
+        return
+      }
+      setWorkbenchSwitching(true)
+      void ensureDesignSession(root).then((sessionId) => {
+        if (seq !== workbenchSeqRef.current) return
+        setWorkbenchSwitching(false)
+        if (sessionId) sendOpenSession(sessionId)
+        else setShellNotice('打开项目会话失败')
+      })
+      return
+    }
 
     setWorkbenchSwitching(true)
     void (async () => {
@@ -582,13 +672,13 @@ export function App(): ReactElement {
         if (seq === workbenchSeqRef.current) sendOpenSession(sessionId)
       } catch (error) {
         if (seq === workbenchSeqRef.current) {
-          setShellNotice(`切换${id === 'design' ? '设计' : '记忆'}工作台失败：${errorText(error)}`)
+          setShellNotice(`切换记忆工作台失败：${errorText(error)}`)
         }
       } finally {
         if (seq === workbenchSeqRef.current) setWorkbenchSwitching(false)
       }
     })()
-  }, [clearPendingDevHistory, devRoot, devSessionId, sendOpenSession])
+  }, [clearPendingDevHistory, designRoot, devRoot, devSessionId, ensureDesignSession, sendOpenSession])
 
   // 刷新后可能停在记忆/设计 tab：DSH 自己会恢复上次会话，但不保证就是该 tab 的会话，
   // 所以页面可用后按当前 tab 再打开一次缓存的会话；开发 tab 交给 DevWorkbenchPane 处理。
@@ -603,7 +693,16 @@ export function App(): ReactElement {
     setDevRoot(root)
     // 恢复该项目上次的开发会话；否则刷新停在记忆页时，提炼按钮会因为没有
     // 打开开发 tab 而一直禁用（DevWorkbenchPane 的建会话 effect 只在开发 tab 跑）。
-    setDevSessionId(root ? devSessionForRoot(root) : null)
+    const mapped = root ? devSessionForRoot(root) : null
+    setDevSessionId(mapped)
+    if (!root) pendingDesignOpenRef.current = null
+    // 设计稿跟项目根走；根变了画布必须换，否则会继续展示上一个项目的 design/。
+    setDesignRoot(root ? designDirOf(root) : null)
+    // 启动时若停在设计页，根目录是异步恢复的，先前的“请先打开项目”提示要撤掉。
+    if (root) setShellNotice((current) => (current === '请先在左侧打开一个项目' ? null : current))
+    // ref 在 effect 之前就要更新：设计信号紧接着切根时不能读到旧项目会话。
+    devRootRef.current = root
+    devSessionIdRef.current = mapped
     // 会话中心跨项目打开开发会话时，root 真正切成功后才激活开发 tab。
     // 先切 tab 再切 root 会在用户取消未保存文件确认时留下“tab 已切、聊天没切”的状态。
     const pending = pendingDevHistoryRef.current
@@ -621,10 +720,21 @@ export function App(): ReactElement {
       // root 先切到了别的项目，说明这次跨项目打开已被覆盖，不再等待。
       clearPendingDevHistory()
     }
+    // 设计信号来自另一个项目：根切成功后，再把设计 tab 和项目会话一起打开。
+    const pendingDesign = pendingDesignOpenRef.current
+    if (pendingDesign && root && sameDesignRoot(pendingDesign, designDirOf(root))) {
+      pendingDesignOpenRef.current = null
+      workbenchSeqRef.current += 1
+      setWorkbenchSwitching(false)
+      setActiveWorkbench('design')
+      void ensureDesignSession(pendingDesign).then((sessionId) => {
+        if (sessionId) sendOpenSession(sessionId)
+      })
+    }
     if (!root || (activeWorkbench !== 'dev' && !activateDev)) return
     const name = root.split(/[\\/]/).filter(Boolean).pop() ?? root
     recordActivity('dev', `打开工作区 ${name}`, root, 'dev.workspace')
-  }, [activeWorkbench, clearPendingDevHistory, recordActivity, sendOpenSession])
+  }, [activeWorkbench, clearPendingDevHistory, ensureDesignSession, recordActivity, sendOpenSession])
 
   // 项目记忆注入由 DSH 插件的 agent/pre-step 完成；主进程需要先把当前项目的
   // 只读快照推给插件。引擎可能比页面晚就绪，所以 port 变化时也补一次。
@@ -679,9 +789,15 @@ export function App(): ReactElement {
   }, [devSessionId])
 
   useEffect(() => {
+    devRootRef.current = devRoot
+  }, [devRoot])
+
+  useEffect(() => {
     return window.personWorkbench.task.onTurnEnd(({ sessionId }) => {
+      // 设计和开发共用项目会话；turn 结束时只能按当前可见 tab 归属，
+      // 否则停在设计页也会去点亮开发页的绿点。
       const owner: WorkbenchId | null = sessionId === devSessionIdRef.current
-        ? 'dev'
+        ? activeWorkbenchRef.current === 'design' ? 'design' : 'dev'
         : sessionId === workbenchSessionsRef.current.design
           ? 'design'
           : sessionId === workbenchSessionsRef.current.memory
@@ -693,12 +809,44 @@ export function App(): ReactElement {
     })
   }, [])
 
+  // 插件在用户提到设计 / 模型调 design_open / 设计文件变化时广播 type=design；
+  // 主进程转成 design:signal。这里只负责切 tab 和刷新画布，文件读写仍走设计 API。
+  useEffect(() => {
+    return window.personWorkbench.design.onSignal((signal) => {
+      if (!signal || signal.type !== 'design' || !signal.root) return
+      if (signal.action === 'open') {
+        const projectRoot = projectRootOfDesign(signal.root)
+        setDesignRoot(signal.root)
+        setDesignChangeSeq((value) => value + 1)
+        workbenchSeqRef.current += 1
+        clearPendingDevHistory()
+        setWorkbenchSwitching(false)
+        setActiveWorkbench('design')
+        if (devRootRef.current && devSessionKey(devRootRef.current) !== devSessionKey(projectRoot)) {
+          pendingDesignOpenRef.current = signal.root
+          setRootRequest({ path: projectRoot, seq: ++rootRequestSeqRef.current })
+          return
+        }
+        void ensureDesignSession(signal.root).then((sessionId) => {
+          if (sessionId) sendOpenSession(sessionId)
+        })
+        recordActivity('design', '打开设计工作台', signal.root, 'design.canvas')
+        return
+      }
+      if (signal.action === 'change') {
+        setDesignChangeSeq((value) => value + 1)
+      }
+    })
+  }, [clearPendingDevHistory, ensureDesignSession, recordActivity, sendOpenSession])
+
   const createHistorySession = useCallback(async (): Promise<void> => {
     if (!state?.port) throw new Error('DSH 还没有启动')
-    if (activeWorkbench === 'dev' && !devRoot) throw new Error('请先在左侧选择一个项目')
-    const path = activeWorkbench === 'dev'
-      ? devRoot
-      : await window.personWorkbench.workbench.ensureWorkspace(activeWorkbench)
+    if ((activeWorkbench === 'dev' || activeWorkbench === 'design') && !devRoot) {
+      throw new Error('请先在左侧选择一个项目')
+    }
+    const path = activeWorkbench === 'memory'
+      ? await window.personWorkbench.workbench.ensureWorkspace('memory')
+      : devRoot
     if (!path) throw new Error('没有可用的工作区')
     const created = await window.personWorkbench.devWorkbench.request<DevSessionCreateResponse>(
       '/session',
@@ -706,13 +854,15 @@ export function App(): ReactElement {
       { path },
     )
     if (!created?.sessionId) throw new Error('DSH 没有返回会话')
-    if (activeWorkbench === 'dev') {
-      setDevSessionForRoot(path, created.sessionId)
-      setDevSessionId(created.sessionId)
-    } else {
-      const next = { ...workbenchSessionsRef.current, [activeWorkbench]: created.sessionId }
+    if (activeWorkbench === 'memory') {
+      const next = { ...workbenchSessionsRef.current, memory: created.sessionId }
       workbenchSessionsRef.current = next
       writeWorkbenchSessions(next)
+    } else {
+      // 设计 tab 和开发 tab 共用项目会话；新建设计会话实际是给当前项目换一个会话。
+      setDevSessionForRoot(path, created.sessionId)
+      setDevSessionId(created.sessionId)
+      devSessionIdRef.current = created.sessionId
     }
     sendOpenSession(created.sessionId)
     setSessionCenterOpen(false)
@@ -993,9 +1143,34 @@ export function App(): ReactElement {
     reload()
   }
 
-  const currentSessionId = activeWorkbench === 'dev'
-    ? devSessionId
-    : workbenchSessionsRef.current[activeWorkbench] ?? null
+  const handoffToChat = useCallback(async (text: string): Promise<boolean> => {
+    const webview = chatRef.current
+    if (chatReadyRef.current && webview?.executeJavaScript) {
+      // 和 P-067 的 Git 交接一致：写入官方 Lexical 输入框，不自动发送。
+      // 换行会被 Lexical 折叠，调用方用分号保持一段。
+      const code = `(() => {
+        const element = document.querySelector('textarea, [contenteditable="true"]');
+        if (!element) return false;
+        element.focus();
+        document.execCommand('insertText', false, ${JSON.stringify(text)});
+        return true;
+      })()`
+      try {
+        const inserted = await webview.executeJavaScript(code)
+        if (inserted === true) return true
+      } catch {
+        // webview 正在切换会话时可能拒绝执行；退到剪贴板，不丢内容。
+      }
+    }
+    await window.personWorkbench.clipboard.writeText(text)
+    return false
+  }, [])
+
+  const currentSessionId = activeWorkbench === 'memory'
+    ? workbenchSessionsRef.current.memory ?? null
+    : activeWorkbench === 'design'
+      ? devSessionId ?? workbenchSessionsRef.current.design ?? null
+      : devSessionId
 
   return (
     <div className="app">
@@ -1072,7 +1247,15 @@ export function App(): ReactElement {
             {activeWorkbench === 'memory' ? (
               <MemoryPane projectRoot={devRoot} sessionId={devSessionId} />
             ) : null}
-            {activeWorkbench === 'design' ? <DesignPane /> : null}
+            {activeWorkbench === 'design' ? (
+              <DesignPane
+                root={designRoot}
+                projectRoot={devRoot}
+                active={activeWorkbench === 'design'}
+                changeSeq={designChangeSeq}
+                onHandoff={handoffToChat}
+              />
+            ) : null}
             <div
               ref={dividerRef}
               className="divider"

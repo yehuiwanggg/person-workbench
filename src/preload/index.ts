@@ -30,6 +30,7 @@ import type { SystemSnapshot } from '../shared/system'
 import type { NetworkApi } from '../shared/network'
 import type { EmbeddedPreviewDevice } from '../shared/preview'
 import type { DevWorkbenchEvent, TreeChangeEvent } from '../shared/dev-workbench'
+import type { DesignSignal } from '../shared/design'
 import type { NotificationSettings, SettingsState } from '../shared/settings'
 import type { ShotActionReply, ShotOverlayPayload, ShotWindow } from '../shared/screenshot'
 import type { TaskTurnEndEvent } from '../shared/task'
@@ -219,6 +220,15 @@ const api: PersonWorkbenchApi = {
       }
       ipcRenderer.on('task:turn-end', listener)
       return () => ipcRenderer.removeListener('task:turn-end', listener)
+    },
+  },
+  design: {
+    onSignal: (callback) => {
+      const listener = (_event: Electron.IpcRendererEvent, payload: DesignSignal): void => {
+        callback(payload)
+      }
+      ipcRenderer.on('design:signal', listener)
+      return () => ipcRenderer.removeListener('design:signal', listener)
     },
   },
   workbench: {

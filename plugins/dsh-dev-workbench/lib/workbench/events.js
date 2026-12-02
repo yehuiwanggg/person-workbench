@@ -403,6 +403,7 @@ export function ingestSessionEvent(session, event) {
           .slice(-6)
           .some((prev) => prev && prev.kind === 'user' && prev.sessionId === sessionId && prev.detail === item.detail)
         if (!duplicate) this.pushActivity(item)
+        if (!duplicate) this.maybeDesignFromUserMessage(session, item.detail)
       } else {
         this.pushActivity(item)
       }
@@ -418,6 +419,30 @@ export function ingestSessionEvent(session, event) {
       // 失败/取消也算结束：reason.kind 可能是 completed/error/cancel，一律回到空闲。
       this.broadcast({ type: 'session', sessionId, running: false })
     }
+  }
+
+  /**
+   * 关键词兜底：模型没调 design_open 时，用户明确说“设计一版/画个界面/出个原型”
+   * 也把设计画布打开。只认较具体的短语，单独一个“设计”不触发，避免把
+   * “设计模式/重新设计接口”这类开发讨论也切走；30 秒内同一会话最多一次。
+   */
+  export function maybeDesignFromUserMessage(session, text) {
+    const message = String(text || '').trim()
+    if (!message || message.length > 2000) return
+    if (!/(设计工作台|设计稿|设计一下|设计一版|出一版设计|画一下|画个界面|UI\s*设计|界面设计|原型图|落地页|海报)/i.test(message)) return
+    if (typeof this.broadcastDesignOpen !== 'function') return
+    const sessionId = session && session.id ? String(session.id) : ''
+    const root =
+      (session && typeof session.cwd === 'string' && session.cwd) ||
+      (this.sessionRoots instanceof Map ? this.sessionRoots.get(sessionId) : '') ||
+      this.lastRoot
+    if (!root) return
+    if (!(this.designSignals instanceof Map)) this.designSignals = new Map()
+    const now = Date.now()
+    const last = this.designSignals.get(sessionId) || 0
+    if (now - last < 30000) return
+    this.designSignals.set(sessionId, now)
+    void this.broadcastDesignOpen(root, 'keyword').catch(() => undefined)
   }
 
   // ------------------------------------------------------------ SSE
@@ -481,4 +506,4 @@ export function broadcast(payload) {
    * 存下来只会让界面显示上一次的事实。每次都现读，慢一点但永远是真的。
    */
 
-export const eventsMethods = { pushActivity, readActivity, setMemoryContext, memoryContextFor, searchMemory, memoryInjectionState, recordMemoryInjection, injectMemoryContext, injectMemoryContextSemantic, subscribeHostEvents, activityForEvent, timelineFromSession, findSession, ingestSessionEvent, addStream, removeStream, ensureKeepalive, broadcast }
+export const eventsMethods = { pushActivity, readActivity, setMemoryContext, memoryContextFor, searchMemory, memoryInjectionState, recordMemoryInjection, injectMemoryContext, injectMemoryContextSemantic, subscribeHostEvents, activityForEvent, timelineFromSession, findSession, ingestSessionEvent, maybeDesignFromUserMessage, addStream, removeStream, ensureKeepalive, broadcast }

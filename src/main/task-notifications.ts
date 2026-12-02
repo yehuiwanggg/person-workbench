@@ -1,4 +1,5 @@
 import { get as httpGet, type ClientRequest } from 'node:http'
+import type { DesignSignal } from '../shared/design'
 import { consumeSseChunk, sseFrameData } from '../shared/sse'
 
 /**
@@ -28,6 +29,7 @@ export class TurnEndGate {
 export class TaskNotificationWatcher {
   private readonly getPort: () => number | null
   private readonly onTurnEnd: (sessionId: string) => void
+  private readonly onDesign: ((signal: DesignSignal) => void) | null
   private timer: NodeJS.Timeout | null = null
   private reconnectTimer: NodeJS.Timeout | null = null
   private request: ClientRequest | null = null
@@ -35,9 +37,14 @@ export class TaskNotificationWatcher {
   private stopped = false
   private readonly turnEndGate = new TurnEndGate()
 
-  constructor(getPort: () => number | null, onTurnEnd: (sessionId: string) => void) {
+  constructor(
+    getPort: () => number | null,
+    onTurnEnd: (sessionId: string) => void,
+    onDesign?: (signal: DesignSignal) => void,
+  ) {
     this.getPort = getPort
     this.onTurnEnd = onTurnEnd
+    this.onDesign = onDesign ?? null
   }
 
   start(): void {
@@ -122,6 +129,14 @@ export class TaskNotificationWatcher {
     if (!data) return
     try {
       const payload = JSON.parse(data) as { type?: unknown; running?: unknown; sessionId?: unknown }
+      // 设计信号和 turn 结束共用同一条 SSE；先分流，避免把 design 帧当会话状态。
+      if (payload.type === 'design') {
+        const root = (payload as { root?: unknown }).root
+        if (this.onDesign && typeof root === 'string' && root) {
+          this.onDesign(payload as unknown as DesignSignal)
+        }
+        return
+      }
       if (payload.type !== 'session' || typeof payload.running !== 'boolean') return
       const sessionId = typeof payload.sessionId === 'string' ? payload.sessionId : ''
       if (!this.turnEndGate.accept(sessionId, payload.running)) return

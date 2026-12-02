@@ -6,6 +6,7 @@ import { handleFilesReadRoute } from './routes/files.js'
 import { handleServerRoute } from './routes/server.js'
 import { handleMemoryRoute } from './routes/memory.js'
 import { handleSessionRoute } from './routes/sessions.js'
+import { handleDesignRoute } from './routes/design.js'
 import { handleGitRoute } from './routes/git.js'
 import { handleWorkspaceRoute } from './routes/workspace.js'
 
@@ -481,6 +482,7 @@ export async function handleRequest(req, res, wb, ctx, deps = {}) {
     if (await handleServerRoute({ route, body, res, wb, deps })) return
     if (await handleMemoryRoute({ route, body, res, wb, ctx })) return
     if (await handleSessionRoute({ route, body, res, wb, ctx })) return
+    if (await handleDesignRoute({ route, body, res, wb, ctx })) return
     if (await handleGitRoute({ route, body, res, wb })) return
     if (await handleWorkspaceRoute({ route, body, res, wb })) return
     return sendError(res, 404, '没有这个接口')

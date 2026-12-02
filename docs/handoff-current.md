@@ -2,6 +2,16 @@
 
 ## 当前状态（2026-12-02）
 
+- 2026-12-02 设计工作台 v1：
+  - 壳内原生 `DesignPane` 替换占位页；设计 tab 复用当前项目会话（已有 `devSessionId` 直接复用，跨项目走 `rootRequest` 切根；旧的 design 专用会话保留兼容，不再新建）。
+  - Host 插件新增 `lib/design/static-server.js`（127.0.0.1 随机端口、picker 注入、HTML 变量、多屏文件、tokens）、`lib/design/versions.js`（40 版/240 文件内存快照）、`lib/workbench/design.js`（`ensureDesignServer`/`designSnapshot`/`designRestore`/`designCreateScreen`/`broadcastDesignOpen`）、`lib/design/tool.js`（`design_open` 工具，按 cwd/路径/HTML 解析 design 根）、`lib/routes/design.js`（`/design/state|open|snapshot|versions|restore|new`）。
+  - 触发：模型调 `design_open` 为权威入口；`session/event` 的 user/message 命中「设计稿/设计一下/画个界面/原型图/落地页/海报」等具体短语时 30 秒节流兜底；两者广播 `{type:'design',action:'open'}`，经主进程 SSE watcher → `design:signal` → App 自动切 tab。
+  - 画布：多 iframe、按 kind 设备框、ResizeObserver 等比缩放、文件变更 SSE 自动刷新、点选元素经 picker postMessage 回传、设计变量读取 `tokens.css`、简版版本快照/恢复；「交给开发」把设计路径/文件/选中元素/目标框架插入 DSH composer。
+  - 文件：`src/shared/design.ts`、`DesignPane.tsx`、`styles/design.css`、`test/design.test.ts`；`task-notifications`/`preload`/`types`/`main/index`/`workbench.ts`/`App.tsx` 接入。
+  - 验证：`npm run check` 38 文件 210/210、typecheck 0、native 通过、build main 219.25 kB / preload 12.28 kB / renderer 1,513.22 kB / CSS 130.63 kB；插件 design 测试通过（静态服务/路径穿越/Host/picker/版本/工具注册/关键词节流）；真机 1440×861：新建设计屏、1280×800 iframe、picker 选中 `.action`、交给开发插入 composer、`/design/open` 自动切 tab、改文件 iframe `?v=4→6`；截图 `.shots/design-01.png`。
+  - 限制：模型侧 `design_open` 真实调用未完成——DeepSeek 账号本轮额度用尽（`ACCOUNT_QUOTA`），GLM-5 返回 `AUTH`（密钥无效）；工具注册/execute 已由单测覆盖，等额度/密钥恢复后补一次真机模型调用。设计服务器和版本快照在宿主内存，DSH 重启后重建；版本只存设计文件，不存 exports/refs；设计稿是 HTML 视觉源，转 React/Vue 仍由 DSH 按稿实现。
+  - 真机时 `devwb:request` 的「目录不存在」循环定位为 localStorage `dev-root` 指向已删除的 `.tmp-maven-live\project`；重置到 `D:\project` 后停止，不是设计功能缺陷。
+
 - 2026-12-01/02 工作台增加 Maven Clean / Install 与实时日志：
   - 发布区在 Maven 项目下显示 `Maven` 行，提供 `Clean` 与 `Install`，不再需要打开 IDEA 打包。
   - 后端新增 `POST /maven { path, goal: 'clean' | 'install' }`；`clean` 执行 `mvn clean`，`install` 执行 `mvn -DskipTests install`，复用现有环境注入、后台 job、SSE、活动流和通知；job 仍为 `kind:'build'`，新增 `goal`。
@@ -684,16 +694,16 @@ Node 24.9+ 默认自动找 DSH Desktop 自带运行时；其他机器设置 `PER
 - 主进程热重启会重启 DSH 引擎（几秒），不会丢登录态。
 - 未做安装包；`@deepseek-ai/dsh` 若打进 asar，spawn 需要 asarUnpack，当前只覆盖开发运行。
 - 还没有场景标签、worker 控制室、审批/产物面板。
-- 设计工作台目前只有占位页，`design.*` 能力标记 `planned`；不提供画布/素材/原型编辑，也不会自动切 tab。能力清单给 DSH 的受控工具桥（`workbench.open`、当前状态注入）尚未实现。
+- 设计工作台 v1 只做画布/多屏/设备框/点选/变量/简版版本；没有素材管理、导出图片、扫码手机预览、原型连线、预览里直接改源文件；设计稿是 HTML 视觉源，转 React/Vue 仍由 DSH 按稿实现；`design_open` 的模型真实调用待额度/密钥恢复后补测；设计服务器和版本快照只在宿主内存，DSH 重启后重建；设计 tab 复用项目会话，旧设计专用会话保留但不自动迁移；`design.assets` 仍是 planned。
 - 记忆页现在是本地项目记忆 v7：按项目根目录 hash 分文件，支持规则/决策/坑/进度/笔记的存储、分类、关键词搜索、证据/来源/状态/有效期，以及「从开发会话提炼」→候选编辑/审核→同主题替代。项目级「自动提炼」默认关闭；打开后每轮对话结束最多每 2 分钟生成一次候选，默认仍需人工接受。再打开「自动写入」后，自动提炼的候选会直接成为 active 记忆（保留会话证据、标记为模型推断/未确认）；无证据、重复和同主题冲突会跳过，不自动替代旧结论；手动提炼始终进入候选审核。注入通过插件 `agent/pre-step` 按项目 cwd 最长前缀匹配，不会跨项目：首轮最多 5 条/1500 字，同一会话后续只补与当前问题相关的未注入增量，最多 3 条/800 字；同一会话按 id/文本去重，无命中不注入。`GET /memory/trace` 只保留最近 20 条内存 trace，DSH 重启清空；核对完整注入仍依赖会话 transcript。语义检索不是 embedding：页面「语义」和注入前的查询扩展依赖当前 DSH 模型，模型不可用/超时退化为字面检索；页面语义搜索会额外调用一次小模型，注入仅对 ≥5 条记忆的项目调用。没有跨项目聚合，也不会读写 `~/.dsh/memory-keeper`。提炼会把该会话文本发给当前 DSH 模型，调用失败或模型不可用不会写入任何内容；服务端不做保留。单项目最多 500 条、单条 8000 字、待审候选最多 50 条；删除 userData 会丢活动和项目记忆，项目改名/移动后会视为新项目。工作台会话中心只列宿主 `sessionQuery` 能读到的会话，列表最多 80 条；归档是本机显示偏好，不删除 DSH 会话；绿点只覆盖当前 dev/design/memory 映射会话，历史里的旧会话完成不会点亮。
 - Hindsight 应用侧已移除（页面、设置、IPC、类型、测试），工作台不再要求 API Token 或 bank 配置；DSH 桌面 profile 里此前手工安装的 Hindsight 插件与本工作台无关，不影响记忆页。
 - 项目记忆保存前用版本比对避免静默覆盖，但不是文件锁；并发写仍以最后一次原子替换为准。
-- 首次进入设计/记忆 tab 才创建对应的壳内 workspace 与 DSH 会话；切换过程中再次点击可能再次请求建会话（`workbenchSeqRef` 只保证旧请求不抢占界面，未做 in-flight 去重）。
+- 首次进入记忆 tab 才创建对应的壳内 workspace 与 DSH 会话；设计 tab 复用项目会话，不再创建独立设计 workspace。切换过程中再次点击可能再次请求建会话（`workbenchSeqRef` 只保证旧请求不抢占界面，未做 in-flight 去重）。
 
 ## 下一步
 
-1. 设计工作台真实实现：画布/素材/原型预览，再把 `design.*` 从 planned 改为 ready。
-2. 能力清单与当前状态注入 DSH，增加受控 `workbench.open`；只在用户明确说“去设计工作台/做原型”时切换，模糊意图先问，并记录可审计的切换。
+1. 设计工作台后续：素材管理/导出/扫码手机预览/原型连线、模型 `design_open` 真机补测；`design.assets` 仍 planned。
+2. 设计信号的可审计切换：记录 `design_open`/关键词触发的会话与时间；能力清单/当前状态注入 DSH 的受控 `workbench.open` 仍未做。
 3. 项目记忆下一步：真正的本地 embedding/混合检索、注入审计与候选质量评估；仍不做自动替代和跨项目共享。
 4. P2 工具链安装：JDK/Maven 下载、校验、解压到用户选择的位置；mvnw 自动切换。
 5. 环境绑定到命名环境的前端入口（数据模型已留）。

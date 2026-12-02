@@ -237,6 +237,12 @@ if (!gotLock) {
         // 失败也不影响这一轮的提示音和输入框。
         void workbenchService?.maybeAutoExtract(sessionId)
       },
+      (signal) => {
+        // 设计信号只负责把右侧画布切过去；是否当前项目由渲染层判断。
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send('design:signal', signal)
+        }
+      },
     )
     taskWatcher.start()
     // 预览只剩设备模拟与系统浏览器两个 IPC；窗口生命周期不再由主进程维护。

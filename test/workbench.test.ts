@@ -15,7 +15,7 @@ import {
 test('工作台定义固定为开发、设计、记忆三项', () => {
   assert.deepEqual(WORKBENCHES.map(item => item.id), ['dev', 'design', 'memory'])
   assert.equal(DEFAULT_WORKBENCH, 'dev')
-  assert.equal(WORKBENCHES.find(item => item.id === 'design')?.status, 'planned')
+  assert.equal(WORKBENCHES.find(item => item.id === 'design')?.status, 'ready')
   assert.equal(WORKBENCHES.find(item => item.id === 'memory')?.status, 'ready')
 })
 
@@ -55,10 +55,12 @@ test('能力清单 id 唯一、所属区域合法', () => {
   assert.ok(ids.has('shell.screenshot'))
 })
 
-test('设计能力在实现前保持计划状态', () => {
+test('设计画布与原型已落地，素材仍保持计划状态', () => {
   const design = APP_CAPABILITIES.filter(item => item.workbench === 'design')
   assert.ok(design.length > 0)
-  assert.ok(design.every(item => item.status === 'planned'))
+  assert.equal(design.find(item => item.id === 'design.canvas')?.status, 'ready')
+  assert.equal(design.find(item => item.id === 'design.prototype')?.status, 'ready')
+  assert.equal(design.find(item => item.id === 'design.assets')?.status, 'planned')
 })
 
 test('工作台标题与短标签可用于 tab 和活动徽标', () => {

@@ -33,7 +33,7 @@ export const WORKBENCHES: readonly WorkbenchDefinition[] = [
     label: '设计',
     title: '设计工作台',
     description: 'UI 画布、原型与图片预览',
-    status: 'planned',
+    status: 'ready',
   },
   {
     id: 'memory',
@@ -84,8 +84,8 @@ export interface AppCapability {
 
 /**
  * 能力清单是“应用现在有什么”的静态事实，由代码维护。
- * 设计工作台还没有实现，所以这里只能标 planned；等真正落地后再改 ready，
- * 避免记忆页或后续 DSH 工具把占位入口当成可执行能力。
+ * 设计工作台 v1 已落地画布与原型预览；素材管理仍是 planned，
+ * 避免记忆页或后续 DSH 工具把还没做的能力当成可执行能力。
  */
 export const APP_CAPABILITIES: readonly AppCapability[] = [
   {
@@ -141,8 +141,8 @@ export const APP_CAPABILITIES: readonly AppCapability[] = [
     id: 'design.canvas',
     workbench: 'design',
     title: '设计画布',
-    detail: 'UI 原型与画布编辑',
-    status: 'planned',
+    detail: 'UI 原型、多屏预览与元素点选',
+    status: 'ready',
   },
   {
     id: 'design.assets',
@@ -156,7 +156,7 @@ export const APP_CAPABILITIES: readonly AppCapability[] = [
     workbench: 'design',
     title: '原型预览',
     detail: '交互原型与多尺寸预览',
-    status: 'planned',
+    status: 'ready',
   },
   {
     id: 'memory.overview',
