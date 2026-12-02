@@ -189,6 +189,10 @@ export function DevWorkbenchPane({
     saveFileEdits,
   } = useWorkbenchFiles({ root, setSelected, setPreviewTab, setNotice })
   const [view, setView] = useState<'preview' | 'logs'>('preview')
+  const [taskJobId, setTaskJobId] = useState<string | null>(null)
+  const [taskTabActive, setTaskTabActive] = useState(false)
+  const taskAutoOpenedRef = useRef<string | null>(null)
+  const taskLogsStickRef = useRef(true)
   // 启动时还没有预览地址的项目先停在日志页，等 Host 报出 URL 再切预览。
   const autoPreviewPathRef = useRef<string | null>(null)
   const [skipBuild, setSkipBuild] = useState(false)
@@ -650,6 +654,55 @@ export function DevWorkbenchPane({
     if (!activePath) return null
     return snapshot?.deploys?.find((item) => samePath(item.path, activePath)) ?? null
   }, [snapshot, activePath])
+  const taskJob = useMemo<DevJob | null>(() => {
+    if (!taskJobId) return null
+    return snapshot?.jobs?.find((item) => item.id === taskJobId) ?? null
+  }, [snapshot, taskJobId])
+  const buildRunning = lastBuild?.status === 'running'
+  const taskLogs = useMemo(
+    () => (taskTabActive && taskJob?.output ? taskJob.output.split(/\r?\n/) : []),
+    [taskTabActive, taskJob?.output],
+  )
+
+  useEffect(() => {
+    // 只在新任务第一次出现时自动打开，避免用户切回其他 tab 后被每次 jobs 广播强行拉回。
+    const running = snapshot?.jobs?.find(
+      (item) =>
+        item.kind === 'build' &&
+        item.status === 'running' &&
+        Boolean(activePath) &&
+        samePath(item.path, activePath),
+    )
+    if (!running || taskAutoOpenedRef.current === running.id) return
+    taskAutoOpenedRef.current = running.id
+    setTaskJobId(running.id)
+    setTaskTabActive(true)
+    setView('logs')
+    autoPreviewPathRef.current = null
+  }, [snapshot, activePath])
+
+  useEffect(() => {
+    if (!taskJobId || !snapshot) return
+    if (snapshot.jobs?.some((item) => item.id === taskJobId)) return
+    setTaskJobId(null)
+    setTaskTabActive(false)
+  }, [snapshot, taskJobId])
+
+  useEffect(() => {
+    if (!taskTabActive) {
+      taskLogsStickRef.current = true
+      return
+    }
+    const el = logsRef.current
+    if (!el || !taskLogsStickRef.current) return
+    el.scrollTop = el.scrollHeight
+  }, [taskTabActive, taskJob?.output, logsRef])
+
+  const onTaskLogsScroll = (): void => {
+    const el = logsRef.current
+    if (!el) return
+    taskLogsStickRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24
+  }
 
   useEffect(() => {
     if (!notice) return
@@ -706,6 +759,7 @@ export function DevWorkbenchPane({
     refreshState,
     setScan,
   })
+  const buildBusy = Boolean(busy) || buildRunning
   // 先处理未保存文件，再切 root。切完后的会话恢复交给上面的映射 effect。
   useEffect(() => {
     if (!rootRequest || rootRequest.seq === handledRootRequestRef.current) return
@@ -1189,6 +1243,7 @@ export function DevWorkbenchPane({
                 activePath={activePath}
                 targets={targets}
                 busy={busy}
+                building={buildRunning}
                 isMaven={isMaven}
                 lastDeploy={lastDeploy}
                 skipBuild={skipBuild}
@@ -1411,7 +1466,7 @@ export function DevWorkbenchPane({
                 </button>
               )}
               {!isMiniprogram ? (
-                <button type="button" onClick={buildProject} disabled={Boolean(busy)}>
+                <button type="button" onClick={buildProject} disabled={buildBusy}>
                   构建
                 </button>
               ) : null}
@@ -1431,9 +1486,54 @@ export function DevWorkbenchPane({
           </div>
 
           <div className="dev-run-tabs">
+            {taskJob ? (
+              <div className={`dev-run-tab${taskTabActive ? ' is-active' : ''}`} key={`task-${taskJob.id}`}>
+                <button
+                  type="button"
+                  className="dev-run-tab-main"
+                  title={taskJob.path ?? ''}
+                  onClick={() => {
+                    setTaskTabActive(true)
+                    taskLogsStickRef.current = true
+                    const taskPath = taskJob.path
+                    if (taskPath && (!activePath || !samePath(activePath, taskPath))) setActivePath(taskPath)
+                    autoPreviewPathRef.current = null
+                    setView('logs')
+                  }}
+                >
+                  <span
+                    className={`dev-dot ${
+                      taskJob.status === 'running'
+                        ? 'starting'
+                        : taskJob.status === 'success'
+                          ? 'running'
+                          : taskJob.status === 'failure'
+                            ? 'error'
+                            : 'stopped'
+                    }`}
+                  />
+                  <span className="dev-run-tab-name">{relativeLabel(taskJob.path ?? '', root)}</span>
+                  <span className="dev-muted">
+                    {taskJob.goal ? `Maven ${taskJob.goal}` : '构建'}
+                    {taskJob.status === 'running' ? ' · 运行中' : taskJob.status === 'failure' ? ' · 失败' : ''}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  className="dev-run-tab-close"
+                  title="关闭任务日志"
+                  onClick={() => {
+                    setTaskJobId(null)
+                    setTaskTabActive(false)
+                  }}
+                >
+                  ×
+                </button>
+              </div>
+            ) : null}
             {openPaths.map((path) => {
               const tab = serverForPath(path)
-              const active = samePath(activePath, path)
+              const active = !taskTabActive && samePath(activePath, path)
               const closable = tabClosable(tab?.status) && !busy
               return (
                 <div className={`dev-run-tab${active ? ' is-active' : ''}`} key={path}>
@@ -1442,6 +1542,7 @@ export function DevWorkbenchPane({
                     className="dev-run-tab-main"
                     title={path}
                     onClick={() => {
+                      setTaskTabActive(false)
                       setActivePath(path)
                       autoPreviewPathRef.current = null
                       setView(previewKnownFor(path) ? 'preview' : 'logs')
@@ -1481,8 +1582,8 @@ export function DevWorkbenchPane({
 
           <WorkbenchPreviewBody
             isMiniprogram={isMiniprogram}
-            view={view}
-            hasPreview={hasPreview}
+            view={taskTabActive ? 'logs' : view}
+            hasPreview={taskTabActive ? false : hasPreview}
             previewMode={previewMode}
             previewUrl={previewUrl}
             previewError={previewError}
@@ -1493,9 +1594,9 @@ export function DevWorkbenchPane({
             h5PreviewScale={h5PreviewScale}
             h5FrameWidth={h5FrameWidth}
             h5FrameHeight={h5FrameHeight}
-            logs={logs}
+            logs={taskTabActive ? taskLogs : logs}
             logsRef={logsRef}
-            onLogsScroll={onLogsScroll}
+            onLogsScroll={taskTabActive ? onTaskLogsScroll : onLogsScroll}
             onPreviewGuest={handlePreviewGuest}
             onPreviewError={handlePreviewError}
             activeBuildCommand={activeBuildCommand}

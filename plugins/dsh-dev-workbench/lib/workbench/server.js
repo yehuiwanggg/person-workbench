@@ -476,9 +476,21 @@ export async function runCommand(argv, cwd, label, input, options = {}) {
     if (options.env) spawnOptions.env = { ...process.env, ...options.env }
     const handle = subprocess.spawn(spawnOptions)
     let output = ''
+    const onOutput = typeof options.onOutput === 'function' ? options.onOutput : null
     const collect = (chunk) => {
-      output += String(chunk == null ? '' : chunk)
+      // Maven / Java 在 Windows 上多数仍按 GBK 写 stdout，直接 String(Buffer)
+      // 会按 UTF-8 解出乱码；统一走 decodeText，和服务日志保持同一套判断。
+      const text = decodeText(chunk)
+      output += text
       if (output.length > 200000) output = output.slice(-160000)
+      // 构建任务用它把增量日志写回 job；普通命令不传回调，行为保持不变。
+      if (onOutput) {
+        try {
+          onOutput(text)
+        } catch {
+          // 日志回调不能影响命令本身的退出码和结果。
+        }
+      }
     }
     if (handle.stdout && typeof handle.stdout.on === 'function') handle.stdout.on('data', collect)
     if (handle.stderr && typeof handle.stderr.on === 'function') handle.stderr.on('data', collect)

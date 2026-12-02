@@ -11,6 +11,7 @@ export interface PublishPanelProps {
   activePath: string | null
   targets: DevTarget[]
   busy: string | null
+  building: boolean
   isMaven: boolean
   lastDeploy: DevDeploy | null
   skipBuild: boolean
@@ -28,6 +29,7 @@ export function PublishPanel({
   activePath,
   targets,
   busy,
+  building,
   isMaven,
   lastDeploy,
   skipBuild,
@@ -38,6 +40,8 @@ export function PublishPanel({
   onBuild,
   onMaven,
 }: PublishPanelProps) {
+  // 构建请求返回后任务还在后台跑，busy 已经清空；这里用 building 把运行期也锁住。
+  const locked = Boolean(busy) || building
   return createPortal(
     <section className="dev-section dev-publish">
       <div className="dev-section-head">
@@ -70,7 +74,7 @@ export function PublishPanel({
                       {target.name || target.type || target.id}
                       <span className="dev-muted">{target.env || ''}</span>
                     </div>
-                    <button type="button" onClick={() => onDeploy(target)} disabled={Boolean(busy)}>
+                    <button type="button" onClick={() => onDeploy(target)} disabled={locked}>
                       部署
                     </button>
                   </div>
@@ -79,7 +83,7 @@ export function PublishPanel({
                 <div className="dev-muted">未配置发布目标</div>
               )}
               <div className="dev-actions">
-                <button type="button" onClick={onBuild} disabled={Boolean(busy)}>
+                <button type="button" onClick={onBuild} disabled={locked}>
                   构建
                 </button>
                 <label className="dev-check">
@@ -93,16 +97,16 @@ export function PublishPanel({
                   <button
                     type="button"
                     onClick={() => onMaven('clean')}
-                    disabled={!activePath || Boolean(busy)}
-                    title="mvn -q clean"
+                    disabled={!activePath || locked}
+                    title="mvn clean"
                   >
                     Clean
                   </button>
                   <button
                     type="button"
                     onClick={() => onMaven('install')}
-                    disabled={!activePath || Boolean(busy)}
-                    title="mvn -q -DskipTests install"
+                    disabled={!activePath || locked}
+                    title="mvn -DskipTests install"
                   >
                     Install
                   </button>

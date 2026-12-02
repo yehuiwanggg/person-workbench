@@ -2,9 +2,11 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtemp, writeFile, rm } from 'node:fs/promises'
+import { EventEmitter } from 'node:events'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { maven, mavenPlan } from '../lib/workbench/build.js'
+import { build, maven, mavenPlan } from '../lib/workbench/build.js'
+import { runCommand } from '../lib/workbench/server.js'
 import { handleServerRoute } from '../lib/routes/server.js'
 
 async function tempDir(t) {
@@ -14,17 +16,93 @@ async function tempDir(t) {
 }
 
 test('maven clean 使用固定生命周期命令', () => {
-  assert.deepEqual(mavenPlan('clean'), [{ phase: 'maven-clean', command: 'mvn -q clean' }])
+  assert.deepEqual(mavenPlan('clean'), [{ phase: 'maven-clean', command: 'mvn clean' }])
 })
 
 test('maven install 跳过测试并安装到本地仓库', () => {
   assert.deepEqual(mavenPlan('install'), [
-    { phase: 'maven-install', command: 'mvn -q -DskipTests install' },
+    { phase: 'maven-install', command: 'mvn -DskipTests install' },
   ])
 })
 
 test('mavenPlan 拒绝未知目标', () => {
   assert.throws(() => mavenPlan('package'), /clean 或 install/)
+})
+
+test('runCommand 把 stdout/stderr 增量交给 onOutput', async () => {
+  const stdout = new EventEmitter()
+  const stderr = new EventEmitter()
+  const wb = {
+    ctx: {
+      get: () => ({
+        spawn: () => ({
+          stdout,
+          stderr,
+          done: new Promise((resolve) => setTimeout(() => resolve({ exitCode: 0 }), 10)),
+        }),
+      }),
+    },
+  }
+  const chunks = []
+  const pending = runCommand.call(wb, ['mvn', 'clean'], 'D:\\proj', 'build', '', {
+    onOutput: (text) => chunks.push(text),
+  })
+  stdout.emit('data', '[INFO] one\n')
+  stderr.emit('data', '[ERROR] two\n')
+  const result = await pending
+  assert.deepEqual(chunks, ['[INFO] one\n', '[ERROR] two\n'])
+  assert.match(result.output, /one/)
+  assert.match(result.output, /two/)
+})
+
+test('runCommand 按 GBK 解码 Windows Maven 输出', async () => {
+  const stdout = new EventEmitter()
+  const stderr = new EventEmitter()
+  const wb = {
+    ctx: {
+      get: () => ({
+        spawn: () => ({
+          stdout,
+          stderr,
+          done: new Promise((resolve) => setTimeout(() => resolve({ exitCode: 0 }), 10)),
+        }),
+      }),
+    },
+  }
+  const pending = runCommand.call(wb, ['mvn', 'validate'], 'D:\\proj', 'build', '')
+  // "YSHOP商城管理系统" 的 GBK 字节；Maven 在中文 Windows 上按这个编码写 stdout。
+  stdout.emit('data', Buffer.concat([Buffer.from('YSHOP '), Buffer.from('c9ccb3c7b9dcc0edcfb5cdb3', 'hex')]))
+  const result = await pending
+  assert.match(result.output, /YSHOP 商城管理系统/)
+})
+
+test('build 结束前就能从 job.output 读到增量日志', async () => {
+  const jobs = []
+  const wb = {
+    project: () => ({ id: 'p1', path: 'D:\\proj', name: 'demo' }),
+    resolveProject: async () => ({}),
+    performBuild: async (_project, _resolved, _env, options) => {
+      options.onOutput('[INFO] compiling\n')
+      return {
+        command: 'mvn clean',
+        phases: ['maven-clean'],
+        code: 0,
+        duration: 50,
+        artifacts: [],
+        snapshot: null,
+        output: '[INFO] compiling\n',
+        ok: true,
+      }
+    },
+    jobs,
+    broadcast: () => {},
+    pushActivity: () => {},
+    notifyIfEnabled: async () => {},
+  }
+  const job = await build.call(wb, 'p1', {}, { goal: 'clean' })
+  while (job.status === 'running') await new Promise((resolve) => setTimeout(resolve, 10))
+  assert.equal(job.status, 'success')
+  assert.match(job.output, /compiling/)
 })
 
 test('maven 只对有 pom.xml 的目录执行，并转交 build job', async (t) => {

@@ -5,6 +5,12 @@ import { publishHints } from '../detect.js'
 import { baseName, clip, gitInfo, str } from '../shared.js'
 import { artifactSummary, newProjectId, num, delay, httpJson, jenkinsAuth, jenkinsCrumb, absoluteUrl, mergeTarget, saveArtifactSnapshot, listArtifactSnapshots, restoreArtifactSnapshot, publishLabel, hostOf, lastLines, JENKINS_QUEUE_TRIES, JENKINS_BUILD_TRIES, BUILD_RING, JOB_RING, DEPLOY_RING } from './common.js'
 
+// 构建日志可能很长，界面只保留最后一段；保留开头会看不到真正的失败点。
+function tailOutput(text, limit = 8000) {
+  const value = String(text == null ? '' : text)
+  return value.length > limit ? `…${value.slice(-limit)}` : value
+}
+
 export async function buildPlan(project, resolved) {
     const detected = resolved.detected || {}
     const installCommand = project.installCommand || detected.installCommand || ''
@@ -20,8 +26,8 @@ export async function buildPlan(project, resolved) {
   export function mavenPlan(goal) {
     // Maven 生命周期动作单独走，不拼项目里的 install/build 命令：
     // 用户要的是和 IDEA 里点 Clean / Install 一样的结果，命令必须可预期。
-    if (goal === 'clean') return [{ phase: 'maven-clean', command: 'mvn -q clean' }]
-    if (goal === 'install') return [{ phase: 'maven-install', command: 'mvn -q -DskipTests install' }]
+    if (goal === 'clean') return [{ phase: 'maven-clean', command: 'mvn clean' }]
+    if (goal === 'install') return [{ phase: 'maven-install', command: 'mvn -DskipTests install' }]
     throw new Error('Maven 目标只支持 clean 或 install')
   }
 
@@ -41,6 +47,7 @@ export async function performBuild(project, resolved, extraEnv = {}, options = {
     const startedAt = Date.now()
     const result = await this.runCommand(spec.argv, project.path, 'build', spec.input, {
       env: extraEnv,
+      onOutput: options.onOutput,
     })
     const artifacts = await artifactSummary(project.path).catch(() => [])
     // 只有成功的构建才有值得回滚的产物；存快照失败不影响构建本身
@@ -93,9 +100,28 @@ export async function build(id, extraEnv = {}, options = {}) {
     this.broadcast({ type: 'jobs', jobs: this.jobs })
     this.pushActivity({ kind: 'process', projectId: id, title: `开始${label}：${job.name}`, detail: '' })
 
+    // 子进程的 stdout/stderr 是流式到达的；这里节流写回 job.output 并广播 jobs，
+    // 让界面能在构建过程中看到日志，而不是等进程结束后才一次性出现。
+    let liveOutput = ''
+    let liveTimer = null
+    let closed = false
+    const flushLive = () => {
+      liveTimer = null
+      if (closed) return
+      job.output = tailOutput(liveOutput)
+      this.broadcast({ type: 'jobs', jobs: this.jobs })
+    }
+    const onOutput = (chunk) => {
+      if (closed) return
+      liveOutput += String(chunk == null ? '' : chunk)
+      // 只留最近一段，避免长时间构建把内存和广播体积撑大。
+      if (liveOutput.length > 200000) liveOutput = liveOutput.slice(-160000)
+      if (liveTimer === null) liveTimer = setTimeout(flushLive, 200)
+    }
+
     void (async () => {
       try {
-        const result = await this.performBuild(project, resolved, extraEnv, { goal })
+        const result = await this.performBuild(project, resolved, extraEnv, { goal, onOutput })
         job.command = result.command
         job.phases = result.phases
         job.exitCode = result.code
@@ -103,15 +129,22 @@ export async function build(id, extraEnv = {}, options = {}) {
         job.artifacts = result.artifacts
         // 快照 id 也记进构建记录：界面靠它显示「这份产物能回滚」
         job.snapshot = result.snapshot || null
-        job.output = clip(result.output, 8000)
+        job.output = tailOutput(liveOutput || result.output)
         job.status = result.ok ? 'success' : 'failure'
       } catch (error) {
+        const message = String(error && error.message ? error.message : error)
         job.status = 'failure'
-        job.output = String(error && error.message ? error.message : error)
+        job.output = tailOutput(liveOutput ? `${liveOutput}\n${message}` : message)
       } finally {
+        closed = true
+        if (liveTimer !== null) {
+          clearTimeout(liveTimer)
+          liveTimer = null
+        }
         job.finishedAt = Date.now()
         if (!job.duration) job.duration = job.finishedAt - job.startedAt
         job.phase = 'done'
+        job.output = tailOutput(liveOutput || job.output)
         this.broadcast({ type: 'jobs', jobs: this.jobs })
         const seconds = Math.max(1, Math.round(job.duration / 1000))
         const failed = job.status !== 'success'

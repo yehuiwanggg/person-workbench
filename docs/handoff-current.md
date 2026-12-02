@@ -1,15 +1,18 @@
 # person-workbench handoff
 
-## 当前状态（2026-12-01）
+## 当前状态（2026-12-02）
 
-- 2026-12-01 工作台增加 Maven Clean / Install：
+- 2026-12-01/02 工作台增加 Maven Clean / Install 与实时日志：
   - 发布区在 Maven 项目下显示 `Maven` 行，提供 `Clean` 与 `Install`，不再需要打开 IDEA 打包。
-  - 后端新增 `POST /maven { path, goal: 'clean' | 'install' }`；`clean` 执行 `mvn -q clean`，`install` 执行 `mvn -q -DskipTests install`，复用现有环境注入、后台 job、SSE、活动流和通知；job 仍为 `kind:'build'`，新增 `goal`，发布区显示 `Maven clean/install`。
+  - 后端新增 `POST /maven { path, goal: 'clean' | 'install' }`；`clean` 执行 `mvn clean`，`install` 执行 `mvn -DskipTests install`，复用现有环境注入、后台 job、SSE、活动流和通知；job 仍为 `kind:'build'`，新增 `goal`。
+  - 实时日志：`runCommand` 把 stdout/stderr 增量交给 `onOutput`，`build` 每 200ms 写 `job.output` 并广播 `jobs`；任务第一次进入 running 时自动打开任务 tab 并切到日志页，运行中构建/Maven 按钮禁用，日志默认跟随底部，用户上翻后不抢滚动。任务 tab 同时显示路径、`Maven clean/install` 或 `构建`、运行/失败状态，可关闭。
+  - `lib/detect.js` 的 Maven build/test/dev/聚合命令全部去掉 `-q`，普通构建也能看到 `[INFO]` 和 `BUILD SUCCESS`。
+  - 编码：中文 Windows 上 Maven/Java 仍按 GBK 写 stdout，`runCommand` 不能直接 `String(Buffer)` 按 UTF-8 解码；已改用 `decodeText`（严格 UTF-8 失败后回退 GBK），并新增 GBK 真实字节测试。
   - 只对识别为 Maven 的项目显示：`activeBuildCommand` 匹配 `mvn`/`mvnw`，或 framework 为 `maven`；Gradle 的 `kind:'java'`/`framework:'spring'` 不会误显示。
   - 同时修复 `lib/http.js` 的 `sendJson`/`sendError` 返回值：路由分发靠返回值判断是否已处理，原实现返回 undefined 会在响应结束后继续落到 404 分支；改为返回 true 后 `/maven` 等 POST 路由正确停止。
-  - 改动：`plugins/dsh-dev-workbench/lib/http.js`、`lib/routes/server.js`、`lib/workbench/build.js`、`src/shared/dev-workbench.ts`、`src/renderer/src/hooks/useWorkbenchActions.ts`、`useWorkbenchProjects.ts`、`src/renderer/src/lib/dev-workbench-ui.ts`、`src/renderer/src/components/PublishPanel.tsx`、`src/renderer/src/DevWorkbenchPane.tsx`、`src/renderer/src/styles/workbench.css`；新增 `plugins/dsh-dev-workbench/test/maven.test.mjs`（7 项）。
-  - 验证：`npm run check` 全过（36 个测试文件 202/202、typecheck 0、test:native、build main 218.84 kB / preload 12.00 kB / renderer 1,486.95 kB / CSS 124.94 kB）；`npm run doctor` 通过；真实临时 Maven 工程 clean 3.4s 删除 `target`，install 34.5s 生成 jar 并写入本地仓库；Electron 真机点击 Clean/Install 均 success，Node 工程不显示 Maven 行。
-  - 限制：命令固定用 `mvn`，不走 `mvnw`；`install` 跳过测试；本地仓库和产物路径由 Maven 配置决定；构建失败看构建日志，不弹额外对话框。
+  - 本轮改动：`plugins/dsh-dev-workbench/lib/detect.js`、`lib/workbench/build.js`、`lib/workbench/server.js`、`test/maven.test.mjs`、`src/renderer/src/DevWorkbenchPane.tsx`、`src/renderer/src/components/PublishPanel.tsx`。
+  - 验证：`npm run check` 全过（36 个测试文件 205/205、typecheck 0、test:native、build main 218.84 kB / preload 12.00 kB / renderer 1,491.33 kB / CSS 124.94 kB）；`npm run lint` 0；`npm run doctor` 通过；真实临时 Maven 工程 clean 3.4s 删除 `target`，install 34.5s 生成 jar 并写入本地仓库；Electron 真机点 Install/Clean/构建，任务 tab 日志分别增长到 1864/766/1629 字符，运行中按钮禁用、结束后恢复，Node 工程不显示 Maven 行；真实 `mvn -o -N validate` 的 GBK 输出解码为 `[INFO] Building YSHOP商城管理系统 3.2`。
+  - 限制：命令固定用 `mvn`，不走 `mvnw`；`install` 跳过测试；本地仓库和产物路径由 Maven 配置决定；任务日志只保留末尾 8000 字，长构建早期输出会被截掉；任务 tab 只跟随当前运行中的 build job，job 从 snapshot 淘汰后关闭。
 
 - 2026-12-01 会话中心改为双栏树 + 分页：
   - 左侧树按「工作台 → 项目」显示：开发节点下列出项目名、会话数、路径，设计/记忆各一个节点；默认选中当前工作台和当前项目。

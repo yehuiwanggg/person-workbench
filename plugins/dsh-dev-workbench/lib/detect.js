@@ -411,14 +411,14 @@ async function mavenPlan(dir, pom) {
   const plugin = /spring-boot-maven-plugin/.test(pom)
   const mainClass = await findMainClass(dir)
   if (!isAggregator) {
-    const buildCommand = 'mvn -q -DskipTests package'
-    const testCommand = 'mvn -q test'
+    const buildCommand = 'mvn -DskipTests package'
+    const testCommand = 'mvn test'
     if (plugin && mainClass) {
       return { kind: 'java', framework: 'spring', devCommand: 'mvn spring-boot:run', buildCommand, testCommand, port: (await javaPortOf(dir)) || DEFAULT_PORTS.maven }
     }
     if (mainClass && /(Application|App|Main|Run|Startup|Bootstrap|Server)$/.test(mainClass.split(".").pop() || "")) {
       // 普通 Java main：用 exec 插件跑，避免依赖可执行 jar 和通配符展开。
-      return { kind: 'java', framework: 'maven', devCommand: `mvn -q exec:java -Dexec.mainClass=${mainClass}`, buildCommand, testCommand, port: DEFAULT_PORTS.maven }
+      return { kind: 'java', framework: 'maven', devCommand: `mvn exec:java -Dexec.mainClass=${mainClass}`, buildCommand, testCommand, port: DEFAULT_PORTS.maven }
     }
     // 库模块（没有 main）：能构建、能跑测试，但没有可启动的进程。
     return { kind: 'java', framework: 'maven', devCommand: '', buildCommand, testCommand, port: DEFAULT_PORTS.maven }
@@ -450,8 +450,8 @@ async function mavenPlan(dir, pom) {
       kind: 'java',
       framework: 'spring',
       devCommand: `mvn -pl ${runnable.name} spring-boot:run`,
-      buildCommand: `mvn -q -pl ${runnable.name} -am -DskipTests install`,
-      testCommand: `mvn -q -pl ${runnable.name} -am test`,
+      buildCommand: `mvn -pl ${runnable.name} -am -DskipTests install`,
+      testCommand: `mvn -pl ${runnable.name} -am test`,
       port: (await javaPortOf(moduleDir)) || DEFAULT_PORTS.maven,
     }
   }
@@ -462,12 +462,12 @@ async function mavenPlan(dir, pom) {
       kind: 'java',
       framework: 'maven',
       devCommand: '',
-      buildCommand: 'mvn -q -DskipTests install',
-      testCommand: 'mvn -q test',
+      buildCommand: 'mvn -DskipTests install',
+      testCommand: 'mvn test',
       port: DEFAULT_PORTS.maven,
     }
   }
-  return { kind: 'java', framework: 'maven', devCommand: 'mvn spring-boot:run', buildCommand: 'mvn -q -DskipTests package', testCommand: 'mvn -q test', port: DEFAULT_PORTS.maven }
+  return { kind: 'java', framework: 'maven', devCommand: 'mvn spring-boot:run', buildCommand: 'mvn -DskipTests package', testCommand: 'mvn test', port: DEFAULT_PORTS.maven }
 }
 /**
  * Java 项目的端口通常写在 application.yml / application.properties 里，
