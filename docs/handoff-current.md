@@ -2,6 +2,8 @@
 
 ## 当前状态（2026-12-03）
 
+- 2026-12-04 设计画布按视口懒挂 iframe：`DesignPane.tsx` 新增 `liveRef` + `IntersectionObserver`（root 为画布、`rootMargin: 480px`），只给视口附近的屏挂真 iframe，其余渲染 `.design-card-skeleton` 占位（尺寸由设计稿宽高算，进场不跳动）；选中的屏始终保活。踩到两个坑：① 画布是「有设计稿」时才渲染的，observer 的 effect 依赖从 `[]` 改成 `[state?.files.length]`，否则一直是 null；② `ScreenCard` 的 `memo` 比较函数是手写白名单，必须补 `prev.live === next.live`，否则 lived 变化被跳过、永远只有选中的一张挂载。实测 14 屏：顶部 8 iframe/6 占位，下移 1200px 变 11/3，下移 2400px 变 3/11，点 100% 复位回 8/6；中键拖动 40 次 0 longtask。
+
 - 2026-12-04 弹窗与页面切换加入轻量入场动画：`base.css` 新增 `pw-overlay-in`（120ms 淡入）、`pw-panel-in`（150ms 淡入 + `translateY(6px) scale(.985)`）、`pw-pane-in`（160ms 淡入 + 3px 上移）三组关键帧，并用 `prefers-reduced-motion` 统一关闭；遮罩/面板分别挂到 `.settings-backdrop/.settings-panel`、`.env-overlay/.env-panel`、`.session-center-overlay/.session-center`、`.file-dialog-backdrop/.file-dialog`、`.design-editor-mask/.design-editor`、`.scm-dialog[open]` 与其 `::backdrop`。只做入场不做退出（弹窗仍是条件渲染，关闭直接消失，避免为退出再挂状态机）。页面切换方面 `.pane-memory`/`.pane-design` 挂载即播动画；`.pane-dev` 是常驻挂载靠 `is-hidden` 切显隐，`App.tsx` 用 `useLayoutEffect` 在 `activeWorkbench` 变化时给 `paneEntering` 置真 220ms，切换回开发页时重建 `is-entering` 让动画重播。验证：CDP 逐帧采样设置面板 opacity 0→0.55/scale .985→.993/translateY 6→2.7px，环境弹窗与会话中心同样从 0 淡入；会话中心稳态仍是 940×680、中心 (712,431) 未因 transform 偏移。
 
 - 2026-12-04 设计画布抓手与 Ctrl+滚轮缩放：空白画布光标改 `grab`（拖动时 `grabbing`），`use-design-camera.ts` 的 `onPointerDown` 增加「按下点不在 `.design-card` / 连线路径上就当空白」判断，左键直接拖动即可平移（卡片头部/底部仍是默认光标，卡片内交互不受影响）；屏内 `Ctrl/⌘ + 滚轮` 由注入的 picker 监听后 `preventDefault` 并 `postMessage({type:'zoom'})` 转给宿主，`DesignPane.tsx` 按 `contentWindow` 找到所在 iframe、把屏内坐标换算成画布视口坐标后调用 `zoomAt`（缩放锚点仍是光标）。修复原因：光标移到设计屏上时滚轮事件进的是 iframe 自己的文档，父页面收不到。实测：空白拖动 110×100px 时 transform 同步位移；一次 Ctrl+滚轮 `0.3 → 0.4`（单次不重复），空白处 `0.4 → 0.54`。

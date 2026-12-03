@@ -44,6 +44,8 @@ interface ScreenCardProps {
   onFocus: () => void
   /** 画布是总览：盖一层挡板接住滚轮/拖动，点选元素时才让 iframe 自己收事件。 */
   shielding: boolean
+  /** 只有视口附近的屏才挂真 iframe，远处的先留占位，避免十几份页面同时渲染。 */
+  live: boolean
 }
 
 function errorText(error: unknown): string {
@@ -59,7 +61,7 @@ function round1(value: number): number {
 /** 每屏按容器宽度等比缩放；设计页仍用自己的 1280×800 / 390×844 视口渲染。 */
 const ScreenCard = memo(
   function ScreenCardInner(props: ScreenCardProps): ReactElement {
-  const { file, origin, changeKey, selected, onSelect, register, registerCard, onLoad, onEdit, onFocus, shielding } = props
+  const { file, origin, changeKey, selected, onSelect, register, registerCard, onLoad, onEdit, onFocus, shielding, live } = props
   const hostRef = useRef<HTMLDivElement | null>(null)
   const [scale, setScale] = useState(0.5)
 
@@ -117,20 +119,24 @@ const ScreenCard = memo(
       </header>
       <div ref={hostRef} className="design-card-screen" style={{ height: height + 20 }}>
         <div className="design-screen" style={{ width, height }}>
-          <iframe
-            ref={register}
-            title={file.title || file.name}
-            src={source}
-            loading="lazy"
-            sandbox="allow-scripts allow-same-origin allow-forms allow-popups"
-            style={{
-              width: file.width,
-              height: file.height,
-              transform: `scale(${scale})`,
-              transformOrigin: 'top left',
-            }}
-            onLoad={(event) => onLoad(event.currentTarget)}
-          />
+          {live ? (
+            <iframe
+              ref={register}
+              title={file.title || file.name}
+              src={source}
+              loading="lazy"
+              sandbox="allow-scripts allow-same-origin allow-forms allow-popups"
+              style={{
+                width: file.width,
+                height: file.height,
+                transform: `scale(${scale})`,
+                transformOrigin: 'top left',
+              }}
+              onLoad={(event) => onLoad(event.currentTarget)}
+            />
+          ) : (
+            <span className="design-card-skeleton" aria-hidden="true" />
+          )}
           {shielding ? (
             <span className="design-card-shield" title="双击单页查看；滚轮平移，Ctrl + 滚轮缩放" />
           ) : null}
@@ -146,7 +152,8 @@ const ScreenCard = memo(
     prev.origin === next.origin &&
     prev.changeKey === next.changeKey &&
     prev.selected === next.selected &&
-    prev.shielding === next.shielding,
+    prev.shielding === next.shielding &&
+prev.live === next.live,
 )
 
 export function DesignPane(props: DesignPaneProps): ReactElement {
@@ -187,6 +194,10 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
   const canvasRef = useRef<HTMLDivElement | null>(null)
   const worldRef = useRef<HTMLDivElement | null>(null)
   const cardsRef = useRef(new Map<string, HTMLElement>())
+  // 视口内（带一点余量）的屏才挂真 iframe；远处的用占位块，滚动/缩放到附近再挂。
+  const liveRef = useRef(new Set<string>())
+  const cardObserverRef = useRef<IntersectionObserver | null>(null)
+  const [liveVersion, setLiveVersion] = useState(0)
   const retryArrowsRef = useRef(0)
   const snapshotBeforeEditRef = useRef(new Set<string>())
   const demoStageRef = useRef<HTMLDivElement | null>(null)
@@ -194,6 +205,45 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
     viewport: canvasRef,
     world: worldRef,
   })
+
+  useEffect(() => {
+    const canvas = canvasRef.current
+    if (!canvas) return
+    // rootMargin 给出一屏左右的余量：滚过去之前就准备好，来回轻移不会反复卸载。
+    const observer = new IntersectionObserver((entries) => {
+      let changed = false
+      for (const entry of entries) {
+        const rel = (entry.target as HTMLElement).dataset.rel
+        if (!rel) continue
+        if (entry.isIntersecting) {
+          if (!liveRef.current.has(rel)) {
+            liveRef.current.add(rel)
+            changed = true
+          }
+        } else if (liveRef.current.delete(rel)) {
+          changed = true
+        }
+      }
+      if (changed) setLiveVersion((value) => value + 1)
+    }, { root: canvas, rootMargin: '480px' })
+    cardObserverRef.current = observer
+    return () => {
+      observer.disconnect()
+      cardObserverRef.current = null
+      liveRef.current.clear()
+    }
+    // 画布是「有设计稿」时才渲染的，等它出现再建 observer，不能只跑一次。
+  }, [state?.files.length])
+
+  useEffect(() => {
+    const observer = cardObserverRef.current
+    if (!observer) return
+    const elements = [...cardsRef.current.values()]
+    for (const element of elements) observer.observe(element)
+    return () => {
+      for (const element of elements) observer.unobserve(element)
+    }
+  }, [state?.files, liveVersion])
 
   useEffect(() => {
     const canvas = canvasRef.current
@@ -1105,6 +1155,7 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
                 origin={state.origin}
                 changeKey={changeKey}
                 selected={file.rel === selectedRel}
+                live={liveRef.current.has(file.rel) || file.rel === selectedRel}
                 onSelect={() => {
                   setSelectedRel(file.rel)
                   setLinksFocus(file.rel)
