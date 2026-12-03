@@ -88,6 +88,12 @@ import { useWorkbenchWorkspace } from './hooks/useWorkbenchWorkspace'
 import { useWorkbenchSearch } from './hooks/useWorkbenchSearch'
 
 
+// 运行类按钮的行内转圈：构建/启动/clean/install 执行期间给一个明确的进行中反馈。
+function BusySpin(): ReactElement {
+  return <span className="dev-btn-spin" aria-hidden="true" />
+}
+
+
 interface Props {
   port: number | null
   publishHost: HTMLElement | null
@@ -767,7 +773,8 @@ export function DevWorkbenchPane({
     taskAutoOpenedRef.current = running.id
     setTaskJobId(running.id)
     setTaskTabActive(true)
-    setLogTab('task')
+    // Maven 产物看任务日志，普通构建看构建日志；两者共用 build job，但 tab 不同。
+    setLogTab(running.goal ? 'task' : 'build')
     autoPreviewPathRef.current = null
   }, [snapshot, activePath])
 
@@ -851,6 +858,24 @@ export function DevWorkbenchPane({
     setScan,
   })
   const buildBusy = Boolean(busy) || buildRunning
+  // 每个操作只在自己的 key 处于 busy（或对应 job 运行中）时转圈，避免一个按钮卡住全部高亮。
+  const startSpinning = Boolean(starting) || busy === 'start'
+  const buildSpinning = Boolean(buildRunning) || busy === 'build'
+  const cleanSpinning = busy === 'maven-clean' || (taskJob?.status === 'running' && taskJob.goal === 'clean')
+  const installSpinning = busy === 'maven-install' || (taskJob?.status === 'running' && taskJob.goal === 'install')
+  // 点运行时先切到对应日志 tab：启动看运行日志、构建看构建日志、Maven 看任务日志。
+  const runStart = (): void => {
+    setLogTab('run')
+    startServer()
+  }
+  const runBuild = (): void => {
+    setLogTab('build')
+    buildProject()
+  }
+  const runMavenGoal = (goal: 'clean' | 'install'): void => {
+    setLogTab('task')
+    mavenGoal(goal)
+  }
   // 先处理未保存文件，再切 root。切完后的会话恢复交给上面的映射 effect。
   useEffect(() => {
     if (!rootRequest || rootRequest.seq === handledRootRequestRef.current) return
@@ -1617,7 +1642,7 @@ export function DevWorkbenchPane({
                 <button
                   type="button"
                   className="primary"
-                  onClick={buildProject}
+                  onClick={runBuild}
                   disabled={Boolean(busy) || !activeBuildCommand}
                   title={
                     activeBuildCommand
@@ -1625,40 +1650,51 @@ export function DevWorkbenchPane({
                       : '没有构建命令，先在配置里填写（例如 npm run build:mp-weixin）'
                   }
                 >
-                  构建小程序
+                  {buildSpinning ? <BusySpin /> : null}
+                  {buildSpinning ? '构建中' : '构建小程序'}
                 </button>
-              ) : running || starting ? (
+              ) : running || starting || busy === 'start' ? (
                 // 启动/安装阶段也要能中断：端口没就绪时只给禁用的启动会让用户只能等超时。
-                <button type="button" className="primary" onClick={stopServer} disabled={Boolean(busy)}>
-                  停止
+                <button
+                  type="button"
+                  className="primary"
+                  onClick={stopServer}
+                  disabled={Boolean(busy)}
+                  title={starting || busy === 'start' ? '停止启动' : '停止'}
+                >
+                  {startSpinning ? <BusySpin /> : null}
+                  {starting || busy === 'start' ? '启动中' : '停止'}
                 </button>
               ) : (
-                <button type="button" className="primary" onClick={startServer} disabled={!activePath || Boolean(busy)}>
+                <button type="button" className="primary" onClick={runStart} disabled={!activePath || Boolean(busy)}>
                   启动
                 </button>
               )}
               {!isMiniprogram ? (
-                <button type="button" onClick={buildProject} disabled={buildBusy}>
-                  构建
+                <button type="button" onClick={runBuild} disabled={buildBusy}>
+                  {buildSpinning ? <BusySpin /> : null}
+                  {buildSpinning ? '构建中' : '构建'}
                 </button>
               ) : null}
               {isMaven ? (
                 <>
                   <button
                     type="button"
-                    onClick={() => mavenGoal('clean')}
+                    onClick={() => runMavenGoal('clean')}
                     disabled={!activePath || Boolean(busy) || buildBusy}
                     title="mvn clean"
                   >
-                    Maven Clean
+                    {cleanSpinning ? <BusySpin /> : null}
+                    {cleanSpinning ? 'Clean 中' : 'Maven Clean'}
                   </button>
                   <button
                     type="button"
-                    onClick={() => mavenGoal('install')}
+                    onClick={() => runMavenGoal('install')}
                     disabled={!activePath || Boolean(busy) || buildBusy}
                     title="mvn -DskipTests install"
                   >
-                    Maven Install
+                    {installSpinning ? <BusySpin /> : null}
+                    {installSpinning ? 'Install 中' : 'Maven Install'}
                   </button>
                 </>
               ) : null}

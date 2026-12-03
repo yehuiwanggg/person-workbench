@@ -2,6 +2,8 @@
 
 ## 当前状态（2026-12-03）
 
+- 2026-12-03 运行类操作加转圈并切对应日志 tab：`DevWorkbenchPane.tsx` 新增 `startSpinning/buildSpinning/cleanSpinning/installSpinning`（按 `busy` 的 `start|build|maven-clean|maven-install` key 与 `buildRunning`/`taskJob.goal` 判断）和 `BusySpin` 行内圆环；`runStart/runBuild/runMavenGoal` 在发起前 `setLogTab('run'|'build'|'task')`；构建 job 自动打开 effect 改为 `setLogTab(running.goal ? 'task' : 'build')`；启动中按钮文字「启动中」、title「停止启动」。`preview.css` 加 `.dev-ops button{display:inline-flex;align-items:center;gap:5px}` 与 `.dev-btn-spin`（11px、2px 边框、0.7s 旋转）+ `@keyframes dev-btn-spin`。CDP 实测：点构建 180ms 时「构建中」+1 个转圈、日志切「构建日志」（结束后 1 行）；jipei-server 点 Maven Clean 200ms 时「Clean 中」+转圈、切「任务日志」（结束 137 行）；jipei-admin 点启动 250ms 时「启动中」+转圈、切「运行日志」。截图 `.shots/op-spinner.png`。
+
 - 2026-12-03 内容搜索 GBK 乱码修复：`plugins/dsh-dev-workbench/lib/tree.js` 的 `searchText` 之前直接 `buffer.toString('utf8')`，GBK 的 html/日志命中预览全是乱码。新增 `decodeSearchText(buffer)`：按 UTF-16 BOM → 严格 UTF-8（`fatal:true`）→ GBK 顺序解码，失败再退回 utf8；`test/find.mjs` 新增第 7 项用 GBK 字节写 `gbk.html` 搜 `精选价` 断言命中文本正确。验证：`node --check`、`node plugins/dsh-dev-workbench/test/find.mjs` 通过；直接调 `searchText('D:/jipei/jipei-server/.price_cache/zol_params','1111',3)` 返回中文正常（如 `<a href="/1111/1110090/price.shtml">11位经销商</a>`）。
 
 - 2026-12-03 文件搜索清除按钮移进输入框：`WorkbenchSidebar.tsx` 用 `<div className="dev-search-box">` 包住 `.dev-search` 和 `.dev-search-clear`；`workbench.css` 的 `.dev-search-box` 设为相对定位、flex 占满，`.dev-search` 加 `padding-right:24px`，`.dev-search-clear` 改为绝对定位 `right:4px;top:50%;translateY(-50%)` 的 16px 圆钮，`.dev-search-count` 加 `white-space:nowrap`。CDP 实测 input 45..301、clear 281..297、`inside:true`。截图 `.shots/search-clear-inside.png`。
