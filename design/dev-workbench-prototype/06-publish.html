@@ -163,23 +163,18 @@
     <aside class="right">
       <div class="publish">
         <div class="publish-head">
-          <span class="title">发布</span>
-          <button class="ptab" type="button">Git</button>
-          <button class="ptab is-on" type="button">发布</button>
-          <a class="ptab" href="07-server.html">服务器</a>
+          <span class="title">服务器</span>
+          <span class="tag ok" style="margin-left:8px">已连接</span>
+          <span style="margin-left:auto"><a class="btn sm ghost" href="07-server.html">展开</a></span>
         </div>
         <div class="publish-body">
           <div class="pblock">
-            <div class="pblock-head"><span>构建</span><span class="grow"></span><span class="tag ok">成功 2m 03s</span></div>
-            <div class="pmrow"><span class="cmd">npm run build</span><button class="btn sm" type="button">运行</button></div>
-          </div>
-          <div class="pblock">
-            <div class="pblock-head"><span>Maven</span><span class="grow"></span><span class="faint">backend/</span></div>
-            <div class="pmrow"><span class="cmd">mvn -q clean</span><a class="btn sm" href="04-tasks.html">运行</a><span class="cmd">mvn -q -DskipTests install</span><a class="btn sm" href="04-tasks.html">运行</a></div>
-          </div>
-          <div class="pblock">
-            <div class="pblock-head"><span>部署</span><span class="grow"></span><span class="tag">已配置</span></div>
-            <div class="deploy-row"><span class="host">trade@192.168.0.40:/opt/tradebeacon</span><a class="btn sm" href="07-server.html">上传</a></div>
+            <div class="pblock-head"><span>trade@192.168.0.40</span><span class="grow"></span><span class="faint">/opt/tradebeacon</span></div>
+            <div class="pblock-main">
+              <a class="btn sm" href="07-server.html">上传</a>
+              <a class="btn sm" href="07-server.html">终端</a>
+              <a class="btn sm ghost" href="07-server.html">部署</a>
+            </div>
           </div>
         </div>
       </div>

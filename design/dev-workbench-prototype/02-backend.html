@@ -98,6 +98,10 @@
         <span class="grp"><code>mvn clean</code><button class="btn sm" type="button" data-op-run="clean" data-op-name="mvn clean">运行</button></span>
         <span class="grp"><code>mvn install</code><button class="btn sm" type="button" data-op-run="install" data-op-name="mvn install">运行</button></span>
         <span class="grow"></span>
+        <a class="btn sm" href="06-publish.html" style="display:inline-flex;align-items:center;gap:6px">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="7" cy="6" r="2.2"/><circle cx="7" cy="18" r="2.2"/><circle cx="17" cy="9" r="2.2"/><path d="M7 8.2v7.6M17 11.2c0 3-2.4 4-5.4 4.4"/></svg>
+          <span>Git</span>
+        </a>
         <button class="btn sm ghost" type="button" data-logtab="run" data-toast="终端已开在运行日志">打开终端</button>
       </div>
 
@@ -163,31 +167,18 @@
     <aside class="right">
       <div class="publish">
         <div class="publish-head">
-          <span class="title">发布</span>
-          <button class="ptab is-on" type="button">Git</button>
-          <a class="ptab" href="06-publish.html">发布</a>
-          <a class="ptab" href="06-publish.html">服务器</a>
-          <span style="margin-left:auto"><a class="btn sm ghost" href="06-publish.html">展开</a></span>
+          <span class="title">服务器</span>
+          <span class="tag ok" style="margin-left:8px">已连接</span>
+          <span style="margin-left:auto"><a class="btn sm ghost" href="07-server.html">展开</a></span>
         </div>
         <div class="publish-body">
           <div class="pblock">
-            <div class="pblock-head">
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="7" cy="6" r="2.2"/><circle cx="7" cy="18" r="2.2"/><circle cx="17" cy="9" r="2.2"/><path d="M7 8.2v7.6M17 11.2c0 3-2.4 4-5.4 4.4"/></svg>
-              <span>main</span><span class="grow"></span><span class="tag">已同步</span>
-            </div>
+            <div class="pblock-head"><span>trade@192.168.0.40</span><span class="grow"></span><span class="faint">/opt/tradebeacon</span></div>
             <div class="pblock-main">
-              <a class="btn sm" href="06-publish.html">提交</a>
-              <a class="btn sm" href="06-publish.html">推送</a>
-              <a class="btn sm" href="06-publish.html">拉取</a>
+              <a class="btn sm" href="07-server.html">上传</a>
+              <a class="btn sm" href="07-server.html">终端</a>
+              <a class="btn sm ghost" href="07-server.html">部署</a>
             </div>
-          </div>
-          <div class="pblock">
-            <div class="pblock-head"><span>构建</span><span class="grow"></span><span class="faint">无需构建</span></div>
-            <div class="pblock-main"><span class="cmd">—</span><button class="btn sm" type="button" disabled>运行</button></div>
-          </div>
-          <div class="pblock">
-            <div class="pblock-head"><span>部署</span><span class="grow"></span><span class="faint">未配置</span></div>
-            <div class="pblock-main"><span class="cmd">—</span><a class="btn sm" href="06-publish.html">配置</a></div>
           </div>
         </div>
       </div>
