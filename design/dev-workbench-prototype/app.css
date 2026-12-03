@@ -1403,3 +1403,10 @@ a {
 
 /* 日志改成标签后，日志区更矮，把高度让给预览 */
 .logtabs ~ .drawer-body { height: 132px; }
+
+
+/* 右栏服务器：保持现有服务器面板形态（服务器下拉 + 连接/增改删/指纹） */
+.ssh-mini { display: flex; align-items: center; gap: 5px; padding: 2px 0; }
+.ssh-mini select { flex: 1; min-width: 0; height: 28px; padding: 0 8px; border: 1px solid #d9a35b; border-radius: 7px; background: var(--surface); color: var(--text-2); font-size: 11.5px; }
+.ssh-mini .btn { height: 26px; padding: 0 8px; font-size: 11px; flex: none; }
+.ssh-mini .btn.ghost { padding: 0 6px; }

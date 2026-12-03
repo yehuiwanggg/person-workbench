@@ -196,17 +196,16 @@ def get_quotes(codes: str, user = Depends(current_user)):
       <div class="publish">
         <div class="publish-head">
           <span class="title">服务器</span>
-          <span class="tag ok" style="margin-left:8px">已连接</span>
           <span style="margin-left:auto"><a class="btn sm ghost" href="07-server.html">展开</a></span>
         </div>
         <div class="publish-body">
-          <div class="pblock">
-            <div class="pblock-head"><span>trade@192.168.0.40</span><span class="grow"></span><span class="faint">/opt/tradebeacon</span></div>
-            <div class="pblock-main">
-              <a class="btn sm" href="07-server.html">上传</a>
-              <a class="btn sm" href="07-server.html">终端</a>
-              <a class="btn sm ghost" href="07-server.html">部署</a>
-            </div>
+          <div class="ssh-mini">
+            <select aria-label="服务器"><option value="">还没有服务器</option></select>
+            <button class="btn sm primary" type="button" disabled>连接</button>
+            <button class="btn sm ghost" type="button" data-toast="打开新建服务器">+</button>
+            <button class="btn sm ghost" type="button" disabled>改</button>
+            <button class="btn sm ghost" type="button" disabled>删</button>
+            <button class="btn sm ghost" type="button" disabled>指纹</button>
           </div>
         </div>
       </div>
