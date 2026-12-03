@@ -610,6 +610,36 @@ body.dragging-log * {
   cursor: not-allowed;
 }
 
+/* 日志抽屉展开/折叠：折叠只留页签行，高度状态记在本地。 */
+.dev-log-toggle {
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid #dde3df;
+  border-radius: 4px;
+  background: #fff;
+  color: #5f6d65;
+  font-size: 13px;
+  line-height: 20px;
+  text-align: center;
+  cursor: pointer;
+}
+
+.dev-log-toggle:hover {
+  background: #eef5ef;
+  color: #2f5d50;
+}
+
+.dev-drawer.is-collapsed {
+  flex: 0 0 auto;
+}
+
+.dev-drawer.is-collapsed .dev-drawer-resize,
+.dev-drawer.is-collapsed .dev-drawer-body {
+  display: none;
+}
+
 .dev-drawer-body {
   flex: 1;
   min-height: 0;

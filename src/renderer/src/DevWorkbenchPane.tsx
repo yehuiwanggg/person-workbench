@@ -202,6 +202,25 @@ export function DevWorkbenchPane({
       return 168
     }
   })
+  // 日志抽屉折叠状态：折叠只留一行页签，点 +/− 展开收起，记在本地。
+  const [logCollapsed, setLogCollapsed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('person-workbench.log-collapsed') === '1'
+    } catch {
+      return false
+    }
+  })
+  const toggleLogCollapsed = (): void => {
+    setLogCollapsed((current) => {
+      const next = !current
+      try {
+        localStorage.setItem('person-workbench.log-collapsed', next ? '1' : '0')
+      } catch {
+        // 本地存储不可用时只影响记忆，不影响折叠本身。
+      }
+      return next
+    })
+  }
   const drawerRef = useRef<HTMLDivElement | null>(null)
   const logDragRef = useRef<{
     pointerId: number
@@ -1781,8 +1800,8 @@ export function DevWorkbenchPane({
 
             <div
               ref={drawerRef}
-              className={`dev-drawer${logDragging ? ' is-resizing' : ''}`}
-              style={{ flexBasis: logHeight }}
+              className={`dev-drawer${logDragging ? ' is-resizing' : ''}${logCollapsed ? ' is-collapsed' : ''}`}
+              style={logCollapsed ? undefined : { flexBasis: logHeight }}
             >
               {/* 抽屉顶部拖动条：上下拖改日志高度，预览区随之伸缩。 */}
               <div
@@ -1827,6 +1846,16 @@ export function DevWorkbenchPane({
                   disabled={logTab !== 'run' || !server || Boolean(busy)}
                 >
                   清空
+                </button>
+                <button
+                  type="button"
+                  className="dev-log-toggle"
+                  onClick={toggleLogCollapsed}
+                  title={logCollapsed ? '展开日志' : '折叠日志'}
+                  aria-label={logCollapsed ? '展开日志' : '折叠日志'}
+                  aria-expanded={!logCollapsed}
+                >
+                  {logCollapsed ? '+' : '−'}
                 </button>
               </div>
               <div className="dev-drawer-body">

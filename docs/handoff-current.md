@@ -2,6 +2,8 @@
 
 ## 当前状态（2026-12-03）
 
+- 2026-12-03 日志抽屉展开/折叠：`DevWorkbenchPane.tsx` 新增 `logCollapsed`（localStorage `person-workbench.log-collapsed`，`'1'` 为折叠）与 `toggleLogCollapsed`；抽屉加 `is-collapsed` class、折叠时不设 `flexBasis`，`preview.css` `.dev-drawer.is-collapsed{flex:0 0 auto}` 并隐藏 `.dev-drawer-resize`/`.dev-drawer-body`；日志页签行最右加 `.dev-log-toggle` 按钮（展开显示 `−`、折叠显示 `+`，title/aria 同步）。真机 CDP：展开态抽屉 549px、按钮 `−`；点击后 31px、`is-collapsed`、body `display:none`、按钮 `+`、localStorage=`1`；`Page.reload` 后仍是折叠 31px；再点回 549px、localStorage=`0`。截图 `.shots/log-expanded.png`、`.shots/log-collapsed.png`。
+
 - 2026-12-03 工作台左栏文件区收尾（文件页签 / 编辑器 / 右键菜单视觉对齐原型 05）：
   - 文件页签：`.dev-open-tabs` 改 `align-items:flex-end;gap:2px;min-height:38px;padding:6px 10px 0`、底色 `#fbfcfb`；页签改顶部圆角 `border-radius:7px 7px 0 0`、高 30、默认透明边框、激活态白底盖住底部边线；文件名 11.5px，关闭 `×` 22px、hover 圆角浅底；「应用预览」页签同款。
   - 代码编辑器：`.dev-file-code` 与 `.dev-code-gutter` 统一 `font-size:11.5px;line-height:1.95`，行号槽 52→46px、右对齐 `padding-right:10px`、右侧分隔线；新增 `.dev-code-current` 当前行底色 `#eaf2ec`（绝对定位在行号槽右侧、`pointer-events:none`）。
