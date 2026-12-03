@@ -8,6 +8,7 @@
   - 点命中：`DevWorkbenchPane.tsx` 新增 `focusLine`，`onOpenHit` 打开文件并跳到对应行；`FilePreview.tsx` 支持 `focusLine` 自动滚动、`dev-file-head` 显示「第 N 行」与 CRLF/LF、编码标签。
   - 验证：`npm run check` 全过（typecheck 0、226 测试、build renderer 1,581.77 kB / CSS 150.28 kB）；CDP（临时开启 9334，验证后已还原）在真机搜索 `router` 得到 60 处命中、78 个高亮 `<mark>`，点击首条打开 `.eslintrc-auto-import.json`，标签显示「第 259 行」、元信息「LF UTF-8」，截图 `.shots/files-search-hits.png`。
   - 标题行微调（用户「长一点，三个点在最右边」）：搜索框改 `flex:1 1 0%; width:0; min-width:0` 撑满标题行、`⋯` 仍在最右；CDP 实测 side=314、input x=45 w=228、more x=281 w=22、headRight=313。
+  - 命中列表按文件分组（用户「完全是乱的」）：`hitGroups` 用 Map 按 `item.path` 归一，同一文件只渲染一次 `.dev-hit-file` 标题、下面列命中行；`.dev-hit-group + .dev-hit-group` 加分隔线，命中行 padding 2px 8px。CDP 实测 `router` 共 60 处、29 个文件分组，截图 `.shots/hits-grouped.png`。
 - 2026-12-03 开发工作台三项修正（项目对齐 / Java 服务识别 / 日志高度可拖）：
   - 对齐：`.dev-run-tabs` 改 `align-items:center;gap:8px;min-height:42px;padding:0 10px`，`.dev-run-tabs-scroll` 改 `align-items:center;gap:6px;height:34px`，`.dev-projects-label` 改 11px/500/`#8a968f`；DOM 实测项目标签与操作条「运行」标签左边缘同为 329。
   - Java/Maven 识别：新增 `runnable`/`runCommand`/`apiFramework`/`apiKind`，`isApiService` 覆盖 spring-boot/springframework/uvicorn/gunicorn/flask run/manage.py/dotnet run 与 java/python/go/dotnet；`apiFrameworkLabel` 显示 Spring Boot/FastAPI/Flask/Django；`ServiceStatusPanel` 增 `command` 入参，`WorkbenchPreviewBody` 改为 `if (service) return <div className="dev-preview-body">{service}</div>`，消除「服务卡 + 服务未运行」重叠。

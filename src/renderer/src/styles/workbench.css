@@ -1085,12 +1085,20 @@
   text-transform: none;
 }
 
+.dev-hit-group {
+  padding: 2px 0 3px;
+}
+
+.dev-hit-group + .dev-hit-group {
+  border-top: 1px solid #eef1ef;
+}
+
 .dev-hit {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 0;
   width: 100%;
-  padding: 5px 8px;
+  padding: 2px 8px;
   border: 0;
   border-radius: 0;
   background: transparent;
@@ -1112,10 +1120,17 @@
 .dev-hit-file {
   max-width: 100%;
   overflow: hidden;
-  color: #7a8680;
+  padding: 4px 8px 2px;
+  color: #5f6d65;
   font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.dev-hit-file.is-selected {
+  color: #2f5d50;
 }
 
 .dev-hit-line {

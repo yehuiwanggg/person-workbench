@@ -65,6 +65,18 @@ export function WorkbenchSidebar({
   const trimmed = query.trim()
   const hitList = hits ?? []
   const resultList = results ?? []
+  // 搜索命中按文件分组：同一文件只显示一次路径，下面列命中行，避免几十条结果糊成一片。
+  const hitGroups: { path: string; rel: string; items: DevGrepItem[] }[] = []
+  const groupIndex = new Map<string, number>()
+  for (const item of hitList) {
+    let at = groupIndex.get(item.path)
+    if (at === undefined) {
+      at = hitGroups.length
+      groupIndex.set(item.path, at)
+      hitGroups.push({ path: item.path, rel: item.rel || item.name, items: [] })
+    }
+    hitGroups[at].items.push(item)
+  }
   return (
     <aside className="dev-side" style={{ width }}>
       <section className="dev-section dev-files">
@@ -109,20 +121,26 @@ export function WorkbenchSidebar({
             searching ? (
               <div className="dev-note">搜索中…</div>
             ) : hitList.length ? (
-              hitList.map((item) => (
-                <button
-                  key={`${item.path}:${item.line}`}
-                  type="button"
-                  className={`dev-hit${selected === item.path ? ' is-selected' : ''}`}
-                  title={`${item.path}:${item.line}`}
-                  onClick={() => onOpenHit(item)}
-                >
-                  <span className="dev-hit-file">{item.rel || item.name}</span>
-                  <span className="dev-hit-line">
-                    <b>{item.line}</b>
-                    <span className="dev-hit-text">{highlightLine(item.text, trimmed)}</span>
-                  </span>
-                </button>
+              hitGroups.map((group) => (
+                <div className="dev-hit-group" key={group.path}>
+                  <div className={`dev-hit-file${selected === group.path ? ' is-selected' : ''}`} title={group.path}>
+                    {group.rel}
+                  </div>
+                  {group.items.map((item) => (
+                    <button
+                      key={`${item.path}:${item.line}`}
+                      type="button"
+                      className={`dev-hit${selected === item.path ? ' is-selected' : ''}`}
+                      title={`${item.path}:${item.line}`}
+                      onClick={() => onOpenHit(item)}
+                    >
+                      <span className="dev-hit-line">
+                        <b>{item.line}</b>
+                        <span className="dev-hit-text">{highlightLine(item.text, trimmed)}</span>
+                      </span>
+                    </button>
+                  ))}
+                </div>
               ))
             ) : resultList.length ? (
               resultList.map((item) => (
