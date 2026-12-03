@@ -90,20 +90,8 @@ export function WorkbenchPreviewBody({
           {previewError ? <div className="dev-preview-error">{previewError}</div> : null}
         </div>
       ) : null}
-      {view === 'logs' || (!hasPreview && logs.length > 0) ? (
-        <pre className="dev-logs" ref={logsRef as unknown as Ref<HTMLPreElement>} onScroll={onLogsScroll}>
-          {logs.length
-            ? logs.map((line, index) => {
-                const tone = logLineTone(line)
-                return (
-                  <span key={index} className={tone ? `log-line log-${tone}` : 'log-line'}>
-                    {line}
-                    {index < logs.length - 1 ? '\n' : ''}
-                  </span>
-                )
-              })
-            : '暂无日志'}
-        </pre>
+      {view === 'logs' ? (
+        <LogView logs={logs} logsRef={logsRef} onLogsScroll={onLogsScroll} />
       ) : !hasPreview ? (
         <div className="dev-empty">
           {isMiniprogram
@@ -114,5 +102,32 @@ export function WorkbenchPreviewBody({
         </div>
       ) : null}
     </div>
+  )
+}
+
+// 日志正文：运行/构建/任务三个日志抽屉共用，保证行级配色一致。
+export function LogView({
+  logs,
+  logsRef,
+  onLogsScroll,
+}: {
+  logs: string[]
+  logsRef: RefObject<HTMLPreElement | null>
+  onLogsScroll: () => void
+}) {
+  return (
+    <pre className="dev-logs" ref={logsRef as unknown as Ref<HTMLPreElement>} onScroll={onLogsScroll}>
+      {logs.length
+        ? logs.map((line, index) => {
+            const tone = logLineTone(line)
+            return (
+              <span key={index} className={tone ? `log-line log-${tone}` : 'log-line'}>
+                {line}
+                {index < logs.length - 1 ? '\n' : ''}
+              </span>
+            )
+          })
+        : '暂无日志'}
+    </pre>
   )
 }

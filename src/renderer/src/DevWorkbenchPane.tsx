@@ -45,7 +45,7 @@ hljs.registerLanguage('groovy', groovy)
 import { TreeRow } from './components/TreeRow'
 import { PublishPanel } from './components/PublishPanel'
 import { FileContextMenu, FileTabMenu } from './components/ContextMenu'
-import { WorkbenchPreviewBody } from './components/WorkbenchPreviewBody'
+import { LogView, WorkbenchPreviewBody } from './components/WorkbenchPreviewBody'
 import { WorkbenchSidebar } from './components/WorkbenchSidebar'
 import { FilePreview } from './components/FilePreview'
 import { ProjectConfigDialog } from './components/ProjectConfigDialog'
@@ -54,7 +54,6 @@ import {
   api,
   baseName,
   collectRunnable,
-  elapsed,
   errorText,
   escapeCodeHtml,
 
@@ -189,6 +188,8 @@ export function DevWorkbenchPane({
     saveFileEdits,
   } = useWorkbenchFiles({ root, setSelected, setPreviewTab, setNotice })
   const [view, setView] = useState<'preview' | 'logs'>('preview')
+  // 底部日志抽屉当前页：运行/构建/任务。默认跟运行日志。
+  const [logTab, setLogTab] = useState<'run' | 'build' | 'task'>('run')
   const [taskJobId, setTaskJobId] = useState<string | null>(null)
   const [taskTabActive, setTaskTabActive] = useState(false)
   const taskAutoOpenedRef = useRef<string | null>(null)
@@ -673,9 +674,14 @@ export function DevWorkbenchPane({
     return snapshot?.jobs?.find((item) => item.id === taskJobId) ?? null
   }, [snapshot, taskJobId])
   const buildRunning = lastBuild?.status === 'running'
-  const taskLogs = useMemo(
-    () => (taskTabActive && taskJob?.output ? taskJob.output.split(/\r?\n/) : []),
-    [taskTabActive, taskJob?.output],
+  // 底部抽屉三个 tab 各自的日志源：运行=服务输出，构建=最近一次构建 job，任务=当前 Maven/任务 job。
+  const buildLogs = useMemo(
+    () => (lastBuild?.output ? lastBuild.output.split(/\r?\n/) : []),
+    [lastBuild?.output],
+  )
+  const taskOutputLogs = useMemo(
+    () => (taskJob?.output ? taskJob.output.split(/\r?\n/) : []),
+    [taskJob?.output],
   )
 
   useEffect(() => {
@@ -691,7 +697,7 @@ export function DevWorkbenchPane({
     taskAutoOpenedRef.current = running.id
     setTaskJobId(running.id)
     setTaskTabActive(true)
-    setView('logs')
+    setLogTab('task')
     autoPreviewPathRef.current = null
   }, [snapshot, activePath])
 
@@ -712,11 +718,12 @@ export function DevWorkbenchPane({
     el.scrollTop = el.scrollHeight
   }, [taskTabActive, taskJob?.output, logsRef])
 
-  const onTaskLogsScroll = (): void => {
+  // 切日志 tab 或对应日志增长时跟随底部；共用同一个 pre 引用，只作用于当前渲染的那份。
+  useEffect(() => {
     const el = logsRef.current
     if (!el) return
-    taskLogsStickRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24
-  }
+    el.scrollTop = el.scrollHeight
+  }, [logTab, logs.length, buildLogs.length, taskOutputLogs.length, logsRef])
 
   useEffect(() => {
     if (!notice) return
@@ -1316,7 +1323,7 @@ export function DevWorkbenchPane({
                     const taskPath = taskJob.path
                     if (taskPath && (!activePath || !samePath(activePath, taskPath))) setActivePath(taskPath)
                     autoPreviewPathRef.current = null
-                    setView('logs')
+                    setLogTab('task')
                   }}
                 >
                   <span
@@ -1363,6 +1370,7 @@ export function DevWorkbenchPane({
                       setTaskTabActive(false)
                       setActivePath(path)
                       autoPreviewPathRef.current = null
+                      setLogTab('run')
                       setView(previewKnownFor(path) ? 'preview' : 'logs')
                     }}
                   >
@@ -1444,111 +1452,8 @@ export function DevWorkbenchPane({
           ) : null}
 
           <div className={`dev-app-view${previewTab === 'file' ? ' is-hidden' : ''}`}>
-          <div className="dev-preview-head">
-            <div className="dev-tabs">
-              {!isMiniprogram ? (
-                <button
-                  type="button"
-                  className={view === 'preview' ? 'is-active' : ''}
-                  onClick={() => {
-                    autoPreviewPathRef.current = null
-                    setView('preview')
-                  }}
-                >
-                  预览
-                </button>
-              ) : null}
-              <button
-                type="button"
-                className={view === 'logs' ? 'is-active' : ''}
-                onClick={() => {
-                  autoPreviewPathRef.current = null
-                  setView('logs')
-                }}
-              >
-                日志
-              </button>
-            </div>
-            {!isMiniprogram ? (
-              <div className="dev-view-mode" title="预览宽度">
-                <button
-                  type="button"
-                  className={previewMode === 'web' ? 'is-active' : ''}
-                  onClick={() => setPreviewMode('web')}
-                  disabled={!activePath}
-                >
-                  Web
-                </button>
-                <button
-                  type="button"
-                  className={previewMode === 'h5' ? 'is-active' : ''}
-                  onClick={() => setPreviewMode('h5')}
-                  disabled={!activePath}
-                >
-                  H5
-                </button>
-              </div>
-            ) : null}
-            {previewMode === 'h5' && !isMiniprogram ? (
-              <>
-                <select
-                  className="dev-device-select"
-                  value={h5Device.id}
-                  onChange={(event) => setH5Device(event.target.value)}
-                  title="H5 设备（真实逻辑视口与 DPR）"
-                  aria-label="H5 设备"
-                  disabled={!activePath}
-                >
-                  {H5_DEVICES.map((device) => (
-                    <option key={device.id} value={device.id}>
-                      {h5DeviceLabel(device)}
-                    </option>
-                  ))}
-                </select>
-                <button
-                  type="button"
-                  className="dev-phone-access"
-                  onClick={() => void openPhoneAccess()}
-                  disabled={!running || !previewUrl}
-                  title="用手机扫码打开"
-                >
-                  手机访问
-                </button>
-              </>
-            ) : null}
-            {!isMiniprogram ? (
-              <button
-                type="button"
-                className={`dev-hot${hotEnabled ? ' is-on' : ''} is-${hotPhase}`}
-                onClick={toggleHotReload}
-                disabled={!activePath || !hotInfo || !hotInfo.supported}
-                title={hotTitle}
-              >
-                <span className={`dev-hot-dot is-${hotPhase}`} />
-                热更新
-              </button>
-            ) : null}
-            <div className="dev-actions">
-              {view === 'preview' && !isMiniprogram ? (
-                <>
-                  <button
-                    type="button"
-                    onClick={refreshPreview}
-                    disabled={!hasPreview}
-                    title="刷新预览页面"
-                  >
-                    刷新预览
-                  </button>
-                  <button
-                    type="button"
-                    onClick={openPreviewDevtools}
-                    disabled={!hasPreview}
-                    title="打开预览的 DevTools"
-                  >
-                    DevTools
-                  </button>
-                </>
-              ) : null}
+            <div className="dev-ops">
+              <span className="dev-ops-label">运行</span>
               {isMiniprogram ? (
                 <button
                   type="button"
@@ -1564,18 +1469,12 @@ export function DevWorkbenchPane({
                   构建小程序
                 </button>
               ) : running || starting ? (
-                // 启动/安装阶段也要能中断：进程已经拉起，但端口还没就绪时，
-                // 只显示禁用的「启动」会让用户只能等超时或去杀进程。
-                <button type="button" onClick={stopServer} disabled={Boolean(busy)}>
+                // 启动/安装阶段也要能中断：端口没就绪时只给禁用的启动会让用户只能等超时。
+                <button type="button" className="primary" onClick={stopServer} disabled={Boolean(busy)}>
                   停止
                 </button>
               ) : (
-                <button
-                  type="button"
-                  className="primary"
-                  onClick={startServer}
-                  disabled={!activePath || Boolean(busy)}
-                >
+                <button type="button" className="primary" onClick={startServer} disabled={!activePath || Boolean(busy)}>
                   启动
                 </button>
               )}
@@ -1584,7 +1483,6 @@ export function DevWorkbenchPane({
                   构建
                 </button>
               ) : null}
-              {/* Maven 的 clean/install 原来在发布 tab 里，发布 tab 取消后收到构建旁边 */}
               {isMaven ? (
                 <>
                   <button
@@ -1605,19 +1503,13 @@ export function DevWorkbenchPane({
                   </button>
                 </>
               ) : null}
-              <button type="button" onClick={clearLogs} disabled={!server || Boolean(busy)}>
-                清空
-              </button>
+              <span className="dev-spacer" />
               {!isMiniprogram ? (
-                <button
-                  type="button"
-                  onClick={openPreviewExternal}
-                  disabled={!previewUrl}
-                >
+                <button type="button" onClick={openPreviewExternal} disabled={!previewUrl}>
                   浏览器
                 </button>
               ) : null}
-              {/* Git 操作全部在弹窗里完成，入口收在操作栏，和启动/构建同一层 */}
+              {/* Git 操作全部在弹窗里完成，入口和启动/构建同一层 */}
               <button
                 type="button"
                 onClick={() => setGitPath(activePath)}
@@ -1627,50 +1519,163 @@ export function DevWorkbenchPane({
                 Git
               </button>
             </div>
-          </div>
 
-          <div className="dev-server-line">
-            <span className={`dev-dot ${server?.status ?? 'stopped'}`} />
-            <span>{serverLabel(server?.status)}</span>
-            <span className="dev-muted">
-              {isMiniprogram
-                ? activeBuildCommand
-                  ? `构建：${activeBuildCommand}`
-                  : '未配置构建命令'
-                : activeTarget?.devCommand || server?.command || '未探测到启动命令'}
-            </span>
-            <span className="dev-spacer" />
-            <span className="dev-muted">{isMiniprogram ? '微信小程序 · mp-weixin' : previewUrl}</span>
-          </div>
-
-          <WorkbenchPreviewBody
-            isMiniprogram={isMiniprogram}
-            view={taskTabActive ? 'logs' : view}
-            hasPreview={taskTabActive ? false : hasPreview}
-            previewMode={previewMode}
-            previewUrl={previewUrl}
-            previewError={previewError}
-            previewStage={previewStage}
-            previewStageRef={previewStageRef}
-            previewWebviewRef={previewWebviewRef}
-            h5Device={h5Device}
-            h5PreviewScale={h5PreviewScale}
-            h5FrameWidth={h5FrameWidth}
-            h5FrameHeight={h5FrameHeight}
-            logs={taskTabActive ? taskLogs : logs}
-            logsRef={logsRef}
-            onLogsScroll={taskTabActive ? onTaskLogsScroll : onLogsScroll}
-            onPreviewGuest={handlePreviewGuest}
-            onPreviewError={handlePreviewError}
-            activeBuildCommand={activeBuildCommand}
-          />
-          {lastBuild ? (
-            <div className="dev-build-line">
-              {lastBuild.goal ? `Maven ${lastBuild.goal}：` : '构建：'}
-              {lastBuild.status || ''} · {lastBuild.name || ''}
-              {lastBuild.duration ? ` · ${elapsed(lastBuild.duration)}` : ''}
+            <div className="dev-browser">
+              <div className="dev-browser-bar">
+                <span className="dev-browser-dots">
+                  <i />
+                  <i />
+                  <i />
+                </span>
+                <span className={`dev-dot ${server?.status ?? 'stopped'}`} />
+                <span
+                  className="dev-browser-url"
+                  title={isMiniprogram ? activeBuildCommand : previewUrl ?? ''}
+                >
+                  {isMiniprogram
+                    ? activeBuildCommand || '未配置构建命令'
+                    : previewUrl || '未运行'}
+                </span>
+                <span className="dev-spacer" />
+                {!isMiniprogram ? (
+                  <>
+                    <button type="button" onClick={refreshPreview} disabled={!hasPreview} title="刷新预览页面">
+                      刷新预览
+                    </button>
+                    <button type="button" onClick={openPreviewDevtools} disabled={!hasPreview} title="打开预览的 DevTools">
+                      DevTools
+                    </button>
+                  </>
+                ) : null}
+                {!isMiniprogram ? (
+                  <div className="dev-view-mode" title="预览宽度">
+                    <button
+                      type="button"
+                      className={previewMode === 'web' ? 'is-active' : ''}
+                      onClick={() => setPreviewMode('web')}
+                      disabled={!activePath}
+                    >
+                      Web
+                    </button>
+                    <button
+                      type="button"
+                      className={previewMode === 'h5' ? 'is-active' : ''}
+                      onClick={() => setPreviewMode('h5')}
+                      disabled={!activePath}
+                    >
+                      H5
+                    </button>
+                  </div>
+                ) : null}
+                {previewMode === 'h5' && !isMiniprogram ? (
+                  <>
+                    <select
+                      className="dev-device-select"
+                      value={h5Device.id}
+                      onChange={(event) => setH5Device(event.target.value)}
+                      title="H5 设备（真实逻辑视口与 DPR）"
+                      aria-label="H5 设备"
+                      disabled={!activePath}
+                    >
+                      {H5_DEVICES.map((device) => (
+                        <option key={device.id} value={device.id}>
+                          {h5DeviceLabel(device)}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      className="dev-phone-access"
+                      onClick={() => void openPhoneAccess()}
+                      disabled={!running || !previewUrl}
+                      title="用手机扫码打开"
+                    >
+                      手机访问
+                    </button>
+                  </>
+                ) : null}
+                {!isMiniprogram ? (
+                  <button
+                    type="button"
+                    className={`dev-hot${hotEnabled ? ' is-on' : ''} is-${hotPhase}`}
+                    onClick={toggleHotReload}
+                    disabled={!activePath || !hotInfo || !hotInfo.supported}
+                    title={hotTitle}
+                  >
+                    <span className={`dev-hot-dot is-${hotPhase}`} />
+                    热更新
+                  </button>
+                ) : null}
+              </div>
+              <WorkbenchPreviewBody
+                isMiniprogram={isMiniprogram}
+                view="preview"
+                hasPreview={hasPreview}
+                previewMode={previewMode}
+                previewUrl={previewUrl}
+                previewError={previewError}
+                previewStage={previewStage}
+                previewStageRef={previewStageRef}
+                previewWebviewRef={previewWebviewRef}
+                h5Device={h5Device}
+                h5PreviewScale={h5PreviewScale}
+                h5FrameWidth={h5FrameWidth}
+                h5FrameHeight={h5FrameHeight}
+                logs={logs}
+                logsRef={logsRef}
+                onLogsScroll={onLogsScroll}
+                onPreviewGuest={handlePreviewGuest}
+                onPreviewError={handlePreviewError}
+                activeBuildCommand={activeBuildCommand}
+              />
             </div>
-          ) : null}
+
+            <div className="dev-drawer">
+              <div className="dev-logtabs">
+                <button
+                  type="button"
+                  className={`dev-ltab${logTab === 'run' ? ' is-on' : ''}`}
+                  onClick={() => setLogTab('run')}
+                >
+                  运行日志<span className="dev-ln">{logs.length}</span>
+                </button>
+                <button
+                  type="button"
+                  className={`dev-ltab${logTab === 'build' ? ' is-on' : ''}`}
+                  onClick={() => setLogTab('build')}
+                >
+                  构建日志<span className="dev-ln">{buildLogs.length}</span>
+                </button>
+                <button
+                  type="button"
+                  className={`dev-ltab${logTab === 'task' ? ' is-on' : ''}`}
+                  onClick={() => setLogTab('task')}
+                >
+                  任务日志<span className="dev-ln">{taskOutputLogs.length}</span>
+                </button>
+                <span className="dev-spacer" />
+                <span className={`dev-log-state is-${server?.status ?? 'stopped'}`}>
+                  {serverLabel(server?.status)}
+                </span>
+                <button
+                  type="button"
+                  className="dev-log-clear"
+                  onClick={clearLogs}
+                  disabled={logTab !== 'run' || !server || Boolean(busy)}
+                >
+                  清空
+                </button>
+              </div>
+              <div className="dev-drawer-body">
+                {logTab === 'build' ? (
+                  <LogView logs={buildLogs} logsRef={logsRef} onLogsScroll={onLogsScroll} />
+                ) : logTab === 'task' ? (
+                  <LogView logs={taskOutputLogs} logsRef={logsRef} onLogsScroll={onLogsScroll} />
+                ) : (
+                  <LogView logs={logs} logsRef={logsRef} onLogsScroll={onLogsScroll} />
+                )}
+              </div>
+            </div>
           </div>
           {previewTab === 'file' ? (
             <FilePreview

@@ -414,3 +414,187 @@
 
 
 
+
+/* 中间区域按原型拆成三段：运行操作条 / 浏览器预览框 / 底部日志抽屉。 */
+.dev-app-view {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.dev-app-view.is-hidden {
+  display: none;
+}
+
+.dev-ops {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  row-gap: 5px;
+  min-height: 34px;
+  padding: 4px 10px;
+  border-bottom: 1px solid #e3e7e4;
+  background: #fbfcfb;
+}
+
+.dev-ops-label {
+  flex: 0 0 auto;
+  margin-right: 2px;
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: #7b8780;
+  text-transform: uppercase;
+}
+
+.dev-ops button {
+  height: 24px;
+  padding: 0 9px;
+  font-size: 11px;
+}
+
+.dev-browser {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+}
+
+.dev-browser-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  row-gap: 5px;
+  min-height: 34px;
+  padding: 4px 10px;
+  border-bottom: 1px solid #e3e7e4;
+}
+
+.dev-browser-dots {
+  display: inline-flex;
+  flex: 0 0 auto;
+  gap: 5px;
+}
+
+.dev-browser-dots i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #d7ddd8;
+}
+
+.dev-browser-dots i:first-child { background: #e3b3ad; }
+.dev-browser-dots i:nth-child(2) { background: #e5d3a8; }
+.dev-browser-dots i:nth-child(3) { background: #b9d3bd; }
+
+.dev-browser-url {
+  flex: 1 1 120px;
+  min-width: 0;
+  overflow: hidden;
+  color: #5f6d65;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dev-browser-bar button {
+  height: 24px;
+  padding: 0 8px;
+  font-size: 11px;
+}
+
+.dev-drawer {
+  display: flex;
+  flex: 0 0 168px;
+  flex-direction: column;
+  min-height: 0;
+  border-top: 1px solid #e3e7e4;
+  background: #fbfcfb;
+}
+
+.dev-logtabs {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: 0 0 auto;
+  min-height: 30px;
+  padding: 2px 10px;
+  border-bottom: 1px solid #e3e7e4;
+}
+
+.dev-ltab {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: #66736c;
+  font-size: 11px;
+}
+
+.dev-ltab.is-on {
+  background: #eef5ef;
+  color: #1f2321;
+  box-shadow: inset 0 -2px 0 #2f5d50;
+}
+
+.dev-ln {
+  min-width: 16px;
+  padding: 0 5px;
+  border-radius: 8px;
+  background: #e9ede9;
+  color: #7b8780;
+  font-size: 9px;
+  text-align: center;
+}
+
+.dev-ltab.is-on .dev-ln {
+  background: #d9e6dc;
+  color: #2f5d50;
+}
+
+.dev-log-state {
+  flex: 0 0 auto;
+  font-size: 10px;
+  color: #7b8780;
+}
+
+.dev-log-state.is-running { color: #2f8a5f; }
+.dev-log-state.is-starting,
+.dev-log-state.is-installing { color: #b7791f; }
+.dev-log-state.is-error,
+.dev-log-state.is-exited { color: #c0392b; }
+
+.dev-log-clear {
+  height: 22px;
+  padding: 0 7px;
+  border: 1px solid #dde3df;
+  border-radius: 4px;
+  background: #fff;
+  color: #68756e;
+  font-size: 10px;
+}
+
+.dev-log-clear:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.dev-drawer-body {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.dev-drawer-body .dev-logs {
+  height: 100%;
+}
