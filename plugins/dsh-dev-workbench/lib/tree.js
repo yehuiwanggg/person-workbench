@@ -1,4 +1,4 @@
-import { readdir, stat } from 'node:fs/promises'
+import { readdir, readFile, stat } from 'node:fs/promises'
 import { basename, join, relative, resolve } from 'node:path'
 import { SKIP_DIRS } from './shared.js'
 const TREE_MAX_ENTRIES = 40
@@ -183,5 +183,119 @@ export async function findFiles(target, query, limit = FIND_DEFAULT_LIMIT) {
     truncated,
     ms: Date.now() - started,
   }
+}
+
+// ---------------------------------------------------------------- 文件内容搜索
+
+/**
+ * 文件框搜索的第二路：按内容匹配，返回「文件 + 行号 + 该行片段」。
+ *
+ * 为什么只扫白名单后缀：内容搜索必须把文件读进内存才能逐行找，如果对所有文件都读，
+ * 遇到日志、压缩包、数据库文件会把整个面板拖慢。这里只读常见的源码/配置/文档，
+ * 并且单文件超过 200KB 直接跳过——再大的文件行号也没法在编辑器里定位。
+ * 每文件最多 3 条、总共最多 80 条，避免一个关键词在压缩版本里命中上千行。
+ */
+const GREP_MAX_FILE_BYTES = 200 * 1024
+const GREP_MAX_PER_FILE = 3
+const GREP_MAX_HITS = 80
+
+const TEXT_EXTENSIONS = new Set([
+  '.js', '.mjs', '.cjs', '.jsx', '.ts', '.tsx', '.json', '.jsonc',
+  '.html', '.htm', '.xml', '.vue', '.svelte', '.astro',
+  '.css', '.scss', '.sass', '.less',
+  '.md', '.markdown', '.txt',
+  '.java', '.kt', '.kts', '.groovy', '.gradle',
+  '.py', '.rb', '.go', '.rs', '.c', '.h', '.cc', '.cpp', '.hpp', '.cs', '.php', '.swift', '.lua', '.r', '.sql',
+  '.sh', '.bash', '.zsh', '.ps1', '.psm1', '.bat', '.cmd',
+  '.yml', '.yaml', '.toml', '.ini', '.cfg', '.conf', '.properties', '.env',
+])
+const TEXT_NAMES = new Set(['dockerfile', 'makefile', 'readme', 'license', 'gitignore', 'env'])
+
+function isTextCandidate(name) {
+  const lower = name.toLowerCase()
+  const dot = lower.lastIndexOf('.')
+  if (dot >= 0) return TEXT_EXTENSIONS.has(lower.slice(dot))
+  return TEXT_NAMES.has(lower)
+}
+
+export async function searchText(target, query, limit = 60) {
+  const keyword = String(query || '').trim()
+  const cap = Math.min(Math.max(Math.trunc(Number(limit) || 60), 1), GREP_MAX_HITS)
+  if (!keyword) return { ok: true, items: [], scanned: 0, dirs: 0, truncated: false }
+  const needle = keyword.toLowerCase()
+  const root = resolve(target || '')
+  const info = await stat(root).catch(() => null)
+  if (!info || !info.isDirectory()) return { ok: true, items: [], scanned: 0, dirs: 0, truncated: false }
+
+  const started = Date.now()
+  const items = []
+  let dirs = 0
+  let scanned = 0
+  let truncated = false
+  const queue = [{ dir: root, depth: 0 }]
+  let head = 0
+
+  while (head < queue.length) {
+    if (dirs >= FIND_MAX_DIRS || Date.now() - started > FIND_MAX_MS) {
+      truncated = true
+      break
+    }
+    const current = queue[head++]
+    dirs += 1
+    const entries = await readdir(current.dir, { withFileTypes: true }).catch(() => [])
+    for (const entry of entries) {
+      if (entry.isDirectory()) {
+        if (SKIP_DIRS.has(entry.name) || entry.name === '.git') continue
+        if (current.depth >= FIND_MAX_DEPTH) continue
+        queue.push({ dir: join(current.dir, entry.name), depth: current.depth + 1 })
+        continue
+      }
+      if (!entry.isFile() || !isTextCandidate(entry.name)) continue
+      // 内容搜索在单目录里可能堆很多文件，必须在文件循环里也查时间，
+      // 否则一个大目录里逐个 readFile 会把「1.5 秒预算」拖到好几秒。
+      if (Date.now() - started > FIND_MAX_MS) {
+        truncated = true
+        break
+      }
+      scanned += 1
+      if (scanned > FIND_MAX_SCAN) {
+        truncated = true
+        break
+      }
+      const full = join(current.dir, entry.name)
+      const fileInfo = await stat(full).catch(() => null)
+      if (!fileInfo || fileInfo.size > GREP_MAX_FILE_BYTES) continue
+      const buffer = await readFile(full).catch(() => null)
+      if (!buffer) continue
+      // 前 2KB 有 NUL 视为二进制，直接跳过，避免把乱码当命中。
+      if (buffer.subarray(0, 2048).includes(0)) continue
+      const content = buffer.toString('utf8')
+      const lower = content.toLowerCase()
+      if (!lower.includes(needle)) continue
+      const rel = relative(root, full).split(/[\\/]/).join('/')
+      const lines = content.split(/\r?\n/)
+      let found = 0
+      for (let index = 0; index < lines.length && found < GREP_MAX_PER_FILE; index += 1) {
+        if (!lines[index].toLowerCase().includes(needle)) continue
+        found += 1
+        items.push({
+          path: full,
+          name: entry.name,
+          rel,
+          line: index + 1,
+          // 单行命中预览：把制表符/多空白折成一个空格，避免把整段内容塞进一行把布局撑乱。
+          text: lines[index].replace(/\s+/g, ' ').trim().slice(0, 200),
+        })
+        if (items.length >= cap) {
+          truncated = true
+          break
+        }
+      }
+      if (items.length >= cap) break
+    }
+    if (items.length >= cap) break
+  }
+
+  return { ok: true, items, scanned, dirs, truncated, ms: Date.now() - started }
 }
 

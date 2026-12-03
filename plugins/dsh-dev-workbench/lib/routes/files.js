@@ -4,7 +4,7 @@ import { readFile, stat } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, relative, resolve } from 'node:path'
 import { homedir } from 'node:os'
 import { collectProjects, detectAt, detectWorkspace } from '../detect.js'
-import { FILE_PREVIEW_BYTES, findFiles, readTree } from '../tree.js'
+import { FILE_PREVIEW_BYTES, findFiles, readTree, searchText } from '../tree.js'
 import { sendError, sendJson } from '../http.js'
 
 export async function handleFilesReadRoute({ route, method, url, res, wb, deps }) {
@@ -57,6 +57,18 @@ export async function handleFilesReadRoute({ route, method, url, res, wb, deps }
       const query = (url.searchParams.get('q') || '').slice(0, 200)
       const rawLimit = Number(url.searchParams.get('limit') || 40)
       return sendJson(res, 200, await findFiles(target, query, rawLimit))
+    }
+    case '/grep': {
+      // 文件内容搜索：搜索框里输入关键词时，列出命中的文件和行片段。
+      // 和 /find 同为只读接口；目录校验放这里，保证目录不存在时报 400。
+      const requested = url.searchParams.get('path') || ''
+      if (!requested) return sendError(res, 400, '缺少 path')
+      const target = resolve(requested)
+      const info = await stat(target).catch(() => null)
+      if (!info || !info.isDirectory()) return sendError(res, 400, '目录不存在')
+      const query = (url.searchParams.get('q') || '').slice(0, 200)
+      const rawLimit = Number(url.searchParams.get('limit') || 60)
+      return sendJson(res, 200, await searchText(target, query, rawLimit))
     }
     case '/file': {
       // 只读预览：文件树点一下看内容，不写盘、不执行。

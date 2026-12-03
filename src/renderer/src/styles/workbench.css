@@ -1066,3 +1066,117 @@
   padding-right: 18px;
   color: #26302b;
 }
+
+/* ---- 左栏文件区：内容搜索命中、文件标签图标、文件头元信息 ---- */
+.dev-section-head .dev-search {
+  margin-left: 6px;
+}
+
+.dev-search-count {
+  flex: 0 0 auto;
+  margin-left: auto;
+  color: #8a948e;
+  font-size: 10.5px;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.dev-hit {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: #3f4a44;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  user-select: none;
+}
+
+.dev-hit:hover {
+  background: #f0f3f1;
+}
+
+.dev-hit.is-selected {
+  background: #e7f0ec;
+}
+
+.dev-hit-file {
+  max-width: 100%;
+  overflow: hidden;
+  color: #7a8680;
+  font-size: 10.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dev-hit-line {
+  display: flex;
+  gap: 6px;
+  overflow: hidden;
+  color: #26302b;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+  line-height: 1.5;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dev-hit-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dev-hit-line b {
+  flex: 0 0 auto;
+  min-width: 18px;
+  color: #a0a9a3;
+  font-weight: 400;
+  text-align: right;
+}
+
+.dev-hit-line mark {
+  border-radius: 2px;
+  background: #f6e2b8;
+  color: inherit;
+}
+
+.dev-open-file-icon {
+  flex: 0 0 auto;
+  margin-right: 5px;
+  color: #8a9690;
+}
+
+.dev-file-line {
+  flex: 0 0 auto;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: #eef3f0;
+  color: #4b5a52;
+  font-size: 10.5px;
+}
+
+.dev-file-meta {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 4px;
+}
+
+.dev-file-tag {
+  padding: 1px 5px;
+  border: 1px solid #e3e7e4;
+  border-radius: 4px;
+  color: #7b8780;
+  font-size: 10px;
+  line-height: 1.4;
+  background: #f7f9f8;
+}

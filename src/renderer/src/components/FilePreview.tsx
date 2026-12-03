@@ -1,11 +1,11 @@
+import { useEffect, useRef } from 'react'
 import type { FilePreviewResult } from '../../../shared/file-preview'
 import type { FileView } from '../lib/dev-workbench-ui'
 import { baseName, fileSizeLabel, relativeLabel } from '../lib/dev-workbench-ui'
 import { HexPreview } from './HexPreview'
 import { LargeTextPreview } from './LargeTextPreview'
 
-interface FilePreviewProps {
-  path: string | null
+interface FilePreviewProps {  path: string | null
   preview: FilePreviewResult | null
   root: string | null
   loading: boolean
@@ -17,6 +17,8 @@ interface FilePreviewProps {
   dirty: boolean
   view: FileView
   code: { html: string; lines: number } | null
+  /** 从搜索命中打开时的目标行号，代码视图滚到这一行。 */
+  focusLine?: number | null
   onViewChange: (view: FileView) => void
   onEdit: () => void
   onCancelEdit: () => void
@@ -24,6 +26,24 @@ interface FilePreviewProps {
   onDraftChange: (value: string) => void
   onReload: () => void
   onExternal: () => void
+}
+
+// 文件头的编码标签：把预览结果里的编码值翻译成编辑器里常见的写法。
+function encodingLabel(encoding: FilePreviewResult['encoding']): string {
+  switch (encoding) {
+    case 'utf8-bom':
+      return 'UTF-8 BOM'
+    case 'utf16le':
+      return 'UTF-16LE'
+    case 'utf16be':
+      return 'UTF-16BE'
+    case 'gbk':
+      return 'GBK'
+    case 'binary':
+      return 'BIN'
+    default:
+      return 'UTF-8'
+  }
 }
 
 // 只负责文件预览的展示与编辑输入；读取、保存、脏状态确认仍由面板调度。
@@ -40,6 +60,7 @@ export function FilePreview({
   dirty,
   view,
   code,
+  focusLine,
   onViewChange,
   onEdit,
   onCancelEdit,
@@ -53,6 +74,14 @@ export function FilePreview({
   const canHex = Boolean(preview)
   const activeView: FileView =
     view === 'image' && !canImage ? 'hex' : view === 'text' && !canText ? 'hex' : view
+  const bodyRef = useRef<HTMLDivElement | null>(null)
+
+  // 从搜索命中打开时滚到目标行：代码视图固定 11px/1.55 行高，直接按行号估算即可。
+  useEffect(() => {
+    const el = bodyRef.current
+    if (!el || focusLine == null || activeView !== 'text') return
+    el.scrollTop = Math.max(0, (focusLine - 1) * 17.05 - 24)
+  }, [focusLine, activeView, path, preview?.version])
 
   return (
     <div className="dev-file-preview">
@@ -61,6 +90,15 @@ export function FilePreview({
           {preview?.name ?? (path ? baseName(path) : '文件预览')}
         </span>
         <span className="dev-file-path">{path ? relativeLabel(path, root) : ''}</span>
+        {focusLine != null && preview?.kind === 'text' ? (
+          <span className="dev-file-line">第 {focusLine} 行</span>
+        ) : null}
+        {preview?.kind === 'text' ? (
+          <span className="dev-file-meta">
+            <span className="dev-file-tag">{preview.lineEnding === 'crlf' ? 'CRLF' : 'LF'}</span>
+            <span className="dev-file-tag">{encodingLabel(preview.encoding)}</span>
+          </span>
+        ) : null}
         {preview ? <span className="dev-muted">{fileSizeLabel(preview.size)}</span> : null}
         {dirty ? <span className="dev-file-dirty">未保存</span> : null}
         <span className="dev-spacer" />
@@ -120,7 +158,7 @@ export function FilePreview({
           </span>
         ) : null}
       </div>
-      <div className="dev-file-body">
+      <div className="dev-file-body" ref={bodyRef}>
         {loading ? (
           <div className="dev-file-empty">
             <span className="spinner" />

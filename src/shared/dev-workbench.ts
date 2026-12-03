@@ -155,6 +155,24 @@ export interface DevFindResponse {
   truncated?: boolean
 }
 
+/** 内容搜索命中：文件 + 行号 + 该行片段。 */
+export interface DevGrepItem {
+  name: string
+  path: string
+  rel: string
+  line: number
+  text: string
+}
+
+export interface DevGrepResponse {
+  ok: boolean
+  items: DevGrepItem[]
+  scanned?: number
+  dirs?: number
+  truncated?: boolean
+  ms?: number
+}
+
 export interface DevWorkspace {
   id: string
   path: string

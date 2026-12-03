@@ -2,6 +2,11 @@
 
 ## 当前状态（2026-12-03）
 
+- 2026-12-03 开发工作台左栏文件区：内容搜索与命中列表
+  - 插件 `lib/tree.js` 新增 `searchText(target, query, limit=60)`：BFS 仅扫文本类文件（`TEXT_EXTENSIONS`/`TEXT_NAMES`），单文件 >200KB 或前 2KB 含 NUL 跳过，每文件最多 3 条、总上限 80、超时随 `FIND_MAX_MS` 收敛；命中行把多空白折叠为单空格再.slice(0,200)；`lib/routes/files.js` 新增 `GET /grep?path=&q=&limit=`；`src/shared/dev-workbench.ts` 增 `DevGrepItem/DevGrepResponse`。
+  - `useWorkbenchSearch.ts` 220ms 防抖并行请求 `/grep`（内容）+`/find`（文件名）；`WorkbenchSidebar.tsx` 显示 `.dev-search-count`（搜索中…/N 处/N 个文件/0）、命中项 `.dev-hit`（相对路径 + 行号 + 关键词 `<mark>` 高亮，`.dev-hit-text` 单行省略），无内容命中回退文件名列表，再无则「没有匹配的内容或文件名」。
+  - 点命中：`DevWorkbenchPane.tsx` 新增 `focusLine`，`onOpenHit` 打开文件并跳到对应行；`FilePreview.tsx` 支持 `focusLine` 自动滚动、`dev-file-head` 显示「第 N 行」与 CRLF/LF、编码标签。
+  - 验证：`npm run check` 全过（typecheck 0、226 测试、build renderer 1,581.77 kB / CSS 150.28 kB）；CDP（临时开启 9334，验证后已还原）在真机搜索 `router` 得到 60 处命中、78 个高亮 `<mark>`，点击首条打开 `.eslintrc-auto-import.json`，标签显示「第 259 行」、元信息「LF UTF-8」，截图 `.shots/files-search-hits.png`。
 - 2026-12-03 开发工作台三项修正（项目对齐 / Java 服务识别 / 日志高度可拖）：
   - 对齐：`.dev-run-tabs` 改 `align-items:center;gap:8px;min-height:42px;padding:0 10px`，`.dev-run-tabs-scroll` 改 `align-items:center;gap:6px;height:34px`，`.dev-projects-label` 改 11px/500/`#8a968f`；DOM 实测项目标签与操作条「运行」标签左边缘同为 329。
   - Java/Maven 识别：新增 `runnable`/`runCommand`/`apiFramework`/`apiKind`，`isApiService` 覆盖 spring-boot/springframework/uvicorn/gunicorn/flask run/manage.py/dotnet run 与 java/python/go/dotnet；`apiFrameworkLabel` 显示 Spring Boot/FastAPI/Flask/Django；`ServiceStatusPanel` 增 `command` 入参，`WorkbenchPreviewBody` 改为 `if (service) return <div className="dev-preview-body">{service}</div>`，消除「服务卡 + 服务未运行」重叠。

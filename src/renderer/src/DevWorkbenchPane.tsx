@@ -155,10 +155,12 @@ export function DevWorkbenchPane({
     resetTree,
   } = useWorkbenchTree(root, port)
   const [previewTab, setPreviewTab] = useState<'app' | 'file'>('app')
+  // 从搜索命中打开文件时记下行号，编辑器滚到那一行并在标题栏提示。
+  const [focusLine, setFocusLine] = useState<number | null>(null)
   const [fileMenu, setFileMenu] = useState<FileMenuState | null>(null)
   const [filePrompt, setFilePrompt] = useState<FilePromptState | null>(null)
   const [fileBusy, setFileBusy] = useState(false)
-  const { query, setQuery, results, setResults, searching } = useWorkbenchSearch(root, port)
+  const { query, setQuery, results, setResults, hits, searching } = useWorkbenchSearch(root, port)
   const [reloadKey, setReloadKey] = useState(0)
   const [notice, setNotice] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null)
   const {
@@ -1142,7 +1144,10 @@ export function DevWorkbenchPane({
       selected={selected}
       onToggle={toggleDir}
       onSelect={setSelected}
-      onOpen={(path) => void previewFile(path)}
+      onOpen={(path) => {
+        setFocusLine(null)
+        void previewFile(path)
+      }}
       onMenu={(event, item) =>
         openFileMenu(event, { path: item.path, name: item.name, dir: item.dir })
       }
@@ -1343,9 +1348,15 @@ export function DevWorkbenchPane({
           onQuery={setQuery}
           searching={searching}
           results={results}
+          hits={hits}
           selected={selected}
           onOpenResult={(item) => {
+            setFocusLine(null)
             setSelected(item.path)
+            void previewFile(item.path)
+          }}
+          onOpenHit={(item) => {
+            setFocusLine(item.line)
             void previewFile(item.path)
           }}
           onResultMenu={(event, item) => {
@@ -1535,10 +1546,23 @@ export function DevWorkbenchPane({
                       className="dev-open-file-name"
                       title={tab.path}
                       onClick={() => {
+                        setFocusLine(null)
                         setActiveFilePath(tab.path)
                         setPreviewTab('file')
                       }}
                     >
+                      <svg
+                        className="dev-open-file-icon"
+                        width="11"
+                        height="11"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth={2}
+                        aria-hidden="true"
+                      >
+                        <path d="M7 3h7l5 5v13H7z" />
+                      </svg>
                       {tab.preview?.name ?? baseName(tab.path)}
                       {dirty ? (
                         <span className="dev-file-dirty" title="有未保存的修改">
@@ -1825,6 +1849,7 @@ export function DevWorkbenchPane({
               dirty={fileDirty}
               view={fileView}
               code={fileCode}
+              focusLine={focusLine}
               onViewChange={setFileView}
               onEdit={startFileEditing}
               onCancelEdit={cancelFileEditing}

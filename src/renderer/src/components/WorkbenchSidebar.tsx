@@ -1,5 +1,5 @@
 import type { MouseEvent as ReactMouseEvent, ReactNode } from 'react'
-import type { DevFindItem, DevTreeEntry } from '../../../shared/dev-workbench'
+import type { DevFindItem, DevGrepItem, DevTreeEntry } from '../../../shared/dev-workbench'
 import { baseName } from '../lib/dev-workbench-ui'
 
 interface Props {
@@ -11,8 +11,10 @@ interface Props {
   onQuery: (value: string) => void
   searching: boolean
   results: DevFindItem[] | null
+  hits: DevGrepItem[] | null
   selected: string | null
   onOpenResult: (item: DevFindItem) => void
+  onOpenHit: (item: DevGrepItem) => void
   onResultMenu: (event: ReactMouseEvent<HTMLElement>, item: DevFindItem) => void
   onTreeMenu: (event: ReactMouseEvent<HTMLElement>) => void
   onMenuAt: (x: number, y: number) => void
@@ -20,7 +22,27 @@ interface Props {
   publishSlot?: ReactNode
 }
 
-// 左栏文件区：搜索/结果/目录树 + 发布 slot；读取和动作都由面板/hook 提供。
+// 把命中行里的关键词包成 <mark>：服务端只给整行文本，这里按查询词切分。
+function highlightLine(text: string, query: string): ReactNode {
+  const needle = query.trim()
+  if (!needle) return text
+  const lower = text.toLowerCase()
+  const target = needle.toLowerCase()
+  const parts: ReactNode[] = []
+  let start = 0
+  let found = lower.indexOf(target)
+  let key = 0
+  while (found >= 0) {
+    if (found > start) parts.push(text.slice(start, found))
+    parts.push(<mark key={key++}>{text.slice(found, found + target.length)}</mark>)
+    start = found + target.length
+    found = lower.indexOf(target, start)
+  }
+  if (start < text.length) parts.push(text.slice(start))
+  return parts
+}
+
+// 左栏文件区：内容搜索命中/文件名结果/目录树 + 发布 slot；读取和动作都由面板/hook 提供。
 export function WorkbenchSidebar({
   width,
   root,
@@ -30,24 +52,34 @@ export function WorkbenchSidebar({
   onQuery,
   searching,
   results,
+  hits,
   selected,
   onOpenResult,
+  onOpenHit,
   onResultMenu,
   onTreeMenu,
   onMenuAt,
   renderTree,
   publishSlot,
 }: Props) {
+  const trimmed = query.trim()
+  const hitList = hits ?? []
+  const resultList = results ?? []
   return (
     <aside className="dev-side" style={{ width }}>
       <section className="dev-section dev-files">
         <div className="dev-section-head">
           <span>文件</span>
+          {trimmed ? (
+            <span className="dev-search-count">
+              {searching ? '搜索中…' : hitList.length ? `${hitList.length} 处` : resultList.length ? `${resultList.length} 个文件` : '0'}
+            </span>
+          ) : null}
           <input
             className="dev-search"
             value={query}
             onChange={(event) => onQuery(event.target.value)}
-            placeholder="搜索文件"
+            placeholder="搜索文件内容"
             spellCheck={false}
             disabled={!root}
           />
@@ -73,11 +105,27 @@ export function WorkbenchSidebar({
         >
           {treeError ? <div className="dev-note error">{treeError}</div> : null}
           {!tree && !treeError ? <div className="dev-note">读取目录…</div> : null}
-          {query.trim() ? (
+          {trimmed ? (
             searching ? (
               <div className="dev-note">搜索中…</div>
-            ) : results && results.length ? (
-              results.map((item) => (
+            ) : hitList.length ? (
+              hitList.map((item) => (
+                <button
+                  key={`${item.path}:${item.line}`}
+                  type="button"
+                  className={`dev-hit${selected === item.path ? ' is-selected' : ''}`}
+                  title={`${item.path}:${item.line}`}
+                  onClick={() => onOpenHit(item)}
+                >
+                  <span className="dev-hit-file">{item.rel || item.name}</span>
+                  <span className="dev-hit-line">
+                    <b>{item.line}</b>
+                    <span className="dev-hit-text">{highlightLine(item.text, trimmed)}</span>
+                  </span>
+                </button>
+              ))
+            ) : resultList.length ? (
+              resultList.map((item) => (
                 <button
                   key={item.path}
                   type="button"
@@ -91,7 +139,7 @@ export function WorkbenchSidebar({
                 </button>
               ))
             ) : (
-              <div className="dev-note">没有匹配的文件</div>
+              <div className="dev-note">没有匹配的内容或文件名</div>
             )
           ) : (
             tree?.map(renderTree)
