@@ -456,7 +456,7 @@ export function ScreenshotOverlay(): ReactElement {
     if (!ctx) return
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
     ctx.clearRect(0, 0, frame.cssWidth, frame.cssHeight)
-    ctx.fillStyle = selection ? 'rgba(8, 12, 10, 0.42)' : 'rgba(8, 12, 10, 0.3)'
+    ctx.fillStyle = selection ? 'rgba(8, 12, 10, 0.5)' : 'rgba(8, 12, 10, 0.38)'
     ctx.fillRect(0, 0, frame.cssWidth, frame.cssHeight)
 
     if (selection) {
