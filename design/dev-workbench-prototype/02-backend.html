@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="dsh-design" content="web 1440x900">
+<title>02 主界面 · 纯后端（服务面板 + 日志）</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="app.css">
+<style>
+  .svc-bar { display: flex; align-items: center; gap: 8px; padding: 10px 12px 0; }
+  .svc-bar .grow { flex: 1; }
+  .scene a { color: #bcd3c8; margin-left: 6px; }
+  .kv { display: flex; gap: 28px; margin-top: 12px; }
+  .kv div span { display: block; color: var(--faint); font-size: 10.5px; }
+  .kv div b { font-size: 12.5px; font-weight: 500; font-variant-numeric: tabular-nums; }
+</style>
+</head>
+<body>
+<div class="win">
+  <header class="topbar">
+    <div class="brand"><span class="brand-dot"></span><span class="brand-name">开发工作台</span></div>
+    <button class="select" type="button">tradeBeacon<span class="faint" style="margin-left:8px">D:\project\tradeBeacon</span></button>
+    <button class="btn" type="button">打开文件夹</button>
+    <button class="btn" type="button">刷新</button>
+    <button class="btn" type="button">环境</button>
+    <div class="topbar-spacer"></div>
+    <span class="meter">CPU <b>21%</b></span>
+    <span class="meter">内存 <b>63%</b></span>
+    <span class="meter">DSH <b>3180</b></span>
+  </header>
+
+  <div class="body">
+    <aside class="tree">
+      <nav class="wtabs" role="tablist">
+        <span class="wtab is-on">开发</span>
+        <a class="wtab" href="10-design.html">设计</a>
+        <a class="wtab" href="11-memory.html">记忆<i class="wtab-dot"></i></a>
+      </nav>      <div class="tree-head">
+        <div class="search">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg>
+          搜索文件
+        </div>
+      </div>
+      <div class="tree-body">
+        <div class="row"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 7h5l2 2h9v9H4z"/></svg><span class="row-name">tradeBeacon</span></div>
+        <div class="row" style="padding-left:16px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 7h5l2 2h9v9H4z"/></svg><span class="row-name">backend</span><span class="row-meta">运行中</span></div>
+        <div class="row" style="padding-left:28px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M7 3h7l5 5v13H7z"/></svg><span class="row-name">main.py</span><span class="git-dot"></span></div>
+        <div class="row" style="padding-left:28px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M7 3h7l5 5v13H7z"/></svg><span class="row-name">routes</span><span class="row-meta">4</span></div>
+        <div class="row" style="padding-left:28px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M7 3h7l5 5v13H7z"/></svg><span class="row-name">pyproject.toml</span></div>
+        <div class="row" style="padding-left:16px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 7h5l2 2h9v9H4z"/></svg><span class="row-name">frontend</span><span class="row-meta">未运行</span></div>
+        <div class="row" style="padding-left:16px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M7 3h7l5 5v13H7z"/></svg><span class="row-name">docker-compose.yml</span></div>
+        <div class="row" style="padding-left:16px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M7 3h7l5 5v13H7z"/></svg><span class="row-name">README.md</span></div>
+      </div>
+      <div class="tree-foot">
+        <span class="branch">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="7" cy="6" r="2.2"/><circle cx="7" cy="18" r="2.2"/><circle cx="17" cy="9" r="2.2"/><path d="M7 8.2v7.6M17 11.2c0 3-2.4 4-5.4 4.4"/></svg>
+          main
+        </span>
+        <span>1 处改动</span>
+      </div>
+    </aside>
+
+    <section class="main">
+      <div class="targets">
+        <span class="targets-label">运行目标</span>
+        <a class="tchip" href="01-run.html" data-chip="fe" data-port=":5173"><span class="dot"></span><span class="name">前端 dev</span><span class="port">:5173</span><span class="more">⋯</span></a>
+        <button class="tchip is-active" type="button" data-chip="api" data-port=":8000"><span class="dot run"></span><span class="name">后端 API</span><span class="port">:8000</span><span class="more">⋯</span></button>
+        <a class="tchip add" href="03-discover.html">+ 目标</a>
+      </div>
+
+      <div class="view">
+        <div class="svc-bar">
+          <span class="tag info">服务</span>
+          <span class="faint" style="font-size:11px">没有网页可预览，这里显示服务状态与输出</span>
+          <span class="grow"></span>
+          <button class="btn sm" type="button" data-toast="终端在底部日志区打开">打开终端</button>
+          <button class="btn sm" type="button" data-toast="后端 API 已重启（PID 4102）">重启</button>
+          <button class="btn sm" type="button" data-service-stop="1">停止</button>
+        </div>
+
+        <div class="service">
+          <div class="service-head">
+            <div>
+              <div class="service-title"><span class="dot run" data-service-dot></span>后端 API<span class="tag ok" style="margin-left:2px" data-service-tag>运行中</span></div>
+              <div class="service-sub">FastAPI · uvicorn app.main:app --reload · D:\project\tradeBeacon\backend</div>
+              <div class="service-stats">
+                <div class="stat"><b>2m 18s</b><span>启动耗时 1.4s</span></div>
+                <div class="stat"><b>8000</b><span>监听端口</span></div>
+                <div class="stat"><b>3942</b><span>进程 PID</span></div>
+                <div class="stat"><b class="up">200</b><span>健康检查 /api/health</span></div>
+              </div>
+            </div>
+            <div class="kv">
+              <div><span>最近重启</span><b>15:22:06</b></div>
+              <div><span>Python</span><b>3.12.4</b></div>
+            </div>
+          </div>
+
+          <div class="endpoints">
+            <div class="endpoints-head"><span>接口</span><span>最近 5 分钟请求 42 次 · 平均 38ms</span></div>
+            <div class="endpoint"><span class="method">GET</span><span class="path">/api/health</span><span class="muted">健康检查</span><span class="status">200 · 3ms</span></div>
+            <div class="endpoint"><span class="method">GET</span><span class="path">/api/quotes?codes=600519,000858</span><span class="muted">行情快照</span><span class="status">200 · 41ms</span></div>
+            <div class="endpoint"><span class="method">POST</span><span class="path">/api/signals/evaluate</span><span class="muted">信号计算</span><span class="status">200 · 86ms</span></div>
+            <div class="endpoint"><span class="method">GET</span><span class="path">/api/positions</span><span class="muted">持仓</span><span class="status">200 · 12ms</span></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="drawer">
+        <div class="drawer-head">
+          <span class="dot run"></span>
+          <span class="title">后端 API · 日志</span>
+          <span class="tag ok">跟随输出</span>
+          <span class="last">INFO:     127.0.0.1:52410 - "GET /api/quotes?codes=600519,000858 HTTP/1.1" 200 OK</span>
+          <button class="btn sm ghost" type="button" data-drawer="#log02">折叠</button>
+          <button class="btn sm ghost" type="button" data-toast="日志已清空">清空</button>
+        </div>
+        <div class="drawer-body" id="log02" data-log-body>
+          <div class="log-line"><span class="ts">15:22:06</span><span class="lvl info">INFO</span><span>Started reloader process [3942] using WatchFiles</span></div>
+          <div class="log-line"><span class="ts">15:22:07</span><span class="lvl info">INFO</span><span>Uvicorn running on http://127.0.0.1:8000 (Press CTRL+C to quit)</span></div>
+          <div class="log-line"><span class="ts">15:22:07</span><span class="lvl ok">OK</span><span>Application startup complete · 1.4s</span></div>
+          <div class="log-line"><span class="ts">15:22:19</span><span class="lvl info">INFO</span><span>127.0.0.1:52388 - "GET /api/health HTTP/1.1" 200 OK</span></div>
+          <div class="log-line"><span class="ts">15:22:31</span><span class="lvl info">INFO</span><span>127.0.0.1:52402 - "POST /api/signals/evaluate HTTP/1.1" 200 OK</span></div>
+          <div class="log-line"><span class="ts">15:23:02</span><span class="lvl warn">WARN</span><span>quotes cache miss for 000858, fallback to upstream (86ms)</span></div>
+          <div class="log-line"><span class="ts">15:23:44</span><span class="lvl info">INFO</span><span>127.0.0.1:52410 - "GET /api/quotes?codes=600519,000858 HTTP/1.1" 200 OK</span></div>
+        </div>
+      </div>
+    </section>
+
+    <aside class="right">
+      <div class="publish">
+        <div class="publish-head">
+          <span class="title">发布</span>
+          <button class="ptab is-on" type="button">Git</button>
+          <a class="ptab" href="06-publish.html">发布</a>
+          <a class="ptab" href="06-publish.html">服务器</a>
+          <span style="margin-left:auto"><a class="btn sm ghost" href="06-publish.html">展开</a></span>
+        </div>
+        <div class="publish-body">
+          <div class="pblock">
+            <div class="pblock-head">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="7" cy="6" r="2.2"/><circle cx="7" cy="18" r="2.2"/><circle cx="17" cy="9" r="2.2"/><path d="M7 8.2v7.6M17 11.2c0 3-2.4 4-5.4 4.4"/></svg>
+              <span>main</span><span class="grow"></span><span class="tag">已同步</span>
+            </div>
+            <div class="pblock-main">
+              <a class="btn sm" href="06-publish.html">提交</a>
+              <a class="btn sm" href="06-publish.html">推送</a>
+              <a class="btn sm" href="06-publish.html">拉取</a>
+            </div>
+          </div>
+          <div class="pblock">
+            <div class="pblock-head"><span>构建</span><span class="grow"></span><span class="faint">无需构建</span></div>
+            <div class="pblock-main"><span class="cmd">—</span><button class="btn sm" type="button" disabled>运行</button></div>
+          </div>
+          <div class="pblock">
+            <div class="pblock-head"><span>部署</span><span class="grow"></span><span class="faint">未配置</span></div>
+            <div class="pblock-main"><span class="cmd">—</span><a class="btn sm" href="06-publish.html">配置</a></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="chat">
+        <div class="chat-head"><span>DSH</span><span class="faint" style="margin-left:auto">DeepSeek-V4.1-Flash</span></div>
+        <div class="chat-body">
+          <div class="msg me"><span class="who">你</span>后端刚才那个缓存未命中的警告看下</div>
+          <div class="msg"><span class="who">DSH</span>是 000858 的行情缓存过期后回源了，已经在 <b class="mono">routes/quotes.py</b> 把回源结果写了缓存，TTL 30s。</div>
+        </div>
+        <div class="composer"><span class="box">给 DSH 发消息…</span><button class="btn primary sm" type="button">发送</button></div>
+      </div>
+    </aside>
+  </div>
+</div>
+
+<div class="scene"><b>02</b> 纯后端 · 服务面板 + 日志抽屉<a href="01-run.html">← 上一屏</a><a href="03-discover.html">下一屏 →</a></div>
+<script src="proto.js"></script>
+</body>
+</html>

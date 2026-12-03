@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="dsh-design" content="web 1440x900">
+<title>10 设计工作台</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="app.css">
+<style>
+  .body { grid-template-columns: minmax(0, 1fr) var(--right-w); }
+  .dmain { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--surface); }
+  .dmain .wtabs { background: var(--surface); }
+  .dtool { display: flex; align-items: center; gap: 6px; height: 40px; padding: 0 12px; border-bottom: 1px solid var(--line); background: var(--surface); }
+  .dtool .sep { width: 1px; height: 16px; background: var(--line); margin: 0 3px; }
+  .dcanvas { position: relative; flex: 1; min-height: 0; overflow: hidden; padding: 34px 300px 40px 30px;
+    background-color: var(--surface-2);
+    background-image: radial-gradient(circle, #dde3dd 1px, transparent 1px);
+    background-size: 18px 18px; }
+  .dcard { position: absolute; width: 236px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--surface); box-shadow: var(--sh-1); overflow: hidden; }
+  .dcard.is-sel { border-color: var(--primary); box-shadow: 0 0 0 2px var(--primary-weak), var(--sh-1); }
+  .dcard-head { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 8px; border-bottom: 1px solid var(--line); background: var(--surface-2); color: var(--muted); font-size: 10.5px; }
+  .dcard-head .rel { flex: 1; font-family: var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .dcard-head .ib { color: var(--faint); }
+  .dview { position: relative; width: 234px; height: 506px; overflow: hidden; }
+  .dview .inner { position: absolute; top: 0; left: 0; width: 390px; height: 844px; transform: scale(0.6); transform-origin: top left; background: #fff; }
+  .sel-outline { position: absolute; left: 13px; right: 13px; bottom: 22px; height: 22px; border: 1.5px solid var(--primary); border-radius: 8px; box-shadow: 0 0 0 3px rgba(47, 93, 80, 0.14); }
+  .sel-outline::after { content: "button.action"; position: absolute; left: -1px; top: -17px; padding: 0 5px; border-radius: 3px 3px 0 0; background: var(--primary); color: #fff; font: 8.5px var(--mono); }
+  .dside { position: absolute; top: 12px; right: 12px; bottom: 12px; width: 274px; display: flex; flex-direction: column; gap: 10px; overflow: hidden; }
+  .panel { border: 1px solid var(--line); border-radius: 10px; background: var(--surface); overflow: hidden; }
+  .panel-head { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 9px; border-bottom: 1px solid var(--line); background: var(--surface-2); color: var(--muted); font-size: 10.5px; }
+  .panel-body { padding: 9px; }
+  .kv2 { display: flex; justify-content: space-between; gap: 8px; padding: 3px 0; font-size: 11px; }
+  .kv2 span { color: var(--faint); }
+  .kv2 b { font-weight: 500; font-family: var(--mono); font-size: 10.5px; color: var(--text-2); max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .swatch { display: inline-block; width: 9px; height: 9px; border-radius: 2px; background: var(--primary); vertical-align: -1px; margin-right: 4px; }
+  .tok { display: flex; align-items: center; gap: 7px; padding: 4px 0; font-size: 10.5px; }
+  .tok .sw { width: 14px; height: 14px; border-radius: 4px; border: 1px solid rgba(0, 0, 0, 0.06); }
+  .tok .nm { flex: 1; font-family: var(--mono); color: var(--text-2); }
+  .tok .vl { color: var(--faint); font-family: var(--mono); }
+  .ver { display: flex; align-items: center; gap: 7px; padding: 4px 0; font-size: 10.5px; color: var(--text-2); }
+  .ver .t { margin-left: auto; color: var(--faint); }
+  .ver.is-on { color: var(--primary); font-weight: 500; }
+  .zoom { position: absolute; right: 300px; bottom: 12px; display: flex; align-items: center; gap: 2px; height: 28px; padding: 0 4px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surface); box-shadow: var(--sh-1); font-size: 10.5px; color: var(--muted); }
+  .zoom b { width: 38px; text-align: center; font-weight: 500; font-variant-numeric: tabular-nums; }
+  .zoom .zb { width: 22px; height: 22px; display: grid; place-items: center; border: 0; background: transparent; border-radius: 4px; color: var(--muted); }
+  .zoom .zb:hover { background: var(--surface-3); }
+  .linkchip { position: absolute; left: 30px; top: 584px; display: flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px; border: 1px solid #cfe0d7; border-radius: 11px; background: var(--primary-weak); color: var(--primary); font-size: 10px; }
+  .right.chat-only { grid-template-rows: minmax(0, 1fr); }
+  .scene a { color: #bcd3c8; margin-left: 6px; }
+.dworld { position: absolute; inset: 0; transform-origin: 0 0; }
+  .dcanvas.no-grid { background-image: none; }
+  .dcanvas.is-panning .dcard { pointer-events: none; }
+  .tok:hover { background: var(--surface-2); }
+</style>
+</head>
+<body>
+<div class="win">
+  <header class="topbar">
+    <div class="brand"><span class="brand-dot"></span><span class="brand-name">开发工作台</span></div>
+    <button class="select" type="button">tradeBeacon<span class="faint" style="margin-left:8px">D:\project\tradeBeacon</span></button>
+    <button class="btn" type="button">打开文件夹</button>
+    <button class="btn" type="button">刷新</button>
+    <button class="btn" type="button">环境</button>
+    <div class="topbar-spacer"></div>
+    <span class="meter">CPU <b>22%</b></span>
+    <span class="meter">内存 <b>62%</b></span>
+    <span class="meter">DSH <b>3180</b></span>
+  </header>
+
+  <div class="body">
+    <section class="dmain">
+      <nav class="wtabs" role="tablist">
+        <a class="wtab" href="01-run.html">开发</a>
+        <span class="wtab is-on">设计</span>
+        <a class="wtab" href="11-memory.html">记忆<i class="wtab-dot"></i></a>
+      </nav>
+
+      <div class="dtool">
+        <button class="btn sm primary" type="button" data-tool="pick">选择元素</button>
+        <button class="btn sm" type="button" data-tool="text">改字</button>
+        <button class="btn sm" type="button" data-tool="align">对齐</button>
+        <span class="sep"></span>
+        <button class="btn sm" type="button" data-switch="grid">网格</button>
+        <button class="btn sm" type="button" data-toast="单页查看：双击卡片放大（原型示意）">单页</button>
+        <button class="btn sm" type="button" data-toast="多尺寸：手机 / 平板 / 网页并排">多尺寸</button>
+        <span class="sep"></span>
+        <button class="btn sm" type="button" data-toast="已生成局域网二维码">手机</button>
+        <button class="btn sm" type="button" data-toast="演示模式：按连线顺序播放">演示</button>
+        <button class="btn sm" type="button" data-toast="已导出 index.html 与 detail.html">导出</button>
+        <button class="btn sm ghost" type="button" data-toast="画布已刷新">刷新</button>
+        <span style="margin-left:auto" class="faint" style="font-size:10.5px">design/ · 2 屏</span>
+      </div>
+
+      <div class="dcanvas" data-canvas data-zoom="1">
+        <div class="dworld" data-world>
+        <div class="dcard is-sel" style="left:30px;top:34px">
+          <div class="dcard-head"><span class="rel">index.html</span><span class="ib">◇</span><span class="ib">⌄</span><span class="ib">⤢</span></div>
+          <div class="dview">
+            <div class="inner">
+              <div style="padding:44px 22px 0">
+                <div style="font-size:15px;color:#66726b">2026 年 12 月 3 日 · 周四</div>
+                <div style="margin-top:4px;font-size:25px;font-weight:600;letter-spacing:-.01em">今日计划</div>
+                <div style="margin-top:18px;padding:14px 15px;border:1px solid #e6ece7;border-radius:13px;background:#fff">
+                  <div style="font-size:12px;color:#2f5d50;font-weight:600">09:00 – 10:30</div>
+                  <div style="margin-top:5px;font-size:15px;font-weight:500">把行情缓存改到 30s</div>
+                  <div style="margin-top:3px;font-size:12px;color:#66726b">后端 · quotes.py</div>
+                </div>
+                <div style="margin-top:10px;padding:14px 15px;border:1px solid #e6ece7;border-radius:13px;background:#fff">
+                  <div style="font-size:12px;color:#c8763f;font-weight:600">14:00 – 15:00</div>
+                  <div style="margin-top:5px;font-size:15px;font-weight:500">自选股列表空态</div>
+                  <div style="margin-top:3px;font-size:12px;color:#66726b">前端 · Watchlist.vue</div>
+                </div>
+                <div style="position:absolute;left:22px;right:22px;bottom:40px;height:34px;border:1px solid #2f5d50;border-radius:9px;display:grid;place-items:center;font-size:13px;color:#2f5d50">查看详情</div>
+              </div>
+            </div>
+            <div class="sel-outline"></div>
+          </div>
+        </div>
+
+        <div class="dcard" style="left:302px;top:34px">
+          <div class="dcard-head"><span class="rel">detail.html</span><span class="ib">◇</span><span class="ib">⌄</span><span class="ib">⤢</span></div>
+          <div class="dview">
+            <div class="inner">
+              <div style="padding:44px 22px 0">
+                <div style="display:flex;align-items:center;gap:8px;color:#66726b;font-size:13px">← 返回</div>
+                <div style="margin-top:10px;font-size:24px;font-weight:600">行情缓存改到 30s</div>
+                <div style="margin-top:8px;display:flex;gap:6px">
+                  <span style="height:20px;padding:0 8px;border-radius:10px;background:#eaf1ec;color:#2f5d50;font-size:10px;line-height:20px">后端</span>
+                  <span style="height:20px;padding:0 8px;border-radius:10px;background:#f7ece3;color:#a5662a;font-size:10px;line-height:20px">今天</span>
+                </div>
+                <div style="margin-top:16px;font-size:13px;line-height:1.9;color:#3a443e">000858 的缓存过期后回源，把回源结果写回缓存，TTL 30s。</div>
+                <div style="margin-top:14px;padding:12px;border-radius:10px;background:#f5f7f4;font-family:ui-monospace,monospace;font-size:11px;color:#3a443e">cache.set(key, data, ttl=30)</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="linkchip">
+          <svg width="16" height="10" viewBox="0 0 16 10" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M1 5h11"/><path d="m9 2 4 3-4 3"/></svg>
+          查看详情 → detail.html
+        </div>
+        </div>
+
+        <div class="dside">
+          <div class="panel">
+            <div class="panel-head"><span>选中元素</span><span style="margin-left:auto">index.html</span></div>
+            <div class="panel-body">
+              <div class="kv2"><span>标签</span><b>button.action</b></div>
+              <div class="kv2"><span>尺寸</span><b>348 × 34</b></div>
+              <div class="kv2"><span>圆角</span><b>9px</b></div>
+              <div class="kv2"><span>文字</span><b>#2f5d50</b></div>
+              <div class="kv2"><span>背景</span><b><i class="swatch" style="background:#fff"></i>#ffffff</b></div>
+              <div style="display:flex;gap:6px;margin-top:8px">
+                <button class="btn sm primary" type="button" data-toast="已把 button.action 加进对话输入框">插入对话</button>
+                <button class="btn sm" type="button" data-toast="已左对齐">左</button>
+                <button class="btn sm" type="button" data-toast="已居中">中</button>
+                <button class="btn sm" type="button" data-toast="已右对齐">右</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-head"><span>设计变量</span><span style="margin-left:auto">tokens.css</span></div>
+            <div class="panel-body">
+              <div class="tok" data-copy="#2F5D50" style="cursor:pointer"><i class="sw" style="background:#2f5d50"></i><span class="nm">--primary</span><span class="vl">#2F5D50</span></div>
+              <div class="tok" data-copy="#C8763F" style="cursor:pointer"><i class="sw" style="background:#c8763f"></i><span class="nm">--accent</span><span class="vl">#C8763F</span></div>
+              <div class="tok" data-copy="#F4F6F3" style="cursor:pointer"><i class="sw" style="background:#f4f6f3"></i><span class="nm">--bg</span><span class="vl">#F4F6F3</span></div>
+              <div class="tok" data-copy="#66726B" style="cursor:pointer"><i class="sw" style="background:#66726b"></i><span class="nm">--muted</span><span class="vl">#66726B</span></div>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-head"><span>版本</span><span style="margin-left:auto">保留 40 个</span></div>
+            <div class="panel-body">
+              <div class="ver is-on" data-row><span class="dot run" style="width:5px;height:5px;box-shadow:none"></span>v7 改字后<span class="t">15:31</span></div>
+              <div class="ver" data-row><span class="dot" style="width:5px;height:5px"></span>v6 详情页<span class="t">15:22</span></div>
+              <div class="ver" data-row><span class="dot" style="width:5px;height:5px"></span>v5 首页卡片<span class="t">15:04</span></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="zoom">
+          <button class="zb" type="button" data-zoom="out">−</button>
+          <b data-zoom-label>100%</b>
+          <button class="zb" type="button" data-zoom="in">+</button>
+          <button class="zb" type="button" title="适合画布" data-zoom="fit">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <aside class="right chat-only">
+      <div class="chat">
+        <div class="chat-head"><span>DSH</span><span class="tag">设计会话</span><span class="faint" style="margin-left:auto">DeepSeek-V4.1-Flash</span></div>
+        <div class="chat-body">
+          <div class="msg me"><span class="who">你</span>这个按钮太靠下了，往上提一点，宽度收窄</div>
+          <div class="msg"><span class="who">DSH</span>已改 <b class="mono">index.html</b>：按钮 bottom 40→56，宽度改为内容宽。画布已刷新。</div>
+          <div class="msg"><span class="who">DSH</span>要不要顺手把详情页的返回按钮也对齐到同一高度？</div>
+        </div>
+        <div class="composer"><span class="box">给 DSH 发消息…</span><button class="btn primary sm" type="button">发送</button></div>
+      </div>
+    </aside>
+  </div>
+</div>
+
+<div class="scene"><b>10</b> 设计工作台 · 画布缩放 · 点选元素 · 设计变量与版本<a href="09-env.html">← 上一屏</a><a href="11-memory.html">下一屏 →</a></div>
+<script src="proto.js"></script>
+</body>
+</html>

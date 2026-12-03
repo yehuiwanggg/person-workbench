@@ -1,0 +1,625 @@
+/*
+ * 原型交互层：只改界面状态，不代表真实执行。
+ * 所有屏共用；需要状态的地方用 data-* 标记，脚本按标记工作。
+ * 这样原型文件保持纯静态，删掉这个文件就退回截图版。
+ */
+(function () {
+  const $ = (sel, root = document) => root.querySelector(sel)
+  const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel))
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms))
+
+  /* ── 提示条 ─────────────────────────────────────────── */
+  let toastEl = null
+  let toastTimer = 0
+  function toast(text) {
+    if (!toastEl) {
+      toastEl = document.createElement('div')
+      toastEl.className = 'pw-toast'
+      document.body.appendChild(toastEl)
+    }
+    toastEl.innerHTML = '<span class="ok">✓</span><span></span>'
+    toastEl.lastChild.textContent = text
+    toastEl.classList.add('is-on')
+    clearTimeout(toastTimer)
+    toastTimer = setTimeout(() => toastEl.classList.remove('is-on'), 2200)
+  }
+
+  /* ── 菜单：data-menu 指向同屏的 .pw-menu ─────────────── */
+  function closeMenus(except) {
+    $$('.pw-menu.is-open').forEach((m) => {
+      if (m !== except) m.classList.remove('is-open')
+    })
+  }
+  function openMenu(menu, anchor) {
+    if (!menu) return
+    const box = anchor.getBoundingClientRect()
+    menu.classList.add('is-open')
+    menu.style.minWidth = Math.max(180, box.width) + 'px'
+    const host = menu.offsetParent || document.body
+    const hostBox = host === document.body ? { left: 0, top: 0 } : host.getBoundingClientRect()
+    const left = box.left - hostBox.left
+    const top = box.bottom - hostBox.top + 6
+    const maxLeft = (host.clientWidth || window.innerWidth) - menu.offsetWidth - 8
+    menu.style.left = Math.max(8, Math.min(left, maxLeft)) + 'px'
+    menu.style.top = top + 'px'
+  }
+
+  /* ── 运行目标 ────────────────────────────────────────── */
+  function setChipState(chip, running) {
+    const dot = $('.dot', chip)
+    const port = $('.port', chip)
+    const label = chip.dataset.port || (port ? port.textContent : '')
+    chip.classList.toggle('is-off', !running)
+    if (dot) dot.className = 'dot ' + (running ? 'run' : 'idle')
+    if (port) port.textContent = running ? label : '未运行'
+    const chipId = chip.dataset.id || chip.dataset.chip
+    if (chipId) {
+      $$('[data-run-state="' + chipId + '"]').forEach((el) => {
+        el.textContent = running ? el.dataset.on || '运行中' : el.dataset.off || '已停止'
+      })
+    }
+  }
+
+  /* ── 日志抽屉 ────────────────────────────────────────── */
+  function appendLog(lines) {
+    const body = $('[data-log-body]')
+    if (!body) return
+    const stamp = new Date()
+    const hh = String(stamp.getHours()).padStart(2, '0')
+    const mm = String(stamp.getMinutes()).padStart(2, '0')
+    const ss = String(stamp.getSeconds()).padStart(2, '0')
+    lines.forEach(([level, text]) => {
+      const row = document.createElement('div')
+      row.className = 'log-line'
+      const cls = level === 'WARN' ? 'warn' : level === 'ERR' ? 'err' : level === 'OK' ? 'ok' : 'info'
+      row.innerHTML =
+        '<span class="ts">' + hh + ':' + mm + ':' + ss + '</span>' +
+        '<span class="lvl ' + cls + '">' + level + '</span>' +
+        '<span></span>'
+      row.lastChild.textContent = text
+      body.appendChild(row)
+    })
+    body.scrollTop = body.scrollHeight
+  }
+
+  /* ── 任务：构建 / 清理 / Maven ───────────────────────── */
+  async function runTask(card, btn) {
+    if (card.dataset.busy === '1') return
+    card.dataset.busy = '1'
+    const label = btn.textContent
+    const bar = document.createElement('div')
+    bar.className = 'pw-progress'
+    bar.innerHTML = '<i></i>'
+    card.appendChild(bar)
+    btn.textContent = '运行中…'
+    btn.classList.add('is-busy')
+    const name = btn.dataset.task || card.dataset.task || '构建'
+    appendLog([['INFO', name + ' 开始']])
+    await wait(900)
+    bar.querySelector('i').style.width = '72%'
+    appendLog([['INFO', name + ' 处理中…']])
+    await wait(900)
+    bar.querySelector('i').style.width = '100%'
+    await wait(320)
+    bar.remove()
+    card.dataset.busy = '0'
+    btn.textContent = label
+    btn.classList.remove('is-busy')
+    card.dataset.lastDone = String(Date.now())
+    const wait0 = $('.tag', card)
+    if (wait0 && wait0.classList.contains('ok') === false && card.dataset.result) {
+      wait0.textContent = card.dataset.result
+      wait0.className = 'tag ok'
+    }
+    appendLog([['OK', name + ' 完成 · 2m 03s · 0 错误']])
+    toast(name + '完成')
+  }
+
+  /* ── 文件 tab ────────────────────────────────────────── */
+  function switchFileTab(tab) {
+    const group = tab.closest('[data-tabs]')
+    if (!group) return
+    $$('.ftab', group).forEach((t) => t.classList.toggle('is-on', t === tab))
+    const target = tab.dataset.pane
+    $$('[data-pane-body]').forEach((body) => {
+      body.hidden = body.dataset.paneBody !== target
+    })
+    const path = $('[data-file-path]')
+    if (path && tab.dataset.path) path.textContent = tab.dataset.path
+  }
+
+  /* ── 设备预览 ────────────────────────────────────────── */
+  const DEVICES = {
+    iphone: { w: 330, h: 714, label: 'iPhone 15 Pro 393×852 · DPR 3' },
+    pixel: { w: 322, h: 702, label: 'Pixel 8 412×915 · DPR 2.6' },
+    galaxy: { w: 318, h: 690, label: 'Galaxy S24 384×854 · DPR 3' },
+    ipad: { w: 430, h: 600, label: 'iPad mini 744×1133 · DPR 2' }
+  }
+  function setDevice(key) {
+    const dev = DEVICES[key]
+    if (!dev) return
+    const phone = $('.phone')
+    if (!phone) return
+    phone.style.width = dev.w + 'px'
+    phone.style.height = dev.h + 'px'
+    const cap = $('[data-device-label]')
+    if (cap) cap.textContent = dev.label
+    toast('切到 ' + dev.label.split(' ').slice(0, 2).join(' '))
+  }
+
+  /* ── 设计画布：缩放 / 平移 / 选屏 ───────────────────── */
+  function initCanvas() {
+    const canvas = $('[data-canvas]')
+    const world = $('[data-world]')
+    if (!canvas || !world) return
+    let zoom = Number(canvas.dataset.zoom || 0.72)
+    let x = Number(canvas.dataset.x || 0)
+    let y = Number(canvas.dataset.y || 0)
+    const label = $('[data-zoom-label]')
+
+    const apply = () => {
+      world.style.transform = 'translate(' + x + 'px,' + y + 'px) scale(' + zoom + ')'
+      canvas.style.backgroundSize = 18 * zoom + 'px ' + 18 * zoom + 'px'
+      canvas.style.backgroundPosition = x + 'px ' + y + 'px'
+      if (label) label.textContent = Math.round(zoom * 100) + '%'
+    }
+    const zoomBy = (factor, cx, cy) => {
+      const box = canvas.getBoundingClientRect()
+      const px = cx == null ? box.width / 2 : cx - box.left
+      const py = cy == null ? box.height / 2 : cy - box.top
+      const next = Math.min(3, Math.max(0.2, zoom * factor))
+      x = px - ((px - x) * next) / zoom
+      y = py - ((py - y) * next) / zoom
+      zoom = next
+      apply()
+    }
+    const fit = () => {
+      const box = canvas.getBoundingClientRect()
+      const w = world.scrollWidth
+      const h = world.scrollHeight
+      zoom = Math.min(1, Math.min((box.width - 60) / w, (box.height - 90) / h))
+      x = Math.max(30, (box.width - w * zoom) / 2 - 280)
+      y = 28
+      apply()
+    }
+    apply()
+
+    canvas.addEventListener(
+      'wheel',
+      (e) => {
+        e.preventDefault()
+        if (e.ctrlKey || e.metaKey) zoomBy(Math.exp(-e.deltaY * 0.002), e.clientX, e.clientY)
+        else {
+          x -= e.shiftKey ? e.deltaY : e.deltaX
+          y -= e.shiftKey ? 0 : e.deltaY
+          apply()
+        }
+      },
+      { passive: false }
+    )
+
+    let drag = null
+    canvas.addEventListener('pointerdown', (e) => {
+      if (e.target.closest('.dside, .zoom, button, a')) return
+      drag = { x: e.clientX - x, y: e.clientY - y }
+      canvas.setPointerCapture(e.pointerId)
+      canvas.classList.add('is-panning')
+    })
+    canvas.addEventListener('pointermove', (e) => {
+      if (!drag) return
+      x = e.clientX - drag.x
+      y = e.clientY - drag.y
+      apply()
+    })
+    canvas.addEventListener('pointerup', () => {
+      drag = null
+      canvas.classList.remove('is-panning')
+    })
+
+    document.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-zoom]')
+      if (btn) {
+        const mode = btn.dataset.zoom
+        if (mode === 'fit') fit()
+        else zoomBy(mode === 'in' ? 1.2 : 1 / 1.2)
+        if (mode === 'reset') {
+          zoom = 1
+          apply()
+        }
+        return
+      }
+      const card = e.target.closest('.dcard')
+      if (card && !e.target.closest('.dcard-head .ib')) {
+        $$('.dcard').forEach((c) => c.classList.toggle('is-sel', c === card))
+        $$('.sel-outline').forEach((o) => o.remove())
+        const view = $('.dview', card)
+        const ring = document.createElement('div')
+        ring.className = 'sel-outline'
+        if (view) view.appendChild(ring)
+        const caption = $('[data-sel-rel]')
+        if (caption) caption.textContent = $('.rel', card) ? $('.rel', card).textContent : ''
+        const tool = $('[data-tool="pick"]')
+        if (tool) setTool(tool)
+      }
+    })
+  }
+
+  function setTool(btn) {
+    const group = btn.closest('.dtool')
+    if (!group) return
+    $$('.btn', group).forEach((b) => {
+      if (b.dataset.tool || b.dataset.seg) b.classList.toggle('primary', b === btn)
+    })
+  }
+
+  /* ── 全局点击代理 ────────────────────────────────────── */
+  document.addEventListener('click', async (e) => {
+    const menuBtn = e.target.closest('[data-menu]')
+    if (menuBtn) {
+      e.preventDefault()
+      const menu = $(menuBtn.dataset.menu)
+      const wasOpen = menu && menu.classList.contains('is-open')
+      closeMenus()
+      if (menu && !wasOpen) openMenu(menu, menuBtn)
+      return
+    }
+    if (!e.target.closest('.pw-menu')) closeMenus()
+
+    const reopen = e.target.closest('[data-reopen]')
+    if (reopen) {
+      e.preventDefault()
+      const modal = $(reopen.dataset.reopen)
+      const dim = modal && modal.parentElement.querySelector('.dim')
+      if (modal) modal.hidden = false
+      if (dim) dim.hidden = false
+      return
+    }
+
+    const close = e.target.closest('[data-close]')
+    if (close) {
+      const modal = close.closest('.modal')
+      const dim = modal && modal.parentElement.querySelector('.dim')
+      if (modal) modal.hidden = true
+      if (dim) dim.hidden = true
+      return
+    }
+
+    const toastBtn = e.target.closest('[data-toast]')
+    if (toastBtn) toast(toastBtn.dataset.toast)
+
+    const seg = e.target.closest('[data-seg]')
+    if (seg) {
+      const group = seg.dataset.seg
+      if (group) {
+        $$('[data-seg="' + group + '"]').forEach((el) => {
+          el.classList.toggle('is-on', el === seg)
+          if (el.tagName === 'BUTTON') el.classList.toggle('primary', el === seg)
+        })
+      }
+    }
+
+    const tool = e.target.closest('[data-tool]')
+    if (tool) setTool(tool)
+
+    const sw = e.target.closest('[data-switch]')
+    if (sw) {
+      const off = sw.classList.toggle('off')
+      if (sw.dataset.switch === 'safe') $$('.safe').forEach((el) => (el.hidden = off))
+      if (sw.dataset.switch === 'grid') sw.closest('[data-canvas]') && sw.closest('[data-canvas]').classList.toggle('no-grid', off)
+    }
+
+    const dev = e.target.closest('[data-device]')
+    if (dev) setDevice(dev.dataset.device)
+
+    const newSession = e.target.closest('[data-new-session]')
+    if (newSession) {
+      const list = $('[data-session-list]')
+      if (list) {
+        const row = document.createElement('div')
+        row.className = 'srow is-on'
+        row.dataset.row = '1'
+        row.innerHTML = '<span class="ico">新</span><div class="mid"><div class="ti">新会话 · 未命名</div>' +
+          '<div class="sub"><span class="pj">tradeBeacon</span><span>·</span><span>开发</span><span>·</span><span>0 条消息</span></div></div>' +
+          '<span class="tag ok">进行中</span><span class="tm">刚刚</span><span class="act"><button class="btn sm ghost" type="button" data-archive="1">归档</button></span>'
+        list.insertBefore(row, list.children[1])
+        $$('[data-row]', list).forEach((r) => r.classList.toggle('is-on', r === row))
+      }
+      toast('已新建会话，切到右侧聊天')
+      return
+    }
+    const row = e.target.closest('[data-row]')
+    if (row && !e.target.closest('button, a, input')) {
+      const parent = row.parentElement
+      if (parent) $$('[data-row]', parent).forEach((r) => r.classList.toggle('is-on', r === row))
+      return
+    }
+    const tab = e.target.closest('.ftab')
+    if (tab) switchFileTab(tab)
+
+    const runToggle = e.target.closest('[data-run-toggle]')
+    if (runToggle) {
+      const chip = document.querySelector('[data-chip="' + runToggle.dataset.runToggle + '"]')
+      if (chip) {
+        const next = chip.classList.contains('is-off')
+        setChipState(chip, next)
+        toast(next ? '已启动 ' + ($('.name', chip) || {}).textContent : '已停止 ' + ($('.name', chip) || {}).textContent)
+      }
+      closeMenus()
+      return
+    }
+
+    const run = e.target.closest('[data-run]')
+    if (run) {
+      const chip = document.querySelector('[data-chip="' + run.dataset.run + '"]')
+      if (chip) {
+        const next = chip.classList.contains('is-off')
+        setChipState(chip, next)
+        if (next) appendLog([['INFO', ($('.name', chip) || {}).textContent + ' listening on http://127.0.0.1:' + (chip.dataset.port || '5173')]])
+        toast(next ? '已启动' : '已停止')
+      }
+      return
+    }
+
+    const taskBtn = e.target.closest('[data-task]')
+    if (taskBtn) {
+      const card = taskBtn.closest('.pblock2, .tcard, .card, .pblock') || taskBtn.parentElement
+      await runTask(card, taskBtn)
+    }
+
+    const drawer = e.target.closest('[data-drawer]')
+    if (drawer) {
+      const box = $(drawer.dataset.drawer)
+      if (box) {
+        const open = box.hidden
+        box.hidden = !open
+        drawer.textContent = open ? '折叠' : '展开'
+      }
+    }
+
+    /* 环境：选择工具目录 */
+    const pick = e.target.closest('[data-cycle]')
+    if (pick) {
+      const list = JSON.parse(pick.dataset.cycle)
+      pick.dataset.i = String((Number(pick.dataset.i || 0) + 1) % list.length)
+      const field = pick.parentElement
+      const next = list[Number(pick.dataset.i)]
+      const input = field.querySelector('input')
+      const span = field.querySelector('.inp, .path, .val')
+      if (input) input.value = next
+      else if (span) span.textContent = next
+      toast('已重新选择路径')
+    }
+
+    /* 会话：归档 / 新建 */
+    const archive = e.target.closest('[data-archive]')
+    if (archive) {
+      const row = archive.closest('.srow')
+      if (row) {
+        row.style.opacity = '0.35'
+        row.querySelector('.tag') && (row.querySelector('.tag').textContent = '已归档')
+        archive.remove()
+        const nav = $$('.navrow').find((n) => n.textContent.includes('已归档'))
+        if (nav) {
+          const n = nav.querySelector('.n')
+          if (n) n.textContent = String(Number(n.textContent) + 1)
+        }
+        toast('已归档，绿点会消失')
+      }
+    }
+
+    /* 记忆候选：接受 / 忽略 */
+    const accept = e.target.closest('[data-accept]')
+    const ignore = e.target.closest('[data-ignore]')
+    if (accept || ignore) {
+      const card = (accept || ignore).closest('.ccard')
+      if (card) {
+        const text = ($('.cbody', card) || {}).textContent || ''
+        card.style.opacity = '0'
+        card.style.transform = 'translateY(-4px)'
+        setTimeout(() => card.remove(), 160)
+        if (accept) {
+          const list = $('[data-memory-list]')
+          if (list) {
+            const group = document.createElement('div')
+            group.className = 'mitem is-new'
+            group.innerHTML = '<div class="txt"></div><div class="meta"><span>来自今天的会话</span><span class="r"><span class="tag ok">已生效</span></span></div>'
+            group.firstChild.textContent = text
+            list.prepend(group)
+          }
+          toast('已接受，写进项目记忆')
+        } else {
+          toast('已忽略，下次提炼会跳过')
+        }
+        const count = $('[data-cand-count]')
+        if (count) count.textContent = String(Math.max(0, Number(count.textContent) - 1))
+      }
+    }
+  })
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      closeMenus()
+      $$('.dim:not([hidden])').forEach((d) => {
+        d.hidden = true
+        const modal = d.parentElement.querySelector('.modal')
+        if (modal) modal.hidden = true
+      })
+    }
+  })
+
+  document.addEventListener('change', (e) => {
+    const sel = e.target.closest('[data-device-select]')
+    if (sel) setDevice(sel.value)
+  })
+
+  document.addEventListener('input', (e) => {
+    const sess = e.target.closest('[data-session-search]')
+    if (sess) {
+      const q = sess.value.trim().toLowerCase()
+      $$('.srow').forEach((row) => {
+        row.hidden = q !== '' && !row.textContent.toLowerCase().includes(q)
+      })
+      return
+    }
+    const mem = e.target.closest('[data-memory-search]')
+    if (mem) {
+      const q = mem.value.trim().toLowerCase()
+      $$('.mitem').forEach((row) => {
+        row.hidden = q !== '' && !row.textContent.toLowerCase().includes(q)
+      })
+      return
+    }
+    const input = e.target.closest('[data-filter]')
+    if (!input) return
+    const list = $(input.dataset.filter)
+    if (!list) return
+    const q = input.value.trim().toLowerCase()
+    $$('.hit, .srow, .row', list).forEach((row) => {
+      row.hidden = q !== '' && !row.textContent.toLowerCase().includes(q)
+    })
+  })
+
+  /* ── 编辑命令：命令块原地变输入框 ─────────────────── */
+  document.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-edit-cmd]')
+    if (!btn) return
+    const row = btn.closest('.trow, .target, .tcard, .pblock') || btn.parentElement
+    const code = row && (row.querySelector('code') || row.querySelector('.cmd') || row.querySelector('.mono'))
+    if (!code || code.dataset.editing === '1') return
+    code.dataset.editing = '1'
+    const input = document.createElement('input')
+    input.className = 'input mono'
+    input.value = code.textContent.trim()
+    input.style.width = Math.max(200, Math.min(430, code.offsetWidth + 60)) + 'px'
+    const done = (save) => {
+      if (input.dataset.done === '1') return
+      input.dataset.done = '1'
+      if (save && input.value.trim()) code.textContent = input.value.trim()
+      input.replaceWith(code)
+      code.dataset.editing = '0'
+      toast(save ? '命令已更新，下次启动生效' : '没有改动')
+    }
+    input.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter') done(true)
+      if (ev.key === 'Escape') done(false)
+    })
+    input.addEventListener('blur', () => done(true))
+    code.replaceWith(input)
+    input.focus()
+    input.select()
+  })
+
+  /* ── 手动加目标 ───────────────────────────────────── */
+  document.addEventListener('click', (e) => {
+    const add = e.target.closest('[data-add-target]')
+    if (!add) return
+    const row = add.parentElement
+    const input = row.querySelector('input')
+    const list = $('[data-target-list]')
+    if (!input || !input.value.trim()) {
+      toast('先填一条命令')
+      return
+    }
+    if (!list) return
+    const card = list.lastElementChild.cloneNode(true)
+    const num = $('.num', card)
+    card.classList.remove('is-sel')
+    if (num) num.textContent = String($$('[data-target-list] > .tcard, [data-target-list] > .card').length + 1)
+    const cmd = card.querySelector('code') || card.querySelector('.cmd') || card.querySelector('.mono')
+    if (cmd) cmd.textContent = input.value.trim()
+    list.appendChild(card)
+    input.value = ''
+    toast('已加到目标栏')
+  })
+
+  /* ── 复制 / 开关类小动作 ───────────────────────────── */
+  document.addEventListener('click', (e) => {
+    const copy = e.target.closest('[data-copy]')
+    if (copy) {
+      const text = copy.dataset.copy || copy.textContent.trim()
+      if (navigator.clipboard) navigator.clipboard.writeText(text).catch(() => {})
+      toast('已复制')
+    }
+    const vol = e.target.closest('[data-vol]')
+    if (vol) {
+      const box = vol.getBoundingClientRect()
+      const ratio = Math.min(1, Math.max(0, (e.clientX - box.left) / box.width))
+      const fill = $('i', vol)
+      const knob = $('b', vol)
+      const num = vol.parentElement.querySelector('.n')
+      if (fill) fill.style.width = Math.round(ratio * 100) + '%'
+      if (knob) knob.style.left = Math.round(ratio * 100) + '%'
+      if (num) num.textContent = Math.round(ratio * 100) + '%'
+    }
+    const checkAll = e.target.closest('[data-check-all]')
+    if (checkAll) {
+      const on = !checkAll.classList.contains('on')
+      checkAll.classList.toggle('on', on)
+      checkAll.textContent = on ? '✓' : ''
+      const modal = checkAll.closest('.modal') || document
+      $$('[data-check]', modal).forEach((el) => {
+        el.classList.toggle('on', on)
+        el.textContent = on ? '✓' : ''
+      })
+      const count = $('[data-check-count]')
+      if (count) count.textContent = String($$('[data-check].on', modal).length)
+    }
+    const check = e.target.closest('[data-check]')
+    if (check) {
+      check.classList.toggle('on')
+      check.textContent = check.classList.contains('on') ? '✓' : ''
+      const count = $('[data-check-count]')
+      if (count) {
+        const n = $$('[data-check].on').length
+        count.textContent = String(n)
+        const btn = $('[data-commit]')
+        if (btn) btn.classList.toggle('is-disabled', n === 0)
+      }
+    }
+    const commit = e.target.closest('[data-commit]')
+    if (commit) {
+      const modal = commit.closest('.modal')
+      const dim = modal && modal.parentElement.querySelector('.dim')
+      if (modal) modal.hidden = true
+      if (dim) dim.hidden = true
+      toast('已提交到本地 main')
+    }
+    const stop = e.target.closest('[data-service-stop]')
+    if (stop) {
+      const tag = $('[data-service-tag]')
+      const dot = $('[data-service-dot]')
+      if (tag) {
+        tag.textContent = '已停止'
+        tag.className = 'tag'
+      }
+      if (dot) dot.className = 'dot stop'
+      toast('已停止服务')
+    }
+  })
+
+  /* ── 右键菜单（文件编辑器）────────────────────────── */
+  document.addEventListener('contextmenu', (e) => {
+    const host = e.target.closest('[data-ctx-host]')
+    if (!host) return
+    e.preventDefault()
+    const menu = $(host.dataset.ctxHost)
+    if (!menu) return
+    menu.hidden = false
+    const box = host.getBoundingClientRect()
+    menu.style.left = Math.max(8, e.clientX - box.left) + 'px'
+    menu.style.top = Math.max(8, e.clientY - box.top) + 'px'
+  })
+  document.addEventListener('click', (e) => {
+    if (e.target.closest('.ctx')) return
+    $$('.ctx:not([hidden])').forEach((m) => (m.hidden = true))
+  })
+
+  /* 页面初始化 */
+  if (document.querySelector('[data-canvas]')) initCanvas()
+
+  const hash = location.hash.replace('#', '')
+  if (hash === 'run') {
+    const chip = document.querySelector('[data-chip="fe"]')
+    if (chip) setChipState(chip, true)
+  }
+})()

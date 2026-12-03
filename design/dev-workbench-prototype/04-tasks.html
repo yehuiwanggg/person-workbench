@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="dsh-design" content="web 1440x900">
+<title>04 构建与清理任务</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="app.css">
+<style>
+  .tasks { flex: 1; min-height: 0; overflow: hidden; padding: 16px 18px 0; display: flex; flex-direction: column; gap: 12px; }
+  .task { border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+  .task-head { display: flex; align-items: center; gap: 10px; padding: 13px 14px; }
+  .task-name { font-size: 13px; font-weight: 600; }
+  .task-cmd { margin-left: 4px; font-family: var(--mono); font-size: 11.5px; color: var(--muted); padding: 3px 7px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface-2); }
+  .task-meta { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+  .task-body { display: none; padding: 0 14px 13px; }
+  .task.is-open .task-body { display: block; }
+  .out-grid { display: grid; grid-template-columns: 1fr 220px; gap: 14px; }
+  .out-list { border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .out-row { display: flex; align-items: center; gap: 10px; padding: 7px 10px; font-size: 11.5px; border-top: 1px solid var(--line); }
+  .out-row:first-child { border-top: 0; }
+  .out-row .p { font-family: var(--mono); color: var(--text-2); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .out-row .s { color: var(--faint); font-variant-numeric: tabular-nums; }
+  .sum div { display: flex; justify-content: space-between; padding: 5px 0; font-size: 11.5px; border-bottom: 1px dashed var(--line); }
+  .sum div:last-child { border-bottom: 0; }
+  .sum b { font-weight: 500; font-variant-numeric: tabular-nums; }
+  .task-log { margin-top: 11px; }
+  .menu { position: absolute; z-index: 30; top: 46px; left: 504px; width: 232px; padding: 6px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--surface); box-shadow: var(--shadow-2); }
+  .menu .item { display: flex; align-items: center; gap: 9px; padding: 7px 8px; border-radius: 6px; font-size: 12px; color: var(--text-2); }
+  .menu .item:hover { background: var(--surface-2); }
+  .menu .item.danger { color: #a5392f; }
+  .menu .sep { height: 1px; margin: 5px 4px; background: var(--line); }
+  .menu .hintline { padding: 5px 8px 3px; color: var(--faint); font-size: 10.5px; }
+  .toast { position: absolute; right: 366px; bottom: 22px; display: flex; align-items: flex-start; gap: 10px; width: 306px; padding: 11px 12px; border: 1px solid var(--line-strong); border-radius: 11px; background: var(--surface); box-shadow: var(--shadow-2); }
+  .toast .ico { width: 22px; height: 22px; flex: none; border-radius: 6px; display: grid; place-items: center; background: var(--primary-weak); color: var(--primary); }
+  .toast .t { font-size: 12.5px; font-weight: 600; }
+  .toast .d { margin-top: 2px; color: var(--muted); font-size: 11.5px; }
+  .toast .x { margin-left: auto; color: var(--faint); font-size: 13px; }
+  .scene a { color: #bcd3c8; margin-left: 6px; }
+</style>
+</head>
+<body>
+<div class="win">
+  <header class="topbar">
+    <div class="brand"><span class="brand-dot"></span><span class="brand-name">开发工作台</span></div>
+    <button class="select" type="button">tradeBeacon<span class="faint" style="margin-left:8px">D:\project\tradeBeacon</span></button>
+    <button class="btn" type="button">打开文件夹</button>
+    <button class="btn" type="button">刷新</button>
+    <button class="btn" type="button">环境</button>
+    <div class="topbar-spacer"></div>
+    <span class="meter">CPU <b>34%</b></span>
+    <span class="meter">内存 <b>64%</b></span>
+    <span class="meter">DSH <b>3180</b></span>
+  </header>
+
+  <div class="body">
+    <aside class="tree">
+      <nav class="wtabs" role="tablist">
+        <span class="wtab is-on">开发</span>
+        <a class="wtab" href="10-design.html">设计</a>
+        <a class="wtab" href="11-memory.html">记忆<i class="wtab-dot"></i></a>
+      </nav>      <div class="tree-head">
+        <div class="search">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg>
+          搜索文件
+        </div>
+      </div>
+      <div class="tree-body">
+        <div class="row"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 7h5l2 2h9v9H4z"/></svg><span class="row-name">tradeBeacon</span></div>
+        <div class="row" style="padding-left:16px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 7h5l2 2h9v9H4z"/></svg><span class="row-name">frontend</span><span class="row-meta">运行中</span></div>
+        <div class="row" style="padding-left:28px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M7 3h7l5 5v13H7z"/></svg><span class="row-name">package.json</span></div>
+        <div class="row" style="padding-left:28px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M7 3h7l5 5v13H7z"/></svg><span class="row-name">dist</span><span class="row-meta">刚更新</span></div>
+        <div class="row" style="padding-left:16px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 7h5l2 2h9v9H4z"/></svg><span class="row-name">backend</span><span class="row-meta">运行中</span></div>
+        <div class="row" style="padding-left:16px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M7 3h7l5 5v13H7z"/></svg><span class="row-name">pom.xml</span></div>
+      </div>
+      <div class="tree-foot">
+        <span class="branch">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="7" cy="6" r="2.2"/><circle cx="7" cy="18" r="2.2"/><circle cx="17" cy="9" r="2.2"/><path d="M7 8.2v7.6M17 11.2c0 3-2.4 4-5.4 4.4"/></svg>
+          main
+        </span>
+        <span>1 处改动</span>
+      </div>
+    </aside>
+
+    <section class="main" style="position:relative">
+      <div class="targets">
+        <span class="targets-label">运行目标</span>
+        <a class="tchip" href="01-run.html"><span class="dot run"></span><span class="name">前端 dev</span><span class="port">:5173</span><span class="more">⋯</span></a>
+        <button class="tchip is-active" type="button"><span class="dot run"></span><span class="name">后端 API</span><span class="port">:8000</span><span class="more">⋯</span></button>
+        <span class="tchip" style="border-style:dashed;background:transparent;color:var(--muted)" data-menu="#menu-task"><span class="dot"></span>构建</span>
+        <a class="tchip add" href="03-discover.html">+ 目标</a>
+      </div>
+
+      <div class="pw-menu is-open" id="menu-task" style="left:504px;top:46px">
+        <div class="item" style="color:var(--faint);font-size:10.5px">后端 API · FastAPI</div>
+        <div class="item" data-toast="已停止后端 API">运行 / 停止</div>
+        <div class="item" data-toast="后端 API 已重启">重启</div>
+        <div class="item" data-edit-cmd="1">编辑命令与端口</div>
+        <div class="item" data-toast="已在资源管理器中打开">打开所在目录</div>
+        <div class="sep"></div>
+        <div class="item" data-copy="uvicorn app.main:app --reload">复制启动命令</div>
+        <div class="item danger" data-toast="从目标栏移除（原型不可撤销）">从目标栏移除</div>
+      </div>
+
+      <div class="tasks">
+        <div class="task is-open tcard" data-task="构建">
+          <div class="task-head">
+            <span class="dot ok"></span>
+            <span class="task-name">构建</span>
+            <span class="task-cmd">npm run build</span>
+            <span class="task-meta">
+              <span class="tag ok">成功 · 2m 03s</span>
+              <span class="faint" style="font-size:11px">15:31:42</span>
+              <a class="btn sm" href="05-files.html">看产物</a>
+              <button class="btn sm" type="button" data-task="构建" data-result="成功 · 2m 03s">重跑</button>
+            </span>
+          </div>
+          <div class="task-body">
+            <div class="out-grid">
+              <div class="out-list">
+                <div class="out-row"><span class="p">dist/index-9yf4ZIp0.js</span><span class="s">1,545 kB</span></div>
+                <div class="out-row"><span class="p">dist/index-8zjGEPm2.css</span><span class="s">138 kB</span></div>
+                <div class="out-row"><span class="p">dist/assets/logo-4f2c.svg</span><span class="s">6 kB</span></div>
+                <div class="out-row"><span class="p">dist/404.html</span><span class="s">1 kB</span></div>
+              </div>
+              <div class="sum">
+                <div><span>产物</span><b>12 个文件</b></div>
+                <div><span>总大小</span><b>1.8 MB</b></div>
+                <div><span>gzip 后</span><b>412 kB</b></div>
+                <div><span>告警</span><b>0</b></div>
+              </div>
+            </div>
+            <div class="task-log">
+              <div class="log-line"><span class="ts">15:31:39</span><span class="lvl info">INFO</span><span>vite v5.4.2 building for production…</span></div>
+              <div class="log-line"><span class="ts">15:31:41</span><span class="lvl info">INFO</span><span>✓ 2,375 modules transformed.</span></div>
+              <div class="log-line"><span class="ts">15:31:42</span><span class="lvl ok">OK</span><span>built in 2m 03s · 0 errors</span></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="task tcard">
+          <div class="task-head">
+            <span class="dot stop"></span>
+            <span class="task-name">清理构建产物</span>
+            <span class="task-cmd">rm -rf dist</span>
+            <span class="task-meta">
+              <span class="faint" style="font-size:11px">会删掉 dist/ 与 .vite/</span>
+              <button class="btn sm" type="button" data-task="清理" data-result="已清理 · 0.8s">运行</button>
+            </span>
+          </div>
+        </div>
+
+        <div class="task tcard">
+          <div class="task-head">
+            <span class="dot stop"></span>
+            <span class="task-name">Maven clean</span>
+            <span class="task-cmd">mvn -q clean</span>
+            <span class="task-meta">
+              <span class="faint" style="font-size:11px">backend/ · 上次 4s</span>
+              <button class="btn sm" type="button" data-task="Maven clean" data-result="成功 · 4s">运行</button>
+            </span>
+          </div>
+        </div>
+
+        <div class="task tcard">
+          <div class="task-head">
+            <span class="dot stop"></span>
+            <span class="task-name">Maven install</span>
+            <span class="task-cmd">mvn -q -DskipTests install</span>
+            <span class="task-meta">
+              <span class="faint" style="font-size:11px">写入本地仓库 D:\DevData\Maven\repository</span>
+              <button class="btn sm" type="button" data-task="Maven install" data-result="成功 · 11s">运行</button>
+            </span>
+          </div>
+        </div>
+
+        <div class="notice info">任务和运行目标互相独立：构建不需要先启动服务，清理会先停止正在占用的目标。</div>
+      </div>
+</section>
+
+    <aside class="right">
+      <div class="publish">
+        <div class="publish-head">
+          <span class="title">发布</span>
+          <button class="ptab is-on" type="button">Git</button>
+          <a class="ptab" href="06-publish.html">发布</a>
+          <a class="ptab" href="06-publish.html">服务器</a>
+          <span style="margin-left:auto"><a class="btn sm ghost" href="06-publish.html">展开</a></span>
+        </div>
+        <div class="publish-body">
+          <div class="pblock">
+            <div class="pblock-head">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="7" cy="6" r="2.2"/><circle cx="7" cy="18" r="2.2"/><circle cx="17" cy="9" r="2.2"/><path d="M7 8.2v7.6M17 11.2c0 3-2.4 4-5.4 4.4"/></svg>
+              <span>main</span><span class="grow"></span><span class="tag">1 处改动</span>
+            </div>
+            <div class="pblock-main">
+              <a class="btn sm" href="06-publish.html">提交</a>
+              <a class="btn sm" href="06-publish.html">推送</a>
+              <a class="btn sm" href="06-publish.html">拉取</a>
+            </div>
+          </div>
+          <div class="pblock">
+            <div class="pblock-head"><span>构建</span><span class="grow"></span><span class="tag ok">成功 2m 03s</span></div>
+            <div class="pblock-main"><span class="cmd">npm run build</span><button class="btn sm" type="button" data-task="构建" data-result="成功 · 2m 03s">运行</button></div>
+          </div>
+          <div class="pblock">
+            <div class="pblock-head"><span>部署</span><span class="grow"></span><span class="faint">未配置</span></div>
+            <div class="pblock-main"><span class="cmd">—</span><a class="btn sm" href="06-publish.html">配置</a></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="chat">
+        <div class="chat-head"><span>DSH</span><span class="faint" style="margin-left:auto">DeepSeek-V4.1-Flash</span></div>
+        <div class="chat-body">
+          <div class="msg"><span class="who">DSH</span>构建产物里 <b class="mono">index-*.js</b> 到了 1.5 MB，要我做代码分割吗？预计首屏少 60%。</div>
+        </div>
+        <div class="composer"><span class="box">给 DSH 发消息…</span><button class="btn primary sm" type="button">发送</button></div>
+      </div>
+    </aside>
+  </div>
+</div>
+
+<div class="scene"><b>04</b> 构建 / 清理任务 · 目标菜单 · 完成通知<a href="03-discover.html">← 上一屏</a><a href="05-files.html">下一屏 →</a></div>
+<script src="proto.js"></script>
+</body>
+</html>

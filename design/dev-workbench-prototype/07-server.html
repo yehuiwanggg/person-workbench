@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="dsh-design" content="web 1440x900">
+<title>07 服务器 · SSH 与 SFTP</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="app.css">
+<style>
+  :root { --right-w: 560px; }
+  .right { grid-template-rows: minmax(0, 1fr) 232px; }
+  .publish-body { display: flex; flex-direction: column; padding: 10px 12px; }
+  .ssh { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
+  .ssh-bar { display: flex; align-items: center; gap: 6px; flex: none; }
+  .ssh-bar .btn, .ssh-bar .tag { flex: none; white-space: nowrap; }
+  .ssh-bar .srv { min-width: 0; overflow: hidden; }
+  .ssh-bar .srv { display: flex; align-items: center; gap: 7px; height: 26px; padding: 0 9px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surface); font-size: 11.5px; color: var(--text-2); }
+  .ssh-bar .srv .mono { color: var(--muted); }
+  .ssh-grid { flex: 1; min-height: 0; display: grid; grid-template-columns: 244px minmax(0, 1fr); gap: 8px; }
+  .remote { display: flex; flex-direction: column; min-height: 0; border: 1px solid var(--line); border-radius: 9px; overflow: hidden; }
+  .remote-head { display: flex; align-items: center; gap: 6px; height: 26px; padding: 0 8px; border-bottom: 1px solid var(--line); background: var(--surface-2); color: var(--muted); font-size: 10.5px; font-family: var(--mono); }
+  .remote-list { flex: 1; min-height: 0; overflow: hidden; padding: 4px 4px; }
+  .rrow { display: flex; align-items: center; gap: 6px; height: 23px; padding: 0 6px; border-radius: 5px; color: var(--text-2); font-size: 11.5px; }
+  .rrow.is-on { background: var(--primary-weak); color: var(--primary); }
+  .rrow .sz { margin-left: auto; color: var(--faint); font-size: 10.5px; font-variant-numeric: tabular-nums; }
+  .rrow svg { width: 12px; height: 12px; flex: none; }
+  .term { display: flex; flex-direction: column; min-height: 0; border: 1px solid #232a26; border-radius: 9px; overflow: hidden; background: #171c19; }
+  .term-head { display: flex; align-items: center; gap: 6px; height: 26px; padding: 0 9px; background: #1f2522; color: #9fb0a6; font-family: var(--mono); font-size: 10.5px; }
+  .term-body { flex: 1; min-height: 0; overflow: hidden; padding: 8px 9px; color: #d6ded8; font: 10.5px/1.75 var(--mono); white-space: pre; }
+  .term-body .p { color: #7fc09b; }
+  .term-body .c { color: #8d9a92; }
+  .term-body .w { color: #e0b672; }
+  .upload { display: flex; align-items: center; gap: 6px; margin-top: 2px; padding: 6px 8px; border: 1px dashed var(--line-strong); border-radius: 7px; color: var(--muted); font-size: 11px; }
+  .upload .bar { flex: 1; height: 3px; border-radius: 2px; background: var(--surface-4); overflow: hidden; }
+  .upload .bar i { display: block; height: 100%; width: 62%; background: var(--primary); }
+  .scene a { color: #bcd3c8; margin-left: 6px; }
+</style>
+</head>
+<body>
+<div class="win">
+  <header class="topbar">
+    <div class="brand"><span class="brand-dot"></span><span class="brand-name">开发工作台</span></div>
+    <button class="select" type="button">tradeBeacon<span class="faint" style="margin-left:8px">D:\project\tradeBeacon</span></button>
+    <button class="btn" type="button">打开文件夹</button>
+    <button class="btn" type="button">刷新</button>
+    <button class="btn" type="button">环境</button>
+    <div class="topbar-spacer"></div>
+    <span class="meter">CPU <b>26%</b></span>
+    <span class="meter">内存 <b>63%</b></span>
+    <span class="meter">DSH <b>3180</b></span>
+  </header>
+
+  <div class="body">
+    <aside class="tree">
+      <nav class="wtabs" role="tablist">
+        <span class="wtab is-on">开发</span>
+        <a class="wtab" href="10-design.html">设计</a>
+        <a class="wtab" href="11-memory.html">记忆<i class="wtab-dot"></i></a>
+      </nav>      <div class="tree-head">
+        <div class="search">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg>
+          搜索文件
+        </div>
+      </div>
+      <div class="tree-body">
+        <div class="row"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 7h5l2 2h9v9H4z"/></svg><span class="row-name">tradeBeacon</span></div>
+        <div class="row" style="padding-left:16px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 7h5l2 2h9v9H4z"/></svg><span class="row-name">frontend</span><span class="row-meta">运行中</span></div>
+        <div class="row" style="padding-left:16px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 7h5l2 2h9v9H4z"/></svg><span class="row-name">backend</span><span class="row-meta">运行中</span></div>
+        <div class="row" style="padding-left:28px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M7 3h7l5 5v13H7z"/></svg><span class="row-name">pom.xml</span></div>
+        <div class="row" style="padding-left:16px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M7 3h7l5 5v13H7z"/></svg><span class="row-name">docker-compose.yml</span></div>
+        <div class="row" style="padding-left:16px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M7 3h7l5 5v13H7z"/></svg><span class="row-name">README.md</span></div>
+      </div>
+      <div class="tree-foot">
+        <span class="branch">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="7" cy="6" r="2.2"/><circle cx="7" cy="18" r="2.2"/><circle cx="17" cy="9" r="2.2"/><path d="M7 8.2v7.6M17 11.2c0 3-2.4 4-5.4 4.4"/></svg>
+          main
+        </span>
+        <span>工作树干净</span>
+      </div>
+    </aside>
+
+    <section class="main">
+      <div class="targets">
+        <span class="targets-label">运行目标</span>
+        <a class="tchip" href="01-run.html"><span class="dot run"></span><span class="name">前端 dev</span><span class="port">:5173</span><span class="more">⋯</span></a>
+        <a class="tchip" href="02-backend.html"><span class="dot run"></span><span class="name">后端 API</span><span class="port">:8000</span><span class="more">⋯</span></a>
+        <span class="tchip add" style="border-color:transparent;background:transparent">+ 目标</span>
+      </div>
+      <div class="view">
+        <div class="browser">
+          <div class="browser-bar">
+            <span class="browser-dots"><i></i><i></i><i></i></span>
+            <span class="url">127.0.0.1:5173</span>
+            <span class="btn sm ghost" style="pointer-events:none">刷新</span>
+            <span class="btn sm ghost" style="pointer-events:none">外部打开</span>
+          </div>
+          <div class="browser-view" style="padding:24px;background:#f7f8f6">
+            <div style="font-size:15px;font-weight:600">自选股</div>
+            <div style="margin-top:10px;display:flex;gap:10px">
+              <div style="flex:1;height:120px;border:1px solid var(--line);border-radius:10px;background:#fff"></div>
+              <div style="flex:1;height:120px;border:1px solid var(--line);border-radius:10px;background:#fff"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="drawer">
+        <div class="drawer-head">
+          <span class="dot run"></span><span class="title">前端 dev · 日志</span>
+          <span class="last">hmr update /src/views/Watchlist.vue</span>
+          <button class="btn sm ghost" type="button">展开</button>
+        </div>
+      </div>
+    </section>
+
+    <aside class="right">
+      <div class="publish">
+        <div class="publish-head">
+          <span class="title">发布</span>
+          <button class="ptab" type="button">Git</button>
+          <a class="ptab" href="06-publish.html">发布</a>
+          <button class="ptab is-on" type="button">服务器</button>
+          <span style="margin-left:auto" class="faint" style="font-size:10.5px">右栏可拖宽</span>
+        </div>
+        <div class="publish-body">
+          <div class="ssh">
+            <div class="ssh-bar">
+              <span class="srv"><span class="dot run"></span>trade@192.168.0.40<span class="mono">:22</span></span>
+              <span class="tag ok">已连接</span>
+              <button class="btn sm ghost" type="button" data-toast="已断开 trade@192.168.0.40">断开</button>
+              <span style="margin-left:auto"></span>
+              <button class="btn sm" type="button" data-toast="正在上传 dist/index-9yf4ZIp0.js">上传</button>
+              <button class="btn sm" type="button" data-toast="已新建文件夹 /opt/tradebeacon/new">新建文件夹</button>
+              <button class="btn sm ghost" type="button" data-toast="列表已刷新">刷新</button>
+            </div>
+
+            <div class="ssh-grid">
+              <div class="remote">
+                <div class="remote-head"><span>/opt/tradebeacon</span><span style="margin-left:auto">SFTP</span></div>
+                <div class="remote-list">
+                  <div class="rrow" data-row><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 7h5l2 2h9v9H4z"/></svg>..</div>
+                  <div class="rrow" data-row><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 7h5l2 2h9v9H4z"/></svg>app<span class="sz">—</span></div>
+                  <div class="rrow" data-row><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 7h5l2 2h9v9H4z"/></svg>dist<span class="sz">—</span></div>
+                  <div class="rrow" data-row><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M7 3h7l5 5v13H7z"/></svg>docker-compose.yml<span class="sz">1.2 KB</span></div>
+                  <div class="rrow" data-row><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M7 3h7l5 5v13H7z"/></svg>.env<span class="sz">418 B</span></div>
+                  <div class="rrow is-on" data-row><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M7 3h7l5 5v13H7z"/></svg>deploy.sh<span class="sz">2.0 KB</span></div>
+                  <div class="rrow" data-row><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M7 3h7l5 5v13H7z"/></svg>README.md<span class="sz">3.1 KB</span></div>
+                </div>
+              </div>
+
+              <div class="term">
+                <div class="term-head"><span>trade@192.168.0.40</span><span style="margin-left:auto">zsh</span></div>
+                <div class="term-body"><span class="p">trade@prod:/opt/tradebeacon$</span> git -C app log --oneline -3
+f3a91c2 Fix watchlist loading and sorting
+8e2b104 Add quote cache fallback
+41c7d9e Bump vue-router to 4.4.3
+<span class="p">trade@prod:/opt/tradebeacon$</span> docker compose ps
+NAME                STATUS
+tradebeacon-api     Up 2 hours
+tradebeacon-db      Up 2 hours
+<span class="p">trade@prod:/opt/tradebeacon$</span> <span class="c">▍</span></div>
+              </div>
+            </div>
+
+            <div class="upload"><span>dist/index-9yf4ZIp0.js → /opt/tradebeacon/dist/</span><span class="bar"><i></i></span><span>62%</span></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="chat">
+        <div class="chat-head"><span>DSH</span><span class="faint" style="margin-left:auto">DeepSeek-V4.1-Flash</span></div>
+        <div class="chat-body">
+          <div class="msg me"><span class="who">你</span>把 dist 传上去后重启 api</div>
+          <div class="msg"><span class="who">DSH</span>可以，我建议用 <b class="mono">docker compose up -d --no-deps api</b>，比整组重启少停 6 秒。</div>
+        </div>
+        <div class="composer"><span class="box">给 DSH 发消息…</span><button class="btn primary sm" type="button">发送</button></div>
+      </div>
+    </aside>
+  </div>
+</div>
+
+<div class="scene"><b>07</b> 服务器 · SFTP 文件 + SSH 终端 · 上传进度<a href="06-publish.html">← 上一屏</a><a href="08-mobile.html">下一屏 →</a></div>
+<script src="proto.js"></script>
+</body>
+</html>

@@ -1,0 +1,216 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="dsh-design" content="web 1440x900">
+<title>08 H5 预览 · 设备与扫码</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="app.css">
+<style>
+  .ptool { display: flex; align-items: center; gap: 8px; height: 38px; padding: 0 12px; border-bottom: 1px solid var(--line); background: var(--surface); }
+  .stage { flex: 1; min-height: 0; position: relative; display: flex; justify-content: center; align-items: flex-start; padding: 18px 0 0; background: var(--surface-2); }
+  .phone { width: 330px; height: 714px; padding: 9px; border-radius: 44px; background: #1d2320; box-shadow: 0 18px 44px rgba(22, 28, 24, 0.22), inset 0 0 0 1px #333b36; position: relative; }
+  .screen { position: relative; width: 100%; height: 100%; border-radius: 36px; overflow: hidden; background: #fff; }
+  .notch { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); width: 92px; height: 24px; border-radius: 14px; background: #1d2320; z-index: 5; }
+  .safe { position: absolute; left: 0; right: 0; height: 44px; z-index: 4; background: repeating-linear-gradient(135deg, rgba(200, 118, 63, 0.09) 0 6px, rgba(200, 118, 63, 0.02) 6px 12px); border-bottom: 1px dashed rgba(200, 118, 63, 0.45); }
+  .safe.bottom { top: auto; bottom: 0; height: 34px; border-bottom: 0; border-top: 1px dashed rgba(200, 118, 63, 0.45); }
+  .safe span { position: absolute; top: 8px; left: 12px; color: #b06a3c; font-size: 8.5px; letter-spacing: 0.04em; }
+  .m-page { padding: 52px 16px 0; }
+  .m-title { display: flex; align-items: baseline; gap: 8px; }
+  .m-title b { font-size: 19px; font-weight: 600; letter-spacing: -0.01em; }
+  .m-title span { color: var(--faint); font-size: 10px; }
+  .m-search { display: flex; align-items: center; gap: 6px; height: 30px; margin-top: 12px; padding: 0 10px; border-radius: 15px; background: var(--surface-3); color: var(--faint); font-size: 11px; }
+  .m-card { margin-top: 12px; border: 1px solid #e9eeea; border-radius: 12px; overflow: hidden; }
+  .m-row { display: flex; align-items: center; padding: 11px 12px; border-bottom: 1px solid #f0f3f1; }
+  .m-row:last-child { border-bottom: 0; }
+  .m-row .code { width: 62px; font: 10px var(--mono); color: var(--faint); }
+  .m-row .nm { flex: 1; font-size: 12px; }
+  .m-row .px { font-size: 12px; font-variant-numeric: tabular-nums; }
+  .m-row .ch { width: 54px; text-align: right; font-size: 11px; font-variant-numeric: tabular-nums; }
+  .up { color: #a5392f; }
+  .down { color: #2f6b45; }
+  .m-tabbar { position: absolute; left: 0; right: 0; bottom: 0; height: 68px; display: flex; border-top: 1px solid #eef1ee; background: #fff; padding-bottom: 26px; }
+  .m-tabbar div { flex: 1; display: grid; place-items: center; font-size: 9.5px; color: var(--faint); }
+  .m-tabbar div.on { color: var(--primary); }
+  .side { position: absolute; right: 16px; top: 18px; width: 214px; padding: 11px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); box-shadow: var(--sh-2); }
+  .side .h { display: flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 600; }
+  .qr { display: block; width: 132px; height: 132px; margin: 10px auto 0; }
+  .side .url { margin-top: 8px; height: 24px; padding: 0 7px; display: flex; align-items: center; border: 1px solid var(--line); border-radius: 6px; color: var(--muted); font: 10px var(--mono); }
+  .side .tip { margin-top: 6px; color: var(--faint); font-size: 10px; line-height: 1.6; }
+  .dev { display: flex; align-items: center; gap: 6px; height: 26px; padding: 0 22px 0 9px; border: 1px solid var(--line-strong); border-radius: var(--r-sm); background: var(--surface) url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 10 10'><path d='M2 3.5 5 6.5 8 3.5' fill='none' stroke='%2366726b' stroke-width='1.2' stroke-linecap='round'/></svg>") no-repeat right 7px center; font-size: 11.5px; color: var(--text-2); appearance: none; }
+  .scene a { color: #bcd3c8; margin-left: 6px; }
+</style>
+</head>
+<body>
+<div class="win">
+  <header class="topbar">
+    <div class="brand"><span class="brand-dot"></span><span class="brand-name">开发工作台</span></div>
+    <button class="select" type="button">tradeBeacon<span class="faint" style="margin-left:8px">D:\project\tradeBeacon</span></button>
+    <button class="btn" type="button">打开文件夹</button>
+    <button class="btn" type="button">刷新</button>
+    <a class="btn" href="09-env.html">环境</a>
+    <div class="topbar-spacer"></div>
+    <span class="meter">CPU <b>19%</b></span>
+    <span class="meter">内存 <b>61%</b></span>
+    <span class="meter">DSH <b>3180</b></span>
+  </header>
+
+  <div class="body">
+    <aside class="tree">
+      <nav class="wtabs" role="tablist">
+        <span class="wtab is-on">开发</span>
+        <a class="wtab" href="10-design.html">设计</a>
+        <a class="wtab" href="11-memory.html">记忆<i class="wtab-dot"></i></a>
+      </nav>      <div class="tree-head">
+        <div class="search">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg>
+          搜索文件
+        </div>
+      </div>
+      <div class="tree-body">
+        <div class="row"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 7h5l2 2h9v9H4z"/></svg><span class="row-name">tradeBeacon</span></div>
+        <div class="row" style="padding-left:16px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 7h5l2 2h9v9H4z"/></svg><span class="row-name">frontend</span><span class="row-meta">运行中</span></div>
+        <div class="row" style="padding-left:28px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M7 3h7l5 5v13H7z"/></svg><span class="row-name">src</span></div>
+        <div class="row" style="padding-left:28px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M7 3h7l5 5v13H7z"/></svg><span class="row-name">index.html</span></div>
+        <div class="row" style="padding-left:16px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 7h5l2 2h9v9H4z"/></svg><span class="row-name">backend</span><span class="row-meta">运行中</span></div>
+      </div>
+      <div class="tree-foot">
+        <span class="branch">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="7" cy="6" r="2.2"/><circle cx="7" cy="18" r="2.2"/><circle cx="17" cy="9" r="2.2"/><path d="M7 8.2v7.6M17 11.2c0 3-2.4 4-5.4 4.4"/></svg>
+          main
+        </span>
+        <span>1 处改动</span>
+      </div>
+    </aside>
+
+    <section class="main">
+      <div class="targets">
+        <span class="targets-label">运行目标</span>
+        <button class="tchip is-active" type="button"><span class="dot run"></span><span class="name">前端 dev</span><span class="port">:5173</span><span class="more">⋯</span></button>
+        <a class="tchip" href="02-backend.html"><span class="dot run"></span><span class="name">后端 API</span><span class="port">:8000</span><span class="more">⋯</span></a>
+        <span class="tchip add" style="border-color:transparent;background:transparent">+ 目标</span>
+      </div>
+
+      <div class="view">
+        <div class="ptool">
+          <div class="seg">
+            <a href="01-run.html">Web</a>
+            <button class="is-on" type="button">H5</button>
+          </div>
+          <select class="dev" data-device-select>
+            <option value="iphone">iPhone 15 Pro · 393×852</option>
+            <option value="pixel">Pixel 8 · 412×915</option>
+            <option value="galaxy">Galaxy S24 · 360×780</option>
+            <option value="ipad">iPad mini · 744×1133</option>
+          </select>
+          <span class="tag" data-device-label hidden>iPhone 15 Pro 393×852 · DPR 3</span>
+          <span class="tag">DPR 3</span>
+          <span class="tag is-on" data-switch="1" style="cursor:pointer">安全区</span>
+          <span style="margin-left:auto"></span>
+          <button class="btn sm" type="button" data-toast="二维码已展开，手机同 Wi-Fi 可扫">二维码</button>
+          <button class="btn sm" type="button" data-toast="已刷新预览">刷新</button>
+          <a class="btn sm ghost" href="01-run.html">外部打开</a>
+        </div>
+
+        <div class="stage">
+          <div class="phone">
+            <div class="screen">
+              <div class="notch"></div>
+              <div class="safe"><span>TOP 59</span></div>
+              <div class="safe bottom"><span>BOTTOM 34</span></div>
+
+              <div class="m-page">
+                <div class="m-title"><b>自选股</b><span>6 只 · 15:30</span></div>
+                <div class="m-search">
+                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg>
+                  搜索代码或名称
+                </div>
+                <div class="m-card">
+                  <div class="m-row"><span class="code">600519</span><span class="nm">贵州茅台</span><span class="px">1,682.40</span><span class="ch up">+1.24%</span></div>
+                  <div class="m-row"><span class="code">000858</span><span class="nm">五粮液</span><span class="px">142.06</span><span class="ch down">−0.38%</span></div>
+                  <div class="m-row"><span class="code">300750</span><span class="nm">宁德时代</span><span class="px">263.10</span><span class="ch up">+0.92%</span></div>
+                  <div class="m-row"><span class="code">601318</span><span class="nm">中国平安</span><span class="px">48.72</span><span class="ch down">−1.06%</span></div>
+                  <div class="m-row"><span class="code">000001</span><span class="nm">平安银行</span><span class="px">11.28</span><span class="ch up">+0.27%</span></div>
+                  <div class="m-row"><span class="code">600036</span><span class="nm">招商银行</span><span class="px">38.66</span><span class="ch up">+0.54%</span></div>
+                </div>
+              </div>
+
+              <div class="m-tabbar">
+                <div class="on">自选</div>
+                <div>行情</div>
+                <div>信号</div>
+                <div>我的</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="side">
+            <div class="h">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 9V6a2 2 0 0 1 2-2h3M15 4h3a2 2 0 0 1 2 2v3M20 15v3a2 2 0 0 1-2 2h-3M9 20H6a2 2 0 0 1-2-2v-3"/><rect x="8" y="8" width="8" height="8" rx="1"/></svg>
+              手机访问
+            </div>
+            <svg class="qr" viewBox="0 0 29 29" shape-rendering="crispEdges">
+              <rect width="29" height="29" fill="#fff"/>
+              <g fill="#1f2321">
+                <path d="M1 1h7v7H1zM21 1h7v7h-7zM1 21h7v7H1z"/>
+                <path d="M2 2h5v5H2zM22 2h5v5h-5zM2 22h5v5H2z" fill="#fff"/>
+                <path d="M3 3h3v3H3zM23 3h3v3h-3zM3 23h3v3H3z"/>
+                <path d="M10 1h1v1h-1zM12 1h1v2h-1zM14 2h1v1h-1zM16 1h2v1h-2zM10 3h2v1h-2zM13 4h1v1h-1zM15 4h2v1h-2zM17 3h1v1h-1zM10 5h1v1h-1zM12 6h2v1h-2zM15 6h1v2h-1zM17 5h1v2h-1z"/>
+                <path d="M1 10h1v1H1zM3 10h2v1H3zM6 9h1v2H6zM8 10h1v1H8zM1 12h1v2H1zM3 13h1v1H3zM5 12h2v1H5zM8 12h1v1H8zM1 15h2v1H1zM4 15h1v2H4zM6 15h2v1H6zM1 17h1v1H1zM3 18h1v1H3zM5 17h1v1H5zM7 16h2v2H7z"/>
+                <path d="M10 9h2v1h-2zM13 8h1v2h-1zM15 9h1v1h-1zM17 8h1v1h-1zM19 9h1v1h-1zM10 11h1v1h-1zM12 12h1v1h-1zM14 11h2v1h-2zM17 11h1v2h-1zM19 12h1v1h-1zM10 14h1v1h-1zM12 14h1v2h-1zM14 14h1v1h-1zM16 15h1v1h-1zM18 14h2v1h-2zM10 16h2v1h-2zM13 17h1v1h-1zM15 17h1v2h-1zM18 17h1v1h-1zM10 18h1v1h-1zM12 19h2v1h-2zM15 19h1v1h-1zM17 19h1v1h-1z"/>
+                <path d="M20 10h1v1h-1zM22 10h2v1h-2zM25 9h1v2h-1zM27 10h1v1h-1zM20 12h2v1h-2zM23 13h1v1h-1zM25 12h2v1h-2zM20 15h1v1h-1zM22 14h1v2h-1zM24 15h1v1h-1zM26 14h1v1h-1zM20 17h2v1h-2zM23 16h1v1h-1zM25 17h2v1h-2zM20 19h1v1h-1zM22 19h1v1h-1zM24 18h1v2h-1zM26 19h1v1h-1z"/>
+                <path d="M9 21h1v1H9zM11 22h1v1h-1zM13 21h2v1h-2zM16 21h1v2h-1zM18 22h1v1h-1zM9 24h1v1H9zM11 25h2v1h-2zM14 24h1v1h-1zM16 25h1v1h-1zM18 24h1v2h-1zM9 27h1v1H9zM12 27h1v1h-1zM14 27h2v1h-2zM17 27h1v1h-1z"/>
+                <path d="M21 22h1v1h-1zM23 21h2v1h-2zM26 22h1v1h-1zM21 24h2v1h-2zM24 25h1v1h-1zM27 24h1v1h-1zM21 27h1v1h-1zM23 26h2v1h-2zM26 27h2v1h-2z"/>
+              </g>
+            </svg>
+            <div class="url">192.168.0.111:5173</div>
+            <div class="tip">同一 Wi-Fi 打开即可看，改代码自动刷新。</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <aside class="right">
+      <div class="publish">
+        <div class="publish-head">
+          <span class="title">发布</span>
+          <button class="ptab is-on" type="button">Git</button>
+          <a class="ptab" href="06-publish.html">发布</a>
+          <a class="ptab" href="07-server.html">服务器</a>
+          <span style="margin-left:auto"><a class="btn sm ghost" href="06-publish.html">展开</a></span>
+        </div>
+        <div class="publish-body">
+          <div class="pblock">
+            <div class="pblock-head">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="7" cy="6" r="2.2"/><circle cx="7" cy="18" r="2.2"/><circle cx="17" cy="9" r="2.2"/><path d="M7 8.2v7.6M17 11.2c0 3-2.4 4-5.4 4.4"/></svg>
+              <span>main</span><span class="grow"></span><span class="tag">1 处改动</span>
+            </div>
+            <div class="pblock-main">
+              <a class="btn sm" href="06-publish.html">提交</a>
+              <a class="btn sm" href="06-publish.html">推送</a>
+              <a class="btn sm" href="06-publish.html">拉取</a>
+            </div>
+          </div>
+          <div class="pblock">
+            <div class="pblock-head"><span>构建</span><span class="grow"></span><span class="tag ok">成功 2m 03s</span></div>
+            <div class="pblock-main"><span class="cmd">npm run build</span><button class="btn sm" type="button">运行</button></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="chat">
+        <div class="chat-head"><span>DSH</span><span class="faint" style="margin-left:auto">DeepSeek-V4.1-Flash</span></div>
+        <div class="chat-body">
+          <div class="msg me"><span class="who">你</span>手机上这个列表太挤了</div>
+          <div class="msg"><span class="who">DSH</span>把行高从 44 提到 48、涨跌幅列收窄 6px 就行。要我直接改 <b class="mono">Watchlist.vue</b> 吗？</div>
+        </div>
+        <div class="composer"><span class="box">给 DSH 发消息…</span><button class="btn primary sm" type="button">发送</button></div>
+      </div>
+    </aside>
+  </div>
+</div>
+
+<div class="scene"><b>08</b> H5 预览 · 设备档位 · 安全区参考线 · 局域网二维码<a href="07-server.html">← 上一屏</a><a href="09-env.html">下一屏 →</a></div>
+<script src="proto.js"></script>
+</body>
+</html>

@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="dsh-design" content="web 1440x900">
+<title>11 项目记忆</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="app.css">
+<style>
+  .body { grid-template-columns: minmax(0, 1fr) var(--right-w); }
+  .dmain { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--surface); }
+  .dmain .wtabs { background: var(--surface); }
+  .mtool { display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 16px; border-bottom: 1px solid var(--line); }
+  .mtool .name { font-size: 13px; font-weight: 600; }
+  .mtool .path { color: var(--faint); font-size: 10.5px; font-family: var(--mono); }
+  .mmain { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 300px; }
+  .mlist { min-height: 0; overflow: hidden; padding: 14px 16px; background: var(--surface-2); }
+  .mgroup { margin-bottom: 14px; }
+  .mgroup-head { display: flex; align-items: center; gap: 7px; height: 22px; color: var(--muted); font-size: 10.5px; letter-spacing: 0.03em; }
+  .mgroup-head .n { color: var(--faint); font-variant-numeric: tabular-nums; }
+  .mitem { padding: 10px 12px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); margin-top: 6px; }
+  .mitem .txt { font-size: 12px; color: var(--text); line-height: 1.65; }
+  .mitem .ev { display: flex; align-items: flex-start; gap: 6px; margin-top: 7px; padding: 6px 8px; border-left: 2px solid #cfe0d7; background: var(--surface-2); color: var(--muted); font-size: 10.5px; line-height: 1.6; }
+  .mitem .ev .src { color: var(--faint); white-space: nowrap; }
+  .mitem .meta { display: flex; align-items: center; gap: 8px; margin-top: 7px; color: var(--faint); font-size: 10px; }
+  .mitem .meta .r { margin-left: auto; display: flex; gap: 4px; }
+  .mitem.is-new { border-color: #cfe0d7; background: linear-gradient(#fff, #fbfdfb); }
+  .mcheck { width: 14px; height: 14px; border: 1px solid var(--line-strong); border-radius: 3px; display: inline-grid; place-items: center; background: var(--surface); color: #fff; font-size: 9px; }
+  .mcheck.on { border-color: var(--primary); background: var(--primary); }
+  .cand { min-height: 0; overflow: hidden; border-left: 1px solid var(--line); background: var(--surface); display: flex; flex-direction: column; }
+  .cand-head { display: flex; align-items: center; gap: 7px; height: 38px; padding: 0 12px; border-bottom: 1px solid var(--line); font-size: 11.5px; font-weight: 500; }
+  .cand-body { flex: 1; min-height: 0; overflow: hidden; padding: 10px 12px; display: flex; flex-direction: column; gap: 9px; }
+  .ccard { border: 1px solid var(--line); border-radius: 9px; padding: 9px 10px; background: var(--surface); }
+  .ccard .top { display: flex; align-items: center; gap: 6px; }
+  .ccard .top .tt { font-size: 10px; color: var(--faint); margin-left: auto; }
+  .ccard .cbody { margin-top: 6px; font-size: 11.5px; line-height: 1.6; color: var(--text-2); }
+  .ccard .q { margin-top: 6px; padding: 6px 8px; border-radius: 6px; background: var(--surface-2); color: var(--muted); font-size: 10.5px; line-height: 1.6; border-left: 2px solid #e3d2c2; }
+  .ccard .acts { display: flex; gap: 6px; margin-top: 8px; }
+  .cand-foot { padding: 9px 12px; border-top: 1px solid var(--line); color: var(--faint); font-size: 10.5px; }
+  .right.chat-only { grid-template-rows: minmax(0, 1fr); }
+  .scene a { color: #bcd3c8; margin-left: 6px; }
+</style>
+</head>
+<body>
+<div class="win">
+  <header class="topbar">
+    <div class="brand"><span class="brand-dot"></span><span class="brand-name">开发工作台</span></div>
+    <button class="select" type="button">tradeBeacon<span class="faint" style="margin-left:8px">D:\project\tradeBeacon</span></button>
+    <button class="btn" type="button">打开文件夹</button>
+    <button class="btn" type="button">刷新</button>
+    <button class="btn" type="button">环境</button>
+    <div class="topbar-spacer"></div>
+    <span class="meter">CPU <b>16%</b></span>
+    <span class="meter">内存 <b>60%</b></span>
+    <span class="meter">DSH <b>3180</b></span>
+  </header>
+
+  <div class="body">
+    <section class="dmain">
+      <nav class="wtabs" role="tablist">
+        <a class="wtab" href="01-run.html">开发</a>
+        <a class="wtab" href="10-design.html">设计</a>
+        <span class="wtab is-on">记忆<i class="wtab-dot"></i></span>
+      </nav>
+
+      <div class="mtool">
+        <span class="name">项目记忆</span>
+        <span class="path">D:\project\tradeBeacon</span>
+        <span style="margin-left:14px"></span>
+        <div class="search" style="width:220px;height:26px"><input data-memory-search placeholder="搜索记忆" style="border:0;background:transparent;outline:none;font:inherit;color:inherit;flex:1;min-width:0">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg>
+        </div>
+        <span style="margin-left:auto"></span>
+        <button class="btn sm" type="button" data-toast="已从今天的会话提炼 3 条，右侧待审核">从会话提炼</button>
+        <button class="btn sm primary" type="button" data-toast="新记忆已添加">添加</button>
+      </div>
+
+      <div class="mmain">
+        <div class="mlist" data-memory-list>
+          <div class="mgroup">
+            <div class="mgroup-head">规则 <span class="n">3</span></div>
+            <div class="mitem">
+              <div class="txt">后端接口一律返回 <span class="mono">{ code, data, message }</span>，错误码集中在 app/errors.py。</div>
+              <div class="meta"><span>来源 开发会话</span><span>·</span><span>2026-11-28</span><span style="margin-left:auto">已生效</span></div>
+            </div>
+            <div class="mitem">
+              <div class="txt">前端请求统一走 <span class="mono">src/api/client.ts</span>，不要在组件里直接 fetch。</div>
+              <div class="meta"><span>来源 手工添加</span><span>·</span><span>2026-11-28</span><span style="margin-left:auto">已生效</span></div>
+            </div>
+          </div>
+
+          <div class="mgroup">
+            <div class="mgroup-head">决策 <span class="n">2</span></div>
+            <div class="mitem">
+              <div class="txt">行情缓存用进程内 TTL 缓存，不引 Redis，单人使用够用。</div>
+              <div class="ev"><span>“先别上 Redis 了，单人用进程内缓存就行”</span><span class="src">会话 11-26</span></div>
+              <div class="meta"><span>来源 开发会话</span><span>·</span><span>2026-11-26</span><span style="margin-left:auto">已生效</span></div>
+            </div>
+            <div class="mitem">
+              <div class="txt">计算类接口放 <span class="mono">/api/signals</span>，行情只读接口放 <span class="mono">/api/quotes</span>。</div>
+              <div class="meta"><span>来源 开发会话</span><span>·</span><span>2026-11-25</span><span style="margin-left:auto">已生效</span></div>
+            </div>
+          </div>
+
+          <div class="mgroup">
+            <div class="mgroup-head">进度 <span class="n">2</span></div>
+            <div class="mitem is-new">
+              <div class="txt">自选股列表已接真实行情，空态和排序待补。</div>
+              <div class="ev"><span>“列表出来了，但空态没做，排序也丢了”</span><span class="src">会话 12-03</span></div>
+              <div class="meta"><span>来源 开发会话</span><span>·</span><span>今天 15:20</span><span style="margin-left:auto">已生效</span></div>
+            </div>
+            <div class="mitem">
+              <div class="txt">部署脚本 deploy.sh 已能单机拉起 api + db。</div>
+              <div class="meta"><span>来源 开发会话</span><span>·</span><span>2026-11-30</span><span style="margin-left:auto">已生效</span></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="cand">
+          <div class="cand-head"><span class="dot" style="background:var(--accent)"></span>待审核 <span data-cand-count>3</span> 条<span style="margin-left:auto" class="faint" style="font-size:10px">来自今天的会话</span></div>
+          <div class="cand-body">
+            <div class="ccard">
+              <div class="top"><span class="tag">决策</span><span class="tt">≈ 90% 相关</span></div>
+              <div class="cbody">缓存过期后回源结果要写回缓存，TTL 30s。</div>
+              <div class="q">“回源了就把结果写回去，30 秒，别再每次都打上游”</div>
+              <div class="acts"><button class="btn sm primary" type="button" data-accept="1">接受</button><button class="btn sm ghost" type="button" data-ignore="1">忽略</button></div>
+            </div>
+            <div class="ccard">
+              <div class="top"><span class="tag">规则</span><span class="tt">≈ 74% 相关</span></div>
+              <div class="cbody">涨跌幅颜色沿用 A 股习惯：涨红跌绿。</div>
+              <div class="q">“涨用红的，跌用绿的，跟行情软件一样”</div>
+              <div class="acts"><button class="btn sm primary" type="button" data-accept="1">接受</button><button class="btn sm ghost" type="button" data-ignore="1">忽略</button></div>
+            </div>
+            <div class="ccard">
+              <div class="top"><span class="tag">进度</span><span class="tt">≈ 62% 相关</span></div>
+              <div class="cbody">Watchlist.vue 已拆出 watchlist.ts API 层。</div>
+              <div class="q">“把请求抽到 api/watchlist.ts 里”</div>
+              <div class="acts"><button class="btn sm primary" type="button" data-accept="1">接受</button><button class="btn sm ghost" type="button" data-ignore="1">忽略</button></div>
+            </div>
+          </div>
+          <div class="cand-foot">只在你点提炼时生成，接受后才写入。</div>
+        </div>
+      </div>
+    </section>
+
+    <aside class="right chat-only">
+      <div class="chat">
+        <div class="chat-head"><span>DSH</span><span class="tag">记忆会话</span><span class="faint" style="margin-left:auto">DeepSeek-V4.1-Flash</span></div>
+        <div class="chat-body">
+          <div class="msg"><span class="who">DSH</span>这次会话里我记到了 3 条候选，右边可以逐条接受或忽略。已生效的记忆会在后续会话开头自动带上。</div>
+          <div class="msg me"><span class="who">你</span>那条颜色规则接受，其余先放着</div>
+          <div class="msg"><span class="who">DSH</span>已接受「涨红跌绿」，另外两条保持待审核。</div>
+        </div>
+        <div class="composer"><span class="box">给 DSH 发消息…</span><button class="btn primary sm" type="button">发送</button></div>
+      </div>
+    </aside>
+  </div>
+</div>
+
+<div class="scene"><b>11</b> 项目记忆 · 规则/决策/进度 · 会话提炼候选与证据<a href="10-design.html">← 上一屏</a><a href="12-sessions.html">下一屏 →</a></div>
+<script src="proto.js"></script>
+</body>
+</html>
