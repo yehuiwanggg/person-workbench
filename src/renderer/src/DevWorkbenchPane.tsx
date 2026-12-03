@@ -1369,6 +1369,7 @@ export function DevWorkbenchPane({
           results={results}
           hits={hits}
           selected={selected}
+          activeHitLine={focusLine}
           onOpenResult={(item) => {
             setFocusLine(null)
             setSelected(item.path)

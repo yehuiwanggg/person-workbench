@@ -13,6 +13,7 @@ interface Props {
   results: DevFindItem[] | null
   hits: DevGrepItem[] | null
   selected: string | null
+  activeHitLine?: number | null
   onOpenResult: (item: DevFindItem) => void
   onOpenHit: (item: DevGrepItem) => void
   onResultMenu: (event: ReactMouseEvent<HTMLElement>, item: DevFindItem) => void
@@ -54,6 +55,7 @@ export function WorkbenchSidebar({
   results,
   hits,
   selected,
+  activeHitLine = null,
   onOpenResult,
   onOpenHit,
   onResultMenu,
@@ -141,7 +143,7 @@ export function WorkbenchSidebar({
                     <button
                       key={`${item.path}:${item.line}`}
                       type="button"
-                      className={`dev-hit${selected === item.path ? ' is-selected' : ''}`}
+                      className={`dev-hit${selected === item.path && activeHitLine === item.line ? ' is-selected' : ''}`}
                       title={`${item.path}:${item.line}`}
                       onClick={() => onOpenHit(item)}
                     >

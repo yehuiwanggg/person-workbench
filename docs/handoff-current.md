@@ -2,6 +2,8 @@
 
 ## 当前状态（2026-12-03）
 
+- 2026-12-03 文件搜索命中选中态收窄：之前 `WorkbenchSidebar.tsx` 用 `selected === item.path` 给同一文件的所有命中行都加 `.dev-hit.is-selected` 底色，点任意一行整组全绿。`WorkbenchSidebar` 新增 `activeHitLine` prop，命中行只在 `selected === item.path && activeHitLine === item.line` 时高亮；`DevWorkbenchPane.tsx` 传 `activeHitLine={focusLine}`（`focusLine` 本来就在打开命中时设成该行、打开文件/切 tab 时清空）。CDP 实测搜 `watch` 得 60 处 / 22 个文件组，点第一行后仅 1 行 `.dev-hit.is-selected`、1 个组标题高亮，选中行是 `48 "debouncedWatch": true`。截图 `.shots/hit-single-selected.png`。
+
 - 2026-12-03 截图框选坐标修复：`ScreenshotOverlay.tsx` 的 `pointFromEvent` 按 canvas 显示尺寸与 `payload.cssWidth/Height` 的比例把鼠标坐标换算回截图像素坐标（高 DPI 下截图 2560×1440 显示在 2560×1392 窗口，直接用 clientY 会让选区越往下越偏移）；工具条和尺寸角标也从选区坐标系换算成窗口坐标再定位（`frameScaleX/Y`、`viewSelection`、`viewBounds`），`placeToolbar` 改用窗口坐标，底部选区时自动翻到选区上方并夹在窗口内。CDP 实测：拖 300,300→700,500 得 `400 × 207`（高度按 1392/1440 换算正确）；框内再拖 +50,+40 后角标 `300→350 / 273→313`、尺寸不变（跟随鼠标）；底部 200,1180→900,1360 选区得到 `700 × 186`，工具条 `top 1122..1170` 在选区上方且在窗口内。截图 `.shots/shot-overlay-bottom.png`。
 
 - 2026-12-03 日志抽屉展开/折叠：`DevWorkbenchPane.tsx` 新增 `logCollapsed`（localStorage `person-workbench.log-collapsed`，`'1'` 为折叠）与 `toggleLogCollapsed`；抽屉加 `is-collapsed` class、折叠时不设 `flexBasis`，`preview.css` `.dev-drawer.is-collapsed{flex:0 0 auto}` 并隐藏 `.dev-drawer-resize`/`.dev-drawer-body`；日志页签行最右加 `.dev-log-toggle` 按钮（展开显示 `−`、折叠显示 `+`，title/aria 同步）。真机 CDP：展开态抽屉 549px、按钮 `−`；点击后 31px、`is-collapsed`、body `display:none`、按钮 `+`、localStorage=`1`；`Page.reload` 后仍是折叠 31px；再点回 549px、localStorage=`0`。截图 `.shots/log-expanded.png`、`.shots/log-collapsed.png`。按钮形式已改为「⌄ 收起 / ⌃ 展开」（chevron 图标 + 文字，折叠时箭头翻转），不再用 +/−。
