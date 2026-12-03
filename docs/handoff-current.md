@@ -2,6 +2,8 @@
 
 ## 当前状态（2026-12-03）
 
+- 2026-12-03 截图双击复制 / 右键取消恢复「随时可用」：`ScreenshotOverlay.tsx` 松开限制——① `onDoubleClick` 不再要求 `tool==='select'`，有选区就复制并关闭；② `onPointerDown` 每次第一下都记录选区快照（不再只限选择工具），并新增 `secondClickRef` 兜底：第二下点击仍在原选区内且非 busy/文字草稿时，在 `onPointerUp` 直接 `copy(true, target)`，避免 `pointerdown preventDefault` 导致 `dblclick` 不派发；③ `onContextMenu` 只要 `!busyRef.current` 就 `close()`，有选区/标注/文字草稿时也直接取消。真机 CDP 验证：拖出 400×269 后右键 → 覆盖层回 loading（已取消）；重新截图拖选后双击 → 覆盖层回 loading（复制成功并关闭）。
+
 - 2026-12-03 项目栏加高并隐藏滚动条：`workbench.css` `.dev-run-tabs` `min-height: 42px → 46px`、加 `padding: 0 10px` 不变；`.dev-run-tabs-scroll` `height: 34px → 38px`、`scrollbar-width: none` 且 `::-webkit-scrollbar{display:none}`，tab 区仍可横向滚动（滚轮/触控板），但不再显示滚动条、行高固定不抖动。CDP 实测行高 46、滚动区 38、`overflow:true`、可见滚动条高度 0。
 
 - 2026-12-03 启动按钮文案统一为「停止」：`DevWorkbenchPane.tsx` 的启动/停止按钮在启动中、运行中、启动请求期间都显示「停止」（保留转圈），`disabled={Boolean(busy) && busy !== 'start'}` 允许启动请求期间点停止，`title="停止"`。CDP 实测：点启动后 120ms 文本「停止」、可点、1 个转圈；3s 后仍「停止」。

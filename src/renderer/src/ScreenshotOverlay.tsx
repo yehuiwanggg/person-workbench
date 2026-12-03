@@ -296,6 +296,8 @@ export function ScreenshotOverlay(): ReactElement {
   // 所以不能到 dblclick 时才读 selection，必须在第一次 pointerdown 前留快照。
   const selectionBeforeDoubleClickRef = useRef<Rect | null>(null)
   const lastPointerDownRef = useRef({ at: 0, x: 0, y: 0 })
+  // 第二下点击时，浏览器可能先清掉选区再派发 dblclick；pointerup 里用它兜底触发复制。
+  const secondClickRef = useRef(false)
 
   const setPreviewBoth = (value: Annotation | null): void => {
     previewRef.current = value
@@ -361,6 +363,7 @@ export function ScreenshotOverlay(): ReactElement {
       busyRef.current = false
       selectionBeforeDoubleClickRef.current = null
       lastPointerDownRef.current = { at: 0, x: 0, y: 0 }
+      secondClickRef.current = false
     })
     void load()
 
@@ -713,8 +716,10 @@ export function ScreenshotOverlay(): ReactElement {
       Math.abs(point.x - last.x) < 6 &&
       Math.abs(point.y - last.y) < 6
     if (!isSecondClick) {
-      selectionBeforeDoubleClickRef.current = tool === 'select' ? selection : null
+      // 双击复制对任何工具都生效，所以每次第一下都记录当前选区。
+      selectionBeforeDoubleClickRef.current = selection
     }
+    secondClickRef.current = isSecondClick
     lastPointerDownRef.current = { at: now, x: point.x, y: point.y }
     event.preventDefault()
     const limit = selection ?? bounds
@@ -843,6 +848,18 @@ export function ScreenshotOverlay(): ReactElement {
       event.currentTarget.releasePointerCapture(event.pointerId)
     }
     const point = pointFromEvent(event)
+
+    // 双击复制：pointerdown 被 preventDefault 后 dblclick 不一定派发，这里用第二下点击兜底。
+    // 只有第二下仍落在原选区内才复制，避免在选区外连续点击误复制旧选区。
+    if (secondClickRef.current) {
+      secondClickRef.current = false
+      const target = selectionBeforeDoubleClickRef.current
+      selectionBeforeDoubleClickRef.current = null
+      if (target && pointInRect(point, target) && !busyRef.current && !textDraft) {
+        void copy(true, target)
+        return
+      }
+    }
 
     if (automation.mode === 'select') {
       if (!automation.moved) {
@@ -984,9 +1001,8 @@ export function ScreenshotOverlay(): ReactElement {
       className="shot-root"
       onContextMenu={(event) => {
         event.preventDefault()
-        // 初始画面没有选区、标注或文字草稿时，右键直接取消截图；
-        // 已经开始操作时只拦系统菜单，避免误触丢掉正在编辑的内容。
-        if (!selection && annotations.length === 0 && !textDraft && !busy) close()
+        // 右键随时取消截图；复制/保存进行中先不打断，避免关掉正在写入的覆盖层。
+        if (!busyRef.current) close()
       }}
     >
       <img ref={imageRef} className="shot-image" src={payload.image} alt="" draggable={false} />
@@ -1004,12 +1020,13 @@ export function ScreenshotOverlay(): ReactElement {
           }
         }}
         onDoubleClick={(event) => {
-          // 框选后双击“任意位置”都复制；第一下可能已把旧选区清掉，
-          // 所以用 pointerdown 前留下的快照，而不是当前 selection。
-          const target = selectionBeforeDoubleClickRef.current
-          if (event.button !== 0 || tool !== 'select' || !target || textDraft || busy) return
+          // 双击左键：只要框选过就复制并关闭，不限当前工具。
+          // 第一下可能已把旧选区清掉，所以优先用 pointerdown 前留下的快照。
+          const target = selectionBeforeDoubleClickRef.current ?? selection
+          if (event.button !== 0 || !target || textDraft || busy) return
           event.preventDefault()
           selectionBeforeDoubleClickRef.current = null
+          secondClickRef.current = false
           void copy(true, target)
         }}
       />
