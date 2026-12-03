@@ -259,6 +259,23 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
     })
   }
 
+  const exportImage = (): void => {
+    if (!state?.origin || !state.files.length) return
+    const target = state.files.find(file => file.rel === selectedRel) ?? state.files[0]
+    void run(async () => {
+      const url = `${state.origin}/${target.rel.split('/').map(encodeURIComponent).join('/')}`
+      const result = await window.personWorkbench.design.exportImage({
+        url,
+        root: state.root,
+        rel: target.rel,
+        width: target.width,
+        height: target.height,
+      })
+      await window.personWorkbench.clipboard.writeText(result.path).catch(() => undefined)
+      setNotice(`已导出 ${result.rel}，路径已复制`)
+    })
+  }
+
   const copyVariable = (variable: DesignVariable): void => {
     const name = variable.name.startsWith('--') ? variable.name : `--${variable.name}`
     void window.personWorkbench.clipboard
@@ -344,6 +361,14 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
           </button>
           <button type="button" onClick={takeSnapshot} disabled={!root || busy} title="保存当前 design 目录快照">
             快照
+          </button>
+          <button
+            type="button"
+            onClick={exportImage}
+            disabled={!state?.files.length || busy || loading}
+            title="把选中屏导出为 PNG，存到 design/exports/"
+          >
+            导出
           </button>
           <select
             value={versionId}

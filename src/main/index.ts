@@ -8,6 +8,7 @@ import { EnvironmentService, registerEnvironmentIpc } from './environment'
 import { HotReloadService } from './hot-reload'
 import { registerHotReloadIpc } from './hot-reload-ipc'
 import { registerFilesIpc } from './files'
+import { registerDesignExportIpc } from './design-export'
 import { registerNetworkIpc } from './network'
 import { ScreenshotService, registerScreenshotIpc } from './screenshot'
 import { SettingsService, registerSettingsIpc } from './settings'
@@ -178,6 +179,8 @@ if (!gotLock) {
     registerSystemIpc(new SystemService())
     registerNetworkIpc()
     registerFilesIpc()
+    // 设计稿导出：主进程用隐藏窗口渲染设计服务器页面再截图，渲染层只拿结果路径。
+    registerDesignExportIpc()
 
     // 记忆页的读模型放在主进程：活动日志、项目记忆文件和壳内工作区目录
     // 都由这里统一管理，渲染层只经 IPC 读写，不直接碰用户目录。

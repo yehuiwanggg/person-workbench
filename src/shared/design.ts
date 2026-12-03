@@ -92,9 +92,33 @@ export interface DesignSignal {
   at?: number
 }
 
+export interface DesignExportRequest {
+  /** 设计服务器上的页面地址；只接受本机回环地址。 */
+  url: string
+  /** 设计根目录，PNG 写到 <root>/exports/。 */
+  root: string
+  /** 设计稿相对路径，用来生成导出文件名。 */
+  rel: string
+  width: number
+  height: number
+  /** 内容比画布高时导出整页长图；默认 true。 */
+  fullPage?: boolean
+}
+
+export interface DesignExportResult {
+  ok: true
+  path: string
+  rel: string
+  width: number
+  height: number
+  bytes: number
+}
+
 export interface DesignApi {
   /** 设计信号来自插件 SSE：工具打开、关键词兜底或设计文件变化。 */
   onSignal: (callback: (signal: DesignSignal) => void) => () => void
+  /** 把一屏设计稿渲染成 PNG 存进 design/exports/；主进程用隐藏窗口截图。 */
+  exportImage: (request: DesignExportRequest) => Promise<DesignExportResult>
 }
 
 function trimRoot(root: string): string {
@@ -121,6 +145,37 @@ export function projectRootOfDesign(designRoot: string): string {
 export function sameDesignRoot(left: string | null, right: string | null): boolean {
   if (!left || !right) return left === right
   return trimRoot(left).replace(/\//g, '\\').toLowerCase() === trimRoot(right).replace(/\//g, '\\').toLowerCase()
+}
+
+/**
+ * 导出文件名：只保留一段可读的稿名，再拼时间戳。
+ * 设计稿名来自磁盘（可能含模型生成的怪字符），这里必须清成单段合法文件名，
+ * 否则 join 之后的路径可能跑出 exports/。
+ */
+export function designExportFileName(rel: string, at: number = Date.now()): string {
+  const base = rel.split(/[\\/]/).filter(Boolean).pop() ?? ''
+  const stem = base.replace(/\.[^.]+$/, '')
+  const cleaned = stem
+    .replace(/[<>:"/\\|?*\u0000-\u001f]/g, '-')
+    .replace(/-+/g, '-')
+    .replace(/^[-.\s]+|[-.\s]+$/g, '')
+    .slice(0, 60)
+  const date = new Date(Number.isFinite(at) ? at : Date.now())
+  const pad = (value: number): string => String(value).padStart(2, '0')
+  const stamp = `${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}-${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}`
+  return `${cleaned || 'design'}-${stamp}.png`
+}
+
+/** 导出截图只允许本机设计服务器，避免壳被当成任意网页的截图工具。 */
+export function isLoopbackDesignUrl(raw: string): boolean {
+  try {
+    const url = new URL(raw)
+    if (url.protocol !== 'http:') return false
+    const host = url.hostname.toLowerCase()
+    return host === '127.0.0.1' || host === 'localhost' || host === '::1' || host === '[::1]'
+  } catch {
+    return false
+  }
 }
 
 export function formatBytes(bytes: number): string {
