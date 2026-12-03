@@ -51,6 +51,8 @@ export function WorkbenchPreviewBody({
   activeBuildCommand,
   service,
 }: Props) {
+  // 服务状态卡独占正文：不再叠加下面的「服务未运行」空态。
+  if (service) return <div className="dev-preview-body">{service}</div>
   return (
     <div className="dev-preview-body">
       {isMiniprogram ? (
@@ -58,9 +60,7 @@ export function WorkbenchPreviewBody({
           微信小程序不能网页预览；构建后在微信开发者工具里打开 unpackage/dist/build/mp-weixin。
         </div>
       ) : null}
-      {service ? (
-        service
-      ) : view === 'preview' && hasPreview ? (
+      {view === 'preview' && hasPreview ? (
         <div className={`dev-preview-stage${previewMode === 'h5' ? ' is-h5' : ''}`} ref={previewStageRef as unknown as Ref<HTMLDivElement>}>
           {previewMode === 'h5' ? (
             <div className="dev-preview-phone" style={{ width: h5FrameWidth, height: h5FrameHeight }}>

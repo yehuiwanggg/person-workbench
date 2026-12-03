@@ -518,6 +518,27 @@
   background: #fbfcfb;
 }
 
+/* 抽屉顶部拖动条：细一条，悬停变色提示可拖，拖动时整屏改上下箭头。 */
+.dev-drawer-resize {
+  flex: 0 0 auto;
+  height: 12px;
+  margin-top: -1px;
+  cursor: ns-resize;
+  background: linear-gradient(#fbfcfb, #eef2ef);
+  border-top: 1px solid #e3e7e4;
+}
+
+.dev-drawer-resize:hover,
+.dev-drawer.is-resizing .dev-drawer-resize {
+  background: #dbe6df;
+}
+
+body.dragging-log,
+body.dragging-log * {
+  cursor: ns-resize !important;
+  user-select: none;
+}
+
 .dev-logtabs {
   display: flex;
   align-items: center;

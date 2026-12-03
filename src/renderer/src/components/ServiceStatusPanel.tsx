@@ -5,6 +5,8 @@ interface Props {
   name: string
   server: DevServer | null
   framework?: string | null
+  // 服务没启动时 server.command 为空，用探测到的启动命令兜底显示。
+  command?: string | null
 }
 
 const STATUS_LABEL: Record<string, string> = {
@@ -18,8 +20,9 @@ const STATUS_LABEL: Record<string, string> = {
 
 // 纯后端/接口服务没有网页可预览，用状态卡代替空白 iframe。
 // 只呈现运行状态与关键指标，不列接口清单（用户明确说接口列表不需要）。
-export function ServiceStatusPanel({ name, server, framework }: Props) {
+export function ServiceStatusPanel({ name, server, framework, command }: Props) {
   const status = server?.status ?? 'stopped'
+  const commandText = server?.command || command || ''
   const startedAt = server?.startedAt ?? null
   const running = status === 'running' || status === 'starting' || status === 'installing'
   const [now, setNow] = useState(() => Date.now())
@@ -70,8 +73,8 @@ export function ServiceStatusPanel({ name, server, framework }: Props) {
             </span>
           ) : null}
         </div>
-        <div className="dev-service-cmd" title={server?.command ?? ''}>
-          {server?.command || '未探测到启动命令'}
+        <div className="dev-service-cmd" title={commandText}>
+          {commandText || '未探测到启动命令'}
         </div>
         <div className="dev-service-stats">
           <div>

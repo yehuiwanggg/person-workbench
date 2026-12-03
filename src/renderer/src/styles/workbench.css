@@ -784,11 +784,11 @@
 /* 运行实例 tab：每个 tab 是一次应用运行，不是目录。 */
 .dev-run-tabs {
   display: flex;
-  align-items: flex-start;
-  gap: 4px;
+  align-items: center;
+  gap: 8px;
   flex: 0 0 auto;
-  min-height: 32px;
-  padding: 3px 10px;
+  min-height: 42px;
+  padding: 0 10px;
   border-bottom: 1px solid #e3e7e4;
   background: #fbfcfb;
 }
@@ -797,8 +797,8 @@
    有/没有滚动条行高都不变，下面的「运行」栏不会下沉。 */
 .dev-run-tabs-scroll {
   display: flex;
-  align-items: flex-start;
-  gap: 4px;
+  align-items: center;
+  gap: 6px;
   flex: 0 1 auto;
   min-width: 0;
   height: 34px;
@@ -898,11 +898,10 @@
 .dev-projects-label {
   flex: 0 0 auto;
   margin-right: 2px;
-  font-size: 9px;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  color: #7b8780;
-  text-transform: uppercase;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  color: #8a968f;
 }
 
 .dev-add-select {

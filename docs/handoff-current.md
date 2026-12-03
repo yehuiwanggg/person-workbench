@@ -2,6 +2,11 @@
 
 ## 当前状态（2026-12-03）
 
+- 2026-12-03 开发工作台三项修正（项目对齐 / Java 服务识别 / 日志高度可拖）：
+  - 对齐：`.dev-run-tabs` 改 `align-items:center;gap:8px;min-height:42px;padding:0 10px`，`.dev-run-tabs-scroll` 改 `align-items:center;gap:6px;height:34px`，`.dev-projects-label` 改 11px/500/`#8a968f`；DOM 实测项目标签与操作条「运行」标签左边缘同为 329。
+  - Java/Maven 识别：新增 `runnable`/`runCommand`/`apiFramework`/`apiKind`，`isApiService` 覆盖 spring-boot/springframework/uvicorn/gunicorn/flask run/manage.py/dotnet run 与 java/python/go/dotnet；`apiFrameworkLabel` 显示 Spring Boot/FastAPI/Flask/Django；`ServiceStatusPanel` 增 `command` 入参，`WorkbenchPreviewBody` 改为 `if (service) return <div className="dev-preview-body">{service}</div>`，消除「服务卡 + 服务未运行」重叠。
+  - 日志高度：`logHeight`（localStorage `person-workbench.log-height`，默认 168、最小 96）＋拖条 `.dev-drawer-resize`（12px、pointer capture、向上拖变高、`body.dragging-log` 禁止选中）；窗口 pointerup/cancel/blur 收尾并落盘。
+  - 验证：`npm run check` 全过（typecheck 0、226 测试、build renderer 1,577.29 kB / CSS 148.34 kB）；重启单实例后真机截图 `.shots/final-three-fixes.png`（项目栏与运行对齐、jipei-server 已停止卡显示 框架 Spring Boot + `mvn -pl jipei-admin spring-boot:run`）与 `.shots/drag-ok.png`（拖拽后抽屉变高）。
 - 2026-12-03 项目栏「＋选择项目」下拉不随 tab 滚动：项目 tab 放进 `.dev-run-tabs-scroll` 横向滚动（`flex:0 1 auto;min-width:0;overflow-x:auto`，细滚动条），`<select className="dev-add-tab dev-add-select">` 放在滚动区外、tab 之后；滚动区固定 `height:34px` 把滚动条那几像素始终算进去，出现/消失行高都不变、下面的运行栏不下沉，下拉与 tab 对齐（截图 `.shots/pick-fixedheight.png`）。
 - 2026-12-03 开发工作台第二批（中间区域按原型对齐）：
   - 预览区改成原型 `design/dev-workbench-prototype/01-run.html` 的三段式：顶部「运行」操作条（启动/停止、构建、Maven Clean/Install、浏览器、Git）、中间浏览器外框（三点 + 状态点 + URL + 刷新预览/DevTools + Web/H5 + 设备/手机访问/热更新）、底部常驻日志抽屉（运行日志/构建日志/任务日志 + 状态 + 清空）。

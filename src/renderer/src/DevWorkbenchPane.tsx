@@ -191,6 +191,23 @@ export function DevWorkbenchPane({
   const [view, setView] = useState<'preview' | 'logs'>('preview')
   // 底部日志抽屉当前页：运行/构建/任务。默认跟运行日志。
   const [logTab, setLogTab] = useState<'run' | 'build' | 'task'>('run')
+  // 底部日志抽屉高度可拖；记在 localStorage，重开应用保持上次高度。
+  const [logHeight, setLogHeight] = useState<number>(() => {
+    try {
+      const saved = Number(localStorage.getItem('person-workbench.log-height'))
+      return Number.isFinite(saved) && saved >= 96 ? saved : 168
+    } catch {
+      return 168
+    }
+  })
+  const drawerRef = useRef<HTMLDivElement | null>(null)
+  const logDragRef = useRef<{
+    pointerId: number
+    startY: number
+    startHeight: number
+    latest: number
+  } | null>(null)
+  const [logDragging, setLogDragging] = useState(false)
   const [taskJobId, setTaskJobId] = useState<string | null>(null)
   const [taskTabActive, setTaskTabActive] = useState(false)
   const taskAutoOpenedRef = useRef<string | null>(null)
@@ -541,17 +558,37 @@ export function DevWorkbenchPane({
           ? `http://127.0.0.1:${activeTarget.port}/`
           : '')
   const hasPreview = !isMiniprogram && running && Boolean(previewUrl)
-  // 纯后端/接口服务（FastAPI、Flask、Django、Spring 等）没有网页可预览，
+  // 纯后端/接口服务（FastAPI、Flask、Django、Spring、Java/Go 等）没有网页可预览，
   // 用服务状态卡代替空白/JSON 预览；接口清单不展示，只留运行状态与关键指标。
+  // server 未启动时也要认得类型：依次退回项目探测结果、可运行项目条目、启动命令关键字。
+  const runnable = targetOptions.find((item) => samePath(item.path, activePath ?? ''))
+  const runCommand = server?.command || runnable?.devCommand || activeProject?.detected?.devCommand || ''
   const apiFramework = (
     server?.framework ||
     activeProject?.detected?.framework ||
+    runnable?.framework ||
     ''
   ).toLowerCase()
-  const apiKind = (server?.kind || activeProject?.detected?.kind || '').toLowerCase()
+  const apiKind = (
+    server?.kind ||
+    activeProject?.detected?.kind ||
+    runnable?.kind ||
+    ''
+  ).toLowerCase()
   const isApiService =
     ['fastapi', 'flask', 'django', 'spring', 'springboot', 'spring-boot'].includes(apiFramework) ||
-    ['python', 'java'].includes(apiKind)
+    ['python', 'java', 'go', 'dotnet'].includes(apiKind) ||
+    /spring-boot|springframework|uvicorn|gunicorn|flask\s+run|manage\.py|dotnet\s+run/.test(runCommand)
+  // 状态卡上的框架名按用户能看懂的说法显示（maven 工程跑 spring-boot:run 就写 Spring Boot）。
+  const apiFrameworkLabel = /spring-boot|springframework/.test(runCommand)
+    ? 'Spring Boot'
+    : apiFramework === 'fastapi'
+      ? 'FastAPI'
+      : apiFramework === 'flask'
+        ? 'Flask'
+        : apiFramework === 'django'
+          ? 'Django'
+          : apiFramework || apiKind || ''
   // 只认已探测到的端口/地址：没有预览能力的项目启动后不该被强行拽到预览页。
   const previewKnownFor = useCallback(
     (path: string): boolean => {
@@ -1201,6 +1238,63 @@ export function DevWorkbenchPane({
     })
   }
 
+  // 日志抽屉高度拖动：向上拖变高、向下拖变矮；夹在 96 与「主区高度 - 180」之间，
+  // 避免把预览压没。松手后把最终高度存本地，下次打开沿用。
+  const finishLogDrag = useCallback((): void => {
+    const drag = logDragRef.current
+    if (!drag) return
+    logDragRef.current = null
+    setLogDragging(false)
+    document.body.classList.remove('dragging-log')
+    try {
+      localStorage.setItem('person-workbench.log-height', String(drag.latest))
+    } catch {
+      /* 隐私模式下写不了也没关系 */
+    }
+    const el = drawerRef.current
+    if (el?.hasPointerCapture(drag.pointerId)) el.releasePointerCapture(drag.pointerId)
+  }, [])
+
+  useEffect(() => {
+    const end = (): void => finishLogDrag()
+    window.addEventListener('pointerup', end)
+    window.addEventListener('pointercancel', end)
+    window.addEventListener('blur', end)
+    return () => {
+      window.removeEventListener('pointerup', end)
+      window.removeEventListener('pointercancel', end)
+      window.removeEventListener('blur', end)
+    }
+  }, [finishLogDrag])
+
+  const startLogDrag = (event: ReactPointerEvent<HTMLDivElement>): void => {
+    if (event.button !== 0) return
+    event.preventDefault()
+    event.currentTarget.setPointerCapture(event.pointerId)
+    logDragRef.current = {
+      pointerId: event.pointerId,
+      startY: event.clientY,
+      startHeight: logHeight,
+      latest: logHeight,
+    }
+    setLogDragging(true)
+    document.body.classList.add('dragging-log')
+  }
+
+  const moveLogDrag = (event: ReactPointerEvent<HTMLDivElement>): void => {
+    if (event.buttons === 0) {
+      finishLogDrag()
+      return
+    }
+    const drag = logDragRef.current
+    if (!drag || drag.pointerId !== event.pointerId) return
+    const mainHeight = drawerRef.current?.parentElement?.clientHeight ?? 600
+    const maxHeight = Math.max(160, mainHeight - 180)
+    const next = Math.max(96, Math.min(maxHeight, drag.startHeight - (event.clientY - drag.startY)))
+    drag.latest = next
+    setLogHeight(next)
+  }
+
   return (
     <div className="dev-pane">
       <div className="dev-head">
@@ -1648,14 +1742,29 @@ export function DevWorkbenchPane({
                     <ServiceStatusPanel
                       name={activeProject?.name || baseName(activePath ?? '') || '服务'}
                       server={server}
-                      framework={apiFramework}
+                      framework={apiFrameworkLabel}
+                      command={runCommand}
                     />
                   ) : undefined
                 }
               />
             </div>
 
-            <div className="dev-drawer">
+            <div
+              ref={drawerRef}
+              className={`dev-drawer${logDragging ? ' is-resizing' : ''}`}
+              style={{ flexBasis: logHeight }}
+            >
+              {/* 抽屉顶部拖动条：上下拖改日志高度，预览区随之伸缩。 */}
+              <div
+                className="dev-drawer-resize"
+                title="拖动调整日志高度"
+                onPointerDown={startLogDrag}
+                onPointerMove={moveLogDrag}
+                onPointerUp={finishLogDrag}
+                onPointerCancel={finishLogDrag}
+                onLostPointerCapture={finishLogDrag}
+              />
               <div className="dev-logtabs">
                 <button
                   type="button"
