@@ -553,6 +553,20 @@ export function DevWorkbenchPane({
     },
     [snapshot, targetOptions],
   )
+  // 从项目栏选择一个探测到的可运行项目：登记成运行实例 tab、切为当前项。
+  // 只是选中不启动，真正启动仍要用户点「启动」，避免点一下就拉服务。
+  const openProject = useCallback(
+    (path: string): void => {
+      setOpenPaths((current) =>
+        current.some((item) => samePath(item, path)) ? current : [...current, path],
+      )
+      setTaskTabActive(false)
+      setActivePath(path)
+      autoPreviewPathRef.current = null
+      setView(previewKnownFor(path) ? 'preview' : 'logs')
+    },
+    [previewKnownFor, setOpenPaths, setActivePath, setView],
+  )
   useEffect(() => {
     const pending = autoPreviewPathRef.current
     // 只切当前应用，避免上一个项目迟到的 URL 把新 tab 拽走。
@@ -1510,6 +1524,31 @@ export function DevWorkbenchPane({
           </div>
 
           <div className="dev-run-tabs">
+            {/* 项目栏 = 已打开的项目/运行实例 tab。选择项目不再要求先启动： */}
+            {/* 点「＋选择项目」从探测结果 targetOptions 里加一条即可出现在这里。 */}
+            <span className="dev-projects-label">项目</span>
+            <select
+              className="dev-add-tab dev-add-select"
+              value=""
+              onChange={(event) => {
+                const path = event.target.value
+                if (path) openProject(path)
+              }}
+              disabled={!targetOptions.length}
+              title="从识别到的可运行项目里选择，加入项目栏（不会自动启动）"
+            >
+              <option value="">＋ 选择项目 ({targetOptions.length})</option>
+              {targetOptions.map((item) => {
+                const opened = openPaths.some((path) => samePath(path, item.path))
+                const cmd = item.devCommand || item.buildCommand || '未探测到命令'
+                return (
+                  <option key={item.path} value={item.path} disabled={opened}>
+                    {relativeLabel(item.path, root)} · {cmd}
+                    {opened ? ' · 已打开' : ''}
+                  </option>
+                )
+              })}
+            </select>
             {taskJob ? (
               <div className={`dev-run-tab${taskTabActive ? ' is-active' : ''}`} key={`task-${taskJob.id}`}>
                 <button

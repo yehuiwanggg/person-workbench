@@ -869,6 +869,32 @@
   font-size: 11px;
 }
 
+/* 项目栏：把「已打开的项目/运行实例」和「＋选择项目」放在同一行，
+   选项目不再要求先启动出 tab。 */
+.dev-projects-label {
+  flex: 0 0 auto;
+  margin-right: 2px;
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: #7b8780;
+  text-transform: uppercase;
+}
+
+.dev-add-select {
+  max-width: 240px;
+  padding: 0 4px;
+  font: inherit;
+  font-size: 11px;
+  color: #4e5d55;
+  cursor: pointer;
+}
+
+.dev-add-select:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
 .dev-add-tab:disabled {
   opacity: 0.55;
 }

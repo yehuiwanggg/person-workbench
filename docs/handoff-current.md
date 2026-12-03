@@ -2,6 +2,12 @@
 
 ## 当前状态（2026-12-03）
 
+- 2026-12-03 开发工作台第二批（顶栏项目栏）：
+  - 顶部「项目」栏就是已打开项目/运行实例的 tab 行，行首加「＋选择项目」下拉；数据取探测结果 `targetOptions`（不是部署目标 `targets`）。选一条就 `setOpenPaths` 加进来并切为当前项，**不再要求先启动出 tab**。
+  - 实现：`src/renderer/src/DevWorkbenchPane.tsx` 新增 `openProject(path)`（登记 openPaths + `setTaskTabActive(false)` + `setActivePath` + 按 `previewKnownFor` 选预览/日志），`.dev-run-tabs` 行首加「项目」标签和 `<select className="dev-add-tab dev-add-select">`；`src/renderer/src/styles/workbench.css` 补 `.dev-projects-label` / `.dev-add-select`。
+  - 不变：工作区下拉、启动/停止/构建/清空/浏览器/Git（操作栏本来已是一行，Maven 仅 Maven 项目显示）、tab 关闭前先停的规则。
+  - 验证：`npm run typecheck` 0、`npm run check` 全过、build 正常；重启单实例后真机点「＋选择项目」选中 jipei-admin，直接出现新 tab 并成为当前项（截图 `.shots/b2-final.png`、`.shots/b2-project-picked.png`）。
+
 - 2026-12-03 设计工作台交互补齐：改字、对齐、多尺寸、取色：
   - 改字：picker 新增文字编辑模式（`contenteditable`）：点页面文字直接改，Ctrl/⌘ + Enter 或失焦保存、Esc 还原；提交时把整页 HTML 交回宿主，`/design/save` 前自动拍一次「改字前 <rel>」快照。序列化用克隆节点，剥掉注入的 `picker.js`、覆盖层和光标 `style`，避免设计稿被宿主 DOM 污染（早一版会把 picker 脚本和覆盖层写进 HTML）。
   - 对齐：选中面板加「左 / 中 / 右 / 居中块」，对当前选中元素改 `text-align` 或块级外边距自动，走改字同一条保存链路；消息带选择器，保存导致 iframe 重载后还能连续对齐。
