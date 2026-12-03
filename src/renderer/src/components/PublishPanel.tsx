@@ -36,7 +36,9 @@ export function PublishPanel({
       </div>
 
       {/* 右栏只保留服务器。部署目标本身就是服务器地址，所以部署/跳过构建/上次部署跟着服务器走，
-          Maven 与构建入口在预览操作栏，发布 tab 已取消。 */}
+          Maven 与构建入口在预览操作栏，发布 tab 已取消。
+          TODO(待删候选): 部署 / 跳过构建 / 上次部署 之前就不好用，用户观察期内用着没问题就整块删除，
+          删除时连同 DevTarget 部署链路、skipBuild 状态、lastDeploy 一起清。 */}
       <div className="dev-publish-body is-server">
         {activePath && targets.length ? (
           <div className="dev-targets dev-server-deploy">

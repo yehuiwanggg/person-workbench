@@ -195,6 +195,7 @@ export function DevWorkbenchPane({
   const taskLogsStickRef = useRef(true)
   // 启动时还没有预览地址的项目先停在日志页，等 Host 报出 URL 再切预览。
   const autoPreviewPathRef = useRef<string | null>(null)
+  // TODO(待删候选): skipBuild 只服务「部署时跳过构建」，部署功能观察后若确认不要，一起删。
   const [skipBuild, setSkipBuild] = useState(false)
   const [hotInfo, setHotInfo] = useState<HotReloadInspection | null>(null)
   const [hotEnabled, setHotEnabled] = useState<boolean>(() => {

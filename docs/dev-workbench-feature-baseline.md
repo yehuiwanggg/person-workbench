@@ -168,3 +168,14 @@
 2. **第二批（中）**：顶栏项目栏 + 操作栏收拢（把 dev-actions 里的启动/构建/清空 + 发布 tab 的 Maven + Git 合成一条），保留「工作区」下拉。
 3. **第三批（中）**：预览/日志改 tab 前，先确认「预览/日志」是否还要平级切换；热更新、多实例 tab、小程序构建放哪要一起定。
 4. 每批结束：`npm run check` + 真机按本清单逐项点一遍，勾掉才算完成。
+
+## 待删候选（观察期）
+
+用户 2026-12-03 明确：下面三项「之前本来就不好用」，先标记不删，**观察期内用着没问题就删除**：
+
+- 部署目标 + 部署按钮（`PublishPanel.tsx` `dev-targets` / `onDeploy` → `deployProject`）
+- 跳过构建（`skipBuild` 状态 + checkbox）
+- 上次部署（`lastDeploy`）
+
+现状：已随「右栏只留服务器」移到服务器面板顶部，条件显示（有发布目标才出现）。
+删除时要一起清掉的整条链路：`DevTarget` 的部署用途、`skipBuild` 状态、`lastDeploy`、`deployProject`、`onDeploy`/`onSkipBuild` 传参、以及 `dev-targets/dev-target/dev-check` 相关样式与文案。
