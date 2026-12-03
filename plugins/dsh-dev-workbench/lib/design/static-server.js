@@ -392,6 +392,24 @@ const PICKER_SCRIPT = String.raw`(function () {
     }
   })
 
+  // 光标落在屏上时滚轮事件进的是 iframe 自己的文档，父页面收不到；
+  // Ctrl/⌘ + 滚轮要缩放整块画布，所以在这里拦下来转发给宿主换算成画布坐标。
+  window.addEventListener('wheel', function (event) {
+    if (!event.ctrlKey && !event.metaKey) return
+    event.preventDefault()
+    try {
+      window.parent.postMessage({
+        source: 'pw-design',
+        type: 'zoom',
+        deltaY: event.deltaY,
+        x: event.clientX,
+        y: event.clientY,
+        w: window.innerWidth,
+        h: window.innerHeight,
+      }, '*')
+    } catch (_) {}
+  }, { passive: false })
+
   document.addEventListener('mousemove', onMove, true)
   // 改字要先于选择元素接管点击，避免两种模式同时开着时点不到编辑。
   document.addEventListener('click', onTextClick, true)

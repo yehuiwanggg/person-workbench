@@ -190,7 +190,7 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
   const retryArrowsRef = useRef(0)
   const snapshotBeforeEditRef = useRef(new Set<string>())
   const demoStageRef = useRef<HTMLDivElement | null>(null)
-  const { cam, panning, zoomBy, reset: resetZoom, fit: fitZoom, centerOn, bind: canvasBind } = useDesignCamera({
+  const { cam, panning, zoomBy, zoomAt, reset: resetZoom, fit: fitZoom, centerOn, bind: canvasBind } = useDesignCamera({
     viewport: canvasRef,
     world: worldRef,
   })
@@ -331,6 +331,26 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
       }) | null
       if (!data || data.source !== 'pw-design') return
       if (!state?.origin || event.origin !== state.origin) return
+      if (data.type === 'zoom') {
+        // 屏内 Ctrl + 滚轮：把屏内坐标换算成画布视口坐标，再围绕光标缩放。
+        const frame = [...iframesRef.current.values()].find(item => item.contentWindow === event.source)
+        const canvas = canvasRef.current
+        const payload = data as unknown as { deltaY?: unknown; x?: unknown; y?: unknown; w?: unknown; h?: unknown }
+        const deltaY = Number(payload.deltaY)
+        const fx = Number(payload.x)
+        const fy = Number(payload.y)
+        const fw = Number(payload.w)
+        const fh = Number(payload.h)
+        if (!frame || !canvas || ![deltaY, fx, fy, fw, fh].every(Number.isFinite) || fw <= 0 || fh <= 0) return
+        const frameRect = frame.getBoundingClientRect()
+        const canvasRect = canvas.getBoundingClientRect()
+        zoomAt(
+          Math.exp(-deltaY * 0.0025),
+          frameRect.left + (fx / fw) * frameRect.width - canvasRect.left,
+          frameRect.top + (fy / fh) * frameRect.height - canvasRect.top,
+        )
+        return
+      }
       if (data.type === 'text-commit') {
         const rel = [...iframesRef.current.entries()]
           .find(([, frame]) => frame.contentWindow === event.source)?.[0]
@@ -383,7 +403,7 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
     }
     window.addEventListener('message', handler)
     return () => window.removeEventListener('message', handler)
-  }, [savePageHtml, selectedRel, state?.files, state?.origin])
+  }, [savePageHtml, selectedRel, state?.files, state?.origin, zoomAt])
 
   /** 量一次卡片位置，给屏间连线算曲线；缩放/平移/文件变化后都要重算。 */
   const measureArrows = useCallback((): void => {

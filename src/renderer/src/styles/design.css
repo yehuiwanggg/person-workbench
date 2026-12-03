@@ -95,7 +95,8 @@
   min-width: 0;
   overflow: hidden;
   touch-action: none;
-  cursor: default;
+  /* 空白处是抓手：左键拖动即平移画布。 */
+  cursor: grab;
   background-color: #f3f4f1;
   /* 网格跟着摄像机走：背景尺寸/位置由组件按 cam 写行内样式，这里只管线的颜色。 */
   background-image:
@@ -109,6 +110,11 @@
 
 .design-canvas.is-panning {
   cursor: grabbing;
+}
+
+.design-canvas .design-card-head,
+.design-canvas .design-card-foot {
+  cursor: default;
 }
 
 /* 世界坐标里的排版：列宽/行距沿用原来的画布栅格，缩放只改 transform。 */

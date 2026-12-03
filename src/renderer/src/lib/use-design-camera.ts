@@ -145,10 +145,13 @@ export function useDesignCamera({ viewport, world, leftDragPans = false }: Optio
   }, [viewport, scheduleCam])
 
   const onPointerDown = useCallback((event: React.PointerEvent<HTMLElement>): void => {
-    // 中键，或按住空格 / Alt 时左键：平移画布。其它按键留给卡片点击和选择元素。
+    // 中键、空格 / Alt 加左键一律平移；左键直接拖空白处也平移。
+    // 卡片和连线上按左键仍留给「选中 / 点链接」，所以先看按下点落在哪里。
+    const target = event.target instanceof Element ? event.target : null
+    const blank = !target?.closest('.design-card, .design-link-path')
     const pan =
       event.button === 1 ||
-      (event.button === 0 && (leftDragPans || spaceRef.current || event.altKey))
+      (event.button === 0 && (leftDragPans || spaceRef.current || event.altKey || blank))
     if (!pan) return
     event.preventDefault()
     event.currentTarget.setPointerCapture(event.pointerId)
