@@ -2,6 +2,8 @@
 
 ## 当前状态（2026-12-03）
 
+- 2026-12-03 项目栏加高并隐藏滚动条：`workbench.css` `.dev-run-tabs` `min-height: 42px → 46px`、加 `padding: 0 10px` 不变；`.dev-run-tabs-scroll` `height: 34px → 38px`、`scrollbar-width: none` 且 `::-webkit-scrollbar{display:none}`，tab 区仍可横向滚动（滚轮/触控板），但不再显示滚动条、行高固定不抖动。CDP 实测行高 46、滚动区 38、`overflow:true`、可见滚动条高度 0。
+
 - 2026-12-03 启动按钮文案统一为「停止」：`DevWorkbenchPane.tsx` 的启动/停止按钮在启动中、运行中、启动请求期间都显示「停止」（保留转圈），`disabled={Boolean(busy) && busy !== 'start'}` 允许启动请求期间点停止，`title="停止"`。CDP 实测：点启动后 120ms 文本「停止」、可点、1 个转圈；3s 后仍「停止」。
 
 - 2026-12-03 搜索框恢复铺满：`workbench.css` `.dev-search-box` 从 `flex:1 1 96px;min-width:60px;max-width:140px` 改回 `flex:1 1 0%;min-width:0`，输入框占用剩余宽度，右侧 `Aa/ab/.*` 与计数、⋯ 仍固定不挤。CDP 实测侧栏头 419px 时输入框 258px（无搜索）/255px（搜索），无横向溢出。
