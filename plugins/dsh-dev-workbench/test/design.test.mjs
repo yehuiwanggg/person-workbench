@@ -121,6 +121,11 @@ try {
     // picker 既要能选元素、也要把真实按钮位置报给画布连线。
     assert.match(picker.body, /type: 'links'/)
     assert.match(picker.body, /linkBoxes/)
+    // 改字：contenteditable 就地编辑，改完整页 HTML 回传；对齐复用同一条保存链路。
+    assert.match(picker.body, /contenteditable/)
+    assert.match(picker.body, /text-commit/)
+    assert.match(picker.body, /applyAlign/)
+    assert.match(picker.body, /data\.type === 'text'/)
 
     const css = await get(info.origin, '/tokens.css')
     assert.equal(css.status, 200)

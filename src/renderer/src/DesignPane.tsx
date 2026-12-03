@@ -162,6 +162,7 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
   const [editor, setEditor] = useState<{ rel: string; text: string; original: string; saving: boolean } | null>(null)
   const [focusRel, setFocusRel] = useState<string | null>(null)
   const [grid, setGrid] = useState(true)
+  const [textMode, setTextMode] = useState(false)
   const [canvasSize, setCanvasSize] = useState({ width: 0, height: 0 })
   // iframe 里真按钮的位置（屏内坐标），有它就连线从按钮出发。
   const [linkBoxVersion, setLinkBoxVersion] = useState(0)
@@ -172,6 +173,7 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
   const worldRef = useRef<HTMLDivElement | null>(null)
   const cardsRef = useRef(new Map<string, HTMLElement>())
   const retryArrowsRef = useRef(0)
+  const snapshotBeforeEditRef = useRef(new Set<string>())
   const demoStageRef = useRef<HTMLDivElement | null>(null)
   const { cam, panning, zoomBy, reset: resetZoom, fit: fitZoom, centerOn, bind: canvasBind } = useDesignCamera({
     viewport: canvasRef,
@@ -239,6 +241,8 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
     setShareOpen(false)
     setEditor(null)
     setFocusRel(null)
+    setTextMode(false)
+    snapshotBeforeEditRef.current.clear()
   }, [root])
 
   useEffect(() => {
@@ -281,6 +285,27 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
     return () => window.clearInterval(timer)
   }, [root, share?.on, shareOpen])
 
+  /** 改字/对齐把整页 HTML 写回：每个文件第一次改动前留一次快照，改坏了能恢复。 */
+  const savePageHtml = useCallback(async (rel: string, html: string, reason: string): Promise<void> => {
+    if (!root) return
+    try {
+      if (!snapshotBeforeEditRef.current.has(rel)) {
+        snapshotBeforeEditRef.current.add(rel)
+        await window.personWorkbench.devWorkbench.request('/design/snapshot', 'POST', {
+          root,
+          label: `改字前 ${rel}`,
+        })
+      }
+      await window.personWorkbench.devWorkbench.request('/design/save', 'POST', { root, rel, text: html })
+      setNotice(reason === 'align' ? `已保存对齐：${rel}` : `已保存 ${rel}`)
+      setChangeKey(value => value + 1)
+    } catch (failure) {
+      // 保存失败就把快照标记撤掉，下次改动前重新拍一次，避免恢复点对不上。
+      snapshotBeforeEditRef.current.delete(rel)
+      setNotice(errorText(failure))
+    }
+  }, [root])
+
   useEffect(() => {
     const handler = (event: MessageEvent): void => {
       const data = event.data as (DesignSelection & {
@@ -290,6 +315,16 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
       }) | null
       if (!data || data.source !== 'pw-design') return
       if (!state?.origin || event.origin !== state.origin) return
+      if (data.type === 'text-commit') {
+        const rel = [...iframesRef.current.entries()]
+          .find(([, frame]) => frame.contentWindow === event.source)?.[0]
+        const html = (data as unknown as { html?: unknown }).html
+        if (!rel || typeof html !== 'string' || !html) return
+        const reason = String((data as unknown as { reason?: unknown }).reason ?? '')
+        void savePageHtml(rel, html, reason)
+        return
+      }
+      if (data.type === 'text-cancel') return
       if (data.type === 'nav') {
         const rel = resolveDesignNav(String(data.path ?? ''), state.files)
         if (!rel) return
@@ -324,12 +359,15 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
         return
       }
       if (data.type !== 'select') return
-      setSelection({ ...data, file: selectedRel ?? undefined })
+      // 选中消息可能来自任意一屏：按 contentWindow 反查是哪个文件，别只认当前选中的卡。
+      const sourceRel = [...iframesRef.current.entries()]
+        .find(([, frame]) => frame.contentWindow === event.source)?.[0]
+      setSelection({ ...data, file: sourceRel ?? selectedRel ?? undefined })
       setNotice(`已选中 ${data.selector}`)
     }
     window.addEventListener('message', handler)
     return () => window.removeEventListener('message', handler)
-  }, [selectedRel, state?.files, state?.origin])
+  }, [savePageHtml, selectedRel, state?.files, state?.origin])
 
   /** 量一次卡片位置，给屏间连线算曲线；缩放/平移/文件变化后都要重算。 */
   const measureArrows = useCallback((): void => {
@@ -474,6 +512,54 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [applyPicker, picking])
+
+  /** 改字模式：点 iframe 里的文字直接改；和选择元素互斥，避免两种点击拦截打架。 */
+  const applyTextMode = useCallback((enabled: boolean): void => {
+    if (enabled) applyPicker(false)
+    setTextMode(enabled)
+    const origin = state?.origin
+    if (!origin) return
+    for (const frame of iframesRef.current.values()) {
+      frame.contentWindow?.postMessage({ source: 'pw-design-host', type: 'text', enabled }, origin)
+    }
+  }, [applyPicker, state?.origin])
+
+  useEffect(() => {
+    if (!textMode) return
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') applyTextMode(false)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [applyTextMode, textMode])
+
+  /** 对齐作用于选中的元素；带上选择器，保存导致 iframe 重载后还能继续对齐。 */
+  const alignSelection = (mode: 'left' | 'center' | 'right' | 'block'): void => {
+    const rel = selection?.file ?? selectedRel
+    const origin = state?.origin
+    if (!rel || !origin) return
+    const frame = iframesRef.current.get(rel)
+    frame?.contentWindow?.postMessage(
+      { source: 'pw-design-host', type: 'align', mode, selector: selection?.selector ?? '' },
+      origin,
+    )
+  }
+
+  /** 取色：优先系统吸管，直接复制十六进制；不支持时提示用选择元素看颜色。 */
+  const pickColor = (): void => {
+    const Ctor = (window as unknown as {
+      EyeDropper?: new () => { open: () => Promise<{ sRGBHex: string }> }
+    }).EyeDropper
+    if (!Ctor) {
+      setNotice('当前环境不支持吸管，可在「选择元素」里看颜色')
+      return
+    }
+    void run(async () => {
+      const picked = await new Ctor().open()
+      await window.personWorkbench.clipboard.writeText(picked.sRGBHex)
+      setNotice(`已复制 ${picked.sRGBHex}`)
+    })
+  }
 
   const run = useCallback(async (task: () => Promise<void>): Promise<void> => {
     if (busy) return
@@ -763,6 +849,23 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
           >
             选择元素
           </button>
+          <button
+            type="button"
+            className={textMode ? 'primary' : ''}
+            onClick={() => applyTextMode(!textMode)}
+            disabled={!state?.files.length || busy}
+            title="点页面里的文字直接改，改完自动保存（Ctrl/⌘ + Enter 提前保存，Esc 取消）"
+          >
+            改字
+          </button>
+          <button
+            type="button"
+            onClick={pickColor}
+            disabled={!state?.files.length || busy}
+            title="用系统吸管取屏幕上任意颜色，复制十六进制"
+          >
+            取色
+          </button>
           <select
             value={newKind}
             onChange={(event) => setNewKind(event.target.value as DesignKind)}
@@ -942,11 +1045,18 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
                 }}
                 onEdit={() => openSource(file.rel)}
                 onFocus={() => setFocusRel(file.rel)}
-                shielding={!picking}
+                shielding={!picking && !textMode}
                 onLoad={(element) => {
                   if (pickingRef.current) {
                     element.contentWindow?.postMessage(
                       { source: 'pw-design-host', type: 'picker', enabled: true },
+                      state.origin,
+                    )
+                    return
+                  }
+                  if (textMode) {
+                    element.contentWindow?.postMessage(
+                      { source: 'pw-design-host', type: 'text', enabled: true },
                       state.origin,
                     )
                   }
@@ -982,6 +1092,12 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
                   <code>{selection.selector}</code>
                   {selection.text ? <p>{selection.text.slice(0, 200)}</p> : null}
                   <span>{selection.file ?? selectedFile?.rel ?? ''}</span>
+                  <span className="design-selected-align">
+                    <button type="button" onClick={() => alignSelection('left')} title="文字左对齐">左</button>
+                    <button type="button" onClick={() => alignSelection('center')} title="文字居中">中</button>
+                    <button type="button" onClick={() => alignSelection('right')} title="文字右对齐">右</button>
+                    <button type="button" onClick={() => alignSelection('block')} title="块级居中（左右外边距自动）">居中块</button>
+                  </span>
                   <span className="design-selected-actions">
                     {(selection.file || selectedRel) ? (
                       <button type="button" onClick={() => openSource(selection.file ?? selectedRel ?? '')}>

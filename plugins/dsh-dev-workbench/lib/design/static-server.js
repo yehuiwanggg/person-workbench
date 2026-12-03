@@ -65,6 +65,10 @@ const PICKER_SCRIPT = String.raw`(function () {
   var box = null
   var tag = null
   var current = null
+  var lastEl = null
+  var textMode = false
+  var editing = null
+  var beforeEdit = ''
 
   function ensure() {
     if (overlay) return
@@ -170,8 +174,115 @@ const PICKER_SCRIPT = String.raw`(function () {
     event.preventDefault()
     event.stopPropagation()
     var payload = describe(el)
+    lastEl = el
     paint(el)
     try { window.parent.postMessage(payload, '*') } catch (_) {}
+  }
+
+  // 改字：点到的文字元素就地 contenteditable，改完把整页 HTML 交回宿主保存。
+  // 交整页而不是局部片段：设计稿是纯静态 HTML，整页序列化不会像 DOM 补丁那样留下不一致。
+  // 序列化用克隆节点：picker 注入的 <script>、覆盖层和光标 style 都不能写进设计稿，
+  // 也不能为了序列化去动正在用的这些节点（多次保存会叠加）。
+  function pageHtml() {
+    var clone = document.documentElement.cloneNode(true)
+    var drop = clone.querySelectorAll('script[src="/__pw_design__/picker.js"], [data-pw-design-picker]')
+    for (var i = 0; i < drop.length; i += 1) drop[i].remove()
+    clone.style.cursor = ''
+    if (!clone.getAttribute('style')) clone.removeAttribute('style')
+    return '<!doctype html>\n' + clone.outerHTML
+  }
+
+  function postText(type, extra) {
+    var payload = { source: 'pw-design', type: type, path: location.pathname, html: pageHtml() }
+    if (extra) for (var k in extra) payload[k] = extra[k]
+    try { window.parent.postMessage(payload, '*') } catch (_) {}
+  }
+
+  function startEdit(el) {
+    editing = el
+    beforeEdit = el.outerHTML
+    el.setAttribute('contenteditable', 'true')
+    el.style.outline = '2px dashed #c8763f'
+    el.focus()
+    try {
+      var range = document.createRange()
+      range.selectNodeContents(el)
+      range.collapse(false)
+      var sel = window.getSelection()
+      sel.removeAllRanges()
+      sel.addRange(range)
+    } catch (_) {}
+  }
+
+  function finishEdit(cancel) {
+    if (!editing) return
+    var el = editing
+    editing = null
+    el.removeAttribute('contenteditable')
+    el.style.outline = ''
+    // 只加了编辑描边、原本没有 inline style 的元素，别留下一个空 style=""
+    if (!el.getAttribute('style')) el.removeAttribute('style')
+    if (cancel) {
+      el.outerHTML = beforeEdit
+      try { window.parent.postMessage({ source: 'pw-design', type: 'text-cancel' }, '*') } catch (_) {}
+      return
+    }
+    postText('text-commit', { reason: 'text' })
+  }
+
+  function onTextClick(event) {
+    if (!textMode || enabled) return
+    var target = event.target
+    if (editing && target && editing.contains(target)) return
+    if (!target || target.nodeType !== 1 || target === document.documentElement || target === document.body) return
+    // 只接管「有可见文字」的元素，纯容器让浏览器按默认行为处理。
+    var text = (target.innerText || '').trim()
+    if (!text) return
+    event.preventDefault()
+    event.stopPropagation()
+    if (editing) finishEdit(false)
+    startEdit(target)
+  }
+
+  function onTextKey(event) {
+    if (!editing) return
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      event.stopPropagation()
+      finishEdit(true)
+      return
+    }
+    if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
+      event.preventDefault()
+      finishEdit(false)
+    }
+  }
+
+  document.addEventListener('focusout', function (event) {
+    if (!editing || event.target !== editing) return
+    // 点击别处会先 blur：延到下一拍，避免和 Esc 取消互相打架。
+    window.setTimeout(function () { if (editing) finishEdit(false) }, 0)
+  }, true)
+
+  // 对齐：宿主对「最近一次选中」的元素改 textAlign / 块居中，然后按改字同一条链路保存。
+  // 保存会让 iframe 重载，lastEl 就失效了；所以优先按选择器重新找元素，连续对齐才不会断。
+  function applyAlign(mode, selector) {
+    var el = null
+    if (selector) {
+      try { el = document.querySelector(selector) } catch (_) {}
+    }
+    if (!el && lastEl && lastEl.isConnected) el = lastEl
+    if (!el) { postText('align-missing'); return }
+    if (mode === 'left') el.style.textAlign = 'left'
+    else if (mode === 'center') el.style.textAlign = 'center'
+    else if (mode === 'right') el.style.textAlign = 'right'
+    else if (mode === 'block') {
+      el.style.marginLeft = 'auto'
+      el.style.marginRight = 'auto'
+      el.style.display = 'block'
+      el.style.width = 'fit-content'
+    }
+    postText('text-commit', { reason: 'align', mode: mode })
   }
 
   function onKey(event) {
@@ -259,6 +370,16 @@ const PICKER_SCRIPT = String.raw`(function () {
       document.documentElement.style.cursor = demo && !enabled ? 'pointer' : ''
       return
     }
+    if (data.type === 'text') {
+      textMode = Boolean(data.enabled)
+      if (!textMode) finishEdit(false)
+      document.documentElement.style.cursor = textMode && !enabled ? 'text' : (demo && !enabled ? 'pointer' : '')
+      return
+    }
+    if (data.type === 'align') {
+      applyAlign(String(data.mode || ''), String(data.selector || ''))
+      return
+    }
     if (data.type !== 'picker') return
     enabled = Boolean(data.enabled)
     ensure()
@@ -272,6 +393,9 @@ const PICKER_SCRIPT = String.raw`(function () {
   })
 
   document.addEventListener('mousemove', onMove, true)
+  // 改字要先于选择元素接管点击，避免两种模式同时开着时点不到编辑。
+  document.addEventListener('click', onTextClick, true)
+  document.addEventListener('keydown', onTextKey, true)
   document.addEventListener('click', onClick, true)
   document.addEventListener('click', onDemoClick, true)
   document.addEventListener('keydown', onKey, true)

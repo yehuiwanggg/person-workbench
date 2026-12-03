@@ -916,6 +916,53 @@
   border: 0;
 }
 
+.design-focus-frames {
+  display: flex;
+  align-items: flex-start;
+}
+
+.design-focus-frame {
+  margin: 0;
+}
+
+.design-focus-frame figcaption {
+  height: 22px;
+  color: #a9b3ad;
+  font-size: 11px;
+  line-height: 22px;
+  white-space: nowrap;
+}
+
+.design-focus-bar button.is-on {
+  border-color: transparent;
+  background: #c8763f;
+  color: #ffffff;
+}
+
+/* 选中元素的对齐：文字对齐 + 块级居中，走改字同一条保存链路。 */
+.design-selected-align {
+  display: flex;
+  gap: 4px;
+  margin: 6px 0 2px;
+}
+
+.design-selected-align button {
+  height: 22px;
+  min-width: 26px;
+  padding: 0 6px;
+  border: 1px solid #d8ded9;
+  border-radius: 5px;
+  background: #ffffff;
+  color: #4b554f;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.design-selected-align button:hover {
+  border-color: #c8763f;
+  color: #c8763f;
+}
+
 @media (max-width: 760px) {
   .design-editor {
     width: calc(100vw - 24px);

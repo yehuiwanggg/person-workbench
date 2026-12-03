@@ -13,13 +13,18 @@ interface DesignFocusViewProps {
   onClose: () => void
 }
 
+/** 多尺寸并排：同一屏在手机/平板/桌面三个视口下同时看，检查响应式断点。 */
+const MULTI_KINDS: DesignKind[] = ['app', 'tablet', 'web']
+const GAP = 24
+
 /**
- * 单页查看：一屏铺满画布，可缩放/拖动、临时切换预览尺寸。
+ * 单页查看：一屏铺满画布，可缩放/拖动、临时切换预览尺寸，或三档尺寸并排。
  * 尺寸切换只改 iframe 视口，不写回设计文件——真机尺寸想定下来，还是改 HTML 里的 meta 或源码。
  */
 export function DesignFocusView(props: DesignFocusViewProps): ReactElement {
   const { file, origin, changeKey, onEdit, onClose } = props
   const [kind, setKind] = useState<DesignKind>(file.kind)
+  const [multi, setMulti] = useState(false)
   const stageRef = useRef<HTMLDivElement | null>(null)
   const worldRef = useRef<HTMLDivElement | null>(null)
   const { cam, panning, zoomBy, reset, fit, bind } = useDesignCamera({
@@ -28,14 +33,23 @@ export function DesignFocusView(props: DesignFocusViewProps): ReactElement {
     leftDragPans: true,
   })
 
-  const size = kind === file.kind
+  const single = kind === file.kind
     ? { width: file.width, height: file.height }
     : DESIGN_KIND_SIZES[kind]
+  const frames = multi
+    ? MULTI_KINDS.map((value) => ({
+      key: value,
+      label: DESIGN_KIND_LABELS[value],
+      width: DESIGN_KIND_SIZES[value].width,
+      height: DESIGN_KIND_SIZES[value].height,
+    }))
+    : [{ key: kind, label: DESIGN_KIND_LABELS[kind], width: single.width, height: single.height }]
+  const worldHeight = Math.max(...frames.map(frame => frame.height)) + 22
 
   useEffect(() => {
-    // 打开或切换尺寸后先铺满视口；否则换尺寸时画面会停在左上角留一大片空白。
+    // 打开、切尺寸、切并排后先铺满视口；否则画面会停在左上角留一大片空白。
     fit()
-  }, [fit, size.width, size.height])
+  }, [fit, kind, multi, single.width, single.height])
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
@@ -50,16 +64,31 @@ export function DesignFocusView(props: DesignFocusViewProps): ReactElement {
       <div className="design-focus-bar">
         <button type="button" onClick={onClose} title="关闭（Esc）">关闭</button>
         <span className="design-focus-name">{file.name}</span>
-        <span className="design-focus-size">{size.width}×{size.height}</span>
+        <span className="design-focus-size">
+          {multi
+            ? frames.map(frame => `${frame.width}×${frame.height}`).join(' · ')
+            : `${single.width}×${single.height}`}
+        </span>
         <select
           value={kind}
           onChange={(event) => setKind(event.target.value as DesignKind)}
+          disabled={multi}
           title="临时切换预览尺寸，不修改设计文件"
         >
           {Object.entries(DESIGN_KIND_LABELS).map(([value, label]) => (
-            <option key={value} value={value}>{label} {DESIGN_KIND_SIZES[value as DesignKind].width}×{DESIGN_KIND_SIZES[value as DesignKind].height}</option>
+            <option key={value} value={value}>
+              {label} {DESIGN_KIND_SIZES[value as DesignKind].width}×{DESIGN_KIND_SIZES[value as DesignKind].height}
+            </option>
           ))}
         </select>
+        <button
+          type="button"
+          className={multi ? 'is-on' : ''}
+          onClick={() => setMulti(value => !value)}
+          title="同一屏按手机/平板/桌面三档尺寸并排"
+        >
+          多尺寸
+        </button>
         <button type="button" onClick={onEdit} title="编辑这一屏的源码">源码</button>
         <button type="button" onClick={fit} title="缩放到能看见整屏">适合</button>
       </div>
@@ -76,17 +105,24 @@ export function DesignFocusView(props: DesignFocusViewProps): ReactElement {
           ref={worldRef}
           className="design-focus-world"
           style={{
-            width: size.width,
-            height: size.height,
+            width: multi ? 'max-content' : single.width,
+            height: worldHeight,
             transform: `translate(${cam.x}px, ${cam.y}px) scale(${cam.z})`,
           }}
         >
-          <iframe
-            title={file.title || file.name}
-            src={`${origin}/${encodeURI(file.rel.split('\\').join('/'))}?v=${changeKey}`}
-            sandbox="allow-scripts allow-same-origin allow-forms allow-popups"
-            style={{ width: size.width, height: size.height }}
-          />
+          <div className="design-focus-frames" style={{ gap: GAP }}>
+            {frames.map((frame) => (
+              <figure className="design-focus-frame" key={frame.key} style={{ width: frame.width }}>
+                {multi ? <figcaption>{frame.label} · {frame.width}×{frame.height}</figcaption> : null}
+                <iframe
+                  title={`${file.title || file.name} ${frame.label}`}
+                  src={`${origin}/${encodeURI(file.rel.split('\\').join('/'))}?v=${changeKey}`}
+                  sandbox="allow-scripts allow-same-origin allow-forms allow-popups"
+                  style={{ width: frame.width, height: frame.height }}
+                />
+              </figure>
+            ))}
+          </div>
         </div>
       </div>
       <DesignZoomBar
