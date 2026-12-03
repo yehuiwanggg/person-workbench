@@ -166,7 +166,7 @@ export function DevWorkbenchPane({
   const [fileMenu, setFileMenu] = useState<FileMenuState | null>(null)
   const [filePrompt, setFilePrompt] = useState<FilePromptState | null>(null)
   const [fileBusy, setFileBusy] = useState(false)
-  const { query, setQuery, results, setResults, hits, searching } = useWorkbenchSearch(root, port)
+  const { query, setQuery, results, setResults, hits, searching, matchCase, setMatchCase, wholeWord, setWholeWord, regex, setRegex } = useWorkbenchSearch(root, port)
   const [reloadKey, setReloadKey] = useState(0)
   const [notice, setNotice] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null)
   const {
@@ -1395,6 +1395,12 @@ export function DevWorkbenchPane({
           hits={hits}
           selected={selected}
           activeHitLine={focusLine}
+          matchCase={matchCase}
+          wholeWord={wholeWord}
+          regex={regex}
+          onToggleMatchCase={() => setMatchCase((v) => !v)}
+          onToggleWholeWord={() => setWholeWord((v) => !v)}
+          onToggleRegex={() => setRegex((v) => !v)}
           onOpenResult={(item) => {
             setFocusLine(null)
             setSelected(item.path)

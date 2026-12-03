@@ -241,11 +241,29 @@ function decodeSearchText(buffer) {
   }
 }
 
-export async function searchText(target, query, limit = 60) {
+// 把用户输入编译成正则：支持「精确大小写 / 整词 / 正则」三个开关。
+// 非正则模式下输入按字面量处理，避免 . * 等字符被当成元字符；
+// 三个开关都在这里合成同一个正则，搜索循环里只调 test()，不做两套分支。
+function createMatcher(query, options = {}) {
+  const caseSensitive = Boolean(options.caseSensitive)
+  const wholeWord = Boolean(options.wholeWord)
+  const regex = Boolean(options.regex)
+  let source = regex ? query : query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  if (wholeWord) source = `\\b(?:${source})\\b`
+  try {
+    return new RegExp(source, caseSensitive ? '' : 'i')
+  } catch {
+    return null
+  }
+}
+
+export async function searchText(target, query, limit = 60, options = {}) {
   const keyword = String(query || '').trim()
   const cap = Math.min(Math.max(Math.trunc(Number(limit) || 60), 1), GREP_MAX_HITS)
   if (!keyword) return { ok: true, items: [], scanned: 0, dirs: 0, truncated: false }
-  const needle = keyword.toLowerCase()
+  const matcher = createMatcher(keyword, options)
+  // 正则写错时直接告诉调用方，不要退化成“搜不到”让人以为真的没有。
+  if (!matcher) return { ok: false, error: '正则表达式无效', items: [], scanned: 0, dirs: 0, truncated: false }
   const root = resolve(target || '')
   const info = await stat(root).catch(() => null)
   if (!info || !info.isDirectory()) return { ok: true, items: [], scanned: 0, dirs: 0, truncated: false }
@@ -295,13 +313,12 @@ export async function searchText(target, query, limit = 60) {
       // 中文 Windows 下 HTML/日志很多是 GBK；按 BOM/UTF-8/GBK 顺序解码，
       // 否则命中预览会显示成乱码。
       const content = decodeSearchText(buffer)
-      const lower = content.toLowerCase()
-      if (!lower.includes(needle)) continue
+      if (!matcher.test(content)) continue
       const rel = relative(root, full).split(/[\\/]/).join('/')
       const lines = content.split(/\r?\n/)
       let found = 0
       for (let index = 0; index < lines.length && found < GREP_MAX_PER_FILE; index += 1) {
-        if (!lines[index].toLowerCase().includes(needle)) continue
+        if (!matcher.test(lines[index])) continue
         found += 1
         items.push({
           path: full,

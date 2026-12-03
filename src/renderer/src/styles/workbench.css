@@ -1112,8 +1112,9 @@
   position: relative;
   display: flex;
   align-items: center;
-  flex: 1 1 0%;
-  min-width: 0;
+  flex: 1 1 96px;
+  min-width: 60px;
+  max-width: 140px;
   margin-left: 6px;
 }
 
@@ -1171,9 +1172,10 @@
 .dev-hit {
   display: flex;
   flex-direction: column;
+  justify-content: center;
   gap: 0;
   width: 100%;
-  padding: 2px 8px;
+  padding: 3px 8px;
   border: 0;
   border-radius: 0;
   background: transparent;
@@ -1189,7 +1191,8 @@
 }
 
 .dev-hit.is-selected {
-  background: #e7f0ec;
+  background: #d6ebdf;
+  box-shadow: inset 3px 0 0 #2f5d50;
 }
 
 .dev-hit-file {
@@ -1210,6 +1213,7 @@
 
 .dev-hit-line {
   display: flex;
+  align-items: center;
   gap: 6px;
   overflow: hidden;
   color: #26302b;
@@ -1238,7 +1242,7 @@
 
 .dev-hit-line mark {
   border-radius: 2px;
-  background: #f6e2b8;
+  background: #ffe499;
   color: inherit;
 }
 
@@ -1272,4 +1276,36 @@
   font-size: 10px;
   line-height: 1.4;
   background: #f7f9f8;
+}
+
+/* 搜索框右侧的三个匹配开关：Aa 大小写 / ab 整词 / .* 正则；窄按钮竖排居中。 */
+.dev-search-flags {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: 0 0 auto;
+  margin-left: 4px;
+}
+
+.dev-search-flag {
+  width: 20px;
+  height: 18px;
+  padding: 0;
+  border: 1px solid #dde4e0;
+  border-radius: 4px;
+  background: #fff;
+  color: #7d8a83;
+  font: 600 9.5px/1 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  cursor: pointer;
+}
+
+.dev-search-flag:hover {
+  border-color: #b9cdc2;
+  color: #2f5d50;
+}
+
+.dev-search-flag.is-on {
+  border-color: #2f5d50;
+  background: #2f5d50;
+  color: #fff;
 }

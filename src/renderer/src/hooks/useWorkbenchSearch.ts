@@ -10,6 +10,10 @@ export function useWorkbenchSearch(root: string | null, port: number | null) {
   const [results, setResults] = useState<DevFindItem[] | null>(null)
   const [hits, setHits] = useState<DevGrepItem[] | null>(null)
   const [searching, setSearching] = useState(false)
+  // 三个匹配开关：精确大小写、整词、正则。默认全关，和普通搜索框习惯一致。
+  const [matchCase, setMatchCase] = useState(false)
+  const [wholeWord, setWholeWord] = useState(false)
+  const [regex, setRegex] = useState(false)
 
   useEffect(() => {
     const text = query.trim()
@@ -21,11 +25,12 @@ export function useWorkbenchSearch(root: string | null, port: number | null) {
     }
     let alive = true
     setSearching(true)
+    const flags = `&case=${matchCase ? 1 : 0}&word=${wholeWord ? 1 : 0}&regex=${regex ? 1 : 0}`
     const timer = window.setTimeout(() => {
       void (async () => {
         const [grep, find] = await Promise.allSettled([
           api().request<DevGrepResponse>(
-            `/grep?path=${encodeURIComponent(root)}&q=${encodeURIComponent(text)}&limit=60`,
+            `/grep?path=${encodeURIComponent(root)}&q=${encodeURIComponent(text)}&limit=60${flags}`,
           ),
           api().request<DevFindResponse>(
             `/find?path=${encodeURIComponent(root)}&q=${encodeURIComponent(text)}&limit=40`,
@@ -41,7 +46,20 @@ export function useWorkbenchSearch(root: string | null, port: number | null) {
       alive = false
       window.clearTimeout(timer)
     }
-  }, [query, root, port])
+  }, [query, root, port, matchCase, wholeWord, regex])
 
-  return { query, setQuery, results, setResults, hits, searching }
+  return {
+    query,
+    setQuery,
+    results,
+    setResults,
+    hits,
+    searching,
+    matchCase,
+    setMatchCase,
+    wholeWord,
+    setWholeWord,
+    regex,
+    setRegex,
+  }
 }

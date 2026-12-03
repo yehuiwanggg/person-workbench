@@ -14,6 +14,12 @@ interface Props {
   hits: DevGrepItem[] | null
   selected: string | null
   activeHitLine?: number | null
+  matchCase?: boolean
+  wholeWord?: boolean
+  regex?: boolean
+  onToggleMatchCase?: () => void
+  onToggleWholeWord?: () => void
+  onToggleRegex?: () => void
   onOpenResult: (item: DevFindItem) => void
   onOpenHit: (item: DevGrepItem) => void
   onResultMenu: (event: ReactMouseEvent<HTMLElement>, item: DevFindItem) => void
@@ -23,23 +29,35 @@ interface Props {
   publishSlot?: ReactNode
 }
 
-// 把命中行里的关键词包成 <mark>：服务端只给整行文本，这里按查询词切分。
-function highlightLine(text: string, query: string): ReactNode {
+// 把命中行里的关键词包成 <mark>：服务端只给整行文本，这里按与搜索相同的规则切分，
+// 保证「大小写/整词/正则」三个开关打开时高亮范围和真实命中一致。
+function highlightLine(
+  text: string,
+  query: string,
+  options: { matchCase?: boolean; wholeWord?: boolean; regex?: boolean } = {},
+): ReactNode {
   const needle = query.trim()
   if (!needle) return text
-  const lower = text.toLowerCase()
-  const target = needle.toLowerCase()
-  const parts: ReactNode[] = []
-  let start = 0
-  let found = lower.indexOf(target)
-  let key = 0
-  while (found >= 0) {
-    if (found > start) parts.push(text.slice(start, found))
-    parts.push(<mark key={key++}>{text.slice(found, found + target.length)}</mark>)
-    start = found + target.length
-    found = lower.indexOf(target, start)
+  let source = options.regex ? needle : needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  if (options.wholeWord) source = `\\b(?:${source})\\b`
+  let pattern: RegExp
+  try {
+    pattern = new RegExp(source, `g${options.matchCase ? '' : 'i'}`)
+  } catch {
+    return text
   }
-  if (start < text.length) parts.push(text.slice(start))
+  const parts: ReactNode[] = []
+  let last = 0
+  let key = 0
+  for (const match of text.matchAll(pattern)) {
+    const at = match.index ?? 0
+    if (match[0].length === 0) break
+    if (at > last) parts.push(text.slice(last, at))
+    parts.push(<mark key={key++}>{match[0]}</mark>)
+    last = at + match[0].length
+  }
+  if (!parts.length) return text
+  if (last < text.length) parts.push(text.slice(last))
   return parts
 }
 
@@ -56,6 +74,12 @@ export function WorkbenchSidebar({
   hits,
   selected,
   activeHitLine = null,
+  matchCase = false,
+  wholeWord = false,
+  regex = false,
+  onToggleMatchCase,
+  onToggleWholeWord,
+  onToggleRegex,
   onOpenResult,
   onOpenHit,
   onResultMenu,
@@ -105,6 +129,38 @@ export function WorkbenchSidebar({
               </button>
             ) : null}
           </div>
+          <div className="dev-search-flags">
+            <button
+              type="button"
+              className={`dev-search-flag${matchCase ? ' is-on' : ''}`}
+              title="区分大小写"
+              aria-label="区分大小写"
+              aria-pressed={matchCase}
+              onClick={onToggleMatchCase}
+            >
+              Aa
+            </button>
+            <button
+              type="button"
+              className={`dev-search-flag${wholeWord ? ' is-on' : ''}`}
+              title="整词匹配"
+              aria-label="整词匹配"
+              aria-pressed={wholeWord}
+              onClick={onToggleWholeWord}
+            >
+              ab
+            </button>
+            <button
+              type="button"
+              className={`dev-search-flag${regex ? ' is-on' : ''}`}
+              title="正则匹配"
+              aria-label="正则匹配"
+              aria-pressed={regex}
+              onClick={onToggleRegex}
+            >
+              .*
+            </button>
+          </div>
           {trimmed ? (
             <span className="dev-search-count">
               {searching ? '搜索中…' : hitList.length ? `${hitList.length} 处` : resultList.length ? `${resultList.length} 个文件` : '0'}
@@ -151,7 +207,9 @@ export function WorkbenchSidebar({
                     >
                       <span className="dev-hit-line">
                         <b>{item.line}</b>
-                        <span className="dev-hit-text">{highlightLine(item.text, trimmed)}</span>
+                        <span className="dev-hit-text">
+                          {highlightLine(item.text, trimmed, { matchCase, wholeWord, regex })}
+                        </span>
                       </span>
                     </button>
                   ))}

@@ -68,7 +68,14 @@ export async function handleFilesReadRoute({ route, method, url, res, wb, deps }
       if (!info || !info.isDirectory()) return sendError(res, 400, '目录不存在')
       const query = (url.searchParams.get('q') || '').slice(0, 200)
       const rawLimit = Number(url.searchParams.get('limit') || 60)
-      return sendJson(res, 200, await searchText(target, query, rawLimit))
+      // 三个匹配开关由界面传入，缺省全关：大小写不敏感、按字面量、非整词。
+      const result = await searchText(target, query, rawLimit, {
+        caseSensitive: url.searchParams.get('case') === '1',
+        wholeWord: url.searchParams.get('word') === '1',
+        regex: url.searchParams.get('regex') === '1',
+      })
+      if (!result.ok) return sendError(res, 400, result.error || '搜索失败')
+      return sendJson(res, 200, result)
     }
     case '/file': {
       // 只读预览：文件树点一下看内容，不写盘、不执行。
