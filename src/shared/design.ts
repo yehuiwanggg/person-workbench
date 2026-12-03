@@ -359,3 +359,52 @@ export function resolveDesignNav(pathname: string, files: DesignFile[]): string 
   if (!rel) return ''
   return files.some(file => file.rel === rel) ? rel : ''
 }
+
+/**
+ * 画布摄像机：x/y 是画布内容相对视口的平移量（px），z 是缩放倍数。
+ * 用 translate + scale 实现，而不是改每张卡的尺寸：缩放时卡片内部 iframe 的排版不变，
+ * 连线坐标只要除以 z 就还是同一套世界坐标，不必为每种比例重排。
+ */
+export interface DesignCamera {
+  x: number
+  y: number
+  z: number
+}
+
+export const DESIGN_ZOOM_MIN = 0.2
+export const DESIGN_ZOOM_MAX = 3
+
+export function clampZoom(value: number): number {
+  if (!Number.isFinite(value)) return 1
+  return Math.min(DESIGN_ZOOM_MAX, Math.max(DESIGN_ZOOM_MIN, Math.round(value * 100) / 100))
+}
+
+/** 以视口内 (px, py) 为锚点缩放：锚点下的内容在缩放前后保持不动，符合滚轮缩放的手感。 */
+export function zoomCamera(cam: DesignCamera, factor: number, px: number, py: number): DesignCamera {
+  const z = clampZoom(cam.z * factor)
+  if (z === cam.z) return cam
+  const k = z / cam.z
+  return {
+    z,
+    x: Math.round((px - (px - cam.x) * k) * 10) / 10,
+    y: Math.round((py - (py - cam.y) * k) * 10) / 10,
+  }
+}
+
+/** 把一块内容（世界坐标）居中放进视口；gap 是四周留白，正好铺满时也不会贴边。 */
+export function fitCamera(
+  box: DesignRect,
+  view: { width: number; height: number },
+  gap = 24,
+): DesignCamera {
+  const width = Math.max(1, box.width)
+  const height = Math.max(1, box.height)
+  const availW = Math.max(40, view.width - gap * 2)
+  const availH = Math.max(40, view.height - gap * 2)
+  const z = clampZoom(Math.min(availW / width, availH / height))
+  return {
+    z,
+    x: Math.round((view.width - width * z) / 2 - box.x * z),
+    y: Math.round((view.height - height * z) / 2 - box.y * z),
+  }
+}

@@ -3,14 +3,17 @@ import test from 'node:test'
 import {
   DESIGN_KIND_SIZES,
   bytesToBase64,
+  clampZoom,
   designArrow,
   designDirOf,
   designExportFileName,
+  fitCamera,
   formatBytes,
   isLoopbackDesignUrl,
   projectRootOfDesign,
   resolveDesignNav,
   sameDesignRoot,
+  zoomCamera,
 } from '../src/shared/design'
 import type { DesignFile } from '../src/shared/design'
 
@@ -151,3 +154,32 @@ test('encodes upload bytes as base64 across chunk boundaries', () => {
   assert.equal(encoded.endsWith('='), true)
 })
 
+
+test('clamps canvas zoom and keeps the point under the cursor fixed', () => {
+  assert.equal(clampZoom(1), 1)
+  assert.equal(clampZoom(0), 0.2)
+  assert.equal(clampZoom(99), 3)
+  assert.equal(clampZoom(Number.NaN), 1)
+
+  const cam = { x: 0, y: 0, z: 1 }
+  const next = zoomCamera(cam, 2, 100, 60)
+  assert.equal(next.z, 2)
+  // 光标下的世界坐标 (100, 60) 缩放后仍在同一屏幕位置：100 = x + 100 * 2。
+  assert.equal(next.x + 100 * next.z, 100)
+  assert.equal(next.y + 60 * next.z, 60)
+  // 已经到上限时不动，避免滚轮继续放大后坐标漂移。
+  assert.deepEqual(zoomCamera({ x: 0, y: 0, z: 3 }, 2, 50, 50), { x: 0, y: 0, z: 3 })
+})
+
+test('fits content into the viewport and centers it', () => {
+  const fit = fitCamera({ x: 0, y: 0, width: 1000, height: 500 }, { width: 500, height: 400 }, 0)
+  assert.equal(fit.z, 0.5)
+  assert.equal(fit.x, 0)
+  assert.equal(fit.y, 75)
+
+  // 内容本身比视口小：不放大到超过 1:1 太多；100% 以上只在必要时才用。
+  const small = fitCamera({ x: 20, y: 10, width: 100, height: 50 }, { width: 500, height: 400 }, 24)
+  assert.equal(small.z, 3)
+  assert.equal(small.x, (500 - 100 * 3) / 2 - 20 * 3)
+  assert.equal(small.y, Math.round((400 - 50 * 3) / 2 - 10 * 3))
+})

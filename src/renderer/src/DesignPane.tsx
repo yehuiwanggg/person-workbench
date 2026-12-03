@@ -14,8 +14,11 @@ import type {
 } from '../../shared/design'
 import { DESIGN_KIND_LABELS, bytesToBase64, designArrow, resolveDesignNav } from '../../shared/design'
 import { DesignAssetList } from './DesignAssetList'
+import { DesignFocusView } from './DesignFocusView'
 import { DesignShareCard } from './DesignShareCard'
 import { DesignSourceEditor } from './DesignSourceEditor'
+import { DesignZoomBar } from './DesignZoomBar'
+import { useDesignCamera } from './lib/use-design-camera'
 
 interface DesignPaneProps {
   root: string | null
@@ -37,6 +40,9 @@ interface ScreenCardProps {
   registerCard: (element: HTMLElement | null) => void
   onLoad: (element: HTMLIFrameElement) => void
   onEdit: () => void
+  onFocus: () => void
+  /** 画布是总览：盖一层挡板接住滚轮/拖动，点选元素时才让 iframe 自己收事件。 */
+  shielding: boolean
 }
 
 function errorText(error: unknown): string {
@@ -51,7 +57,7 @@ function round1(value: number): number {
 
 /** 每屏按容器宽度等比缩放；设计页仍用自己的 1280×800 / 390×844 视口渲染。 */
 function ScreenCard(props: ScreenCardProps): ReactElement {
-  const { file, origin, changeKey, selected, onSelect, register, registerCard, onLoad, onEdit } = props
+  const { file, origin, changeKey, selected, onSelect, register, registerCard, onLoad, onEdit, onFocus, shielding } = props
   const hostRef = useRef<HTMLDivElement | null>(null)
   const [scale, setScale] = useState(0.5)
 
@@ -77,12 +83,24 @@ function ScreenCard(props: ScreenCardProps): ReactElement {
       ref={registerCard}
       className={`design-card${selected ? ' is-selected' : ''}`}
       onClick={onSelect}
+      onDoubleClick={onFocus}
       data-rel={file.rel}
     >
       <header className="design-card-head">
         <span className="design-card-name" title={file.path}>{file.name}</span>
         <span className="design-card-kind">{DESIGN_KIND_LABELS[file.kind] ?? file.kind}</span>
         <span className="design-card-size">{file.width}×{file.height}</span>
+        <button
+          type="button"
+          className="design-card-edit"
+          onClick={(event) => {
+            event.stopPropagation()
+            onFocus()
+          }}
+          title="单页查看：可缩放、拖动、切换预览尺寸"
+        >
+          放大
+        </button>
         <button
           type="button"
           className="design-card-edit"
@@ -111,6 +129,9 @@ function ScreenCard(props: ScreenCardProps): ReactElement {
             }}
             onLoad={(event) => onLoad(event.currentTarget)}
           />
+          {shielding ? (
+            <span className="design-card-shield" title="双击单页查看；滚轮平移，Ctrl + 滚轮缩放" />
+          ) : null}
         </div>
       </div>
     </article>
@@ -139,14 +160,37 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
   const [shareOpen, setShareOpen] = useState(false)
   const [shareBusy, setShareBusy] = useState(false)
   const [editor, setEditor] = useState<{ rel: string; text: string; original: string; saving: boolean } | null>(null)
+  const [focusRel, setFocusRel] = useState<string | null>(null)
+  const [grid, setGrid] = useState(true)
+  const [canvasSize, setCanvasSize] = useState({ width: 0, height: 0 })
   // iframe 里真按钮的位置（屏内坐标），有它就连线从按钮出发。
   const [linkBoxVersion, setLinkBoxVersion] = useState(0)
   const iframesRef = useRef(new Map<string, HTMLIFrameElement>())
   const linkBoxesRef = useRef(new Map<string, Array<{ path: string; x: number; y: number; width: number; height: number }>>())
   const pickingRef = useRef(false)
   const canvasRef = useRef<HTMLDivElement | null>(null)
+  const worldRef = useRef<HTMLDivElement | null>(null)
   const cardsRef = useRef(new Map<string, HTMLElement>())
+  const retryArrowsRef = useRef(0)
   const demoStageRef = useRef<HTMLDivElement | null>(null)
+  const { cam, panning, zoomBy, reset: resetZoom, fit: fitZoom, centerOn, bind: canvasBind } = useDesignCamera({
+    viewport: canvasRef,
+    world: worldRef,
+  })
+
+  useEffect(() => {
+    const canvas = canvasRef.current
+    if (!canvas) return
+    const update = (): void => {
+      const width = canvas.clientWidth
+      const height = canvas.clientHeight
+      if (width > 0 && height > 0) setCanvasSize({ width, height })
+    }
+    update()
+    const observer = new ResizeObserver(update)
+    observer.observe(canvas)
+    return () => observer.disconnect()
+  }, [state?.files.length])
 
   const load = useCallback(async (): Promise<void> => {
     if (!root) {
@@ -194,6 +238,7 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
     setShare(null)
     setShareOpen(false)
     setEditor(null)
+    setFocusRel(null)
   }, [root])
 
   useEffect(() => {
@@ -286,31 +331,34 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
     return () => window.removeEventListener('message', handler)
   }, [selectedRel, state?.files, state?.origin])
 
-  /** 量一次卡片位置，给屏间连线算曲线；画布滚动/缩放/文件变化后都要重算。 */
+  /** 量一次卡片位置，给屏间连线算曲线；缩放/平移/文件变化后都要重算。 */
   const measureArrows = useCallback((): void => {
     const canvas = canvasRef.current
+    const world = worldRef.current
     const links = state?.links ?? []
-    if (!canvas || !links.length) {
+    if (!canvas || !world || !links.length) {
       setArrows([])
       return
     }
-    const base = canvas.getBoundingClientRect()
+    // 世界坐标 = 屏幕坐标除以缩放；这样缩放画布时连线不会跟着错位。
+    const z = cam.z || 1
+    const base = world.getBoundingClientRect()
     const rectOf = (rel: string): { x: number; y: number; width: number; height: number } | null => {
       const element = cardsRef.current.get(rel)
       if (!element) return null
       const rect = element.getBoundingClientRect()
       if (rect.width < 4 || rect.height < 4) return null
       return {
-        x: rect.left - base.left + canvas.scrollLeft,
-        y: rect.top - base.top + canvas.scrollTop,
-        width: rect.width,
-        height: rect.height,
+        x: (rect.left - base.left) / z,
+        y: (rect.top - base.top) / z,
+        width: rect.width / z,
+        height: rect.height / z,
       }
     }
     const incoming = new Map<string, number>()
     const next: Array<{ key: string; d: string; from: string; to: string }> = []
     const files = state?.files ?? []
-    /** 按钮在画布内容坐标系里的位置：屏内坐标 × 放缩 + iframe 实际位置。 */
+    /** 按钮在世界坐标系里的位置：屏内坐标 × 卡片缩放 + iframe 实际位置。 */
     const originOf = (rel: string, target: string): { x: number; y: number } | undefined => {
       const boxes = linkBoxesRef.current.get(rel) ?? []
       const box = boxes.find(item => resolveDesignNav(item.path, files) === target)
@@ -318,11 +366,11 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
       const file = files.find(item => item.rel === rel)
       if (!box || !frame || !file || !file.width) return undefined
       const frameRect = frame.getBoundingClientRect()
-      const scale = frameRect.width / file.width
+      const scale = frameRect.width / z / file.width
       if (!Number.isFinite(scale) || scale <= 0) return undefined
       return {
-        x: round1(frameRect.left - base.left + canvas.scrollLeft + (box.x + box.width / 2) * scale),
-        y: round1(frameRect.top - base.top + canvas.scrollTop + (box.y + box.height / 2) * scale),
+        x: round1((frameRect.left - base.left) / z + (box.x + box.width / 2) * scale),
+        y: round1((frameRect.top - base.top) / z + (box.y + box.height / 2) * scale),
       }
     }
     for (const link of links) {
@@ -340,9 +388,17 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
       const arrow = designArrow(from, to, (count % 3) * 14, origin)
       next.push({ key: `${link.from}>${link.to}`, d: arrow.d, from: link.from, to: link.to })
     }
-    setLinkSize({ width: canvas.scrollWidth, height: canvas.scrollHeight })
+    setLinkSize({ width: world.offsetWidth, height: world.offsetHeight })
     setArrows(next)
-  }, [state?.files, state?.links])
+    // 缩放/切 tab 时卡片可能刚好在重建，这一帧量不到位置；补量一次，避免连线凭空消失。
+    if (links.length && next.length < links.length && retryArrowsRef.current < 2) {
+      retryArrowsRef.current += 1
+      window.setTimeout(() => {
+        retryArrowsRef.current -= 1
+        measureArrows()
+      }, 80)
+    }
+  }, [cam.z, state?.files, state?.links])
 
   useEffect(() => {
     if (!state?.links?.length) {
@@ -355,6 +411,8 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
     // 卡片高度随 iframe 内容和缩放变化，监听容器和卡片本身比定时重算更稳。
     const observer = new ResizeObserver(() => measureArrows())
     observer.observe(canvas)
+    const world = worldRef.current
+    if (world) observer.observe(world)
     for (const element of cardsRef.current.values()) observer.observe(element)
     window.addEventListener('resize', measureArrows)
     return () => {
@@ -362,7 +420,7 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
       observer.disconnect()
       window.removeEventListener('resize', measureArrows)
     }
-  }, [changeKey, linkBoxVersion, measureArrows, state?.files.length, state?.links?.length])
+  }, [changeKey, linkBoxVersion, measureArrows, state?.files.length, state?.links?.length, cam.z])
 
   useEffect(() => {
     if (!demo) return
@@ -633,12 +691,18 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
     })
   }
 
-  /** 点连线或连线列表时把目标屏选中并滚进视野，避免长画布上找不到。 */
+  /** 点连线或连线列表时把目标屏选中并移到视口中央，避免长画布上找不到。 */
   const focusScreen = (rel: string): void => {
     setSelectedRel(rel)
     setSelection(null)
     const card = cardsRef.current.get(rel)
-    card?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' })
+    if (!card) return
+    centerOn({
+      x: card.offsetLeft,
+      y: card.offsetTop,
+      width: card.offsetWidth,
+      height: card.offsetHeight,
+    })
   }
 
   const handoff = (): void => {
@@ -671,6 +735,7 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
   }
 
   const selectedFile = state?.files.find(file => file.rel === selectedRel) ?? null
+  const focusFile = state?.files.find(file => file.rel === focusRel) ?? null
   const projectName = projectRoot?.split(/[\\/]/).filter(Boolean).pop() ?? null
 
   return (
@@ -806,7 +871,23 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
         </div>
       ) : (
         <div className="design-body">
-          <div className="design-canvas" ref={canvasRef}>
+          <div
+            className={`design-canvas${grid ? '' : ' is-gridless'}${panning ? ' is-panning' : ''}`}
+            ref={canvasRef}
+            style={{
+              backgroundSize: `${24 * cam.z}px ${24 * cam.z}px`,
+              backgroundPosition: `${cam.x}px ${cam.y}px`,
+            }}
+            {...canvasBind}
+          >
+            <div
+              className="design-world"
+              ref={worldRef}
+              style={{
+                width: Math.max(320, canvasSize.width || 0),
+                transform: `translate(${cam.x}px, ${cam.y}px) scale(${cam.z})`,
+              }}
+            >
             {arrows.length ? (
               <svg
                 className="design-links"
@@ -860,6 +941,8 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
                   else cardsRef.current.delete(file.rel)
                 }}
                 onEdit={() => openSource(file.rel)}
+                onFocus={() => setFocusRel(file.rel)}
+                shielding={!picking}
                 onLoad={(element) => {
                   if (pickingRef.current) {
                     element.contentWindow?.postMessage(
@@ -870,6 +953,16 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
                 }}
               />
             ))}
+            </div>
+            <DesignZoomBar
+              zoom={cam.z}
+              grid={grid}
+              onToggleGrid={() => setGrid(value => !value)}
+              onZoomIn={() => zoomBy(1.25)}
+              onZoomOut={() => zoomBy(0.8)}
+              onFit={fitZoom}
+              onReset={resetZoom}
+            />
           </div>
           <aside className="design-side">
             {shareOpen ? (
@@ -1024,6 +1117,16 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
                 </div>
               </div>
             </div>
+          ) : null}
+          {focusFile && state ? (
+            <DesignFocusView
+              key={focusFile.rel}
+              file={focusFile}
+              origin={state.origin}
+              changeKey={changeKey}
+              onEdit={() => openSource(focusFile.rel)}
+              onClose={() => setFocusRel(null)}
+            />
           ) : null}
         </div>
       )}

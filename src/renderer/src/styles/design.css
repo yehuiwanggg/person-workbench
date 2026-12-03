@@ -88,19 +88,41 @@
   min-height: 0;
 }
 
+/* 画布是摄像机视口：内部世界用 translate/scale 变换，滚轮平移、Ctrl+滚轮缩放，不再用滚动条。 */
 .design-canvas {
   position: relative;
-  display: grid;
   flex: 1;
-  /* 行高按内容算：默认 auto 行会被画布高度平分，卡片比手机屏矮会裁掉页面底部。 */
+  min-width: 0;
+  overflow: hidden;
+  touch-action: none;
+  cursor: default;
+  background-color: #f3f4f1;
+  /* 网格跟着摄像机走：背景尺寸/位置由组件按 cam 写行内样式，这里只管线的颜色。 */
+  background-image:
+    linear-gradient(to right, rgba(31, 35, 33, 0.07) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(31, 35, 33, 0.07) 1px, transparent 1px);
+}
+
+.design-canvas.is-gridless {
+  background-image: none;
+}
+
+.design-canvas.is-panning {
+  cursor: grabbing;
+}
+
+/* 世界坐标里的排版：列宽/行距沿用原来的画布栅格，缩放只改 transform。 */
+.design-world {
+  position: relative;
+  display: grid;
   grid-auto-rows: max-content;
   grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
   align-content: start;
-  /* 行距留大一点，竖排屏之间的连线才看得出来；列距保持紧凑。 */
   gap: 24px 16px;
-  min-width: 0;
   padding: 16px;
-  overflow: auto;
+  box-sizing: border-box;
+  transform-origin: 0 0;
+  will-change: transform;
 }
 
 /* 屏间连线：盖在画布上，指针事件只给线本身；线在卡片之上，才能看清是从哪个按钮出发。 */
@@ -302,6 +324,14 @@
   display: block;
   border: 0;
   background: #ffffff;
+}
+
+/* 总览模式的挡板：接住滚轮/拖动，双击进单页；选择元素时撤掉，让 iframe 收点击。 */
+.design-card-shield {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  cursor: inherit;
 }
 
 .design-side {
@@ -765,6 +795,125 @@
   line-height: 1.7;
   tab-size: 2;
   resize: none;
+}
+
+/* 缩放条固定在画布右下角，和常见设计工具的缩放控件同位。 */
+.design-zoom {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  padding: 3px;
+  border: 1px solid #d8ded9;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.94);
+  box-shadow: 0 2px 8px rgba(31, 35, 33, 0.1);
+}
+
+.design-zoom button {
+  height: 24px;
+  min-width: 24px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: #4b554f;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.design-zoom button:hover {
+  background: #eef1ec;
+}
+
+.design-zoom button.is-on {
+  background: #2f5d50;
+  color: #ffffff;
+}
+
+.design-zoom-value {
+  min-width: 44px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 单页查看：整块盖住设计页，深色背景 + 可缩放的单屏。 */
+.design-focus {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  background: #222826;
+}
+
+.design-focus-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 44px;
+  padding: 0 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  color: #e6ebe7;
+}
+
+.design-focus-bar button,
+.design-focus-bar select {
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.06);
+  color: #e6ebe7;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.design-focus-bar button:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.design-focus-name {
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.design-focus-size {
+  color: #93a09a;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.design-focus-stage {
+  position: relative;
+  flex: 1;
+  overflow: hidden;
+  touch-action: none;
+  cursor: grab;
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.05) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.05) 1px, transparent 1px);
+}
+
+.design-focus-stage.is-panning {
+  cursor: grabbing;
+}
+
+.design-focus-world {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
+  background: #ffffff;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.38);
+  will-change: transform;
+}
+
+.design-focus-world iframe {
+  display: block;
+  border: 0;
 }
 
 @media (max-width: 760px) {

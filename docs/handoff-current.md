@@ -2,6 +2,12 @@
 
 ## 当前状态（2026-12-03）
 
+- 2026-12-03 设计工作台交互：画布摄像机 + 单页查看：
+  - 画布：`DesignPane` 改成「视口 + 世界」两层，`src/renderer/src/lib/use-design-camera.ts` 管 `{x,y,z}`；滚轮平移（Shift 横向）、`Ctrl/⌘ + 滚轮`（触摸板捏合）以光标为锚点缩放 0.2–3×、空格或中键拖动平移；右下角 `DesignZoomBar`（网格开关 / − / 百分比归零 / + / 适合），网格背景按 `24×z` 和 `cam.x/y` 跟手。
+  - 世界坐标：连线测量改为 `(rect - worldRect) / z`，缩放和平移后箭头不跑位；卡片上盖一层 `.design-card-shield` 接住滚轮与拖动（总览时 iframe 不吃事件），点「选择元素」时撤掉挡板。
+  - 单页查看 `DesignFocusView.tsx`：卡片「放大」或双击打开、整块盖住设计页；可拖动平移、用缩放条 / `适合` 调整、Esc 关闭；顶部可临时切换预览尺寸（网页/手机/平板/海报/幻灯片/邮件），只改 iframe 视口，不写回设计文件。
+  - 验证：`npm run check` 全绿（38 文件 226/226、typecheck 0、native、build renderer 1,560.45 kB / CSS 140.75 kB）；新增 `clampZoom` / `zoomCamera` / `fitCamera` 单测（锚点不动、倍率夹紧、居中计算）。真机（临时设计目录，两张卡互链）量到 `Ctrl+滚轮` 212%→按钮 265%、`适合` 69% 且 `translate(104px, 22px)`、中键拖动到 `translate(174px, 82px)`、单页 390×844 → 1280×800 后重新适配 68%、Esc 关闭；连线在缩放后仍从真实按钮出发。截图 `.shots/design-camera-01.png`、`.shots/design-zoom.png`、`.shots/design-focus.png`。
+  - 限制：缩放是 CSS transform，卡片内部仍按固定宽度排版（不是改 iframe 视口）；单页切尺寸只用于预览；画布总览模式不响应页内点击，交互要进单页或演示。
 - 2026-12-03 开发工作台：把「启动」交给 DSH（`workbench_run` 工具）：
   - 问题：多模块仓库（后端 + 前端）里自动探测的启动命令经常不对；而进程必须由工作台 spawn，用户按「停止」才停得掉（`stopServer` 只能杀自己起的 pid 树）。模型自己在 shell 里后台常驻，面板看不到、也停不掉。
   - 工具：`plugins/dsh-dev-workbench/lib/workbench/tool-run.js` 注册 `workbench_run`，参数 `{action:start|stop|status, path?, command?, port?}`；start 返回 status/url/port/pid/command + 最近 30 行日志，失败时把日志尾和退出码直接给模型；stop 走 `stopServer`；status 看状态与日志。路径缺省取会话 cwd。
