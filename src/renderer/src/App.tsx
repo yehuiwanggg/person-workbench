@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { PointerEvent as ReactPointerEvent, ReactElement, RefObject } from 'react'
 import type { BootProgress } from '../../shared/boot'
 import {
@@ -220,6 +220,8 @@ export function App(): ReactElement {
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [shellNotice, setShellNotice] = useState<string | null>(null)
   const [activeWorkbench, setActiveWorkbench] = useState<WorkbenchId>(readActiveWorkbench)
+  // 开发页是常驻挂载的（保住预览与文件状态），切回来时靠重挂 class 让入场动画重播。
+  const [paneEntering, setPaneEntering] = useState(false)
   const [devRoot, setDevRoot] = useState<string | null>(null)
   const [devSessionId, setDevSessionId] = useState<string | null>(null)
   // 设计稿固定落在项目根的 design/；根目录切换时一起复位。
@@ -237,6 +239,12 @@ export function App(): ReactElement {
   const rootRequestSeqRef = useRef(0)
   // 跨项目点开开发会话时，root 切换要等用户确认未保存文件；确认前不能先切 tab。
   const pendingDevHistoryRef = useRef<{ path: string; sessionId: string } | null>(null)
+  useLayoutEffect(() => {
+    setPaneEntering(true)
+    const timer = window.setTimeout(() => setPaneEntering(false), 220)
+    return () => window.clearTimeout(timer)
+  }, [activeWorkbench])
+
   const activeWorkbenchRef = useRef(activeWorkbench)
   const devSessionIdRef = useRef<string | null>(null)
   const devRootRef = useRef<string | null>(null)
@@ -1231,7 +1239,7 @@ export function App(): ReactElement {
       <main className="stage">
         {url ? (
           <div className={`workspace ${dragging ? 'is-dragging' : ''}`}>
-            <section className={`pane pane-dev${activeWorkbench === 'dev' ? '' : ' is-hidden'}`}>
+            <section className={`pane pane-dev${activeWorkbench === 'dev' ? '' : ' is-hidden'}${paneEntering && activeWorkbench === 'dev' ? ' is-entering' : ''}`}>
               <DevWorkbenchPane
                 port={state?.port ?? null}
                 publishHost={publishHost}

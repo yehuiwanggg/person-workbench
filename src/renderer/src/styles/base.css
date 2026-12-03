@@ -604,3 +604,39 @@ body.dragging-side * {
   }
 }
 
+
+/* 弹窗与页面切换的统一入场：只动 opacity/transform，不引起布局跳动。
+   只做入场不做退出——关闭立即消失，避免条件渲染再挂状态机。 */
+@keyframes pw-overlay-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes pw-panel-in {
+  from { opacity: 0; transform: translateY(6px) scale(0.985); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes pw-pane-in {
+  from { opacity: 0; transform: translateY(3px); }
+  to { opacity: 1; transform: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .settings-backdrop,
+  .settings-panel,
+  .env-overlay,
+  .env-panel,
+  .session-center-overlay,
+  .session-center,
+  .file-dialog-backdrop,
+  .file-dialog,
+  .design-editor-mask,
+  .design-editor,
+  .scm-dialog[open],
+  .pane-memory,
+  .pane-design,
+  .pane-dev.is-entering {
+    animation: none;
+  }
+}

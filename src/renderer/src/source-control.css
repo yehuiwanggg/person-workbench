@@ -6,6 +6,14 @@
   box-shadow: 0 30px 95px #13263250; font: 13px/1.45 "Segoe UI", "Microsoft YaHei UI", sans-serif;
 }
 .scm-dialog[open] { display: flex; flex-direction: column; }
+
+.scm-dialog[open] {
+  animation: pw-panel-in 150ms cubic-bezier(0.2, 0.8, 0.3, 1);
+}
+
+.scm-dialog::backdrop {
+  animation: pw-overlay-in 120ms ease-out;
+}
 .scm-dialog:focus { outline: none; }
 .scm-dialog::backdrop { background: #16293678; }
 .scm-dialog header { display:flex; align-items:center; gap:12px; padding:15px 20px; background:#203843; color:#f4faf9; }
