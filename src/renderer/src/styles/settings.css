@@ -1,4 +1,4 @@
-/* 设置与快捷键：沿用壳的浅色控件，不新增视觉体系。 */
+/* 设置弹窗：左侧分区导航 + 右侧内容，沿用壳的浅色控件。 */
 .settings-backdrop {
   position: fixed;
   inset: 0;
@@ -12,8 +12,8 @@
 .settings-panel {
   display: flex;
   flex-direction: column;
-  width: min(560px, calc(100vw - 40px));
-  max-height: min(720px, calc(100vh - 40px));
+  width: min(780px, calc(100vw - 40px));
+  max-height: min(640px, calc(100vh - 40px));
   overflow: hidden;
   border: 1px solid #d8ded9;
   border-radius: 10px;
@@ -65,45 +65,255 @@
 }
 
 .settings-body {
-  padding: 16px;
+  display: grid;
+  grid-template-columns: 150px minmax(0, 1fr);
+  flex: 1;
+  min-height: 300px;
+  overflow: hidden;
+}
+
+.settings-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 9px 8px;
+  border-right: 1px solid #edf0ee;
+  background: #f7f9f7;
   overflow: auto;
 }
 
-.settings-section-title {
-  margin-bottom: 6px;
-  color: #6a7670;
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-}
-
-.shortcut-list {
-  border-top: 1px solid #edf0ee;
-}
-
-.shortcut-row {
-  display: grid;
-  grid-template-columns: 148px minmax(0, 1fr);
-  gap: 6px 16px;
-  align-items: center;
-  padding: 12px 0;
-  border-bottom: 1px solid #edf0ee;
-}
-
-.shortcut-name {
+.settings-nav-row {
   display: flex;
   align-items: center;
-  gap: 8px;
+  height: 30px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #55635c;
+  font-size: 11.5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.settings-nav-row:hover:not(.is-on) {
+  background: #eef2ef;
+}
+
+.settings-nav-row.is-on {
+  background: #fff;
+  color: #1f2a24;
+  font-weight: 500;
+  box-shadow: 0 1px 3px rgba(15, 23, 19, 0.1);
+}
+
+.settings-nav-count {
+  margin-left: auto;
+  color: #98a29b;
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.settings-main {
+  padding: 4px 14px 2px;
+  min-width: 0;
+  overflow: auto;
+}
+
+.settings-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  border-bottom: 1px solid #eef1ee;
+}
+
+.settings-row:last-child {
+  border-bottom: 0;
+}
+
+.settings-label {
+  flex: 1;
   min-width: 0;
 }
 
-.shortcut-name strong {
+.settings-label-title {
+  display: block;
   color: #1f2a24;
   font-size: 12px;
-  font-weight: 600;
 }
 
-.scope {
+.settings-label-desc {
+  display: block;
+  margin-top: 2px;
+  color: #98a29b;
+  font-size: 10.5px;
+}
+
+.settings-switch {
+  position: relative;
+  flex: none;
+  width: 32px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 9px;
+  background: #cbd5cf;
+  cursor: pointer;
+}
+
+.settings-switch::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #fff;
+  transition: left 150ms ease;
+}
+
+.settings-switch.is-on {
+  background: #2f5d50;
+}
+
+.settings-switch.is-on::after {
+  left: 16px;
+}
+
+.settings-switch:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.settings-presets {
+  display: flex;
+  gap: 6px;
+  flex: none;
+}
+
+.settings-preset {
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid #cfd8d1;
+  border-radius: 13px;
+  background: #fff;
+  color: #55635c;
+  font-size: 11px;
+}
+
+.settings-preset:hover:not(:disabled) {
+  border-color: #afbeb5;
+}
+
+.settings-preset.is-on {
+  border-color: #2f5d50;
+  background: #eaf4ef;
+  color: #2f5d50;
+  font-weight: 500;
+}
+
+.settings-preset:disabled {
+  opacity: 0.45;
+}
+
+.settings-mini {
+  flex: none;
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid #cfd8d1;
+  border-radius: 6px;
+  background: #fff;
+  color: #33413a;
+  font-size: 11px;
+}
+
+.settings-mini:hover:not(:disabled) {
+  background: #f0f4f1;
+}
+
+.settings-mini.is-ghost {
+  border-color: transparent;
+  background: transparent;
+  color: #6a7670;
+}
+
+.settings-mini.is-ghost:hover:not(:disabled) {
+  background: #f0f3f1;
+  color: #1f2a24;
+}
+
+.settings-mini.is-primary {
+  border-color: #2f5d50;
+  background: #2f5d50;
+  color: #fff;
+}
+
+.settings-mini.is-primary:hover:not(:disabled) {
+  background: #264c41;
+}
+
+.settings-mini:disabled {
+  opacity: 0.45;
+}
+
+.settings-volume {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 190px;
+  flex: none;
+}
+
+.settings-volume input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  flex: 1;
+  height: 4px;
+  margin: 0;
+  border-radius: 2px;
+  background: linear-gradient(to right, #2f5d50 0 var(--fill, 62%), #d5ddd8 var(--fill, 62%) 100%);
+  cursor: pointer;
+}
+
+.settings-volume input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 12px;
+  height: 12px;
+  border: 1.5px solid #2f5d50;
+  border-radius: 50%;
+  background: #fff;
+}
+
+.settings-volume input[type="range"]:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.settings-volume-value {
+  width: 30px;
+  color: #6a7670;
+  font-size: 10.5px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.settings-group {
+  margin: 12px 0 2px;
+  color: #98a29b;
+  font-size: 10.5px;
+  letter-spacing: 0.04em;
+}
+
+.settings-label-inline {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.settings-scope {
   padding: 1px 6px;
   border-radius: 3px;
   font-size: 10px;
@@ -111,69 +321,56 @@
   white-space: nowrap;
 }
 
-.scope-global {
+.settings-scope.is-global {
   background: #eaf4ef;
   color: #2f5d50;
 }
 
-.scope-local {
+.settings-scope.is-local {
   background: #f3f1ec;
   color: #7a6a55;
 }
 
-.shortcut-control {
+.settings-key-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 130px auto auto;
+  gap: 10px;
+  align-items: center;
+}
+
+.settings-kbd {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 8px;
-  min-width: 0;
+  gap: 3px;
 }
 
-.shortcut-key {
-  min-width: 168px;
-  height: 30px;
-  padding: 0 12px;
+.settings-kbd kbd {
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  display: inline-grid;
+  place-items: center;
   border: 1px solid #cfd8d1;
-  border-radius: 5px;
-  background: #fbfcfb;
-  color: #2a332e;
-  font-family: "Cascadia Mono", "Consolas", "Courier New", monospace;
-  font-size: 12px;
-  text-align: center;
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  background: #f7f9f7;
+  color: #55635c;
+  font: 10px "Cascadia Mono", "Consolas", "Courier New", monospace;
 }
 
-.shortcut-key:hover:not(:disabled) {
-  border-color: #afbeb5;
-}
-
-.shortcut-key.is-recording {
-  border-color: #c8763f;
-  background: #fff8f2;
-  color: #9a5429;
-}
-
-.shortcut-clear {
-  height: 28px;
-  padding: 0 8px;
-  border-color: transparent;
-  background: transparent;
-  color: #6a7670;
+.settings-recording {
+  color: #b06a2f;
   font-size: 11px;
 }
 
-.shortcut-clear:hover:not(:disabled) {
-  background: #f0f3f1;
-  color: #1f2a24;
-}
-
-.shortcut-hint {
-  grid-column: 2;
-  color: #7a857f;
+.settings-unbound {
+  color: #98a29b;
   font-size: 11px;
 }
 
-.shortcut-error {
-  grid-column: 2;
+.settings-key-error {
+  grid-column: 1 / -1;
   color: #b42318;
   font-size: 11px;
   line-height: 1.5;
@@ -190,109 +387,41 @@
   line-height: 1.6;
 }
 
-.settings-footer {
+.settings-foot {
   display: flex;
   align-items: center;
-  gap: 10px;
-  margin-top: 14px;
+  gap: 8px;
+  padding: 10px 14px;
+  border-top: 1px solid #edf0ee;
 }
 
 .settings-state {
-  margin-right: auto;
+  margin-left: auto;
   color: #7a857f;
   font-size: 11px;
 }
 
-.settings-section-gap {
-  margin-top: 18px;
-}
-
-.notification-settings {
-  display: flex;
-  align-items: flex-end;
-  gap: 10px 12px;
-  flex-wrap: wrap;
-}
-
-.notification-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 28px;
-  color: #2a332e;
-  font-size: 11px;
-  white-space: nowrap;
-}
-
-.notification-toggle input {
-  width: 14px;
-  height: 14px;
-  margin: 0;
-  accent-color: #2f5d50;
-}
-
-.notification-preset {
-  flex: 1 1 120px;
-}
-
-.notification-volume {
-  flex: 0 1 150px;
-}
-
-.notification-volume input[type="range"] {
-  width: 100%;
-  height: 28px;
-  padding: 0;
-  accent-color: #2f5d50;
-}
-
-.notification-test {
-  height: 28px;
-  padding: 0 10px;
-  border-color: #cfd8d1;
-  background: #fbfcfb;
-  color: #2a332e;
-}
-
-@media (max-width: 520px) {
-  .notification-settings {
-    align-items: stretch;
+@media (max-width: 640px) {
+  .settings-body {
+    grid-template-columns: minmax(0, 1fr);
   }
 
-  .notification-preset,
-  .notification-volume {
-    flex-basis: 100%;
+  .settings-nav {
+    flex-direction: row;
+    border-right: 0;
+    border-bottom: 1px solid #edf0ee;
+  }
+
+  .settings-key-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .settings-kbd {
+    justify-content: flex-start;
   }
 }
 
-.notification-field {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  min-width: 0;
-  color: #6a7670;
-  font-size: 11px;
-}
-
-.notification-field input,
-.notification-field select {
-  width: 100%;
-  height: 28px;
-  padding: 0 8px;
-  border: 1px solid #d8ded9;
-  border-radius: 5px;
-  background: #ffffff;
-  color: #2a332e;
-  font: inherit;
-  font-size: 11px;
-}
-
-.notification-field input:focus,
-.notification-field select:focus {
-  border-color: #9db4a8;
-  outline: none;
-}
-
+/* 壳层错误提示：主进程操作失败时显示在窗口底部。 */
 .shell-toast {
   position: fixed;
   left: 50%;
@@ -336,25 +465,3 @@
 .shell-toast button:hover:not(:disabled) {
   background: rgba(255, 255, 255, 0.14);
 }
-
-@media (max-width: 520px) {
-  .shortcut-row {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 8px;
-  }
-
-  .shortcut-control {
-    justify-content: flex-start;
-  }
-
-  .shortcut-key {
-    min-width: 0;
-    flex: 1;
-  }
-
-  .shortcut-hint,
-  .shortcut-error {
-    grid-column: 1;
-  }
-}
-

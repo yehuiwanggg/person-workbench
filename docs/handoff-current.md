@@ -2,6 +2,8 @@
 
 ## 当前状态（2026-12-03）
 
+- 2026-12-03 设置弹窗按原型 13 改成左导航布局：`SettingsDialog.tsx` 从单页列表改为「通知 / 快捷键」两个分区（左栏 150px 导航、右侧内容、底部恢复默认/完成），通知区用开关 + 提示音胶囊 + 音量滑块 + 试听，快捷键区用 `kbd` 键帽 + 修改/清除；只保留真实存在的设置项（没有为原型的窗口/截图/数据页造假开关）。`settings.css` 同步重写为导航/行/开关/胶囊/音量/键帽样式，窄屏时导航转横向。
+
 - 2026-12-03 截图遮罩加深：`ScreenshotOverlay.tsx` 遮罩填充从 `selection ? 0.42 : 0.3` 改为 `selection ? 0.5 : 0.38`，取帧后的整屏更暗，选区对比更明显。CDP 抽样画布像素 `rgba(8,13,11,97)`（alpha=0.38 符合预期）。
 
 - 2026-12-03 截图双击复制 / 右键取消恢复「随时可用」：`ScreenshotOverlay.tsx` 松开限制——① `onDoubleClick` 不再要求 `tool==='select'`，有选区就复制并关闭；② `onPointerDown` 每次第一下都记录选区快照（不再只限选择工具），并新增 `secondClickRef` 兜底：第二下点击仍在原选区内且非 busy/文字草稿时，在 `onPointerUp` 直接 `copy(true, target)`，避免 `pointerdown preventDefault` 导致 `dblclick` 不派发；③ `onContextMenu` 只要 `!busyRef.current` 就 `close()`，有选区/标注/文字草稿时也直接取消。真机 CDP 验证：拖出 400×269 后右键 → 覆盖层回 loading（已取消）；重新截图拖选后双击 → 覆盖层回 loading（复制成功并关闭）。

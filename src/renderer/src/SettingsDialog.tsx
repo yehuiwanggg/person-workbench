@@ -19,6 +19,8 @@ interface SettingsDialogProps {
   onClose: () => void
 }
 
+type SettingsTab = 'notice' | 'keys'
+
 function errorText(error: unknown): string {
   const text = error instanceof Error ? error.message : String(error)
   // Electron 会把主进程异常包成 "Error invoking remote method ..."，
@@ -26,7 +28,14 @@ function errorText(error: unknown): string {
   return text.replace(/^Error invoking remote method '[^']+': Error: /, '')
 }
 
+/** accelerator 转成键盘上的按键序列；空值表示未绑定。 */
+function acceleratorParts(value: string): string[] {
+  if (!value) return []
+  return value.split('+').filter(Boolean)
+}
+
 export function SettingsDialog({ open, state, onState, onClose }: SettingsDialogProps): ReactElement | null {
+  const [tab, setTab] = useState<SettingsTab>('notice')
   const [recording, setRecording] = useState<ShortcutAction | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -191,6 +200,8 @@ export function SettingsDialog({ open, state, onState, onClose }: SettingsDialog
 
   if (!open) return null
 
+  const shortcutCount = SHORTCUT_DEFINITIONS.length
+
   return (
     <div
       className="settings-backdrop"
@@ -214,134 +225,187 @@ export function SettingsDialog({ open, state, onState, onClose }: SettingsDialog
         </header>
 
         <div className="settings-body">
-          <div className="settings-section-title">快捷键</div>
-          <div className="shortcut-list">
-            {SHORTCUT_DEFINITIONS.map((definition) => {
-              const value = state?.shortcuts[definition.action] ?? ''
-              const status = state?.status[definition.action]
-              const isRecording = recording === definition.action
-              return (
-                <div className="shortcut-row" key={definition.action}>
-                  <div className="shortcut-name">
-                    <strong>{definition.label}</strong>
-                    <span className={`scope scope-${definition.scope}`}>
-                      {definition.scope === 'global' ? '全局' : '应用内'}
-                    </span>
-                  </div>
-                  <div className="shortcut-control">
-                    <button
-                      type="button"
-                      className={`shortcut-key ${isRecording ? 'is-recording' : ''}`}
-                      onClick={() => void startRecording(definition.action)}
-                      disabled={busy || (recording !== null && !isRecording)}
-                      title="点击后按下新的快捷键；Esc 取消，Delete 清除"
-                    >
-                      {isRecording ? '按下快捷键…' : value || '未绑定'}
-                    </button>
-                    <button
-                      type="button"
-                      className="shortcut-clear"
-                      onClick={() => {
-                        if (busy) return
-                        setBusy(true)
-                        setError(null)
-                        void window.personWorkbench.settings
-                          .setCaptureMode(false)
-                          .then(() => window.personWorkbench.settings.setShortcut(definition.action, ''))
-                          .then(onState)
-                          .catch((caught) => setError(errorText(caught)))
-                          .finally(() => setBusy(false))
-                      }}
-                      disabled={busy || !value}
-                      title="清除这个快捷键"
-                    >
-                      清除
-                    </button>
-                  </div>
-                  {isRecording ? <div className="shortcut-hint">Esc 取消 · Delete 清除</div> : null}
-                  {!isRecording && status && !status.ok ? (
-                    <div className="shortcut-error">{status.error}</div>
-                  ) : null}
-                </div>
-              )
-            })}
-          </div>
-
-          <div className="settings-section-title settings-section-gap">任务完成提示音</div>
-          <div className="notification-settings">
-            <label className="notification-toggle">
-              <input
-                type="checkbox"
-                checked={notifications.enabled}
-                disabled={notificationBusy}
-                onChange={(event) => {
-                  void saveNotifications({ ...notifications, enabled: event.target.checked })
-                }}
-              />
-              <span>任务完成时播放</span>
-            </label>
-            <label className="notification-field notification-preset">
-              <span>提示音</span>
-              <select
-                value={notifications.preset}
-                disabled={notificationBusy || !notifications.enabled}
-                onChange={(event) => {
-                  void saveNotifications({
-                    ...notifications,
-                    preset: event.target.value as NotificationPreset,
-                  })
-                }}
-              >
-                {NOTIFICATION_PRESETS.map((preset) => (
-                  <option value={preset.id} key={preset.id}>
-                    {preset.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="notification-field notification-volume">
-              <span>音量 {notificationVolume}%</span>
-              <input
-                type="range"
-                min={0}
-                max={100}
-                step={5}
-                value={notificationVolume}
-                disabled={notificationBusy || !notifications.enabled}
-                onChange={(event) => setNotificationVolume(Number(event.target.value))}
-                onPointerUp={() => {
-                  void saveNotifications({ ...notifications, volume: notificationVolume / 100 })
-                }}
-                onKeyUp={() => {
-                  void saveNotifications({ ...notifications, volume: notificationVolume / 100 })
-                }}
-                onBlur={() => {
-                  void saveNotifications({ ...notifications, volume: notificationVolume / 100 })
-                }}
-              />
-            </label>
+          <nav className="settings-nav" role="tablist" aria-label="设置分区">
             <button
               type="button"
-              className="notification-test"
-              onClick={() => void testNotification()}
-              disabled={notificationBusy}
+              role="tab"
+              aria-selected={tab === 'notice'}
+              className={`settings-nav-row ${tab === 'notice' ? 'is-on' : ''}`}
+              onClick={() => setTab('notice')}
             >
-              试听
+              通知
             </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === 'keys'}
+              className={`settings-nav-row ${tab === 'keys' ? 'is-on' : ''}`}
+              onClick={() => setTab('keys')}
+            >
+              快捷键<span className="settings-nav-count">{shortcutCount}</span>
+            </button>
+          </nav>
+
+          <div className="settings-main">
+            {tab === 'notice' ? (
+              <section role="tabpanel" aria-label="通知">
+                <div className="settings-row">
+                  <div className="settings-label">
+                    <span className="settings-label-title">任务完成提示音</span>
+                    <span className="settings-label-desc">只在窗口不在前台时响</span>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={notifications.enabled}
+                    aria-label="任务完成提示音"
+                    disabled={notificationBusy}
+                    className={`settings-switch ${notifications.enabled ? 'is-on' : ''}`}
+                    onClick={() =>
+                      void saveNotifications({ ...notifications, enabled: !notifications.enabled })
+                    }
+                  />
+                </div>
+
+                <div className="settings-row">
+                  <div className="settings-label">
+                    <span className="settings-label-title">提示音</span>
+                  </div>
+                  <div className="settings-presets" role="radiogroup" aria-label="提示音">
+                    {NOTIFICATION_PRESETS.map((preset) => (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        role="radio"
+                        aria-checked={notifications.preset === preset.id}
+                        disabled={notificationBusy || !notifications.enabled}
+                        className={`settings-preset ${notifications.preset === preset.id ? 'is-on' : ''}`}
+                        onClick={() =>
+                          void saveNotifications({
+                            ...notifications,
+                            preset: preset.id as NotificationPreset,
+                          })
+                        }
+                      >
+                        {preset.label}
+                      </button>
+                    ))}
+                  </div>
+                  <button
+                    type="button"
+                    className="settings-mini"
+                    disabled={notificationBusy || !notifications.enabled}
+                    onClick={() => void testNotification()}
+                  >
+                    试听
+                  </button>
+                </div>
+
+                <div className="settings-row">
+                  <div className="settings-label">
+                    <span className="settings-label-title">音量</span>
+                  </div>
+                  <div className="settings-volume">
+                    <input
+                      type="range"
+                      min={0}
+                      max={100}
+                      step={5}
+                      value={notificationVolume}
+                      disabled={notificationBusy || !notifications.enabled}
+                      aria-label="音量"
+                      style={{ ['--fill' as string]: `${notificationVolume}%` }}
+                      onChange={(event) => setNotificationVolume(Number(event.target.value))}
+                      onPointerUp={() => {
+                        void saveNotifications({ ...notifications, volume: notificationVolume / 100 })
+                      }}
+                      onKeyUp={() => {
+                        void saveNotifications({ ...notifications, volume: notificationVolume / 100 })
+                      }}
+                      onBlur={() => {
+                        void saveNotifications({ ...notifications, volume: notificationVolume / 100 })
+                      }}
+                    />
+                    <span className="settings-volume-value">{notificationVolume}%</span>
+                  </div>
+                </div>
+
+                {notificationError ? <div className="settings-error">{notificationError}</div> : null}
+              </section>
+            ) : (
+              <section role="tabpanel" aria-label="快捷键">
+                {SHORTCUT_DEFINITIONS.map((definition) => {
+                  const value = state?.shortcuts[definition.action] ?? ''
+                  const status = state?.status[definition.action]
+                  const isRecording = recording === definition.action
+                  const parts = acceleratorParts(value)
+                  return (
+                    <div className="settings-row settings-key-row" key={definition.action}>
+                      <div className="settings-label settings-label-inline">
+                        <span className="settings-label-title">{definition.label}</span>
+                        <span className={`settings-scope ${definition.scope === 'global' ? 'is-global' : 'is-local'}`}>
+                          {definition.scope === 'global' ? '全局' : '应用内'}
+                        </span>
+                      </div>
+                      <div className="settings-kbd" aria-label={value || '未绑定'}>
+                        {isRecording ? (
+                          <span className="settings-recording">按下快捷键…</span>
+                        ) : parts.length ? (
+                          parts.map((part, index) => <kbd key={`${part}-${index}`}>{part}</kbd>)
+                        ) : (
+                          <span className="settings-unbound">未绑定</span>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        className="settings-mini"
+                        onClick={() => void startRecording(definition.action)}
+                        disabled={busy || (recording !== null && !isRecording)}
+                        title="点击后按下新的快捷键；Esc 取消，Delete 清除"
+                      >
+                        {isRecording ? '取消' : '修改'}
+                      </button>
+                      <button
+                        type="button"
+                        className="settings-mini is-ghost"
+                        disabled={busy || !value || isRecording}
+                        title="清除这个快捷键"
+                        onClick={() => {
+                          if (busy) return
+                          setBusy(true)
+                          setError(null)
+                          void window.personWorkbench.settings
+                            .setCaptureMode(false)
+                            .then(() => window.personWorkbench.settings.setShortcut(definition.action, ''))
+                            .then(onState)
+                            .catch((caught) => setError(errorText(caught)))
+                            .finally(() => setBusy(false))
+                        }}
+                      >
+                        清除
+                      </button>
+                      {!isRecording && status && !status.ok ? (
+                        <div className="settings-key-error">{status.error}</div>
+                      ) : null}
+                    </div>
+                  )
+                })}
+              </section>
+            )}
+
+            {error ? <div className="settings-error">{error}</div> : null}
           </div>
-          {notificationError ? <div className="settings-error">{notificationError}</div> : null}
-
-          {error ? <div className="settings-error">{error}</div> : null}
-
-          <footer className="settings-footer">
-            <span className="settings-state">
-              {notificationNotice ?? (state ? '' : '正在读取设置…')}
-            </span>
-            <button type="button" onClick={() => void reset()} disabled={busy || recording !== null}>
-              恢复默认
-            </button>
-          </footer>
         </div>
+
+        <footer className="settings-foot">
+          <button type="button" className="settings-mini is-ghost" onClick={() => void reset()} disabled={busy || recording !== null}>
+            恢复默认
+          </button>
+          <span className="settings-state">{notificationNotice ?? (state ? '' : '正在读取设置…')}</span>
+          <button type="button" className="settings-mini is-primary" onClick={close}>
+            完成
+          </button>
+        </footer>
       </section>
     </div>
   )
