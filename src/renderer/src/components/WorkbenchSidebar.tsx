@@ -166,18 +166,20 @@ export function WorkbenchSidebar({
               {searching ? '搜索中…' : hitList.length ? `${hitList.length} 处` : resultList.length ? `${resultList.length} 个文件` : '0'}
             </span>
           ) : null}
-          <button
-            type="button"
-            className="dev-files-more"
-            title="文件操作"
-            disabled={!root}
-            onClick={(event) => {
-              const rect = event.currentTarget.getBoundingClientRect()
-              onMenuAt(rect.right - 190, rect.bottom + 4)
-            }}
-          >
-            ⋯
-          </button>
+          {!trimmed ? (
+            <button
+              type="button"
+              className="dev-files-more"
+              title="文件操作"
+              disabled={!root}
+              onClick={(event) => {
+                const rect = event.currentTarget.getBoundingClientRect()
+                onMenuAt(rect.right - 190, rect.bottom + 4)
+              }}
+            >
+              ⋯
+            </button>
+          ) : null}
         </div>
         <div
           className="dev-tree"
