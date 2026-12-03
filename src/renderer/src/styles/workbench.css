@@ -1069,12 +1069,15 @@
 
 /* ---- 左栏文件区：内容搜索命中、文件标签图标、文件头元信息 ---- */
 .dev-section-head .dev-search {
+  flex: 1 1 0%;
+  width: 0;
+  min-width: 0;
   margin-left: 6px;
 }
 
 .dev-search-count {
   flex: 0 0 auto;
-  margin-left: auto;
+  margin-left: 0;
   color: #8a948e;
   font-size: 10.5px;
   font-weight: 500;

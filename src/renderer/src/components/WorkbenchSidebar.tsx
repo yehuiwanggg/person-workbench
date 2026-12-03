@@ -70,11 +70,6 @@ export function WorkbenchSidebar({
       <section className="dev-section dev-files">
         <div className="dev-section-head">
           <span>文件</span>
-          {trimmed ? (
-            <span className="dev-search-count">
-              {searching ? '搜索中…' : hitList.length ? `${hitList.length} 处` : resultList.length ? `${resultList.length} 个文件` : '0'}
-            </span>
-          ) : null}
           <input
             className="dev-search"
             value={query}
@@ -83,6 +78,11 @@ export function WorkbenchSidebar({
             spellCheck={false}
             disabled={!root}
           />
+          {trimmed ? (
+            <span className="dev-search-count">
+              {searching ? '搜索中…' : hitList.length ? `${hitList.length} 处` : resultList.length ? `${resultList.length} 个文件` : '0'}
+            </span>
+          ) : null}
           <button
             type="button"
             className="dev-files-more"
