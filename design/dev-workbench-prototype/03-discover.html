@@ -75,18 +75,41 @@
     </aside>
 
     <section class="main">
-      <div class="targets">
-        <span class="targets-label">运行目标</span>
-        <span class="tchip" style="border-style:dashed;background:transparent;color:var(--muted)"><span class="dot"></span>3 个 · 均未运行</span>
-        <span class="tchip add" style="border-color:transparent;background:transparent">+ 添加</span>
+      <div class="targets" style="position:relative">
+        <span class="targets-label">项目</span>
+        <button class="btn sm" type="button" data-menu="#pick-proj">识别到 3 个 <span style="font-size:9px;color:var(--faint);margin-left:2px">▾</span></button>
+        <span class="tsep"></span>
+        <span class="faint" style="font-size:11.5px">还没有选项目</span>
+        <button class="tchip add" type="button" data-menu="#pick-proj">+ 选择</button>
         <span style="margin-left:auto" class="faint" style="font-size:11px">识别依据：package.json · pom.xml · Makefile</span>
+
+        <div class="pw-menu" id="pick-proj" data-min-width="352">
+          <div class="pick-h">识别到的项目 · 3</div>
+          <div class="pick-row" data-pick-row="fe">
+            <span class="pi">FE</span>
+            <div class="pm"><div class="pt">前端 dev <span class="tag">Node · Vite</span></div><div class="ps">npm run dev · :5173 · frontend/package.json</div></div>
+            <button class="btn sm primary pick-btn" type="button" data-pick="fe">选择</button>
+          </div>
+          <div class="pick-row" data-pick-row="api">
+            <span class="pi">API</span>
+            <div class="pm"><div class="pt">后端 API <span class="tag">Java · Spring Boot</span></div><div class="ps">mvn spring-boot:run · :8000 · backend/pom.xml</div></div>
+            <button class="btn sm primary pick-btn" type="button" data-pick="api">选择</button>
+          </div>
+          <div class="pick-row" data-pick-row="build">
+            <span class="pi">TASK</span>
+            <div class="pm"><div class="pt">构建任务 <span class="tag">无端口</span></div><div class="ps">npm run build · frontend/package.json</div></div>
+            <button class="btn sm primary pick-btn" type="button" data-pick="build">选择</button>
+          </div>
+          <div class="sep"></div>
+          <div class="item" data-toast="可手动新增一条命令">手动添加命令…</div>
+        </div>
       </div>
 
       <div class="view">
         <div class="discover">
           <div class="discover-head">
-            <h1>为 tradeBeacon 找到 3 个可运行目标</h1>
-            <span>点运行就会启动；命令不对可以改。</span>
+            <h1>为 tradeBeacon 找到 3 个项目</h1>
+            <span>选一个加到顶部项目栏，启动和构建都在选中的项目里操作。</span>
           </div>
 
           <div class="discover-list" data-target-list>
@@ -98,7 +121,7 @@
                 <div class="evidence">来源：<a href="05-files.html">frontend/package.json</a> scripts.dev · 端口来自 <a href="05-files.html">vite.config.ts</a></div>
               </div>
               <div class="acts">
-                <button class="btn primary" type="button" data-toast="已启动，切到 01 屏看运行状态">运行</button>
+                <button class="btn primary" type="button" data-pick="fe">选择</button>
                 <button class="btn" type="button" data-edit-cmd="1">编辑命令</button>
               </div>
             </div>
@@ -111,7 +134,7 @@
                 <div class="evidence">来源：<a href="05-files.html">backend/pom.xml</a> spring-boot-maven-plugin · 端口来自 application.yml</div>
               </div>
               <div class="acts">
-                <a class="btn primary" href="02-backend.html">运行</a>
+                <button class="btn primary" type="button" data-pick="api">选择</button>
                 <button class="btn" type="button" data-edit-cmd="1">编辑命令</button>
               </div>
             </div>
@@ -124,7 +147,7 @@
                 <div class="evidence">来源：<a href="05-files.html">frontend/package.json</a> scripts.build</div>
               </div>
               <div class="acts">
-                <a class="btn" href="04-tasks.html">运行任务</a>
+                <button class="btn primary" type="button" data-pick="build">选择</button>
                 <button class="btn" type="button" data-edit-cmd="1">编辑命令</button>
               </div>
             </div>
@@ -138,7 +161,7 @@
           </div>
 
           <div class="notice info hint">
-            识别只读文件名、脚本名和配置，不会执行任何命令；真正的启动只发生在你点「运行」之后。也可以让 DSH 把启动方式写进 <b class="mono">.pw-run.json</b>，团队共用。
+            识别只读文件名、脚本名和配置，不会执行任何命令；选好项目后，真正的启动只发生在你点「运行」之后。也可以让 DSH 把启动方式写进 <b class="mono">.pw-run.json</b>，团队共用。
           </div>
         </div>
       </div>

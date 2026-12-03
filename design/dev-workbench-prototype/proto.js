@@ -8,6 +8,13 @@
   const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel))
   const wait = (ms) => new Promise((r) => setTimeout(r, ms))
 
+  /* 项目栏：识别到的项目 */
+  const PROJECTS = {
+    fe: { name: '前端 dev', href: '01-run.html', port: ':5173', on: true },
+    api: { name: '后端 API', href: '02-backend.html', port: ':8000', on: false },
+    build: { name: '构建任务', href: '04-tasks.html', port: '', on: false },
+  }
+
   /* ── 提示条 ─────────────────────────────────────────── */
   let toastEl = null
   let toastTimer = 0
@@ -34,7 +41,7 @@
     if (!menu) return
     const box = anchor.getBoundingClientRect()
     menu.classList.add('is-open')
-    menu.style.minWidth = Math.max(180, box.width) + 'px'
+    menu.style.minWidth = Math.max(180, box.width, Number(menu.dataset.minWidth || 0)) + 'px'
     const host = menu.offsetParent || document.body
     const hostBox = host === document.body ? { left: 0, top: 0 } : host.getBoundingClientRect()
     const left = box.left - hostBox.left
@@ -46,11 +53,15 @@
 
   /* ── 运行目标 ────────────────────────────────────────── */
   function setChipState(chip, running) {
-    const dot = $('.dot', chip)
-    const port = $('.port', chip)
+    const dot = $('.dot, .pdot', chip)
+    const port = $('.port, .pkind', chip)
     const label = chip.dataset.port || (port ? port.textContent : '')
     chip.classList.toggle('is-off', !running)
-    if (dot) dot.className = 'dot ' + (running ? 'run' : 'idle')
+    chip.classList.toggle('is-on', running)
+    if (dot) {
+      if (dot.classList.contains('pdot')) dot.style.background = running ? 'var(--ok)' : 'var(--faint)'
+      else dot.className = 'dot ' + (running ? 'run' : 'idle')
+    }
     if (port) port.textContent = running ? label : '未运行'
     const chipId = chip.dataset.id || chip.dataset.chip
     if (chipId) {
@@ -60,15 +71,36 @@
     }
   }
 
+  /* ── 运行栏：npm / mvn 任务，输出写进构建日志 ────────── */
+  async function runOpTask(btn, name, pane) {
+    const old = btn.textContent
+    btn.disabled = true
+    btn.textContent = '运行中…'
+    if (pane) appendLog([['INFO', name + ' 开始']], pane)
+    await wait(700)
+    if (pane) appendLog([['INFO', '正在执行 ' + name]], pane)
+    await wait(900)
+    if (pane) appendLog([['OK', name + ' 完成 · 0 errors']], pane)
+    btn.disabled = false
+    btn.textContent = old
+    toast(name + ' 完成')
+  }
+
   /* ── 日志抽屉 ────────────────────────────────────────── */
   function appendLog(lines, target) {
     // target 让任务卡把自己的输出写在卡片里，不混进服务日志
-    const body = target || $('[data-log-body]')
+    const body = target || $('[data-log-body]:not([hidden])') || $('[data-log-body]')
     if (!body) return
     const stamp = new Date()
     const hh = String(stamp.getHours()).padStart(2, '0')
     const mm = String(stamp.getMinutes()).padStart(2, '0')
     const ss = String(stamp.getSeconds()).padStart(2, '0')
+    if (body.dataset.logpane) {
+      const drawer = body.closest('.drawer')
+      const tab = drawer && $('[data-logtab="' + body.dataset.logpane + '"]', drawer)
+      const ln = tab && $('.ln', tab)
+      if (ln) ln.textContent = String(body.querySelectorAll('.log-line').length + lines.length)
+    }
     lines.forEach(([level, text]) => {
       const row = document.createElement('div')
       row.className = 'log-line'
@@ -327,6 +359,98 @@
       return
     }
     if (!e.target.closest('.pw-menu')) closeMenus()
+
+    /* 项目栏：切换日志标签（运行 / 构建 / 任务） */
+    const logtab = e.target.closest('[data-logtab]')
+    if (logtab) {
+      const tabs = logtab.closest('.logtabs')
+      if (tabs) {
+        $$('[data-logtab]', tabs).forEach((t) => t.classList.toggle('is-on', t === logtab))
+        const drawer = tabs.closest('.drawer')
+        if (drawer) $$('[data-logpane]', drawer).forEach((p) => (p.hidden = p.dataset.logpane !== logtab.dataset.logtab))
+      }
+    }
+
+    /* 项目栏：从识别列表选一个项目，加进顶部 tab */
+    const pickBtn = e.target.closest('[data-pick]')
+    if (pickBtn) {
+      e.preventDefault()
+      const key = pickBtn.dataset.pick
+      const bar = pickBtn.closest('.targets') || $('.targets')
+      const row = pickBtn.closest('.pick-row')
+      const exists = bar && $('[data-pchip="' + key + '"], [data-chip="' + key + '"]', bar)
+      if (exists) {
+        toast('已经在项目栏里了')
+      } else if (bar) {
+        const p = PROJECTS[key]
+        if (p) {
+          const a = document.createElement('a')
+          a.className = 'ptab is-off'
+          a.href = p.href
+          a.dataset.pchip = key
+          a.dataset.chip = key
+          a.dataset.port = p.port
+          a.innerHTML = '<span class="pdot"></span>' + p.name + (p.port ? '<span class="pkind">' + p.port + '</span>' : '') + '<span class="x" data-pclose="' + key + '">×</span>'
+          const addBtn = $('.tchip.add', bar)
+          bar.insertBefore(a, addBtn)
+          toast('已把 ' + p.name + ' 加到项目栏')
+        }
+        if (row) {
+          row.classList.add('is-in')
+          const b = $('.pick-btn', row)
+          if (b) { b.className = 'btn sm ghost pick-btn'; b.textContent = '已选' }
+        }
+      }
+      closeMenus()
+      return
+    }
+
+    /* 项目栏：关掉一个 tab */
+    const pclose = e.target.closest('[data-pclose]')
+    if (pclose) {
+      e.preventDefault()
+      const tab = pclose.closest('.ptab')
+      if (tab) {
+        const key = pclose.dataset.pclose
+        const bar = tab.closest('.targets') || $('.targets')
+        tab.remove()
+        const row = bar && $('[data-pick-row="' + key + '"]', bar)
+        if (row) {
+          row.classList.remove('is-in')
+          const b = $('.pick-btn', row)
+          if (b) { b.className = 'btn sm primary pick-btn'; b.textContent = '选择' }
+        }
+        toast('已从项目栏移除')
+      }
+      return
+    }
+
+    /* 运行栏：启动 / 停止 / 重启 */
+    const op = e.target.closest('[data-op]')
+    if (op) {
+      const kind = op.dataset.op
+      const chip = document.querySelector('[data-chip="' + (op.dataset.opTarget || '') + '"]')
+      if (chip) setChipState(chip, kind !== 'stop')
+      toast(kind === 'stop' ? '已停止' : kind === 'restart' ? '已重启' : '已启动')
+      return
+    }
+
+    /* 运行栏：npm / mvn 任务，切到构建日志并写入输出 */
+    const opRun = e.target.closest('[data-op-run]')
+    if (opRun) {
+      const name = opRun.dataset.opName || opRun.dataset.opRun
+      const tabs = $('.logtabs')
+      const drawer = tabs && tabs.closest('.drawer')
+      const buildTab = drawer && $('[data-logtab="build"]', drawer)
+      if (buildTab) buildTab.click()
+      const buildPane = drawer && $('[data-logpane="build"]', drawer)
+      if (buildPane) {
+        const empty = $('.log-empty', buildPane)
+        if (empty) empty.remove()
+      }
+      await runOpTask(opRun, name, buildPane)
+      return
+    }
 
     const reopen = e.target.closest('[data-reopen]')
     if (reopen) {

@@ -7,8 +7,11 @@
 <link rel="stylesheet" href="tokens.css">
 <link rel="stylesheet" href="app.css">
 <style>
-  .svc-bar { display: flex; align-items: center; gap: 8px; padding: 10px 12px 0; }
-  .svc-bar .grow { flex: 1; }
+  .svc-note { display: flex; align-items: center; gap: 8px; padding: 10px 14px 0; }
+  /* 纯后端没有预览，日志吃满剩余高度 */
+  .view { flex: 0 0 auto; }
+  .drawer { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+  .drawer .drawer-body { flex: 1; height: auto; min-height: 0; overflow: auto; }
   .scene a { color: #bcd3c8; margin-left: 6px; }
   .kv { display: flex; gap: 28px; margin-top: 12px; }
   .kv div span { display: block; color: var(--faint); font-size: 10.5px; }
@@ -61,22 +64,50 @@
     </aside>
 
     <section class="main">
-      <div class="targets">
-        <span class="targets-label">运行目标</span>
-        <a class="tchip" href="01-run.html" data-chip="fe" data-port=":5173"><span class="dot"></span><span class="name">前端 dev</span><span class="port">:5173</span><span class="more">⋯</span></a>
-        <button class="tchip is-active" type="button" data-chip="api" data-port=":8000"><span class="dot run"></span><span class="name">后端 API</span><span class="port">:8000</span><span class="more">⋯</span></button>
-        <a class="tchip add" href="03-discover.html">+ 目标</a>
+      <div class="targets" style="position:relative">
+        <span class="targets-label">项目</span>
+        <button class="btn sm" type="button" data-menu="#pick-proj">识别到 3 个 <span style="font-size:9px;color:var(--faint);margin-left:2px">▾</span></button>
+        <span class="tsep"></span>
+        <a class="ptab is-off" href="01-run.html" data-chip="fe" data-port=":5173"><span class="pdot"></span>前端 dev<span class="pkind">:5173</span><span class="x" data-pclose="fe">×</span></a>
+        <a class="ptab is-on" href="02-backend.html" data-chip="api" data-port=":8000"><span class="pdot"></span>后端 API<span class="pkind">:8000</span><span class="x" data-pclose="api">×</span></a>
+        <button class="tchip add" type="button" data-menu="#pick-proj">+ 选择</button>
+        <span class="faint" style="margin-left:auto;font-size:11px">识别依据：package.json · pom.xml · Makefile</span>
+
+        <div class="pw-menu" id="pick-proj" data-min-width="352">
+          <div class="pick-h">识别到的项目 · 3</div>
+          <div class="pick-row is-in" data-pick-row="fe">
+            <span class="pi">FE</span>
+            <div class="pm"><div class="pt">前端 dev <span class="tag">Node · Vite</span></div><div class="ps">npm run dev · :5173 · frontend/package.json</div></div>
+            <button class="btn sm ghost pick-btn" type="button" data-pick="fe">已选</button>
+          </div>
+          <div class="pick-row is-in" data-pick-row="api">
+            <span class="pi">API</span>
+            <div class="pm"><div class="pt">后端 API <span class="tag">Java · Spring Boot</span></div><div class="ps">mvn spring-boot:run · :8000 · backend/pom.xml</div></div>
+            <button class="btn sm ghost pick-btn" type="button" data-pick="api">已选</button>
+          </div>
+          <div class="pick-row" data-pick-row="build">
+            <span class="pi">TASK</span>
+            <div class="pm"><div class="pt">构建任务 <span class="tag">无端口</span></div><div class="ps">npm run build · frontend/package.json</div></div>
+            <button class="btn sm primary pick-btn" type="button" data-pick="build">选择</button>
+          </div>
+          <div class="sep"></div>
+          <div class="item" data-toast="打开目标发现，可手动新增命令">手动添加命令…</div>
+        </div>
+      </div>
+
+      <div class="ops">
+        <span class="ops-label">运行</span>
+        <button class="btn sm primary" type="button" data-op="stop" data-op-target="api">停止</button>
+        <button class="btn sm" type="button" data-op="restart" data-op-target="api">重启</button>
+        <span class="opsep"></span>
+        <span class="grp"><code>mvn clean</code><button class="btn sm" type="button" data-op-run="clean" data-op-name="mvn clean">运行</button></span>
+        <span class="grp"><code>mvn install</code><button class="btn sm" type="button" data-op-run="install" data-op-name="mvn install">运行</button></span>
+        <span class="grow"></span>
+        <button class="btn sm ghost" type="button" data-logtab="run" data-toast="终端已开在运行日志">打开终端</button>
       </div>
 
       <div class="view">
-        <div class="svc-bar">
-          <span class="tag info">服务</span>
-          <span class="faint" style="font-size:11px">没有网页可预览，这里显示服务状态与输出</span>
-          <span class="grow"></span>
-          <button class="btn sm" type="button" data-toast="终端在底部日志区打开">打开终端</button>
-          <button class="btn sm" type="button" data-toast="后端 API 已重启（PID 4102）">重启</button>
-          <button class="btn sm" type="button" data-service-stop="1">停止</button>
-        </div>
+        <div class="svc-note"><span class="tag info">服务</span><span class="faint" style="font-size:11px">没有网页可预览，这里显示服务状态与输出</span></div>
 
         <div class="service">
           <div class="service-head">
@@ -107,15 +138,15 @@
       </div>
 
       <div class="drawer">
-        <div class="drawer-head">
-          <span class="dot run"></span>
-          <span class="title">后端 API · 日志</span>
+        <div class="logtabs">
+          <span class="ltab is-on" data-logtab="run">运行日志<span class="ln">214</span></span>
+          <span class="ltab" data-logtab="build">构建日志<span class="ln">0</span></span>
+          <span class="ltab" data-logtab="task">任务日志<span class="ln">2</span></span>
+          <span class="grow"></span>
           <span class="tag ok">跟随输出</span>
-          <span class="last">INFO:     127.0.0.1:52410 - "GET /api/quotes?codes=600519,000858 HTTP/1.1" 200 OK</span>
-          <button class="btn sm ghost" type="button" data-drawer="#log02">折叠</button>
           <button class="btn sm ghost" type="button" data-toast="日志已清空">清空</button>
         </div>
-        <div class="drawer-body" id="log02" data-log-body>
+        <div class="drawer-body" data-log-body data-logpane="run">
           <div class="log-line"><span class="ts">15:22:06</span><span class="lvl info">INFO</span><span>Started reloader process [3942] using WatchFiles</span></div>
           <div class="log-line"><span class="ts">15:22:07</span><span class="lvl info">INFO</span><span>Uvicorn running on http://127.0.0.1:8000 (Press CTRL+C to quit)</span></div>
           <div class="log-line"><span class="ts">15:22:07</span><span class="lvl ok">OK</span><span>Application startup complete · 1.4s</span></div>
@@ -123,6 +154,13 @@
           <div class="log-line"><span class="ts">15:22:31</span><span class="lvl info">INFO</span><span>127.0.0.1:52402 - "POST /api/signals/evaluate HTTP/1.1" 200 OK</span></div>
           <div class="log-line"><span class="ts">15:23:02</span><span class="lvl warn">WARN</span><span>quotes cache miss for 000858, fallback to upstream (86ms)</span></div>
           <div class="log-line"><span class="ts">15:23:44</span><span class="lvl info">INFO</span><span>127.0.0.1:52410 - "GET /api/quotes?codes=600519,000858 HTTP/1.1" 200 OK</span></div>
+        </div>
+        <div class="drawer-body" data-log-body data-logpane="build" hidden>
+          <div class="log-empty">没有构建日志。前端构建或 Maven 任务会写在这里。</div>
+        </div>
+        <div class="drawer-body" data-log-body data-logpane="task" hidden>
+          <div class="log-line"><span class="ts">14:58:11</span><span class="lvl info">INFO</span><span>mvn -q clean -f backend/pom.xml</span></div>
+          <div class="log-line"><span class="ts">14:58:15</span><span class="lvl ok">OK</span><span>BUILD SUCCESS · 4s · 已删除 backend/target</span></div>
         </div>
       </div>
     </section>

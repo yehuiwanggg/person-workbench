@@ -90,29 +90,45 @@
 
     <section class="main">
       <div class="targets" style="position:relative">
-        <span class="targets-label">运行目标</span>
-        <button class="tchip is-active" type="button" data-chip="fe" data-port=":5173">
-          <span class="dot run"></span><span class="name">前端 dev</span><span class="port">:5173</span><span class="more" data-menu="#menu-fe">⋯</span>
-        </button>
-        <a class="tchip" href="02-backend.html" data-chip="api" data-port=":8000">
-          <span class="dot"></span><span class="name">后端 API</span><span class="port">:8000</span><span class="more" data-menu="#menu-api">⋯</span>
-        </a>
-        <a class="tchip add" href="03-discover.html">+ 目标</a>
+        <span class="targets-label">项目</span>
+        <button class="btn sm" type="button" data-menu="#pick-proj">识别到 3 个 <span style="font-size:9px;color:var(--faint);margin-left:2px">▾</span></button>
+        <span class="tsep"></span>
+        <a class="ptab is-on" href="01-run.html" data-chip="fe" data-port=":5173"><span class="pdot"></span>前端 dev<span class="pkind">:5173</span><span class="x" data-pclose="fe">×</span></a>
+        <a class="ptab is-off" href="02-backend.html" data-chip="api" data-port=":8000"><span class="pdot"></span>后端 API<span class="pkind">:8000</span><span class="x" data-pclose="api">×</span></a>
+        <button class="tchip add" type="button" data-menu="#pick-proj">+ 选择</button>
+        <span class="faint" style="margin-left:auto;font-size:11px">识别依据：package.json · pom.xml · Makefile</span>
 
-        <div class="pw-menu" id="menu-fe">
-          <div class="item" data-toast="前端 dev 已重启">重启</div>
-          <div class="item" data-run-toggle="fe">停止</div>
-          <div class="item" data-edit-cmd="1">编辑命令</div>
-          <div class="item" data-toast="已在浏览器打开 127.0.0.1:5173">在浏览器打开</div>
+        <div class="pw-menu" id="pick-proj" data-min-width="352">
+          <div class="pick-h">识别到的项目 · 3</div>
+          <div class="pick-row is-in" data-pick-row="fe">
+            <span class="pi">FE</span>
+            <div class="pm"><div class="pt">前端 dev <span class="tag">Node · Vite</span></div><div class="ps">npm run dev · :5173 · frontend/package.json</div></div>
+            <button class="btn sm ghost pick-btn" type="button" data-pick="fe">已选</button>
+          </div>
+          <div class="pick-row is-in" data-pick-row="api">
+            <span class="pi">API</span>
+            <div class="pm"><div class="pt">后端 API <span class="tag">Java · Spring Boot</span></div><div class="ps">mvn spring-boot:run · :8000 · backend/pom.xml</div></div>
+            <button class="btn sm ghost pick-btn" type="button" data-pick="api">已选</button>
+          </div>
+          <div class="pick-row" data-pick-row="build">
+            <span class="pi">TASK</span>
+            <div class="pm"><div class="pt">构建任务 <span class="tag">无端口</span></div><div class="ps">npm run build · frontend/package.json</div></div>
+            <button class="btn sm primary pick-btn" type="button" data-pick="build">选择</button>
+          </div>
           <div class="sep"></div>
-          <div class="item danger" data-toast="从目标栏移除（原型不可撤销）">从目标栏移除</div>
+          <div class="item" data-toast="打开目标发现，可手动新增命令">手动添加命令…</div>
         </div>
-        <div class="pw-menu" id="menu-api">
-          <div class="item" data-run-toggle="api">启动</div>
-          <div class="item" data-edit-cmd="1">编辑命令</div>
-          <div class="sep"></div>
-          <div class="item danger" data-toast="从目标栏移除（原型不可撤销）">从目标栏移除</div>
-        </div>
+      </div>
+
+      <div class="ops">
+        <span class="ops-label">运行</span>
+        <button class="btn sm primary" type="button" data-op="stop" data-op-target="fe">停止</button>
+        <button class="btn sm" type="button" data-op="restart" data-op-target="fe">重启</button>
+        <span class="opsep"></span>
+        <span class="grp"><code>npm run dev</code><button class="btn sm" type="button" data-op-run="dev" data-op-name="npm run dev">运行</button></span>
+        <span class="grp"><code>npm run build</code><button class="btn sm" type="button" data-op-run="build" data-op-name="npm run build">运行</button></span>
+        <span class="grow"></span>
+        <button class="btn sm ghost" type="button" data-logtab="run" data-toast="终端已开在运行日志">终端</button>
       </div>
 
       <div class="view">
@@ -169,19 +185,27 @@
       </div>
 
       <div class="drawer">
-        <div class="drawer-head">
-          <span class="dot run"></span>
-          <span class="title">前端 dev</span>
+        <div class="logtabs">
+          <span class="ltab is-on" data-logtab="run">运行日志<span class="ln">128</span></span>
+          <span class="ltab" data-logtab="build">构建日志<span class="ln">3</span></span>
+          <span class="ltab" data-logtab="task">任务日志<span class="ln">0</span></span>
+          <span class="grow"></span>
           <span class="tag ok" data-run-state="fe" data-on="运行中 1m 24s" data-off="已停止">运行中 1m 24s</span>
-          <span class="last">VITE v6.0.3 ready in 312 ms · Local: http://localhost:5173/</span>
-          <button class="btn sm ghost" type="button" data-drawer="#log01">展开日志</button>
           <button class="btn sm ghost" type="button" data-toast="日志已清空">清空</button>
         </div>
-        <div class="drawer-body" id="log01" data-log-body hidden>
+        <div class="drawer-body" data-log-body data-logpane="run">
           <div class="log-line"><span class="ts">15:20:44</span><span class="lvl info">INFO</span><span>VITE v6.0.3 ready in 312 ms · Local: http://localhost:5173/</span></div>
           <div class="log-line"><span class="ts">15:22:10</span><span class="lvl ok">OK</span><span>hmr update /src/views/Watchlist.vue</span></div>
           <div class="log-line"><span class="ts">15:24:02</span><span class="lvl info">INFO</span><span>GET /api/quotes?codes=600519,000858 200 · 41ms</span></div>
           <div class="log-line"><span class="ts">15:24:19</span><span class="lvl warn">WARN</span><span>hmr update took 318 ms (slow)</span></div>
+        </div>
+        <div class="drawer-body" data-log-body data-logpane="build" hidden>
+          <div class="log-line"><span class="ts">15:31:39</span><span class="lvl info">INFO</span><span>vite v5.4.2 building for production...</span></div>
+          <div class="log-line"><span class="ts">15:31:41</span><span class="lvl info">INFO</span><span>✓ 2,375 modules transformed.</span></div>
+          <div class="log-line"><span class="ts">15:31:42</span><span class="lvl ok">OK</span><span>built in 2m 03s · 0 errors</span></div>
+        </div>
+        <div class="drawer-body" data-log-body data-logpane="task" hidden>
+          <div class="log-empty">还没有任务日志。运行构建或 Maven 任务后，输出会出现在这里。</div>
         </div>
       </div>
     </section>
