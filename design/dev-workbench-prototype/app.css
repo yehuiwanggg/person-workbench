@@ -1269,3 +1269,18 @@ a {
 .drawer-body[hidden] { display: none; }
 
 [hidden] { display: none !important; }
+
+/* 弹窗统一居中：页面样式只改宽度，不再各自写 left/top，
+   高度跟随窗口，内容超出时弹窗内部滚动而不是顶出屏幕 */
+.win .modal {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  max-width: calc(100vw - 48px);
+  max-height: calc(100vh - 80px);
+}
+
+.win .modal .modal-body {
+  overflow: auto;
+}

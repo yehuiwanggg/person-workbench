@@ -8,7 +8,7 @@
 <link rel="stylesheet" href="app.css">
 <style>
   .dim { position: fixed; inset: 0; background: rgba(24, 30, 27, 0.26); z-index: 35; }
-  .sc-modal { position: fixed; left: 50%; top: 84px; transform: translateX(-50%); z-index: 40; }
+  .sc-modal { z-index: 40; width: 800px; }
   .sc-body { display: grid; grid-template-columns: 320px minmax(0, 1fr); gap: 0; padding: 0; }
   .sc-files { border-right: 1px solid var(--line); overflow: hidden; max-height: 396px; }
   .sc-files-head { display: flex; align-items: center; gap: 8px; padding: 9px 12px; border-bottom: 1px solid var(--line); color: var(--muted); font-size: 11px; background: var(--surface-2); }
@@ -111,7 +111,7 @@
         <div class="drawer-head">
           <span class="dot run"></span><span class="title">前端 dev · 日志</span>
           <span class="last">GET /src/views/Watchlist.vue 200</span>
-          <button class="btn sm ghost" type="button">展开</button>
+          <button class="btn sm ghost" type="button" data-reopen=".modal">展开</button>
         </div>
       </div>
 
@@ -155,7 +155,7 @@
           <input class="input msg" value="Fix watchlist loading and sorting">
           <button class="btn" type="button" data-commit="1">提交</button>
           <button class="btn primary" type="button" data-commit="1">提交并推送</button>
-          <button class="btn ghost" type="button">关闭</button>
+          <button class="btn ghost" type="button" data-close="1">关闭</button>
         </div>
       </div>
     </section>

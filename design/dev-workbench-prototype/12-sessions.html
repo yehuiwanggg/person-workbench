@@ -8,7 +8,7 @@
 <link rel="stylesheet" href="app.css">
 <style>
   .dim { position: fixed; inset: 0; background: rgba(24, 30, 27, 0.26); z-index: 35; }
-  .sc { position: fixed; left: 50%; top: 64px; transform: translateX(-50%); z-index: 40; width: 760px; max-height: none; }
+  .sc { z-index: 40; width: 760px; }
   .sc-body { display: grid; grid-template-columns: 200px minmax(0, 1fr); padding: 0; }
   .sc-nav { border-right: 1px solid var(--line); padding: 10px 8px; background: var(--surface-2); }
   .navrow { display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 9px; border-radius: 6px; color: var(--text-2); font-size: 11.5px; }
@@ -19,7 +19,7 @@
   .proj .dd { width: 4px; height: 4px; border-radius: 50%; background: var(--accent); margin-left: auto; }
   .slist { min-height: 0; overflow: hidden; }
   .slist-head { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--line); }
-  .srow { display: flex; align-items: center; gap: 8px; padding: 9px 12px; border-bottom: 1px solid #eef1ee; }
+  .srow { display: flex; align-items: center; gap: 6px; padding: 9px 10px; border-bottom: 1px solid #eef1ee; }
   .srow.is-on { background: var(--primary-weak); }
   .srow .ico { flex: none; width: 26px; height: 26px; flex: none; border-radius: 7px; display: grid; place-items: center; background: var(--surface-3); color: var(--muted); font-size: 10px; font-family: var(--mono); }
   .srow .mid { flex: 1; min-width: 0; }
@@ -27,8 +27,9 @@
   .srow .ti { font-size: 12px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .srow .sub { margin-top: 2px; display: flex; align-items: center; gap: 6px; color: var(--faint); font-size: 10.5px; }
   .srow .sub .pj { color: var(--muted); }
-  .srow .tm { flex: none; width: 58px; text-align: right; color: var(--faint); font-size: 10.5px; white-space: nowrap; }
-  .srow .act { flex: none; width: 38px; display: flex; justify-content: flex-end; opacity: 0; }
+  .srow .tm { display: none; }
+  .srow .act { flex: none; width: 36px; display: flex; justify-content: flex-end; opacity: 0; }
+  .srow .act .btn { height: 22px; padding: 0 5px; font-size: 10.5px; }
   .srow:hover .act { opacity: 1; }
   .srow.is-on .act { opacity: 1; }
   .arch { padding: 8px 12px; color: var(--faint); font-size: 10.5px; display: flex; align-items: center; gap: 6px; }
@@ -110,7 +111,8 @@
           <span class="title">会话中心</span>
           <span class="tag">按项目分组</span>
           <span style="margin-left:auto"></span>
-          <button class="btn sm primary" type="button" data-new-session="1">新建会话</button>
+          <button class="btn sm" type="button" data-new-session="1">新建会话</button>
+          <button class="btn sm ghost" type="button" data-close="1">关闭</button>
         </div>
         <div class="modal-body sc-body">
           <div class="sc-nav">
@@ -136,10 +138,9 @@
               <span class="ico">TB</span>
               <div class="mid">
                 <div class="ti">修自选股加载与排序</div>
-                <div class="sub"><span class="pj">tradeBeacon</span><span>·</span><span>开发</span><span>·</span><span>12 条消息</span></div>
+                <div class="sub"><span class="pj">tradeBeacon</span><span>·</span><span>开发</span><span>·</span><span>12 条消息</span><span>·</span><span>15:31</span></div>
               </div>
               <span class="tag ok">进行中</span>
-              <span class="tm">15:31</span>
               <span class="act"><button class="btn sm ghost" type="button" data-archive="1">归档</button></span>
             </div>
 
@@ -147,9 +148,8 @@
               <span class="ico">TB</span>
               <div class="mid">
                 <div class="ti">行情缓存 TTL 策略</div>
-                <div class="sub"><span class="pj">tradeBeacon</span><span>·</span><span>开发</span><span>·</span><span>34 条消息</span></div>
+                <div class="sub"><span class="pj">tradeBeacon</span><span>·</span><span>开发</span><span>·</span><span>34 条消息</span><span>·</span><span>昨天 21:06</span></div>
               </div>
-              <span class="tm">昨天 21:06</span>
               <span class="act"><button class="btn sm ghost" type="button" data-archive="1">归档</button></span>
             </div>
 
@@ -157,9 +157,8 @@
               <span class="ico">DS</span>
               <div class="mid">
                 <div class="ti">详情页排版</div>
-                <div class="sub"><span class="pj">tradeBeacon</span><span>·</span><span>设计</span><span>·</span><span>18 条消息</span></div>
+                <div class="sub"><span class="pj">tradeBeacon</span><span>·</span><span>设计</span><span>·</span><span>18 条消息</span><span>·</span><span>昨天 18:40</span></div>
               </div>
-              <span class="tm">昨天 18:40</span>
               <span class="act"><button class="btn sm ghost" type="button" data-archive="1">归档</button></span>
             </div>
 
@@ -167,9 +166,8 @@
               <span class="ico">PW</span>
               <div class="mid">
                 <div class="ti">设计工作台画布缩放</div>
-                <div class="sub"><span class="pj">person-workbench</span><span>·</span><span>开发</span><span>·</span><span>96 条消息</span></div>
+                <div class="sub"><span class="pj">person-workbench</span><span>·</span><span>开发</span><span>·</span><span>96 条消息</span><span>·</span><span>12-03 11:20</span></div>
               </div>
-              <span class="tm">12-03 11:20</span>
               <span class="act"><button class="btn sm ghost" type="button" data-archive="1">归档</button></span>
             </div>
 
@@ -177,9 +175,8 @@
               <span class="ico">JP</span>
               <div class="mid">
                 <div class="ti">装机页兼容性过滤</div>
-                <div class="sub"><span class="pj">jipei</span><span>·</span><span>开发</span><span>·</span><span>57 条消息</span></div>
+                <div class="sub"><span class="pj">jipei</span><span>·</span><span>开发</span><span>·</span><span>57 条消息</span><span>·</span><span>11-24 16:02</span></div>
               </div>
-              <span class="tm">11-24 16:02</span>
               <span class="act"><button class="btn sm ghost" type="button" data-archive="1">归档</button></span>
             </div>
 

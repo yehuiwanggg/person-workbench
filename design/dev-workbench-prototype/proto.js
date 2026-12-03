@@ -369,8 +369,8 @@
         row.className = 'srow is-on'
         row.dataset.row = '1'
         row.innerHTML = '<span class="ico">新</span><div class="mid"><div class="ti">新会话 · 未命名</div>' +
-          '<div class="sub"><span class="pj">tradeBeacon</span><span>·</span><span>开发</span><span>·</span><span>0 条消息</span></div></div>' +
-          '<span class="tag ok">进行中</span><span class="tm">刚刚</span><span class="act"><button class="btn sm ghost" type="button" data-archive="1">归档</button></span>'
+          '<div class="sub"><span class="pj">tradeBeacon</span><span>·</span><span>开发</span><span>·</span><span>0 条消息</span><span>·</span><span>刚刚</span></div></div>' +
+          '<span class="tag ok">进行中</span><span class="act"><button class="btn sm ghost" type="button" data-archive="1">归档</button></span>'
         list.insertBefore(row, list.children[1])
         $$('[data-row]', list).forEach((r) => r.classList.toggle('is-on', r === row))
       }

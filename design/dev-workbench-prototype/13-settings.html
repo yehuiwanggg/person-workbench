@@ -8,8 +8,8 @@
 <link rel="stylesheet" href="app.css">
 <style>
   .dim { position: fixed; inset: 0; background: rgba(24, 30, 27, 0.26); z-index: 35; }
-  .set { position: fixed; left: 50%; top: 56px; transform: translateX(-50%); z-index: 40; width: 766px; }
-  .set-body { display: grid; grid-template-columns: 150px minmax(0, 1fr); padding: 0; min-height: 404px; }
+  .set { z-index: 40; width: 780px; }
+  .set-body { display: grid; grid-template-columns: 150px minmax(0, 1fr); padding: 0; min-height: 300px; }
   .setnav { border-right: 1px solid var(--line); padding: 9px 8px; background: var(--surface-2); }
   .nrow { display: flex; align-items: center; height: 30px; padding: 0 9px; border-radius: 6px; color: var(--text-2); font-size: 11.5px; cursor: pointer; }
   .nrow.is-on { background: var(--surface); color: var(--text); font-weight: 500; box-shadow: var(--sh-1); }
@@ -146,6 +146,10 @@
             <section data-nav-pane="notice">
               <div class="srow2">
                 <div class="lb"><div class="t">任务完成提示音</div><div class="d">只在窗口不在前台时响</div></div>
+                <span class="switch" data-switch="1" style="cursor:pointer"></span>
+              </div>
+              <div class="srow2">
+                <div class="lb"><div class="t">后台完成标绿点</div><div class="d">会话列表右上角显示，打开后清除</div></div>
                 <span class="switch" data-switch="1" style="cursor:pointer"></span>
               </div>
               <div class="srow2">
