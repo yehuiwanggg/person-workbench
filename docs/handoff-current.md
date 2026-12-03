@@ -2,6 +2,8 @@
 
 ## 当前状态（2026-12-03）
 
+- 2026-12-03 深色按钮悬停看不清修复：`src/renderer/src/styles/base.css` 的全局 `button:hover:not(:disabled)` 从 `background: #f0f3f1` 改为半透明叠层 `background-image: linear-gradient(rgba(31,35,33,0.06), rgba(31,35,33,0.06))`，不再覆盖按钮自身的 `background-color`。之前全局规则的 `(0,2,1)` 权重高于 `.dev-search-flag.is-on` 这类只有类的深色按钮 `(0,2,0)`，悬停会被刷成 #f0f3f1、白字看不见。验证 CDP 强制 `:hover`：`.dev-search-flag` 的 `.*` 激活态背景仍 `rgb(47,93,80)`、文字白色；`button.primary` 悬停仍 `rgb(38,76,65)`、白字；浅色按钮仍有叠层反馈。`npm run check` 226/226。
+
 - 2026-12-03 Markdown 预览与编辑分栏：新增依赖 `marked@^15` + `dompurify@^3`；新组件 `src/renderer/src/components/MarkdownPreview.tsx`（`marked.parse({async:false,gfm:true})` → `DOMPurify.sanitize`，解析失败退回转义纯文本）；`FilePreview.tsx` 用 `/\\.(md|markdown)$/i` 判定，非编辑态渲染 `.dev-markdown` 替换原代码高亮，编辑态 `.dev-file-editor.is-markdown` 走 `grid-template-columns: 1fr 1fr`，左 textarea 右实时 `<MarkdownPreview source={draft}>`；`workbench.css` 加 markdown 排版（标题/列表/代码块/表格/引用/链接）与分栏样式。验证 CDP：打开 `上线评估-2026-10-11.md` 渲染出 h1「极配项目上线评估与剩余工作清单」、表格正常、`.dev-file-code` 为 0；点编辑后 `.is-markdown` 为 true、两列各 300px、textarea + 1 个预览 pane。截图 `.shots/md-preview.png`、`.shots/md-split.png`。`npm run check` 226/226。
 
 - 2026-12-03 搜索时隐藏左栏三点菜单：`WorkbenchSidebar.tsx` 的 `.dev-files-more`（文件操作 ⋯）改为仅 `!trimmed` 时渲染，搜索状态下不再占位。CDP：无搜索时 1 个，输入 `watch` 后 0 个、三个匹配开关仍在、计数 60 处。

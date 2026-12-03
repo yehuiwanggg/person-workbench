@@ -33,8 +33,10 @@ button {
   cursor: pointer;
 }
 
+/* 悬停只用半透明叠层，不改 background-color：
+ * 深色按钮（primary/新建会话/已激活开关等）白字不会因底色被刷成浅色而看不清。 */
 button:hover:not(:disabled) {
-  background: #f0f3f1;
+  background-image: linear-gradient(rgba(31, 35, 33, 0.06), rgba(31, 35, 33, 0.06));
 }
 
 button:disabled {
