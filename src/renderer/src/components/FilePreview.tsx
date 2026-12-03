@@ -80,7 +80,8 @@ export function FilePreview({
   // 等一帧再滚，确保新文件的代码行已经渲染出来（否则会按旧文件高度被裁剪）。
   useEffect(() => {
     const el = bodyRef.current
-    if (!el || focusLine == null || activeView !== 'text') return
+    // 读取中代码还没渲染，等 loading 结束再滚；同一文件多次命中时行数不变，必须靠 loading 触发重跑。
+    if (!el || loading || focusLine == null || activeView !== 'text') return
     let raf2 = 0
     const apply = () => {
       const lineEl = el.querySelector<HTMLElement>(`.dev-code-gutter span:nth-child(${focusLine})`)
@@ -95,7 +96,7 @@ export function FilePreview({
       cancelAnimationFrame(raf1)
       cancelAnimationFrame(raf2)
     }
-  }, [focusLine, activeView, path, preview?.version, code?.lines])
+  }, [focusLine, activeView, path, preview?.version, code?.lines, loading])
 
   return (
     <div className="dev-file-preview">

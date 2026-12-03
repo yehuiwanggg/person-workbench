@@ -1356,8 +1356,13 @@ export function DevWorkbenchPane({
             void previewFile(item.path)
           }}
           onOpenHit={(item) => {
+            const openTab = fileTabs.find((tab) => samePath(tab.path, item.path))
+            setSelected(item.path)
+            setPreviewTab('file')
+            setActiveFilePath(item.path)
             setFocusLine(item.line)
-            void previewFile(item.path)
+            // 同一文件已经打开时只切行号，不再重读文件，避免整块闪成「读取文件…」。
+            if (!openTab || !openTab.preview) void previewFile(item.path)
           }}
           onResultMenu={(event, item) => {
             event.preventDefault()
