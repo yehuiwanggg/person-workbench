@@ -1665,11 +1665,11 @@ export function DevWorkbenchPane({
                   type="button"
                   className="primary"
                   onClick={stopServer}
-                  disabled={Boolean(busy)}
-                  title={starting || busy === 'start' ? '停止启动' : '停止'}
+                  disabled={Boolean(busy) && busy !== 'start'}
+                  title="停止"
                 >
                   {startSpinning ? <BusySpin /> : null}
-                  {starting || busy === 'start' ? '启动中' : '停止'}
+                  停止
                 </button>
               ) : (
                 <button type="button" className="primary" onClick={runStart} disabled={!activePath || Boolean(busy)}>
