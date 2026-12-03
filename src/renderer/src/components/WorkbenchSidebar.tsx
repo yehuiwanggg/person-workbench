@@ -84,25 +84,27 @@ export function WorkbenchSidebar({
       <section className="dev-section dev-files">
         <div className="dev-section-head">
           <span>文件</span>
-          <input
-            className="dev-search"
-            value={query}
-            onChange={(event) => onQuery(event.target.value)}
-            placeholder="搜索文件内容"
-            spellCheck={false}
-            disabled={!root}
-          />
-          {trimmed ? (
-            <button
-              type="button"
-              className="dev-search-clear"
-              title="清除搜索"
-              aria-label="清除搜索"
-              onClick={() => onQuery('')}
-            >
-              ×
-            </button>
-          ) : null}
+          <div className="dev-search-box">
+            <input
+              className="dev-search"
+              value={query}
+              onChange={(event) => onQuery(event.target.value)}
+              placeholder="搜索文件内容"
+              spellCheck={false}
+              disabled={!root}
+            />
+            {trimmed ? (
+              <button
+                type="button"
+                className="dev-search-clear"
+                title="清除搜索"
+                aria-label="清除搜索"
+                onClick={() => onQuery('')}
+              >
+                ×
+              </button>
+            ) : null}
+          </div>
           {trimmed ? (
             <span className="dev-search-count">
               {searching ? '搜索中…' : hitList.length ? `${hitList.length} 处` : resultList.length ? `${resultList.length} 个文件` : '0'}

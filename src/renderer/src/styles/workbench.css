@@ -1108,16 +1108,27 @@
 }
 
 /* ---- 左栏文件区：内容搜索命中、文件标签图标、文件头元信息 ---- */
-.dev-section-head .dev-search {
+.dev-search-box {
+  position: relative;
+  display: flex;
+  align-items: center;
   flex: 1 1 0%;
-  width: 0;
   min-width: 0;
   margin-left: 6px;
+}
+
+.dev-section-head .dev-search {
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
+  margin-left: 0;
+  padding-right: 24px;
 }
 
 .dev-search-count {
   flex: 0 0 auto;
   margin-left: 0;
+  white-space: nowrap;
   color: #8a948e;
   font-size: 10.5px;
   font-weight: 500;
@@ -1125,18 +1136,21 @@
   text-transform: none;
 }
 
-/* 搜索框右侧的清空按钮：有输入才出现，点掉后回到目录树。 */
+/* 搜索框右侧的清空按钮：叠在输入框内部，有输入才出现。 */
 .dev-search-clear {
-  flex: 0 0 auto;
-  width: 18px;
-  height: 18px;
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 16px;
+  height: 16px;
   padding: 0;
   border: 0;
   border-radius: 50%;
   background: #e8eeea;
   color: #66756d;
   font-size: 12px;
-  line-height: 18px;
+  line-height: 16px;
   text-align: center;
   cursor: pointer;
 }

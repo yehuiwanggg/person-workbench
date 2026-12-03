@@ -2,6 +2,8 @@
 
 ## 当前状态（2026-12-03）
 
+- 2026-12-03 文件搜索清除按钮移进输入框：`WorkbenchSidebar.tsx` 用 `<div className="dev-search-box">` 包住 `.dev-search` 和 `.dev-search-clear`；`workbench.css` 的 `.dev-search-box` 设为相对定位、flex 占满，`.dev-search` 加 `padding-right:24px`，`.dev-search-clear` 改为绝对定位 `right:4px;top:50%;translateY(-50%)` 的 16px 圆钮，`.dev-search-count` 加 `white-space:nowrap`。CDP 实测 input 45..301、clear 281..297、`inside:true`。截图 `.shots/search-clear-inside.png`。
+
 - 2026-12-03 文件搜索命中选中态收窄：之前 `WorkbenchSidebar.tsx` 用 `selected === item.path` 给同一文件的所有命中行都加 `.dev-hit.is-selected` 底色，点任意一行整组全绿。`WorkbenchSidebar` 新增 `activeHitLine` prop，命中行只在 `selected === item.path && activeHitLine === item.line` 时高亮；`DevWorkbenchPane.tsx` 传 `activeHitLine={focusLine}`（`focusLine` 本来就在打开命中时设成该行、打开文件/切 tab 时清空）。CDP 实测搜 `watch` 得 60 处 / 22 个文件组，点第一行后仅 1 行 `.dev-hit.is-selected`、1 个组标题高亮，选中行是 `48 "debouncedWatch": true`。截图 `.shots/hit-single-selected.png`。
 
 - 2026-12-03 截图框选坐标修复：`ScreenshotOverlay.tsx` 的 `pointFromEvent` 按 canvas 显示尺寸与 `payload.cssWidth/Height` 的比例把鼠标坐标换算回截图像素坐标（高 DPI 下截图 2560×1440 显示在 2560×1392 窗口，直接用 clientY 会让选区越往下越偏移）；工具条和尺寸角标也从选区坐标系换算成窗口坐标再定位（`frameScaleX/Y`、`viewSelection`、`viewBounds`），`placeToolbar` 改用窗口坐标，底部选区时自动翻到选区上方并夹在窗口内。CDP 实测：拖 300,300→700,500 得 `400 × 207`（高度按 1392/1440 换算正确）；框内再拖 +50,+40 后角标 `300→350 / 273→313`、尺寸不变（跟随鼠标）；底部 200,1180→900,1360 选区得到 `700 × 186`，工具条 `top 1122..1170` 在选区上方且在窗口内。截图 `.shots/shot-overlay-bottom.png`。
