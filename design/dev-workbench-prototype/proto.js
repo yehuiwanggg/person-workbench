@@ -61,8 +61,9 @@
   }
 
   /* ── 日志抽屉 ────────────────────────────────────────── */
-  function appendLog(lines) {
-    const body = $('[data-log-body]')
+  function appendLog(lines, target) {
+    // target 让任务卡把自己的输出写在卡片里，不混进服务日志
+    const body = target || $('[data-log-body]')
     if (!body) return
     const stamp = new Date()
     const hh = String(stamp.getHours()).padStart(2, '0')
@@ -87,31 +88,59 @@
     if (card.dataset.busy === '1') return
     card.dataset.busy = '1'
     const label = btn.textContent
+    const name = btn.dataset.task || card.dataset.task || '构建'
+    const out = card.querySelector('[data-task-out]')
+    const logBox = (out && out.querySelector('.task-log')) || $('[data-log-body]')
+    const dot = $('.task-head .dot', card)
+
+    // 第一次运行先摊开输出区，让人看到 clean 删了什么、install 装到哪
+    if (out) out.hidden = false
+    card.classList.add('is-open')
+    // 重跑时清掉上一次的输出，避免两轮日志叠在一起
+    if (out && out.querySelector('.task-log')) out.querySelector('.task-log').innerHTML = ''
+    if (dot) dot.className = 'dot run'
+
     const bar = document.createElement('div')
     bar.className = 'pw-progress'
     bar.innerHTML = '<i></i>'
-    card.appendChild(bar)
+    card.insertBefore(bar, out || null)
+
     btn.textContent = '运行中…'
     btn.classList.add('is-busy')
-    const name = btn.dataset.task || card.dataset.task || '构建'
-    appendLog([['INFO', name + ' 开始']])
-    await wait(900)
-    bar.querySelector('i').style.width = '72%'
-    appendLog([['INFO', name + ' 处理中…']])
-    await wait(900)
+    appendLog([['INFO', name + ' 开始']], logBox)
+    await wait(700)
+    bar.querySelector('i').style.width = '55%'
+
+    let steps = []
+    try {
+      steps = JSON.parse(btn.dataset.log || card.dataset.log || '[]')
+    } catch {
+      steps = []
+    }
+    for (let i = 0; i < steps.length; i += 1) {
+      const [level, text] = steps[i]
+      await wait(520)
+      appendLog([[level, text]], logBox)
+      bar.querySelector('i').style.width = Math.min(92, 55 + (i + 1) * 12) + '%'
+    }
+
+    await wait(360)
     bar.querySelector('i').style.width = '100%'
-    await wait(320)
+    await wait(260)
     bar.remove()
     card.dataset.busy = '0'
     btn.textContent = label
     btn.classList.remove('is-busy')
+    if (dot) dot.className = 'dot ok'
     card.dataset.lastDone = String(Date.now())
-    const wait0 = $('.tag', card)
-    if (wait0 && wait0.classList.contains('ok') === false && card.dataset.result) {
-      wait0.textContent = card.dataset.result
-      wait0.className = 'tag ok'
+
+    const tag = $('.task-meta .tag', card) || $('.tag', card)
+    const result = btn.dataset.result || card.dataset.result
+    if (tag && result) {
+      tag.textContent = result
+      tag.className = 'tag ok'
     }
-    appendLog([['OK', name + ' 完成 · 2m 03s · 0 错误']])
+    if (!steps.length) appendLog([['OK', name + ' 完成']], logBox)
     toast(name + '完成')
   }
 

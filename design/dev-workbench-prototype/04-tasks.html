@@ -24,6 +24,7 @@
   .sum div { display: flex; justify-content: space-between; padding: 5px 0; font-size: 11.5px; border-bottom: 1px dashed var(--line); }
   .sum div:last-child { border-bottom: 0; }
   .sum b { font-weight: 500; font-variant-numeric: tabular-nums; }
+  .task-log .log-line { white-space: pre-wrap; word-break: break-all; }
   .task-log { margin-top: 11px; }
   .menu { position: absolute; z-index: 30; top: 46px; left: 504px; width: 232px; padding: 6px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--surface); box-shadow: var(--shadow-2); }
   .menu .item { display: flex; align-items: center; gap: 9px; padding: 7px 8px; border-radius: 6px; font-size: 12px; color: var(--text-2); }
@@ -150,30 +151,68 @@
           </div>
         </div>
 
-        <div class="task tcard">
+        <div class="task tcard" data-task="Maven clean">
           <div class="task-head">
             <span class="dot stop"></span>
             <span class="task-name">Maven clean</span>
             <span class="task-cmd">mvn -q clean</span>
             <span class="task-meta">
-              <span class="faint" style="font-size:11px">backend/ · 上次 4s</span>
-              <button class="btn sm" type="button" data-task="Maven clean" data-result="成功 · 4s">运行</button>
+              <span class="tag">上次 4s</span>
+              <button class="btn sm" type="button" data-task="Maven clean" data-result="成功 · 4s" data-log='[["INFO","mvn -q clean -f backend/pom.xml"],["INFO","Deleting D:\\project\\tradeBeacon\\backend\\target"],["OK","BUILD SUCCESS · 4s"]]'>运行</button>
             </span>
           </div>
+          <div class="task-body" data-task-out hidden>
+            <div class="out-grid">
+              <div class="out-list">
+                <div class="out-row"><span class="p">backend/target/</span><span class="s">已删除</span></div>
+                <div class="out-row"><span class="p">backend/target/classes/</span><span class="s">已删除</span></div>
+                <div class="out-row"><span class="p">本地仓库 D:\DevData\Maven\repository</span><span class="s">未改动</span></div>
+              </div>
+              <div class="sum">
+                <div><span>目标</span><b>clean</b></div>
+                <div><span>模块</span><b>1</b></div>
+                <div><span>耗时</span><b>4s</b></div>
+                <div><span>告警</span><b>0</b></div>
+              </div>
+            </div>
+            <div class="task-log">
+              <div class="log-line"><span class="ts">15:31:52</span><span class="lvl info">INFO</span><span>mvn -q clean -f backend/pom.xml</span></div>
+              <div class="log-line"><span class="ts">15:31:54</span><span class="lvl info">INFO</span><span>Deleting D:\project\tradeBeacon\backend\target</span></div>
+              <div class="log-line"><span class="ts">15:31:56</span><span class="lvl ok">OK</span><span>BUILD SUCCESS · 4s</span></div>
+            </div>
+          </div>
         </div>
-
-        <div class="task tcard">
+        <div class="task is-open tcard" data-task="Maven install">
           <div class="task-head">
             <span class="dot stop"></span>
             <span class="task-name">Maven install</span>
             <span class="task-cmd">mvn -q -DskipTests install</span>
             <span class="task-meta">
-              <span class="faint" style="font-size:11px">写入本地仓库 D:\DevData\Maven\repository</span>
-              <button class="btn sm" type="button" data-task="Maven install" data-result="成功 · 11s">运行</button>
+              <span class="tag">上次 11s</span>
+              <button class="btn sm" type="button" data-task="Maven install" data-result="已安装 · 11s" data-log='[["INFO","mvn -q -DskipTests install -f backend/pom.xml"],["INFO","Building tradebeacon-api 1.0.0"],["INFO","Installing target/tradebeacon-api-1.0.0.jar to local repository"],["INFO","Installed com.tradebeacon:tradebeacon-api:1.0.0 (18.4 MB)"],["OK","BUILD SUCCESS · 11s"]]'>运行</button>
             </span>
           </div>
+          <div class="task-body" data-task-out>
+            <div class="out-grid">
+              <div class="out-list">
+                <div class="out-row"><span class="p">backend/target/tradebeacon-api-1.0.0.jar</span><span class="s">18.4 MB</span></div>
+                <div class="out-row"><span class="p">com/tradebeacon/tradebeacon-api/1.0.0/tradebeacon-api-1.0.0.jar</span><span class="s">已安装</span></div>
+                <div class="out-row"><span class="p">com/tradebeacon/tradebeacon-api/1.0.0/tradebeacon-api-1.0.0.pom</span><span class="s">已安装</span></div>
+              </div>
+              <div class="sum">
+                <div><span>坐标</span><b>com.tradebeacon:1.0.0</b></div>
+                <div><span>仓库</span><b>D:\DevData\Maven</b></div>
+                <div><span>跳过测试</span><b>是</b></div>
+                <div><span>耗时</span><b>11s</b></div>
+              </div>
+            </div>
+            <div class="task-log">
+              <div class="log-line"><span class="ts">15:32:04</span><span class="lvl info">INFO</span><span>Building tradebeacon-api 1.0.0</span></div>
+              <div class="log-line"><span class="ts">15:32:12</span><span class="lvl info">INFO</span><span>Installing target/tradebeacon-api-1.0.0.jar to D:\DevData\Maven\repository\com\tradebeacon\tradebeacon-api\1.0.0</span></div>
+              <div class="log-line"><span class="ts">15:32:15</span><span class="lvl ok">OK</span><span>BUILD SUCCESS · 11s</span></div>
+            </div>
+          </div>
         </div>
-
         <div class="notice info">任务和运行目标互相独立：构建不需要先启动服务，清理会先停止正在占用的目标。</div>
       </div>
 </section>
