@@ -218,6 +218,29 @@ function isTextCandidate(name) {
   return TEXT_NAMES.has(lower)
 }
 
+// 内容搜索解码：先看 BOM，再尝试严格 UTF-8，失败后按 GBK 解（中文 Windows 常见）。
+function decodeSearchText(buffer) {
+  if (buffer.length >= 2 && buffer[0] === 0xff && buffer[1] === 0xfe) {
+    return new TextDecoder('utf-16le').decode(buffer.subarray(2))
+  }
+  if (buffer.length >= 2 && buffer[0] === 0xfe && buffer[1] === 0xff) {
+    return new TextDecoder('utf-16be').decode(buffer.subarray(2))
+  }
+  const body =
+    buffer.length >= 3 && buffer[0] === 0xef && buffer[1] === 0xbb && buffer[2] === 0xbf
+      ? buffer.subarray(3)
+      : buffer
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(body)
+  } catch {
+    try {
+      return new TextDecoder('gbk').decode(body)
+    } catch {
+      return body.toString('utf8')
+    }
+  }
+}
+
 export async function searchText(target, query, limit = 60) {
   const keyword = String(query || '').trim()
   const cap = Math.min(Math.max(Math.trunc(Number(limit) || 60), 1), GREP_MAX_HITS)
@@ -269,7 +292,9 @@ export async function searchText(target, query, limit = 60) {
       if (!buffer) continue
       // 前 2KB 有 NUL 视为二进制，直接跳过，避免把乱码当命中。
       if (buffer.subarray(0, 2048).includes(0)) continue
-      const content = buffer.toString('utf8')
+      // 中文 Windows 下 HTML/日志很多是 GBK；按 BOM/UTF-8/GBK 顺序解码，
+      // 否则命中预览会显示成乱码。
+      const content = decodeSearchText(buffer)
       const lower = content.toLowerCase()
       if (!lower.includes(needle)) continue
       const rel = relative(root, full).split(/[\\/]/).join('/')

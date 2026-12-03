@@ -2,6 +2,8 @@
 
 ## 当前状态（2026-12-03）
 
+- 2026-12-03 内容搜索 GBK 乱码修复：`plugins/dsh-dev-workbench/lib/tree.js` 的 `searchText` 之前直接 `buffer.toString('utf8')`，GBK 的 html/日志命中预览全是乱码。新增 `decodeSearchText(buffer)`：按 UTF-16 BOM → 严格 UTF-8（`fatal:true`）→ GBK 顺序解码，失败再退回 utf8；`test/find.mjs` 新增第 7 项用 GBK 字节写 `gbk.html` 搜 `精选价` 断言命中文本正确。验证：`node --check`、`node plugins/dsh-dev-workbench/test/find.mjs` 通过；直接调 `searchText('D:/jipei/jipei-server/.price_cache/zol_params','1111',3)` 返回中文正常（如 `<a href="/1111/1110090/price.shtml">11位经销商</a>`）。
+
 - 2026-12-03 文件搜索清除按钮移进输入框：`WorkbenchSidebar.tsx` 用 `<div className="dev-search-box">` 包住 `.dev-search` 和 `.dev-search-clear`；`workbench.css` 的 `.dev-search-box` 设为相对定位、flex 占满，`.dev-search` 加 `padding-right:24px`，`.dev-search-clear` 改为绝对定位 `right:4px;top:50%;translateY(-50%)` 的 16px 圆钮，`.dev-search-count` 加 `white-space:nowrap`。CDP 实测 input 45..301、clear 281..297、`inside:true`。截图 `.shots/search-clear-inside.png`。
 
 - 2026-12-03 文件搜索命中选中态收窄：之前 `WorkbenchSidebar.tsx` 用 `selected === item.path` 给同一文件的所有命中行都加 `.dev-hit.is-selected` 底色，点任意一行整组全绿。`WorkbenchSidebar` 新增 `activeHitLine` prop，命中行只在 `selected === item.path && activeHitLine === item.line` 时高亮；`DevWorkbenchPane.tsx` 传 `activeHitLine={focusLine}`（`focusLine` 本来就在打开命中时设成该行、打开文件/切 tab 时清空）。CDP 实测搜 `watch` 得 60 处 / 22 个文件组，点第一行后仅 1 行 `.dev-hit.is-selected`、1 个组标题高亮，选中行是 `48 "debouncedWatch": true`。截图 `.shots/hit-single-selected.png`。

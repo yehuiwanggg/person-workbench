@@ -6,6 +6,7 @@ import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { findFiles } from '../index.js';
+import { searchText } from '../lib/tree.js';
 
 const root = await mkdtemp(join(tmpdir(), 'wb-find-'));
 
@@ -58,6 +59,14 @@ try {
 	// 6. 目录不存在：给空结果而不是抛错（路由层已经先拦成 400）。
 	const missing = await findFiles(join(root, 'missing'), 'api');
 	assert.deepEqual(missing.items, []);
+
+
+	// 7. 内容搜索：GBK 文件按 GBK 解码，命中预览不应是乱码。
+	const gbkBuffer = Buffer.from('3c6120636c6173733d2262746e223ebeabd1a1bcdb3c2f613e', 'hex');
+	await writeFile(join(root, 'gbk.html'), gbkBuffer);
+	const gbkHits = await searchText(root, '精选价', 5);
+	assert.equal(gbkHits.items.length, 1, JSON.stringify(gbkHits.items));
+	assert.ok(gbkHits.items[0].text.includes('精选价'), gbkHits.items[0].text);
 
 	console.log('find 测试通过：匹配、排序、跳过目录、上限、空结果');
 } finally {
