@@ -2,6 +2,8 @@
 
 ## 当前状态（2026-12-03）
 
+- 2026-12-03 会话中心加载态：`.session-center` 改固定高度 `min(680px, calc(100vh - 120px))`（≤760px 宽屏时 `calc(100vh - 70px)`），加载前后尺寸不再跳动；加载中渲染 `.session-center-loading` + `.session-spinner` 旋转动画 + 「正在读取会话…」（`prefers-reduced-motion` 降速）。CDP 实测点开瞬间即 940×680、spinner=1，1s 后仍 940×680，截图 `.shots/session-fixed.png`。
+
 - 2026-12-03 开发工作台左栏文件区：内容搜索与命中列表
   - 插件 `lib/tree.js` 新增 `searchText(target, query, limit=60)`：BFS 仅扫文本类文件（`TEXT_EXTENSIONS`/`TEXT_NAMES`），单文件 >200KB 或前 2KB 含 NUL 跳过，每文件最多 3 条、总上限 80、超时随 `FIND_MAX_MS` 收敛；命中行把多空白折叠为单空格再.slice(0,200)；`lib/routes/files.js` 新增 `GET /grep?path=&q=&limit=`；`src/shared/dev-workbench.ts` 增 `DevGrepItem/DevGrepResponse`。
   - `useWorkbenchSearch.ts` 220ms 防抖并行请求 `/grep`（内容）+`/find`（文件名）；`WorkbenchSidebar.tsx` 显示 `.dev-search-count`（搜索中…/N 处/N 个文件/0）、命中项 `.dev-hit`（相对路径 + 行号 + 关键词 `<mark>` 高亮，`.dev-hit-text` 单行省略），无内容命中回退文件名列表，再无则「没有匹配的内容或文件名」。

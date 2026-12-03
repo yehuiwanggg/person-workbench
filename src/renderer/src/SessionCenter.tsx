@@ -225,7 +225,10 @@ export function SessionCenter({
             </div>
             {error ? <div className="session-center-error">{error}</div> : null}
             {loading ? (
-              <div className="session-center-empty">正在读取会话…</div>
+              <div className="session-center-empty session-center-loading">
+                <span className="session-spinner" aria-hidden="true" />
+                <span>正在读取会话…</span>
+              </div>
             ) : totalSessions === 0 ? (
               <div className="session-center-empty">
                 {query ? '这个分类下没有匹配的会话' : '这个分类下还没有会话'}
