@@ -1249,7 +1249,6 @@ export function DevWorkbenchPane({
                 skipBuild={skipBuild}
                 onTab={setPublishTab}
                 onSkipBuild={setSkipBuild}
-                onGit={() => setGitPath(activePath)}
                 onDeploy={deployProject}
                 onBuild={buildProject}
                 onMaven={mavenGoal}
@@ -1482,6 +1481,15 @@ export function DevWorkbenchPane({
                   浏览器
                 </button>
               ) : null}
+              {/* Git 操作全部在弹窗里完成，入口收在操作栏，和启动/构建同一层 */}
+              <button
+                type="button"
+                onClick={() => setGitPath(activePath)}
+                disabled={!activePath}
+                title="打开源代码管理"
+              >
+                Git
+              </button>
             </div>
           </div>
 

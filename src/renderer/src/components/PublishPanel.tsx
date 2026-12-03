@@ -17,7 +17,6 @@ export interface PublishPanelProps {
   skipBuild: boolean
   onTab: (tab: PublishTab) => void
   onSkipBuild: (value: boolean) => void
-  onGit: () => void
   onDeploy: (target: DevTarget) => void
   onBuild: () => void
   onMaven: (goal: MavenGoal) => void
@@ -35,7 +34,6 @@ export function PublishPanel({
   skipBuild,
   onTab,
   onSkipBuild,
-  onGit,
   onDeploy,
   onBuild,
   onMaven,
@@ -60,12 +58,6 @@ export function PublishPanel({
       <div className={`dev-publish-body${tab === 'ssh' ? ' is-server' : ''}`}>
         {tab === 'publish' ? (
           <>
-            <div className="dev-actions">
-              <button type="button" disabled={!activePath} onClick={onGit}>
-                Git
-              </button>
-            </div>
-
             <div className="dev-targets">
               {targets.length ? (
                 targets.map((target) => (
