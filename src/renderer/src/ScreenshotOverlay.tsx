@@ -677,10 +677,17 @@ export function ScreenshotOverlay(): ReactElement {
     }
   }
 
+  // canvas 用 100% 铺满窗口，截图帧的 cssWidth/Height 可能大于窗口（高 DPI 屏），
+  // 指针坐标必须先按显示比例换算回截图像素坐标，否则选区会随 y 越大越往上偏。
   const pointFromEvent = (event: ReactPointerEvent<HTMLCanvasElement>): Point => {
+    const width = payload?.cssWidth ?? 0
+    const height = payload?.cssHeight ?? 0
+    const rect = event.currentTarget.getBoundingClientRect()
+    const scaleX = rect.width > 0 && width > 0 ? rect.width / width : 1
+    const scaleY = rect.height > 0 && height > 0 ? rect.height / height : 1
     return {
-      x: clamp(event.clientX, 0, payload?.cssWidth ?? 0),
-      y: clamp(event.clientY, 0, payload?.cssHeight ?? 0),
+      x: clamp((event.clientX - rect.left) / scaleX, 0, width),
+      y: clamp((event.clientY - rect.top) / scaleY, 0, height),
     }
   }
 
@@ -933,26 +940,42 @@ export function ScreenshotOverlay(): ReactElement {
     toolbarSize.width > 0
       ? toolbarSize
       : { width: Math.min(720, Math.max(1, payload.cssWidth - 16)), height: 46 }
-  const toolbarPosition = selection
-    ? placeToolbar(selection, toolbarSizeForLayout, bounds)
+  // 选区是截图像素坐标，工具条/尺寸角标是窗口坐标，这里统一换算到窗口坐标定位，
+  // 否则在高 DPI 屏（截图比窗口大）工具条会跑到可视区外。
+  const canvasRect = canvasRef.current?.getBoundingClientRect()
+  const frameScaleX = canvasRect && canvasRect.width > 0 && payload.cssWidth > 0 ? canvasRect.width / payload.cssWidth : 1
+  const frameScaleY = canvasRect && canvasRect.height > 0 && payload.cssHeight > 0 ? canvasRect.height / payload.cssHeight : 1
+  const viewOriginX = canvasRect?.left ?? 0
+  const viewOriginY = canvasRect?.top ?? 0
+  const viewWidth = canvasRect?.width ?? payload.cssWidth
+  const viewHeight = canvasRect?.height ?? payload.cssHeight
+  const viewBounds: Rect = { x: viewOriginX, y: viewOriginY, width: viewWidth, height: viewHeight }
+  const viewSelection: Rect | null = selection
+    ? {
+        x: viewOriginX + selection.x * frameScaleX,
+        y: viewOriginY + selection.y * frameScaleY,
+        width: selection.width * frameScaleX,
+        height: selection.height * frameScaleY,
+      }
     : null
+  const toolbarPosition = viewSelection ? placeToolbar(viewSelection, toolbarSizeForLayout, viewBounds) : null
   const toolbarStyle: CSSProperties | undefined = toolbarPosition
     ? { left: toolbarPosition.x, top: toolbarPosition.y }
     : undefined
   // 工具条翻到选区上方时会压住默认的尺寸角标；这时把角标移进选区左上角。
   const toolbarAboveSelection = !!(
-    selection &&
+    viewSelection &&
     toolbarPosition &&
-    toolbarPosition.y + toolbarSizeForLayout.height <= selection.y
+    toolbarPosition.y + toolbarSizeForLayout.height <= viewSelection.y
   )
-  const dimensionStyle: CSSProperties | undefined = selection
+  const dimensionStyle: CSSProperties | undefined = viewSelection
     ? {
-        left: clamp(selection.x, 8, Math.max(8, payload.cssWidth - 110)),
+        left: clamp(viewSelection.x, viewOriginX + 8, Math.max(viewOriginX + 8, viewOriginX + viewWidth - 110)),
         top: toolbarAboveSelection
-          ? selection.y + 8
-          : selection.y > 32
-            ? selection.y - 27
-            : selection.y + 8,
+          ? viewSelection.y + 8
+          : viewSelection.y > 32
+            ? viewSelection.y - 27
+            : viewSelection.y + 8,
       }
     : undefined
 
