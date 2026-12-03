@@ -4,6 +4,7 @@ import type { FileView } from '../lib/dev-workbench-ui'
 import { baseName, fileSizeLabel, relativeLabel } from '../lib/dev-workbench-ui'
 import { HexPreview } from './HexPreview'
 import { LargeTextPreview } from './LargeTextPreview'
+import { MarkdownPreview } from './MarkdownPreview'
 
 interface FilePreviewProps {  path: string | null
   preview: FilePreviewResult | null
@@ -74,6 +75,8 @@ export function FilePreview({
   const canHex = Boolean(preview)
   const activeView: FileView =
     view === 'image' && !canImage ? 'hex' : view === 'text' && !canText ? 'hex' : view
+  // Markdown 单独走渲染视图；编辑时左边原文、右边实时预览。
+  const isMarkdown = Boolean(preview && /\.(md|markdown)$/i.test(preview.path))
   const bodyRef = useRef<HTMLDivElement | null>(null)
 
   // 从搜索命中打开时滚到目标行：优先用行号槽里该行的实际位置，避免行高误差。
@@ -193,7 +196,7 @@ export function FilePreview({
             <img src={preview.dataUrl} alt={preview.name} draggable={false} />
           </div>
         ) : activeView === 'text' && preview.kind === 'text' && editing ? (
-          <div className="dev-file-editor">
+          <div className={`dev-file-editor${isMarkdown ? ' is-markdown' : ''}`}>
             <textarea
               value={draft}
               onChange={(event) => onDraftChange(event.target.value)}
@@ -203,6 +206,11 @@ export function FilePreview({
               wrap="off"
               aria-label={`编辑 ${preview.name}`}
             />
+            {isMarkdown ? (
+              <div className="dev-markdown-pane">
+                <MarkdownPreview source={draft} />
+              </div>
+            ) : null}
           </div>
         ) : activeView === 'text' && preview.kind === 'text' && preview.large ? (
           <LargeTextPreview
@@ -212,6 +220,10 @@ export function FilePreview({
             total={preview.large.lineCount}
             encoding={preview.encoding ?? 'utf8'}
           />
+        ) : activeView === 'text' && preview.kind === 'text' && isMarkdown ? (
+          <div className="dev-markdown-pane">
+            <MarkdownPreview key={preview.version ?? preview.path} source={preview.text ?? ''} />
+          </div>
         ) : activeView === 'text' && preview.kind === 'text' && code ? (
           <div className="dev-file-code">
             {focusLine != null && focusLine >= 1 && focusLine <= code.lines ? (

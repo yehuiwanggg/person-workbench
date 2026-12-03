@@ -2,6 +2,8 @@
 
 ## 当前状态（2026-12-03）
 
+- 2026-12-03 Markdown 预览与编辑分栏：新增依赖 `marked@^15` + `dompurify@^3`；新组件 `src/renderer/src/components/MarkdownPreview.tsx`（`marked.parse({async:false,gfm:true})` → `DOMPurify.sanitize`，解析失败退回转义纯文本）；`FilePreview.tsx` 用 `/\\.(md|markdown)$/i` 判定，非编辑态渲染 `.dev-markdown` 替换原代码高亮，编辑态 `.dev-file-editor.is-markdown` 走 `grid-template-columns: 1fr 1fr`，左 textarea 右实时 `<MarkdownPreview source={draft}>`；`workbench.css` 加 markdown 排版（标题/列表/代码块/表格/引用/链接）与分栏样式。验证 CDP：打开 `上线评估-2026-10-11.md` 渲染出 h1「极配项目上线评估与剩余工作清单」、表格正常、`.dev-file-code` 为 0；点编辑后 `.is-markdown` 为 true、两列各 300px、textarea + 1 个预览 pane。截图 `.shots/md-preview.png`、`.shots/md-split.png`。`npm run check` 226/226。
+
 - 2026-12-03 搜索时隐藏左栏三点菜单：`WorkbenchSidebar.tsx` 的 `.dev-files-more`（文件操作 ⋯）改为仅 `!trimmed` 时渲染，搜索状态下不再占位。CDP：无搜索时 1 个，输入 `watch` 后 0 个、三个匹配开关仍在、计数 60 处。
 
 - 2026-12-03 文件搜索加匹配开关并加深选中高亮：`useWorkbenchSearch.ts` 增加 `matchCase/wholeWord/regex` 三个状态并拼到 `/grep` 的 `case/word/regex` 参数；`plugins/dsh-dev-workbench/lib/tree.js` 新增 `createMatcher(query, options)`（非正则模式先转义元字符、整词加 `\b(?:…)\b`、正则直接编译、大小写由 `i` 开关控制），`searchText` 改为用 matcher 同时匹配整文与逐行，正则非法返回 `{ok:false,error:'正则表达式无效'}`；`routes/files.js` `/grep` 读取三个参数、非法正则 400。`WorkbenchSidebar.tsx` 搜索框右侧加三个紧凑开关（`Aa/ab/.*`，`.dev-search-flag`，`aria-pressed`），`highlightLine` 按同样规则高亮；`workbench.css` 缩小搜索框（`flex:1 1 96px;max-width:140px`）、新增开关样式，`.dev-hit.is-selected` 改 `#d6ebdf` + 左侧 `inset 3px 0 0 #2f5d50`，`.dev-hit-line` 加 `align-items:center`、`.dev-hit` 改 `justify-content:center;padding:3px 8px`，高亮 `<mark>` 改 `#ffe499`。验证：API `Watch` case0=4/case1=0、`[` regex=1 返回 400；CDP 搜 `Watch` 未开大小写 60 处、开 `Aa` 变 9 处；点第 3 条命中仅 1 行 `.dev-hit.is-selected`、背景 `rgb(214,235,223)`、`align-items:center`。截图 `.shots/search-flags.png`。
