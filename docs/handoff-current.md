@@ -6,44 +6,21 @@
   - 对齐：`.dev-run-tabs` 改 `align-items:center;gap:8px;min-height:42px;padding:0 10px`，`.dev-run-tabs-scroll` 改 `align-items:center;gap:6px;height:34px`，`.dev-projects-label` 改 11px/500/`#8a968f`；DOM 实测项目标签与操作条「运行」标签左边缘同为 329。
   - Java/Maven 识别：新增 `runnable`/`runCommand`/`apiFramework`/`apiKind`，`isApiService` 覆盖 spring-boot/springframework/uvicorn/gunicorn/flask run/manage.py/dotnet run 与 java/python/go/dotnet；`apiFrameworkLabel` 显示 Spring Boot/FastAPI/Flask/Django；`ServiceStatusPanel` 增 `command` 入参，`WorkbenchPreviewBody` 改为 `if (service) return <div className="dev-preview-body">{service}</div>`，消除「服务卡 + 服务未运行」重叠。
   - 日志高度：`logHeight`（localStorage `person-workbench.log-height`，默认 168、最小 96）＋拖条 `.dev-drawer-resize`（12px、pointer capture、向上拖变高、`body.dragging-log` 禁止选中）；窗口 pointerup/cancel/blur 收尾并落盘。
-  - 验证：`npm run check` 全过（typecheck 0、226 测试、build renderer 1,577.29 kB / CSS 148.34 kB）；重启单实例后真机截图 `.shots/final-three-fixes.png`（项目栏与运行对齐、jipei-server 已停止卡显示 框架 Spring Boot + `mvn -pl jipei-admin spring-boot:run`）与 `.shots/drag-ok.png`（拖拽后抽屉变高）。
-- 2026-12-03 项目栏「＋选择项目」下拉不随 tab 滚动：项目 tab 放进 `.dev-run-tabs-scroll` 横向滚动（`flex:0 1 auto;min-width:0;overflow-x:auto`，细滚动条），`<select className="dev-add-tab dev-add-select">` 放在滚动区外、tab 之后；滚动区固定 `height:34px` 把滚动条那几像素始终算进去，出现/消失行高都不变、下面的运行栏不下沉，下拉与 tab 对齐（截图 `.shots/pick-fixedheight.png`）。
-- 2026-12-03 开发工作台第二批（中间区域按原型对齐）：
-  - 预览区改成原型 `design/dev-workbench-prototype/01-run.html` 的三段式：顶部「运行」操作条（启动/停止、构建、Maven Clean/Install、浏览器、Git）、中间浏览器外框（三点 + 状态点 + URL + 刷新预览/DevTools + Web/H5 + 设备/手机访问/热更新）、底部常驻日志抽屉（运行日志/构建日志/任务日志 + 状态 + 清空）。
-  - 实现：`DevWorkbenchPane.tsx` 新增 `logTab` 状态与 `buildLogs`/`taskOutputLogs` 两个日志源（运行=`logs`、构建=`lastBuild.output`、任务=`taskJob.output`）；删掉「预览/日志」切换（预览常驻、日志进抽屉）；`WorkbenchPreviewBody.tsx` 抽出 `LogView` 供三个 tab 复用，`view==='logs'` 才在正文显示日志；`preview.css` 增加 `.dev-ops/.dev-browser*/.dev-drawer/.dev-logtabs/.dev-ltab` 等样式，`.dev-app-view` 从 `display:contents` 改为纵向 flex 容器。
-  - 验证：`npm run typecheck` 0、`npm run test` 226/226、`npm run build` 通过；重启单实例后用 Host API 启动 jipei-admin，真机确认 tab 切到该应用、浏览器外框显示 `http://127.0.0.1:80/`、页面正常、底部「运行日志」出现 Vite 日志（截图 `.shots/mid-align-01.png` 未运行态、`.shots/mid-align-02.png` 运行态），随后已停止该服务。
-- 2026-12-03 修复「点启动没有任何输出」：
-  - 根因：同一物理目录存在重复项目记录（旧扫描把 D:/x 与 D:\x 记成两个项目），ctiveProject.id 命中了一条已停止的旧服务记录；server 先按 id 取值就拿到 stopped，导致服务明明在跑却显示「服务未运行」、日志也不拉取。
-  - 修复：src/renderer/src/hooks/useWorkbenchProjects.ts 的 server 改为先按路径找 status 不是 stopped/exited 的活服务，找不到再退回按 id / 按路径第一条；src/renderer/src/DevWorkbenchPane.tsx 的 stopServer / clearLogs 改为优先用 server?.id（重复记录下 ctiveProject.id 可能指向旧记录）。
-  - 验证：
-pm run typecheck 0、
-pm run test 226/226、
-pm run build 通过；重启单实例后用 API 启动 D:\project\行情监测与分析\backend，真机显示「停止 / 运行中」、预览加载 8000 的 JSON、运行日志 5 行（截图 .shots/fix-logs-01.png）。
+  - 验证：`npm run check` 全过（typecheck 0、226 测试、build renderer 1,577.29 kB / CSS 148.34 kB）；重启单实例后真机截图 `.shots/final-three-fixes.png` 与 `.shots/drag-ok.png`（抽屉可拖高）。
 - 2026-12-03 纯后端服务状态面板（工作台预览区）：
-  - 用户反馈「和原型不一样。接口可以不需要，运行中面板是要吧」：纯后端/接口服务（FastAPI/Flask/Django/Spring 等）启动后没有网页可预览，原来预览区只显示「服务未运行」或裸 JSON。
-  - 新增 `src/renderer/src/components/ServiceStatusPanel.tsx`：状态卡显示名称、运行状态（运行中/启动中/安装依赖中/已停止/已退出）、最近重启时间、框架、启动命令，以及已运行/监听端口/进程 PID/访问地址四项指标；已运行按 `startedAt` 每秒刷新；不展示接口清单。
-  - `src/renderer/src/components/WorkbenchPreviewBody.tsx` 增加 `service?: ReactNode`，服务卡优先于 iframe/空态；`src/renderer/src/DevWorkbenchPane.tsx` 用 `server.framework/kind` 与 `activeProject.detected` 判定 `isApiService`（fastapi/flask/django/spring 或 python/java），命中则传 `<ServiceStatusPanel>`；`src/renderer/src/styles/preview.css` 补 `.dev-service*` 样式。
-  - 验证：`npm run check` 全过（typecheck 0、226 测试、build renderer 1,573.41 kB / CSS 147.63 kB）；重启单实例后用 `POST /server action=start path=D:\project\行情监测与分析\backend` 拉起 FastAPI，真机确认状态卡「backend 运行中 / 最近重启 21:24 / 框架 fastapi / 已运行 9s / 8000 / — / 127.0.0.1:8000」，运行日志 4 行（截图 `.shots/service-panel-02.png`）。
-  - 限制：进程 PID 依赖宿主回传，`pid<=0` 显示 —；接口清单未做（用户明确不需要）。
+  - 纯后端/接口服务（FastAPI/Flask/Django/Spring 等）启动后没有网页可预览，原来只显示「服务未运行」或裸 JSON。
+  - 新增 `src/renderer/src/components/ServiceStatusPanel.tsx`：名称、运行状态（运行中/启动中/安装依赖中/已停止/已退出）、最近重启时间、框架、启动命令、已运行/监听端口/进程 PID/访问地址；已运行按 `startedAt` 每秒刷新；不展示接口清单。`WorkbenchPreviewBody.tsx` 增 `service?: ReactNode` 且服务卡优先；`preview.css` 补 `.dev-service*`。
+  - 验证：`npm run check` 全过（226 测试）；真机 `POST /server action=start path=D:\project\行情监测与分析\backend` 后状态卡「backend 运行中 / 框架 fastapi / 8000 / 127.0.0.1:8000」、运行日志 4 行（截图 `.shots/service-panel-02.png`）。限制：`pid<=0` 显示 —；不做接口清单（用户不需要）。
+- 2026-12-03 修复「点启动没有任何输出」：
+  - 根因：同一物理目录存在重复项目记录（旧扫描把 `D:/x` 与 `D:\x` 记成两个项目、不同 id），`useWorkbenchProjects.ts` 的 `server` 先按 `activeProject.id` 取值，命中了同 id 的已停止旧服务记录，导致服务在跑却显示「服务未运行」、日志也不拉取（项目栏绿点走 `serverStatusForPath` 按路径查，两边打架）。
+  - 修复：`server` memo 改为先按 `activePath` 找 `status` 不是 stopped/exited 的活服务，找不到再退回按 id / 按路径第一条；`DevWorkbenchPane.tsx` 的 `stopServer`/`clearLogs` 改为优先 `server?.id || activeProject?.id`。
+  - 验证：`npm run check` 全过（226 测试）；重启单实例后 API 启动 backend，真机显示「停止 / 运行中」、预览加载 8000 JSON、运行日志 5 行（截图 `.shots/fix-logs-01.png`）。
 - 2026-12-03 开发工作台第二批（顶栏项目栏）：
   - 「项目」栏放在内容区顶部（右侧预览上方、与预览左对齐；左边文件树保持通高），横跨内容区宽度；就是已打开项目/运行实例的 tab 行。行首加「＋选择项目」下拉；数据取探测结果 `targetOptions`（不是部署目标 `targets`）。选一条就 `setOpenPaths` 加进来并切为当前项，**不再要求先启动出 tab**。
   - 实现：`src/renderer/src/DevWorkbenchPane.tsx` 新增 `openProject(path)`（登记 openPaths + `setTaskTabActive(false)` + `setActivePath` + 按 `previewKnownFor` 选预览/日志），`.dev-run-tabs` 行首加「项目」标签和 `<select className="dev-add-tab dev-add-select">`；`src/renderer/src/styles/workbench.css` 补 `.dev-projects-label` / `.dev-add-select`。
   - 不变：工作区下拉、启动/停止/构建/清空/浏览器/Git（操作栏本来已是一行，Maven 仅 Maven 项目显示）、tab 关闭前先停的规则。
   - 验证：`npm run typecheck` 0、`npm run check` 全过、build 正常；重启单实例后真机点「＋选择项目」选中 jipei-admin，直接出现新 tab 并成为当前项（截图 `.shots/b2-final.png`、`.shots/b2-project-picked.png`）。位置调整：先按用户要求从预览工具条下移到标题行下方（`.dev-run-tabs` 移出 `.dev-app-view`，截图 `.shots/b2-topbar.png`）；再按用户「收」把栏从横跨整宽收进内容区（`.dev-run-tabs` 移到 `section.dev-main` 首位、`dev-head` 与 `dev-body` 之间不留栏），`.dev-add-select` 最大宽度 240→150px，截图 `.shots/b2-topbar-content2.png` 确认与预览左对齐、文件树通高。
 
-- 2026-12-03 设计工作台交互补齐：改字、对齐、多尺寸、取色：
-  - 改字：picker 新增文字编辑模式（`contenteditable`）：点页面文字直接改，Ctrl/⌘ + Enter 或失焦保存、Esc 还原；提交时把整页 HTML 交回宿主，`/design/save` 前自动拍一次「改字前 <rel>」快照。序列化用克隆节点，剥掉注入的 `picker.js`、覆盖层和光标 `style`，避免设计稿被宿主 DOM 污染（早一版会把 picker 脚本和覆盖层写进 HTML）。
-  - 对齐：选中面板加「左 / 中 / 右 / 居中块」，对当前选中元素改 `text-align` 或块级外边距自动，走改字同一条保存链路；消息带选择器，保存导致 iframe 重载后还能连续对齐。
-  - 多尺寸：单页查看加「多尺寸」，同一屏按手机 390×844 / 平板 820×1180 / 网页 1280×800 三档并排，跟随缩放和拖动。
-  - 取色：工具栏「取色」调系统 EyeDropper，取到颜色复制十六进制；环境不支持时提示用「选择元素」看色值。
-  - 验证：`npm run check` 全绿（226/226、typecheck 0、native、build renderer 1,566.58 kB / CSS 141.51 kB）；插件 `node --test test/design.test.mjs` 通过（新增改字/对齐标记断言）。真机：改字保存后文件是干净 HTML（没有 picker 脚本 / 覆盖层 / 光标样式）；对齐「中 → 右」连续生效；多尺寸 390/820/1280 三档并排、`适合` 0.79；取色（stub EyeDropper）提示「已复制 #2f5d50」。截图 `.shots/design-multi.png`。
-  - 限制：改字/对齐会让整页 HTML 的空白排版变紧凑（语义不变），页面脚本运行期状态不会被保存；多尺寸是只读预览；取色依赖 Chromium 的 EyeDropper。
-- 2026-12-03 设计工作台交互：画布摄像机 + 单页查看：
-  - 画布：`DesignPane` 改成「视口 + 世界」两层，`src/renderer/src/lib/use-design-camera.ts` 管 `{x,y,z}`；滚轮平移（Shift 横向）、`Ctrl/⌘ + 滚轮`（触摸板捏合）以光标为锚点缩放 0.2–3×、空格或中键拖动平移；右下角 `DesignZoomBar`（网格开关 / − / 百分比归零 / + / 适合），网格背景按 `24×z` 和 `cam.x/y` 跟手。
-  - 世界坐标：连线测量改为 `(rect - worldRect) / z`，缩放和平移后箭头不跑位；卡片上盖一层 `.design-card-shield` 接住滚轮与拖动（总览时 iframe 不吃事件），点「选择元素」时撤掉挡板。
-  - 单页查看 `DesignFocusView.tsx`：卡片「放大」或双击打开、整块盖住设计页；可拖动平移、用缩放条 / `适合` 调整、Esc 关闭；顶部可临时切换预览尺寸（网页/手机/平板/海报/幻灯片/邮件），只改 iframe 视口，不写回设计文件。
-  - 验证：`npm run check` 全绿（38 文件 226/226、typecheck 0、native、build renderer 1,560.45 kB / CSS 140.75 kB）；新增 `clampZoom` / `zoomCamera` / `fitCamera` 单测（锚点不动、倍率夹紧、居中计算）。真机（临时设计目录，两张卡互链）量到 `Ctrl+滚轮` 212%→按钮 265%、`适合` 69% 且 `translate(104px, 22px)`、中键拖动到 `translate(174px, 82px)`、单页 390×844 → 1280×800 后重新适配 68%、Esc 关闭；连线在缩放后仍从真实按钮出发。截图 `.shots/design-camera-01.png`、`.shots/design-zoom.png`、`.shots/design-focus.png`。
-  - 限制：缩放是 CSS transform，卡片内部仍按固定宽度排版（不是改 iframe 视口）；单页切尺寸只用于预览；画布总览模式不响应页内点击，交互要进单页或演示。
 - 2026-12-03 开发工作台：把「启动」交给 DSH（`workbench_run` 工具）：
   - 问题：多模块仓库（后端 + 前端）里自动探测的启动命令经常不对；而进程必须由工作台 spawn，用户按「停止」才停得掉（`stopServer` 只能杀自己起的 pid 树）。模型自己在 shell 里后台常驻，面板看不到、也停不掉。
   - 工具：`plugins/dsh-dev-workbench/lib/workbench/tool-run.js` 注册 `workbench_run`，参数 `{action:start|stop|status, path?, command?, port?}`；start 返回 status/url/port/pid/command + 最近 30 行日志，失败时把日志尾和退出码直接给模型；stop 走 `stopServer`；status 看状态与日志。路径缺省取会话 cwd。
@@ -59,16 +36,23 @@ pm run build 通过；重启单实例后用 API 启动 D:\project\行情监测�
   - 顺带修：画布 `.design-canvas` 加 `grid-auto-rows: max-content`——默认 auto 行被画布高度平分，卡片比手机屏矮一截会裁掉页面底部，连线终点也会算到卡片外面。
   - 验证：`npm run check` 全绿（38 文件 218/218、typecheck 0、native、build renderer 1,545.53 kB / CSS 137.88 kB）；插件 `node --test test/design.test.mjs` 通过（新增素材清洗/回收站/源码白名单/局域网地址/二维码/分享鉴权用例）。真机（`PERSON_WORKBENCH_DEBUG=1`）：上传 72KB PNG 出现在素材区、删除后进 `.trash`；源码改 `index.html` 标题保存成功、文件内容同步；「手机」生成 `http://192.168.0.111:60129/index.html?k=…` 二维码，探针验证 Host 不符 403、无口令 403、口令 302+HttpOnly、Cookie 页面 200 且含 viewport 无 picker、越界 404、POST 405；切到 detail.html 后地址跟着变；关面板后端口 ECONNREFUSED。截图 `.shots/design-share.png`、`.shots/design-source-editor.png`。
   - 限制：手机预览只读；二维码占侧栏、不可拖动；分享按设计目录复用同一个端口/口令，30 分钟无访问自动回收；源码编辑器没有语法高亮/撤销栈（浏览器原生）。
-
 
-- 2026-12-03 设计工作台补齐三项：手机预览、素材上传/删除、源码编辑：
-  - 手机预览（扫码）：插件 `lib/design/share.js` 的 `DesignShare` 绑本机局域网 IPv4（不是 0.0.0.0），Host 必须正好是 `<ip>:<port>`（防 DNS 重绑定），链接带一次性 `?k=` 口令，首次访问换 HttpOnly Cookie 后 302 去掉口令；只接受 GET/HEAD，路径仍走 `serveDesignFile` 的 realpath 校验，并给 HTML 补 viewport；30 分钟无请求自动关。二维码用移植的 `lib/design/qr.js`（MIT，版本 1–10、纠错 M）在前端画 SVG。侧栏「手机预览」卡片显示二维码、地址、复制链接/停止；关掉「手机」等于停分享，切屏会把分享地址跟到当前屏（`/design/share/file`）。
-  - 素材上传/删除：`/design/upload` 收 base64（只有这个路由把 body 限额放宽到 12MB，素材本身 8MB 上限），`saveDesignAsset` 只认图片/字体白名单、文件名去路径、同名 `-2/-3` 不覆盖；删除走 `/design/trash` 移到 `design/.trash/<时间戳>-<名字>`，不做永久删除。素材区有「上传」「×」，缩略图仍走设计服务器。
-  - 源码编辑：卡片头「源码」和选中面板「源码」打开等宽编辑器（`/design/file`、`/design/save`），只允许设计目录内 html/css/js/json/md/txt/svg/csv，512KB 上限；Ctrl/Cmd+S 保存、Esc 关闭，未保存关闭会确认。保存后 `load()` 刷新画布，设计服务器的文件监听会触发 iframe 重载。
-  - 顺带修：画布 `.design-canvas` 加 `grid-auto-rows: max-content`——默认 auto 行被画布高度平分，卡片比手机屏矮一截会裁掉页面底部，连线终点也会算到卡片外面。
-  - 验证：`npm run check` 全绿（38 文件 218/218、typecheck 0、native、build renderer 1,545.53 kB / CSS 137.93 kB）；插件 `node --test test/design.test.mjs` 通过（新增素材清洗/回收站/源码白名单/局域网地址/二维码/分享鉴权用例）。真机（`PERSON_WORKBENCH_DEBUG=1`）：上传 72KB PNG 出现在素材区、删除后进 `.trash`；源码改 `index.html` 标题保存成功、文件内容同步；「手机」生成 `http://192.168.0.111:60129/index.html?k=…` 二维码，探针验证 Host 不符 403、无口令 403、口令 302+HttpOnly、Cookie 页面 200 且含 viewport 无 picker、越界 404、POST 405；切到 detail.html 后地址跟着变；关面板后端口 ECONNREFUSED。截图 `.shots/design-share.png`、`.shots/design-source-editor.png`。
-  - 限制：手机预览只读；二维码占侧栏、不可拖动；分享按设计目录复用同一个端口/口令，30 分钟无访问自动回收；源码编辑器没有语法高亮/撤销栈（浏览器原生）。
-
+- 2026-12-03 应用图标换成用户指定的图案（蓝 `>` 折角 + 浅蓝竖条，白底圆角）：
+  - 源图 `build/icon-src.png`（1254×1254，用户提供）；`System.Drawing` HighQualityBicubic 生成 `build/icon-16/24/32/48/64/128/256/512/1024.png`。
+  - `build/icon.ico`（50,488 B）：打包 16/24/32/48/64/128/256 七档 **PNG 帧**（Vista+ PNG-in-ICO），资源管理器在 16/32 会取各自帧（实测窗口 small/big 图标与 ico 16/32 帧像素完全一致）。
+  - 运行时窗口/任务栏图标：`src/main/index.ts` 的 `BrowserWindow` 加 `icon: resolveWindowIcon()`；`resolveWindowIcon` 依次找 `join(__dirname,'../../build/icon.ico')`（开发/preview 态）与 `join(process.resourcesPath,'app/build/icon.ico')`（便携版），都不存在则回退 Electron 默认图标，不影响启动。
+  - 便携版：`scripts/build-portable.mjs` 增加 `cpSync(build → app/build)`（否则运行时找不到图标），并新增 `embedExeIcon()` 用 Win32 `BeginUpdateResource/UpdateResource/EndUpdateResource` 把 ico 写进 `Person Workbench.exe` 的 `RT_ICON`(id 1..n) + `RT_GROUP_ICON`(id 1)，替代 rcedit 依赖；写入失败只告警不中断构建。
+  - 验证：`npm run typecheck` 0；`npm run check` 212/212 + native + build 全过；`npm run lint` 0；`npm run portable` 成功，`dist/person-workbench-portable/resources/app/build/icon.ico` 50,488 B 存在，便携 exe 的 `ExtractAssociatedIcon` 哈希 = 我们 ico 的哈希（原版 electron.exe 不同）；临时 Electron 窗口读 `WM_GETICON`，ICON_BIG/ICON_SMALL 与 ico 32/16 帧字节一致。
+  - 生效条件：主进程改动需重启桌面壳；运行中的实例仍是 12-02 启动的旧主进程，重启后生效。
+  - 遗留：`build/icon-src.png`（1.19 MB）留在仓库作为再生成源；早前 `design/icons/` 三个备选方案已作废（用户改用本图）。
+
+- 2026-12-03 DSH 会话注入「运行提示」，让模型改用工作台启动项目：
+  - 问题：DSH 会话里的模型习惯自己在后台 `npm run dev` / `java -jar` 等常驻拉起项目，进程脱离工作台的端口探活、日志、预览与停止管理，工作台显示没运行、也停不掉。
+  - 方案：插件在 `agent/pre-step` waterfall 新增第二个监听，调用 `injectLaunchHint`，在「首步骤 + enter + 有消息」时往决策里插入一条 `source.kind='workbench-launch-hint'` 的 user 消息，提示启动/运行/预览走工作台「启动」(`/server action=start`)，不要自己后台常驻起进程；仍允许 shell 短时跑一次性命令（装依赖、单元测试）。
+  - 门禁：仅当 `memoryContextFor(agent)` 命中（当前 cwd 属于已由主进程推过快照的工作台项目）才注入，普通 DSH 会话不受影响；**按项目根只注入一次**（`this.launchHintedRoots` Map，上限 100），同一项目反复进入不重复。
+  - 开关：`config.launchHint !== false` 时开启（默认开），构造器 `this.launchHintEnabled`；显式 `launchHint:false` 可关闭。
+  - 改动：`plugins/dsh-dev-workbench/index.js`（constructor 加开关与 `launchHintedRoots`）、`plugins/dsh-dev-workbench/lib/workbench/events.js`（`injectLaunchHint` + `agent/pre-step` 监听 + 导出）、`plugins/dsh-dev-workbench/test/memory.test.mjs`（新增 1 条用例）。
+  - 验证：`node --check` 两个文件通过；`node --test test/memory.test.mjs` 19/19（含新用例：无快照不注入、有快照首步注入且文案含「工作台运行提示/启动」、同根不重复、非首步不注入）；插件全部测试文件各自 0 fail；`test/find.mjs` 通过。
 
 - 2026-12-02 设计工作台 v1：
   - 壳内原生 `DesignPane` 替换占位页；设计 tab 复用当前项目会话（已有 `devSessionId` 直接复用，跨项目走 `rootRequest` 切根；旧的 design 专用会话保留兼容，不再新建）。

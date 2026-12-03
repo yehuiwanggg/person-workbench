@@ -21,6 +21,70 @@ function assertFile(path, message) {
   if (!existsSync(path)) throw new Error(`${message}: ${path}`)
 }
 
+/**
+ * 把 .ico 写进 exe 的 PE 资源，替换资源管理器显示的文件图标。
+ * 走 Win32 资源更新 API，等价于 rcedit 做的事，避免额外依赖。
+ * 约定：RT_ICON=3（每张子图 id 从 1 开始）、RT_GROUP_ICON=14（组 id 1=默认应用图标组），
+ * 与 Electron/Windows 一致；实测 ExtractAssociatedIcon 显示的即组 1。
+ */
+function embedExeIcon(exePath, icoPath) {
+  const script = `
+$ErrorActionPreference = 'Stop'
+Add-Type @"
+using System;
+using System.Runtime.InteropServices;
+public static class PeResIcon {
+  [DllImport("kernel32", SetLastError=true, CharSet=CharSet.Unicode, EntryPoint="BeginUpdateResourceW")]
+  public static extern IntPtr BeginUpdateResource(string pFileName, bool bDeleteExistingResources);
+  [DllImport("kernel32", SetLastError=true)]
+  public static extern bool UpdateResource(IntPtr hUpdate, IntPtr lpType, IntPtr lpName, ushort wLanguage, byte[] lpData, uint cbData);
+  [DllImport("kernel32", SetLastError=true)]
+  public static extern bool EndUpdateResource(IntPtr hUpdate, bool bDiscard);
+}
+"@
+$exe = '${exePath.replace(/'/g, "''")}'
+$ico = '${icoPath.replace(/'/g, "''")}'
+$b = [System.IO.File]::ReadAllBytes($ico)
+$count = [BitConverter]::ToUInt16($b, 4)
+$entries = @()
+for ($i = 0; $i -lt $count; $i++) {
+  $base = 6 + $i * 16
+  $entries += [pscustomobject]@{
+    W = [byte]$b[$base]; H = [byte]$b[$base+1]; Color = [byte]$b[$base+2]; Res = [byte]$b[$base+3]
+    Planes = [BitConverter]::ToUInt16($b, $base+4); Bits = [BitConverter]::ToUInt16($b, $base+6)
+    Bytes = [BitConverter]::ToUInt32($b, $base+8); Offset = [BitConverter]::ToUInt32($b, $base+12)
+  }
+}
+$grp = New-Object System.IO.MemoryStream
+$gw = New-Object System.IO.BinaryWriter($grp)
+$gw.Write([uint16]0); $gw.Write([uint16]1); $gw.Write([uint16]$count)
+$idx = 0
+foreach ($e in $entries) {
+  $gw.Write([byte]$e.W); $gw.Write([byte]$e.H); $gw.Write([byte]$e.Color); $gw.Write([byte]$e.Res)
+  $gw.Write([uint16]$e.Planes); $gw.Write([uint16]$e.Bits); $gw.Write([uint32]$e.Bytes); $gw.Write([uint16]($idx+1))
+  $idx++
+}
+$gw.Flush(); $grpBytes = $grp.ToArray(); $gw.Close(); $grp.Close()
+
+$h = [PeResIcon]::BeginUpdateResource($exe, $false)
+if ($h -eq [IntPtr]::Zero) { throw "BeginUpdateResource failed ($([Runtime.InteropServices.Marshal]::GetLastWin32Error()))" }
+$RT_ICON = [IntPtr]3; $RT_GROUP_ICON = [IntPtr]14; $lang = [uint16]0
+$idx = 0
+foreach ($e in $entries) {
+  $img = New-Object byte[] $e.Bytes
+  [Array]::Copy($b, $e.Offset, $img, 0, $e.Bytes)
+  if (-not [PeResIcon]::UpdateResource($h, $RT_ICON, [IntPtr]($idx+1), $lang, $img, [uint32]$img.Length)) { throw "RT_ICON $($idx+1) ($([Runtime.InteropServices.Marshal]::GetLastWin32Error()))" }
+  $idx++
+}
+if (-not [PeResIcon]::UpdateResource($h, $RT_GROUP_ICON, [IntPtr]1, $lang, $grpBytes, [uint32]$grpBytes.Length)) { throw "RT_GROUP_ICON ($([Runtime.InteropServices.Marshal]::GetLastWin32Error()))" }
+if (-not [PeResIcon]::EndUpdateResource($h, $false)) { throw "EndUpdateResource ($([Runtime.InteropServices.Marshal]::GetLastWin32Error()))" }
+`
+  const result = spawnSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', script], {
+    stdio: 'inherit',
+  })
+  if (result.status !== 0) throw new Error(`powershell icon embed failed (${result.status})`)
+}
+
 function nodeVersion(executable) {
   try {
     return execFileSync(executable, ['-v'], { encoding: 'utf8', windowsHide: true }).trim()
@@ -59,9 +123,27 @@ mkdirSync(out, { recursive: true })
 cpSync(join(root, 'node_modules', 'electron', 'dist'), out, { recursive: true })
 renameSync(join(out, 'electron.exe'), join(out, 'Person Workbench.exe'))
 
+// exe 文件图标：Electron 自带的 electron.exe 是通用图标，需要在 PE 资源里替换。
+// 用 Win32 BeginUpdateResource/UpdateResource/EndUpdateResource 把 build/icon.ico 写进
+// RT_ICON(组内每张图) + RT_GROUP_ICON(组 id 1，即资源管理器显示的应用图标组)。
+// 失败不影响构建产物可用（仅文件图标回退为 Electron 默认），所以捕获后告警不抛错。
+const exePath = join(out, 'Person Workbench.exe')
+const icoPath = join(root, 'build', 'icon.ico')
+if (existsSync(icoPath)) {
+  console.log('[portable] embed exe icon')
+  try {
+    embedExeIcon(exePath, icoPath)
+  } catch (error) {
+    console.warn(`[portable] warning: exe icon 未写入 (${error.message})`)
+  }
+}
+
 console.log('[portable] stage app')
 mkdirSync(appDir, { recursive: true })
 cpSync(join(root, 'out'), join(appDir, 'out'), { recursive: true })
+// 窗口/任务栏图标在运行时从 app/build/icon.ico 读取（见 src/main/index.ts resolveWindowIcon），
+// 所以 build 目录必须随 app 一起装进便携版，否则便携版窗口会回退到 Electron 默认图标。
+cpSync(join(root, 'build'), join(appDir, 'build'), { recursive: true })
 cpSync(join(root, 'plugins', 'dsh-dev-workbench'), join(appDir, 'plugins', 'dsh-dev-workbench'), { recursive: true })
 writeFileSync(
   join(appDir, 'package.json'),

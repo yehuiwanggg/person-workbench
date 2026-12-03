@@ -353,6 +353,19 @@ function notifyScreenshotError(message: string): void {
   else void dialog.showMessageBox(options)
 }
 
+/**
+ * 找窗口/任务栏图标。开发态 out/main 在仓库 out/ 下，图标在 <root>/build；
+ * 打包后 app 在 resources/app，图标随 out 一起复制到 app/build。两处都找不到就返回
+ * undefined，让 Electron 用可执行文件自带图标兜底，不能因为图标缺失影响启动。
+ */
+function resolveWindowIcon(): string | undefined {
+  const candidates = [
+    join(__dirname, '../../build/icon.ico'),
+    join(process.resourcesPath || '', 'app/build/icon.ico'),
+  ]
+  return candidates.find((candidate) => candidate && existsSync(candidate))
+}
+
 async function createWindow(): Promise<void> {
   mainWindow = new BrowserWindow({
     width: 1440,
@@ -363,6 +376,8 @@ async function createWindow(): Promise<void> {
     backgroundColor: '#f6f7f6',
     title: 'Person Workbench',
     autoHideMenuBar: true,
+    // 窗口/任务栏图标：开发态与打包态产物布局不同，按两个候选路径找，找不到就让 Electron 用默认图标。
+    icon: resolveWindowIcon(),
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       contextIsolation: true,

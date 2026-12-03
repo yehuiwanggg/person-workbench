@@ -178,6 +178,49 @@ export function injectMemoryContext({ agent, messages, step }, decision, extraTe
   }
 
   /**
+   * 运行提示：告诉模型启动/运行/预览项目要走工作台的「启动」能力，而不是自己在后台
+   * 起进程。为什么需要：DSH 会话里的模型习惯自己 `npm run dev` / `java -jar` 拉起进程，
+   * 这些进程脱离工作台的端口探活、日志、预览与停止管理，用户在工作台上既看不到也停不掉，
+   * 造成「明明起来了工作台却显示没运行」的错觉。
+   *
+   * 门禁：只在当前项目已推过快照（即本项目确实在 person-workbench 里打开、由工作台管理）
+   * 时注入；普通 DSH 会话（无快照）不打扰。每个项目根只注入一次，避免每轮重复占窗口；
+   * 用按根去重的一次性标记，避免同一项目反复进入会话时重复注入。
+   *
+   * 用词刻意「软化」：模型遇到真需要看报错/跑一次性命令时仍可用 shell，只是不要用它来
+   * 长期占用端口地启动服务；否则会和排障经验冲突。
+   */
+  export function injectLaunchHint({ agent, step }, decision) {
+    if (step !== 1 || !decision || decision.kind !== 'enter' || !decision.messages.length) return decision
+    // 只对工作台管理的项目注入：memoryContextFor 用 cwd 最长前缀匹配已推快照的根。
+    const context = this.memoryContextFor(agent)
+    if (!context) return decision
+    // 按项目根一次性标记；集中放 Map 并限制大小，避免进程长期运行后无限增长。
+    if (this.launchHintedRoots.has(context.root)) return decision
+    this.launchHintedRoots.set(context.root, Date.now())
+    while (this.launchHintedRoots.size > 100) {
+      this.launchHintedRoots.delete(this.launchHintedRoots.keys().next().value)
+    }
+
+    // 字段与 UserMessage 对齐（不引宿主包；见 injectMemoryContext 的说明）。
+    const text = [
+      '【工作台运行提示】当前项目由 person-workbench 的「开发工作台」管理。',
+      '启动/运行/预览项目请使用工作台「启动」按钮（或它背后的 /server action=start），由工作台管理进程的端口探活、日志与停止；',
+      '不要自己在后台用 npm run dev / pnpm dev / java -jar / python 等命令常驻拉起项目——那样进程不受工作台管理，面板看不到、也停不掉。',
+      '需要看真实报错时，仍可用 shell 短时跑一次性命令（如安装依赖、单元测试），但常驻服务交给工作台启动。',
+    ].join('\n')
+    const message = {
+      id: randomUUID(),
+      role: 'user',
+      content: [{ type: 'text', text }],
+      source: { kind: 'workbench-launch-hint', form: 'context' },
+    }
+    const lastClaimedIndex = decision.messages.findLastIndex(message => decision.messages.includes(message))
+    const at = lastClaimedIndex >= 0 ? lastClaimedIndex + 1 : decision.messages.length
+    return { ...decision, messages: decision.messages.toSpliced(at, 0, message) }
+  }
+
+  /**
    * 注入前先做一次语义扩展：查询和记忆字面不一致时（“装包命令” vs
    * “项目用 pnpm，不要 npm install”）也能召回。记忆少于阈值时不调用模型，
    * 保持小项目零额外延迟；模型失败/超时直接走原来的字面注入。
@@ -221,6 +264,19 @@ export function subscribeHostEvents() {
       const decision = await next()
       try {
         return await this.injectMemoryContextSemantic(payload, decision)
+      } catch {
+        return decision
+      }
+    })
+
+    // 运行提示注入点：复用同一 waterfall，但排在记忆之后、且仅在工作台管理的项目里生效。
+    // 默认开启，可在配置里用 launchHint:false 关闭（例如想完全交还给模型自己启动时）。
+    // 失败时同样原样返回决策，提示不能阻断对话。
+    listen('agent/pre-step', async (payload, next) => {
+      const decision = await next()
+      if (this.launchHintEnabled === false) return decision
+      try {
+        return this.injectLaunchHint(payload, decision)
       } catch {
         return decision
       }
@@ -506,4 +562,4 @@ export function broadcast(payload) {
    * 存下来只会让界面显示上一次的事实。每次都现读，慢一点但永远是真的。
    */
 
-export const eventsMethods = { pushActivity, readActivity, setMemoryContext, memoryContextFor, searchMemory, memoryInjectionState, recordMemoryInjection, injectMemoryContext, injectMemoryContextSemantic, subscribeHostEvents, activityForEvent, timelineFromSession, findSession, ingestSessionEvent, maybeDesignFromUserMessage, addStream, removeStream, ensureKeepalive, broadcast }
+export const eventsMethods = { pushActivity, readActivity, setMemoryContext, memoryContextFor, searchMemory, memoryInjectionState, recordMemoryInjection, injectMemoryContext, injectMemoryContextSemantic, injectLaunchHint, subscribeHostEvents, activityForEvent, timelineFromSession, findSession, ingestSessionEvent, maybeDesignFromUserMessage, addStream, removeStream, ensureKeepalive, broadcast }

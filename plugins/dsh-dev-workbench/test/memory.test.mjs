@@ -329,3 +329,37 @@ test('memory selection options exclude ids and limit text size', () => {
   }))
   assert.ok(formatMemoryContext(long, 800).length <= 800)
 })
+
+test('injectLaunchHint tells the model to start projects via the workbench once per project', () => {
+  const wb = new Workbench({}, {})
+  // 没有推过快照（非工作台项目）不注入。
+  const original = { id: 'u1', role: 'user', content: [{ type: 'text', text: '帮我把项目跑起来' }] }
+  const offProject = wb.injectLaunchHint(
+    { agent: { session: { header: { cwd: 'D:\\other\\app' } } }, step: 1 },
+    { kind: 'enter', messages: [original] },
+  )
+  assert.equal(offProject.messages.length, 1)
+
+  // 工作台管理的项目（推过快照）才注入运行提示。
+  assert.equal(wb.setMemoryContext({
+    root: 'D:\\project',
+    items: [{ id: 'm1', kind: 'rule', text: '随便一条', status: 'active', updatedAt: new Date().toISOString(), validUntil: null }],
+  }), 1)
+  const agent = { session: { header: { cwd: 'D:\\project\\person-workbench' } } }
+  const first = wb.injectLaunchHint({ agent, step: 1 }, { kind: 'enter', messages: [original] })
+  assert.equal(first.messages.length, 2)
+  const text = first.messages[1].content[0].text
+  assert.match(text, /工作台运行提示/)
+  assert.match(text, /启动/)
+  assert.equal(first.messages[1].source.kind, 'workbench-launch-hint')
+
+  // 同一项目根再进入会话不重复注入（按根一次性）。
+  const again = wb.injectLaunchHint({ agent, step: 1 }, { kind: 'enter', messages: [original] })
+  assert.equal(again.messages.length, 1)
+
+  // 非首步骤不注入。
+  const wb2 = new Workbench({}, {})
+  wb2.setMemoryContext({ root: 'D:\\project', items: [{ id: 'x', kind: 'rule', text: 't', status: 'active', updatedAt: new Date().toISOString(), validUntil: null }] })
+  const step2 = wb2.injectLaunchHint({ agent, step: 2 }, { kind: 'enter', messages: [original] })
+  assert.equal(step2.messages.length, 1)
+})

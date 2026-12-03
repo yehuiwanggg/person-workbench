@@ -45,6 +45,8 @@ export class Workbench {
   constructor(ctx, config) {
     this.ctx = ctx
     this.config = config && typeof config === 'object' ? config : {}
+    // 运行提示默认开启；配置里显式写 launchHint:false 才关闭，避免默认行为被静默改掉。
+    this.launchHintEnabled = this.config.launchHint !== false
     /**
      * 会话事件类型计数。宿主的 session/event 是唯一能看到“AI 在干什么”的口子，
      * 但事件类型会随版本变化（比如 workspace/changes 在某些版本里不存在）。
@@ -101,6 +103,8 @@ export class Workbench {
     this.memoryInjectionStates = new Map()
     /** 最近注入 trace；只给诊断接口用，不落盘。 */
     this.memoryInjectionTraces = []
+    /** 已注入「运行提示」的项目根：root → 注入时间；每个项目根只提示一次，避免每轮重复。 */
+    this.launchHintedRoots = new Map()
     this.disposers = []
     this.logTimers = new Map()
     this.watchdog = null
