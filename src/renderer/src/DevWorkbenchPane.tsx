@@ -1851,11 +1851,27 @@ export function DevWorkbenchPane({
                   type="button"
                   className="dev-log-toggle"
                   onClick={toggleLogCollapsed}
-                  title={logCollapsed ? '展开日志' : '折叠日志'}
-                  aria-label={logCollapsed ? '展开日志' : '折叠日志'}
+                  title={logCollapsed ? '展开日志' : '收起日志'}
+                  aria-label={logCollapsed ? '展开日志' : '收起日志'}
                   aria-expanded={!logCollapsed}
                 >
-                  {logCollapsed ? '+' : '−'}
+                  <svg
+                    className={`dev-log-toggle-icon${logCollapsed ? ' is-collapsed' : ''}`}
+                    viewBox="0 0 16 16"
+                    width="12"
+                    height="12"
+                    aria-hidden="true"
+                  >
+                    <path
+                      d="M4 6l4 4 4-4"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.6"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  </svg>
+                  <span>{logCollapsed ? '展开' : '收起'}</span>
                 </button>
               </div>
               <div className="dev-drawer-body">

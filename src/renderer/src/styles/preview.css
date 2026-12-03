@@ -613,17 +613,26 @@ body.dragging-log * {
 /* 日志抽屉展开/折叠：折叠只留页签行，高度状态记在本地。 */
 .dev-log-toggle {
   flex: 0 0 auto;
-  width: 22px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   height: 22px;
-  padding: 0;
+  padding: 0 8px;
   border: 1px solid #dde3df;
-  border-radius: 4px;
+  border-radius: 6px;
   background: #fff;
   color: #5f6d65;
-  font-size: 13px;
-  line-height: 20px;
-  text-align: center;
+  font-size: 11px;
+  line-height: 1;
   cursor: pointer;
+}
+
+.dev-log-toggle-icon {
+  transition: transform .15s ease;
+}
+
+.dev-log-toggle-icon.is-collapsed {
+  transform: rotate(180deg);
 }
 
 .dev-log-toggle:hover {
