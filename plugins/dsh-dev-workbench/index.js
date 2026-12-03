@@ -86,6 +86,8 @@ export class Workbench {
     this.designVersions = new Map()
     /** 关键词兜底的节流表：sessionId → 上次自动切设计 tab 的时间。 */
     this.designSignals = new Map()
+    /** 设计目录 → 局域网手机分享入口（只在用户点「手机」时开）。 */
+    this.designShares = new Map()
     /** SSE 连接集合。 */
     this.streams = new Set()
     this.keepalive = null
@@ -355,6 +357,7 @@ export class Workbench {
     }
     this.streams.clear()
     this.closeDesignServers()
+    this.closeDesignShares()
     void this.stopAll()
   }
 }

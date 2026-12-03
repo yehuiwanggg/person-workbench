@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { request } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -8,13 +8,17 @@ import {
   createDesignScreen,
   hostOk,
   injectPicker,
+  injectViewport,
   listDesignFiles,
   normalizeDesignLink,
   parseDesignLinks,
   parseDesignMeta,
   readDesignVariables,
 } from '../lib/design/static-server.js'
-import { listDesignAssets } from '../lib/design/assets.js'
+import { listDesignAssets, safeAssetName, saveDesignAsset, trashDesignAsset } from '../lib/design/assets.js'
+import { DesignShare, lanAddress } from '../lib/design/share.js'
+import { normalizeSourceRel, readDesignSource, saveDesignSource } from '../lib/design/source.js'
+import { qrMatrix, qrPath } from '../lib/design/qr.js'
 import { captureVersion, listVersions, restoreVersion } from '../lib/design/versions.js'
 import { registerDesignTool } from '../lib/design/tool.js'
 import { eventsMethods } from '../lib/workbench/events.js'
@@ -237,6 +241,139 @@ try {
     assert.equal(normalizeDesignLink('index.html', '../../outside.html'), '')
   } finally {
     await rm(linkRoot, { recursive: true, force: true })
+  }
+}
+
+function shareGet(share, path, headers = {}) {
+  return new Promise((resolve, reject) => {
+    const req = request({ host: share.ip, port: share.port, path, headers }, (res) => {
+      const chunks = []
+      res.on('data', (chunk) => chunks.push(chunk))
+      res.on('end', () => resolve({ status: res.statusCode, body: Buffer.concat(chunks).toString('utf8'), headers: res.headers }))
+    })
+    req.on('error', reject)
+    req.end()
+  })
+}
+
+// 素材：文件名清洗、同名不覆盖、只支持图片/字体、删除走 .trash
+{
+  const assetRoot = await mkdtemp(join(tmpdir(), 'wb-design-assets-'))
+  try {
+    assert.equal(safeAssetName('C:\\Users\\me\\Logo?.PNG'), 'Logo-.PNG')
+    assert.equal(safeAssetName('run.exe'), '')
+    assert.equal(safeAssetName('   '), '')
+    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3, 4]).toString('base64')
+    const first = saveDesignAsset(assetRoot, 'Hero Banner?.PNG', 'data:image/png;base64,' + png)
+    assert.equal(first.rel, 'assets/Hero Banner-.PNG')
+    assert.equal(first.type, 'image')
+    assert.equal(first.size, 8)
+    const second = saveDesignAsset(assetRoot, 'Hero Banner?.PNG', png)
+    assert.equal(second.rel, 'assets/Hero Banner--2.PNG')
+    assert.throws(() => saveDesignAsset(assetRoot, 'setup.exe', png), /只支持图片和字体/)
+    assert.throws(() => saveDesignAsset(assetRoot, 'empty.png', 'data:image/png;base64,'), /缺少文件内容/)
+    assert.throws(() => trashDesignAsset(assetRoot, '../outside.png'), /路径不合法/)
+    assert.deepEqual(listDesignAssets(assetRoot).map((asset) => asset.rel), [second.rel, first.rel])
+    const removed = trashDesignAsset(assetRoot, first.rel)
+    assert.equal(removed.rel, first.rel)
+    assert.match(removed.trashed, /^\.trash\//)
+    assert.deepEqual(listDesignAssets(assetRoot).map((asset) => asset.rel), [second.rel])
+    const trashed = await readdir(join(assetRoot, '.trash'))
+    assert.equal(trashed.length, 1)
+  } finally {
+    await rm(assetRoot, { recursive: true, force: true })
+  }
+}
+
+// 源码编辑：只收设计目录里的文本文件，大小受限
+{
+  const sourceRoot = await mkdtemp(join(tmpdir(), 'wb-design-src-'))
+  try {
+    assert.equal(normalizeSourceRel('pages\\detail.html'), 'pages/detail.html')
+    assert.equal(normalizeSourceRel('C:\\project\\a.html'), '')
+    assert.equal(normalizeSourceRel('../a.html'), '')
+    assert.equal(normalizeSourceRel('.cache/a.css'), '')
+    assert.equal(normalizeSourceRel('a.exe'), '')
+    const saved = saveDesignSource(sourceRoot, 'pages/detail.html', '<html>v1</html>')
+    assert.equal(saved.rel, 'pages/detail.html')
+    assert.equal(readDesignSource(sourceRoot, 'pages/detail.html').text, '<html>v1</html>')
+    saveDesignSource(sourceRoot, 'pages/detail.html', '<html>v2</html>')
+    assert.equal(readDesignSource(sourceRoot, 'pages/detail.html').text, '<html>v2</html>')
+    assert.throws(() => readDesignSource(sourceRoot, 'missing.html'), /ENOENT/)
+    assert.throws(() => saveDesignSource(sourceRoot, 'big.html', 'x'.repeat(512 * 1024 + 1)), /512KB/)
+  } finally {
+    await rm(sourceRoot, { recursive: true, force: true })
+  }
+}
+
+// 手机预览补 viewport，不覆盖设计稿自己写的
+assert.equal(injectViewport('<html><head><title>a</title></head></html>').includes('width=device-width'), true)
+const ownViewport = '<html><head><meta name="viewport" content="width=390"></head></html>'
+assert.equal(injectViewport(ownViewport), ownViewport)
+assert.equal(injectViewport('<html><body>x</body></html>').startsWith('<meta name="viewport"'), true)
+
+// 局域网地址挑选：私有网段优先，虚拟网卡靠后，回环不参与
+assert.equal(lanAddress({}), '')
+assert.equal(lanAddress({ Wi: [{ family: 4, internal: true, address: '127.0.0.1' }] }), '')
+assert.equal(
+  lanAddress({
+    Wi: [{ family: 'IPv4', internal: false, address: '203.0.113.9' }],
+    Eth: [{ family: 'IPv4', internal: false, address: '192.168.1.7' }],
+  }),
+  '192.168.1.7',
+)
+assert.equal(lanAddress({ Docker: [{ family: 'IPv4', internal: false, address: '172.17.0.1' }] }), '172.17.0.1')
+
+// 二维码：版本随内容增长，path 从 M 开始
+{
+  const matrix = qrMatrix('http://192.168.1.7:8080/a.html?k=abcdefghijklmnop')
+  assert.equal(matrix.length % 4, 1)
+  assert.equal(matrix.every((row) => row.length === matrix.length), true)
+  assert.equal(qrPath(matrix).startsWith('M'), true)
+}
+
+// 手机预览：Host 校验、口令换 Cookie、必须带 Cookie、没有 picker 但有 viewport
+{
+  const shareRoot = await mkdtemp(join(tmpdir(), 'wb-design-share-'))
+  await writeFile(join(shareRoot, 'phone.html'), '<html><body>手机预览</body></html>')
+  if (!lanAddress()) {
+    console.log('share test skipped: no lan address')
+  } else {
+    let reason = ''
+    const share = new DesignShare({ root: shareRoot, file: 'phone.html', onClose: (value) => { reason = value } })
+    try {
+      const status = await share.open()
+      assert.equal(status.on, true)
+      assert.equal(status.file, 'phone.html')
+      assert.match(status.url, /^http:\/\/[\d.]+:\d+\/phone\.html\?k=[A-Za-z0-9_-]+$/)
+
+      const badHost = await shareGet(share, '/phone.html?k=' + share.token, { host: '127.0.0.1:' + share.port })
+      assert.equal(badHost.status, 403)
+      assert.equal((await shareGet(share, '/phone.html')).status, 403)
+      assert.equal((await shareGet(share, '/phone.html?k=wrong')).status, 403)
+
+      const redirect = await shareGet(share, '/phone.html?k=' + share.token)
+      assert.equal(redirect.status, 302)
+      assert.equal(redirect.headers.location, '/phone.html')
+      assert.match(String(redirect.headers['set-cookie']), /HttpOnly/)
+
+      const cookie = String(redirect.headers['set-cookie']).split(';')[0]
+      const page = await shareGet(share, '/phone.html', { cookie })
+      assert.equal(page.status, 200)
+      assert.equal(page.body.includes('width=device-width'), true)
+      assert.equal(page.body.includes('picker.js'), false)
+
+      const traversal = await shareGet(share, '/..%2Fpackage.json', { cookie })
+      assert.equal([403, 404].includes(traversal.status), true)
+
+      share.updateFile('index.html')
+      assert.equal(share.status().file, 'index.html')
+    } finally {
+      share.close('manual')
+      await rm(shareRoot, { recursive: true, force: true })
+    }
+    assert.equal(share.status().on, false)
+    assert.equal(reason, 'manual')
   }
 }
 

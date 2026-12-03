@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
   DESIGN_KIND_SIZES,
+  bytesToBase64,
   designArrow,
   designDirOf,
   designExportFileName,
@@ -139,3 +140,14 @@ test('resolves demo jumps to a screen inside the design directory', () => {
   assert.equal(resolveDesignNav('/missing.html', files), '')
   assert.equal(resolveDesignNav('', files), '')
 })
+test('encodes upload bytes as base64 across chunk boundaries', () => {
+  assert.equal(bytesToBase64(new Uint8Array([])), '')
+  assert.equal(bytesToBase64(new Uint8Array([0x89, 0x50, 0x4e])), 'iVBO')
+  assert.equal(bytesToBase64(new Uint8Array([0x61, 0x62])), 'YWI=')
+  assert.equal(bytesToBase64(new Uint8Array([0x61])), 'YQ==')
+  const big = new Uint8Array(70_001).fill(7)
+  const encoded = bytesToBase64(big)
+  assert.equal(encoded, Buffer.from(big).toString('base64'))
+  assert.equal(encoded.endsWith('='), true)
+})
+

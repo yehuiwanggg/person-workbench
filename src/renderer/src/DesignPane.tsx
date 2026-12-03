@@ -2,15 +2,20 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ReactElement } from 'react'
 import type {
   DesignAsset,
+  DesignAssetUploadResult,
   DesignFile,
   DesignKind,
   DesignSelection,
+  DesignShareState,
+  DesignSourceFile,
   DesignState,
   DesignVariable,
   DesignVersion,
 } from '../../shared/design'
-import { DESIGN_KIND_LABELS, designArrow, resolveDesignNav } from '../../shared/design'
+import { DESIGN_KIND_LABELS, bytesToBase64, designArrow, resolveDesignNav } from '../../shared/design'
 import { DesignAssetList } from './DesignAssetList'
+import { DesignShareCard } from './DesignShareCard'
+import { DesignSourceEditor } from './DesignSourceEditor'
 
 interface DesignPaneProps {
   root: string | null
@@ -31,12 +36,14 @@ interface ScreenCardProps {
   register: (element: HTMLIFrameElement | null) => void
   registerCard: (element: HTMLElement | null) => void
   onLoad: (element: HTMLIFrameElement) => void
+  onEdit: () => void
 }
 
 function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
+/** 上传走 IPC 的 JSON，二进制要转 base64；分块避免大文件把调用栈撑爆。 */
 /** 画布坐标保留 1 位小数，避免 path 里出现超长浮点串。 */
 function round1(value: number): number {
   return Math.round(value * 10) / 10
@@ -44,7 +51,7 @@ function round1(value: number): number {
 
 /** 每屏按容器宽度等比缩放；设计页仍用自己的 1280×800 / 390×844 视口渲染。 */
 function ScreenCard(props: ScreenCardProps): ReactElement {
-  const { file, origin, changeKey, selected, onSelect, register, registerCard, onLoad } = props
+  const { file, origin, changeKey, selected, onSelect, register, registerCard, onLoad, onEdit } = props
   const hostRef = useRef<HTMLDivElement | null>(null)
   const [scale, setScale] = useState(0.5)
 
@@ -76,6 +83,17 @@ function ScreenCard(props: ScreenCardProps): ReactElement {
         <span className="design-card-name" title={file.path}>{file.name}</span>
         <span className="design-card-kind">{DESIGN_KIND_LABELS[file.kind] ?? file.kind}</span>
         <span className="design-card-size">{file.width}×{file.height}</span>
+        <button
+          type="button"
+          className="design-card-edit"
+          onClick={(event) => {
+            event.stopPropagation()
+            onEdit()
+          }}
+          title="编辑这一屏的源码"
+        >
+          源码
+        </button>
       </header>
       <div ref={hostRef} className="design-card-screen" style={{ height: height + 20 }}>
         <div className="design-screen" style={{ width, height }}>
@@ -117,6 +135,10 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
   const [linkSize, setLinkSize] = useState({ width: 0, height: 0 })
   const [demo, setDemo] = useState<{ stack: string[]; dir: 1 | -1 } | null>(null)
   const [demoScale, setDemoScale] = useState(1)
+  const [share, setShare] = useState<DesignShareState | null>(null)
+  const [shareOpen, setShareOpen] = useState(false)
+  const [shareBusy, setShareBusy] = useState(false)
+  const [editor, setEditor] = useState<{ rel: string; text: string; original: string; saving: boolean } | null>(null)
   // iframe 里真按钮的位置（屏内坐标），有它就连线从按钮出发。
   const [linkBoxVersion, setLinkBoxVersion] = useState(0)
   const iframesRef = useRef(new Map<string, HTMLIFrameElement>())
@@ -169,6 +191,9 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
     setDemo(null)
     setArrows([])
     linkBoxesRef.current.clear()
+    setShare(null)
+    setShareOpen(false)
+    setEditor(null)
   }, [root])
 
   useEffect(() => {
@@ -181,6 +206,35 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
     const timer = window.setTimeout(() => setNotice(''), 4200)
     return () => window.clearTimeout(timer)
   }, [notice])
+
+  // 手机预览跟随当前屏：选中别的屏时把分享入口指过去，手机上刷新就是新屏。
+  useEffect(() => {
+    if (!share?.on || !root || !selectedRel || share.file === selectedRel) return
+    const timer = window.setTimeout(() => {
+      void window.personWorkbench.devWorkbench
+        .request<DesignShareState>('/design/share/file', 'POST', { root, file: selectedRel })
+        .then(next => setShare(next))
+        .catch(() => undefined)
+    }, 500)
+    return () => window.clearTimeout(timer)
+  }, [root, selectedRel, share?.file, share?.on])
+
+  // 插件 30 分钟没人访问会自动关分享；面板开着时轮询，别留下失效的二维码。
+  useEffect(() => {
+    if (!shareOpen || !share?.on || !root) return
+    const timer = window.setInterval(() => {
+      void window.personWorkbench.devWorkbench
+        .request<DesignShareState>('/design/share', 'POST', { root })
+        .then((next) => {
+          if (!next?.on) {
+            setShare(next)
+            setNotice('手机预览已自动关闭')
+          }
+        })
+        .catch(() => undefined)
+    }, 20000)
+    return () => window.clearInterval(timer)
+  }, [root, share?.on, shareOpen])
 
   useEffect(() => {
     const handler = (event: MessageEvent): void => {
@@ -452,6 +506,110 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
     })
   }
 
+  const startShare = (): void => {
+    if (!root) return
+    const file = state?.files.find(item => item.rel === selectedRel)?.rel ?? state?.files[0]?.rel ?? ''
+    setShareBusy(true)
+    window.personWorkbench.devWorkbench
+      .request<DesignShareState>('/design/share', 'POST', { root, enabled: true, file })
+      .then((next) => {
+        setShare(next)
+        if (!next?.on) setNotice('没有可用的局域网地址')
+      })
+      .catch((failure) => setNotice(errorText(failure)))
+      .finally(() => setShareBusy(false))
+  }
+
+  const stopShare = (): void => {
+    if (!root) return
+    setShareBusy(true)
+    window.personWorkbench.devWorkbench
+      .request<DesignShareState>('/design/share', 'POST', { root, enabled: false })
+      .then((next) => {
+        setShare(next)
+        setNotice('已停止手机预览')
+      })
+      .catch((failure) => setNotice(errorText(failure)))
+      .finally(() => setShareBusy(false))
+  }
+
+  const copyShareUrl = (): void => {
+    if (!share?.url) return
+    void window.personWorkbench.clipboard
+      .writeText(share.url)
+      .then(() => setNotice('已复制预览地址'))
+      .catch(() => setNotice('复制失败'))
+  }
+
+  const openSource = (rel: string): void => {
+    if (!root) return
+    void run(async () => {
+      const file = await window.personWorkbench.devWorkbench.request<DesignSourceFile>(
+        '/design/file',
+        'POST',
+        { root, rel },
+      )
+      if (!file?.ok) throw new Error('读取源码失败')
+      setEditor({ rel: file.rel, text: file.text, original: file.text, saving: false })
+    })
+  }
+
+  const saveSource = (): void => {
+    if (!root || !editor) return
+    const rel = editor.rel
+    const body = editor.text
+    setEditor(current => (current ? { ...current, saving: true } : current))
+    window.personWorkbench.devWorkbench
+      .request<{ ok: boolean; rel: string }>('/design/save', 'POST', { root, rel, text: body })
+      .then(async (saved) => {
+        setEditor(current => (current ? { ...current, saving: false, original: current.text } : current))
+        await load()
+        setNotice(`已保存 ${saved?.rel ?? rel}`)
+      })
+      .catch((failure) => {
+        setEditor(current => (current ? { ...current, saving: false } : current))
+        setNotice(errorText(failure))
+      })
+  }
+
+  const closeEditor = (): void => {
+    if (editor && editor.text !== editor.original && !window.confirm('源码还有未保存的修改，关闭？')) return
+    setEditor(null)
+  }
+
+  const uploadAssets = (files: File[]): void => {
+    if (!root || !files.length) return
+    void run(async () => {
+      let count = 0
+      let firstFailure = ''
+      for (const file of files) {
+        try {
+          const data = bytesToBase64(await file.arrayBuffer())
+          const result = await window.personWorkbench.devWorkbench.request<DesignAssetUploadResult>(
+            '/design/upload',
+            'POST',
+            { root, name: file.name, data },
+          )
+          if (result?.ok) count += 1
+        } catch (failure) {
+          if (!firstFailure) firstFailure = `${file.name}: ${errorText(failure)}`
+        }
+      }
+      await load()
+      setNotice(firstFailure ? `上传 ${count} 个，失败：${firstFailure}` : `已上传 ${count} 个素材`)
+    })
+  }
+
+  const deleteAsset = (asset: DesignAsset): void => {
+    if (!root) return
+    if (!window.confirm(`把 ${asset.rel} 移到 design/.trash/？`)) return
+    void run(async () => {
+      await window.personWorkbench.devWorkbench.request('/design/trash', 'POST', { root, rel: asset.rel })
+      await load()
+      setNotice('已移到回收站')
+    })
+  }
+
   const copyVariable = (variable: DesignVariable): void => {
     const name = variable.name.startsWith('--') ? variable.name : `--${variable.name}`
     void window.personWorkbench.clipboard
@@ -563,6 +721,24 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
             title="把选中屏导出为 PNG，存到 design/exports/"
           >
             导出
+          </button>
+          <button
+            type="button"
+            className={shareOpen ? 'primary' : ''}
+            onClick={() => {
+              if (shareOpen) {
+                // 关面板就等于结束手机预览，避免二维码收起来、服务还在局域网开着。
+                setShareOpen(false)
+                if (share?.on) stopShare()
+                return
+              }
+              setShareOpen(true)
+              if (!share?.on) startShare()
+            }}
+            disabled={!state?.files.length || busy}
+            title="在局域网开手机预览，扫码查看"
+          >
+            手机
           </button>
           <button
             type="button"
@@ -683,6 +859,7 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
                   if (element) cardsRef.current.set(file.rel, element)
                   else cardsRef.current.delete(file.rel)
                 }}
+                onEdit={() => openSource(file.rel)}
                 onLoad={(element) => {
                   if (pickingRef.current) {
                     element.contentWindow?.postMessage(
@@ -695,6 +872,16 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
             ))}
           </div>
           <aside className="design-side">
+            {shareOpen ? (
+              <DesignShareCard
+                share={share}
+                busy={shareBusy}
+                onStart={startShare}
+                onStop={stopShare}
+                onCopy={copyShareUrl}
+                onClose={() => setShareOpen(false)}
+              />
+            ) : null}
             <section className="design-side-section">
               <h3>选中</h3>
               {selection ? (
@@ -702,7 +889,14 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
                   <code>{selection.selector}</code>
                   {selection.text ? <p>{selection.text.slice(0, 200)}</p> : null}
                   <span>{selection.file ?? selectedFile?.rel ?? ''}</span>
-                  <button type="button" onClick={() => setSelection(null)}>清除</button>
+                  <span className="design-selected-actions">
+                    {(selection.file || selectedRel) ? (
+                      <button type="button" onClick={() => openSource(selection.file ?? selectedRel ?? '')}>
+                        源码
+                      </button>
+                    ) : null}
+                    <button type="button" onClick={() => setSelection(null)}>清除</button>
+                  </span>
                 </div>
               ) : (
                 <p className="design-muted">未选中元素</p>
@@ -733,8 +927,11 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
             <DesignAssetList
               origin={state.origin}
               assets={state.assets}
+              busy={busy}
               onCopy={copyAsset}
               onInsert={insertAsset}
+              onUpload={uploadAssets}
+              onDelete={deleteAsset}
             />
             <section className="design-side-section">
               <h3>设计变量</h3>
@@ -830,6 +1027,16 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
           ) : null}
         </div>
       )}
+      {editor ? (
+        <DesignSourceEditor
+          rel={editor.rel}
+          text={editor.text}
+          saving={editor.saving}
+          onChange={(value) => setEditor(current => (current ? { ...current, text: value } : current))}
+          onSave={saveSource}
+          onClose={closeEditor}
+        />
+      ) : null}
     </section>
   )
 }

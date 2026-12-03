@@ -477,7 +477,8 @@ export async function handleRequest(req, res, wb, ctx, deps = {}) {
     }
     if (method !== 'POST') return sendError(res, 405, '不支持的请求方法')
 
-    const body = await readJsonBody(req)
+    // 素材上传走 base64（8MB 图片编码后约 11MB），只放宽这一条路由，其余接口仍按 256KB。
+    const body = await readJsonBody(req, route === '/design/upload' ? 12 * 1024 * 1024 : undefined)
 
     if (await handleServerRoute({ route, body, res, wb, deps })) return
     if (await handleMemoryRoute({ route, body, res, wb, ctx })) return

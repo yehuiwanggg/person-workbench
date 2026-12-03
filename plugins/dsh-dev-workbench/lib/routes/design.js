@@ -91,6 +91,60 @@ export async function handleDesignRoute({ route, body, res, wb }) {
       return true
     }
 
+    if (action === 'upload') {
+      const asset = wb.designUploadAsset(root, text(body?.name), text(body?.data))
+      sendJson(res, 200, { ok: true, root, asset })
+      return true
+    }
+
+    if (action === 'trash') {
+      const rel = text(body?.rel)
+      if (!rel) throw new Error('缺少素材路径')
+      const removed = wb.designTrashAsset(root, rel)
+      sendJson(res, 200, { ok: true, root, ...removed })
+      return true
+    }
+
+    if (action === 'file') {
+      const file = wb.designReadSource(root, text(body?.rel))
+      sendJson(res, 200, {
+        ok: true,
+        root,
+        rel: file.rel,
+        size: file.size,
+        text: file.text,
+      })
+      return true
+    }
+
+    if (action === 'save') {
+      const saved = wb.designWriteSource(root, text(body?.rel), body?.text)
+      sendJson(res, 200, { ok: true, root, rel: saved.rel, size: saved.size })
+      return true
+    }
+
+    if (action === 'share') {
+      // enabled 缺省 = 只查状态；false = 关掉；true/缺 file = 用当前屏开始分享。
+      if (body?.enabled === false) {
+        sendJson(res, 200, { ok: true, ...wb.designShareStop(root) })
+        return true
+      }
+      const file = text(body?.file) || wb.designFileList(root)[0]?.rel || 'index.html'
+      if (body?.enabled === true) {
+        const state = await wb.designShareStart(root, file)
+        sendJson(res, 200, { ok: true, ...state })
+        return true
+      }
+      sendJson(res, 200, { ok: true, ...wb.designShareState(root) })
+      return true
+    }
+
+    if (action === 'share/file') {
+      const state = await wb.designShareUpdate(root, text(body?.file))
+      sendJson(res, 200, { ok: true, ...state })
+      return true
+    }
+
     sendError(res, 404, '未知的设计接口')
     return true
   } catch (error) {

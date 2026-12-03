@@ -92,6 +92,8 @@
   position: relative;
   display: grid;
   flex: 1;
+  /* 行高按内容算：默认 auto 行会被画布高度平分，卡片比手机屏矮会裁掉页面底部。 */
+  grid-auto-rows: max-content;
   grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
   align-content: start;
   /* 行距留大一点，竖排屏之间的连线才看得出来；列距保持紧凑。 */
@@ -581,5 +583,193 @@
     max-height: 210px;
     border-top: 1px solid #dde3de;
     border-left: 0;
+  }
+}
+/* ── 素材上传 / 删除 ─────────────────────────────────────────────── */
+
+.design-side-section h3 .design-asset-upload {
+  float: right;
+  height: 20px;
+  margin-left: 6px;
+  padding: 0 8px;
+  border-color: #cfd8d1;
+  color: #2f5d50;
+  font-size: 10px;
+}
+
+.design-asset-remove {
+  flex: 0 0 22px;
+  width: 22px;
+  height: 40px;
+  padding: 0;
+  border-color: transparent;
+  background: transparent;
+  color: #9aa49d;
+  font-size: 14px;
+  line-height: 1;
+}
+
+.design-asset-remove:hover:not(:disabled) {
+  border-color: #e6cfc4;
+  background: #fdf4ec;
+  color: #a4502f;
+}
+
+/* ── 卡片上的源码入口 ────────────────────────────────────────────── */
+
+.design-card-edit {
+  flex: 0 0 auto;
+  height: 20px;
+  padding: 0 7px;
+  border-color: #d8ded9;
+  color: #46524b;
+  font-size: 10px;
+}
+
+.design-card-edit:hover {
+  border-color: #2f5d50;
+  color: #2f5d50;
+}
+
+.design-selected-actions {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+/* ── 手机预览浮层 ────────────────────────────────────────────────── */
+
+.design-share {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 10px;
+  padding: 10px;
+  border: 1px solid #d8ded9;
+  border-radius: 10px;
+  background: #ffffff;
+  box-shadow: 0 10px 30px rgba(31, 35, 33, 0.16);
+}
+
+.design-share-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+}
+
+.design-share-close {
+  width: 22px;
+  height: 20px;
+  padding: 0;
+  border-color: transparent;
+  background: transparent;
+  color: #8b958e;
+  font-size: 14px;
+  line-height: 1;
+}
+
+.design-share-qr {
+  width: 100%;
+  height: auto;
+  border: 1px solid #edf0ed;
+  border-radius: 6px;
+}
+
+.design-share-url {
+  overflow: hidden;
+  color: #46524b;
+  font-size: 10px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.design-share-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.design-share-actions button {
+  flex: 1;
+  height: 24px;
+  font-size: 11px;
+}
+
+.design-share-hint {
+  margin: 0;
+  color: #5b665f;
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+/* ── 源码编辑器 ──────────────────────────────────────────────────── */
+
+.design-editor-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(24, 30, 27, 0.42);
+}
+
+.design-editor {
+  display: flex;
+  flex-direction: column;
+  width: min(960px, calc(100vw - 96px));
+  height: min(720px, calc(100vh - 96px));
+  overflow: hidden;
+  border-radius: 10px;
+  background: #ffffff;
+  box-shadow: 0 24px 60px rgba(15, 20, 17, 0.32);
+}
+
+.design-editor-head {
+  display: flex;
+  flex: 0 0 40px;
+  align-items: center;
+  gap: 10px;
+  padding: 0 12px;
+  border-bottom: 1px solid #e6eae7;
+}
+
+.design-editor-head strong {
+  overflow: hidden;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.design-editor-head small {
+  color: #8b958e;
+  font-size: 10px;
+}
+
+.design-editor-actions {
+  display: flex;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.design-editor-text {
+  flex: 1;
+  width: 100%;
+  padding: 12px 14px;
+  border: 0;
+  outline: none;
+  background: #ffffff;
+  color: #1f2321;
+  font-family: ui-monospace, Consolas, 'Courier New', monospace;
+  font-size: 12.5px;
+  line-height: 1.7;
+  tab-size: 2;
+  resize: none;
+}
+
+@media (max-width: 760px) {
+  .design-editor {
+    width: calc(100vw - 24px);
+    height: calc(100vh - 24px);
   }
 }

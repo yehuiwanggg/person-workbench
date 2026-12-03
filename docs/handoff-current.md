@@ -1,6 +1,15 @@
 # person-workbench handoff
 
-## 当前状态（2026-12-02）
+## 当前状态（2026-12-03）
+
+- 2026-12-03 设计工作台补齐三项：手机预览、素材上传/删除、源码编辑：
+  - 手机预览（扫码）：插件 `lib/design/share.js` 的 `DesignShare` 绑本机局域网 IPv4（不是 0.0.0.0），Host 必须正好是 `<ip>:<port>`（防 DNS 重绑定），链接带一次性 `?k=` 口令，首次访问换 HttpOnly Cookie 后 302 去掉口令；只接受 GET/HEAD，路径仍走 `serveDesignFile` 的 realpath 校验，并给 HTML 补 viewport；30 分钟无请求自动关。二维码用移植的 `lib/design/qr.js`（MIT，版本 1–10、纠错 M）在前端画 SVG。侧栏「手机预览」卡片显示二维码、地址、复制链接/停止；关掉「手机」等于停分享，切屏会把分享地址跟到当前屏（`/design/share/file`）。
+  - 素材上传/删除：`/design/upload` 收 base64（只有这个路由把 body 限额放宽到 12MB，素材本身 8MB 上限），`saveDesignAsset` 只认图片/字体白名单、文件名去路径、同名 `-2/-3` 不覆盖；删除走 `/design/trash` 移到 `design/.trash/<时间戳>-<名字>`，不做永久删除。素材区有「上传」「×」，缩略图仍走设计服务器。
+  - 源码编辑：卡片头「源码」和选中面板「源码」打开等宽编辑器（`/design/file`、`/design/save`），只允许设计目录内 html/css/js/json/md/txt/svg/csv，512KB 上限；Ctrl/Cmd+S 保存、Esc 关闭，未保存关闭会确认。保存后 `load()` 刷新画布，设计服务器的文件监听会触发 iframe 重载。
+  - 顺带修：画布 `.design-canvas` 加 `grid-auto-rows: max-content`——默认 auto 行被画布高度平分，卡片比手机屏矮一截会裁掉页面底部，连线终点也会算到卡片外面。
+  - 验证：`npm run check` 全绿（38 文件 218/218、typecheck 0、native、build renderer 1,545.53 kB / CSS 137.93 kB）；插件 `node --test test/design.test.mjs` 通过（新增素材清洗/回收站/源码白名单/局域网地址/二维码/分享鉴权用例）。真机（`PERSON_WORKBENCH_DEBUG=1`）：上传 72KB PNG 出现在素材区、删除后进 `.trash`；源码改 `index.html` 标题保存成功、文件内容同步；「手机」生成 `http://192.168.0.111:60129/index.html?k=…` 二维码，探针验证 Host 不符 403、无口令 403、口令 302+HttpOnly、Cookie 页面 200 且含 viewport 无 picker、越界 404、POST 405；切到 detail.html 后地址跟着变；关面板后端口 ECONNREFUSED。截图 `.shots/design-share.png`、`.shots/design-source-editor.png`。
+  - 限制：手机预览只读；二维码占侧栏、不可拖动；分享按设计目录复用同一个端口/口令，30 分钟无访问自动回收；源码编辑器没有语法高亮/撤销栈（浏览器原生）。
+
 
 - 2026-12-02 设计工作台 v1：
   - 壳内原生 `DesignPane` 替换占位页；设计 tab 复用当前项目会话（已有 `devSessionId` 直接复用，跨项目走 `rootRequest` 切根；旧的 design 专用会话保留兼容，不再新建）。

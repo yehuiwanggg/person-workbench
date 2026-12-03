@@ -1,5 +1,8 @@
 import { basename, join, resolve } from 'node:path'
-import { listDesignAssets } from '../design/assets.js'
+import { listDesignAssets, saveDesignAsset, trashDesignAsset } from '../design/assets.js'
+import { qrMatrix, qrPath } from '../design/qr.js'
+import { DesignShare } from '../design/share.js'
+import { readDesignSource, saveDesignSource } from '../design/source.js'
 import {
   DesignServer,
   createDesignScreen,
@@ -87,6 +90,88 @@ export const designMethods = {
 
   designAssetList(root) {
     return listDesignAssets(root)
+  },
+  designUploadAsset(root, name, data) {
+    return saveDesignAsset(root, name, data)
+  },
+
+  designTrashAsset(root, rel) {
+    return trashDesignAsset(root, rel)
+  },
+
+  designReadSource(root, rel) {
+    return readDesignSource(root, rel)
+  },
+
+  designWriteSource(root, rel, text) {
+    return saveDesignSource(root, rel, text)
+  },
+
+  // 手机预览：同一设计目录只开一个分享入口，重复点击沿用旧的并更新起始屏。
+  async designShareStart(root, file) {
+    if (!(this.designShares instanceof Map)) this.designShares = new Map()
+    const target = resolve(root)
+    const key = serverKey(target)
+    const existing = this.designShares.get(key)
+    if (existing && !existing.closed) {
+      existing.updateFile(file)
+      return this.designShareState(target)
+    }
+    const share = new DesignShare({
+      root: target,
+      file,
+      onClose: (reason) => {
+        this.designShares?.delete(key)
+        // 自动关闭（30 分钟没人看）也要让界面把二维码收掉，不能留一个失效链接。
+        this.broadcast({ type: 'design', action: 'share', root: target, on: false, reason, at: Date.now() })
+      },
+      log: (message) => {
+        if (this.config?.log === true) console.warn(`[design] ${message}`)
+      },
+    })
+    await share.open()
+    this.designShares.set(key, share)
+    return this.designShareState(target)
+  },
+
+  designShareState(root) {
+    const share = this.designShares?.get(serverKey(root))
+    if (!share || share.closed) return { on: false, url: '', ip: '', port: 0, file: '' }
+    const status = share.status()
+    let qr = null
+    try {
+      const matrix = qrMatrix(status.url)
+      qr = { size: matrix.length + 8, path: qrPath(matrix) }
+    } catch {
+      // 链接长到放不进二维码时不阻塞分享，界面仍可复制地址。
+      qr = null
+    }
+    return { ...status, qr }
+  },
+
+  async designShareUpdate(root, file) {
+    const share = this.designShares?.get(serverKey(root))
+    if (!share || share.closed) throw new Error('分享没有开着')
+    share.updateFile(file)
+    return this.designShareState(root)
+  },
+
+  designShareStop(root) {
+    const share = this.designShares?.get(serverKey(root))
+    if (share) share.close('manual')
+    return this.designShareState(root)
+  },
+
+  closeDesignShares() {
+    if (!(this.designShares instanceof Map)) return
+    for (const share of this.designShares.values()) {
+      try {
+        share.close('dispose')
+      } catch {
+        // 已经关闭。
+      }
+    }
+    this.designShares.clear()
   },
 
   designCreateScreen(root, kind) {

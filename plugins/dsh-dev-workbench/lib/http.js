@@ -79,12 +79,12 @@ export function isAllowedHost(req) {
   return true
 }
 
-export async function readJsonBody(req) {
+export async function readJsonBody(req, maxBytes = MAX_BODY_BYTES) {
   const contentType = String(req.headers['content-type'] || '')
   // 只接受 JSON：这是本工作台唯一写入路径，拒绝其它 content-type 可以顺带挡掉
   // 跨站表单式请求（它们带不了这个头）。
   if (!contentType.includes('application/json')) throw new Error('只接受 application/json')
-  const raw = await readBody(req)
+  const raw = await readBody(req, maxBytes)
   if (!raw.trim()) return {}
   try {
     return JSON.parse(raw)

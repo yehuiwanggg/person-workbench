@@ -90,13 +90,38 @@ export interface DesignSelection {
 
 export interface DesignSignal {
   type: 'design'
-  action: 'open' | 'change' | 'offer'
+  action: 'open' | 'change' | 'offer' | 'share'
   root: string
   origin?: string
   kind?: string
   reason?: string
   files?: string[]
   at?: number
+}
+
+/** 手机预览的局域网入口；qr 是插件算好的 SVG 路径（viewBox 见 size）。 */
+export interface DesignShareState {
+  on: boolean
+  ip: string
+  port: number
+  file: string
+  url: string
+  startedAt?: number
+  qr?: { size: number; path: string } | null
+}
+
+export interface DesignSourceFile {
+  ok: boolean
+  root: string
+  rel: string
+  size: number
+  text: string
+}
+
+export interface DesignAssetUploadResult {
+  ok: boolean
+  root: string
+  asset: DesignAsset
 }
 
 export interface DesignExportRequest {
@@ -183,6 +208,27 @@ export function isLoopbackDesignUrl(raw: string): boolean {
   } catch {
     return false
   }
+}
+
+const BASE64_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
+
+/**
+ * 上传接口只收 base64 文本。这里不依赖 btoa/Buffer：渲染层和 Node 测试共用同一份实现，
+ * 也避免大图调用 btoa 时超出参数栈。
+ */
+export function bytesToBase64(input: ArrayBuffer | Uint8Array): string {
+  const bytes = input instanceof Uint8Array ? input : new Uint8Array(input)
+  let out = ''
+  for (let index = 0; index < bytes.length; index += 3) {
+    const first = bytes[index]
+    const second = index + 1 < bytes.length ? bytes[index + 1] : 0
+    const third = index + 2 < bytes.length ? bytes[index + 2] : 0
+    out += BASE64_CHARS[first >> 2]
+    out += BASE64_CHARS[((first & 3) << 4) | (second >> 4)]
+    out += index + 1 < bytes.length ? BASE64_CHARS[((second & 15) << 2) | (third >> 6)] : '='
+    out += index + 2 < bytes.length ? BASE64_CHARS[third & 63] : '='
+  }
+  return out
 }
 
 export function formatBytes(bytes: number): string {

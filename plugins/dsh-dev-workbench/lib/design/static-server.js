@@ -624,6 +624,87 @@ function resolveInside(root, pathname) {
   }
 }
 
+/** 手机上没有 viewport 会按电脑宽度缩小显示，补一条；不覆盖设计稿自己写的。 */
+export function injectViewport(html) {
+  if (/<meta[^>]+name\s*=\s*["']?viewport/i.test(html)) return html
+  const meta = '<meta name="viewport" content="width=device-width, initial-scale=1">'
+  const head = html.search(/<head[^>]*>/i)
+  if (head >= 0) return html.replace(/<head[^>]*>/i, (match) => `${match}${meta}`)
+  return `${meta}${html}`
+}
+
+/**
+ * 把设计目录里的文件写进响应。
+ *
+ * 画布（127.0.0.1）和手机分享（局域网）共用同一套路径校验：
+ * 先 resolveInside 防 `..`/符号链接越界，再按扩展名给 MIME；
+ * HTML 是否注入 picker / viewport 由调用方决定——画布要点选，手机不需要浮层。
+ */
+export function serveDesignFile(root, req, res, options = {}) {
+  const { picker = false, viewport = false } = options
+  let pathname = options.pathname
+  if (typeof pathname !== 'string') {
+    try {
+      pathname = decodeURIComponent(new URL(req.url ?? '/', 'http://127.0.0.1').pathname)
+    } catch {
+      sendErrorPage(res, 400, '路径编码不合法')
+      return
+    }
+  }
+  const target = resolveInside(root, pathname === '/' ? '/index.html' : pathname)
+  if (!target) {
+    sendErrorPage(res, 404, '未找到设计文件')
+    return
+  }
+  let stat
+  try {
+    stat = statSync(target)
+  } catch {
+    sendErrorPage(res, 404, '未找到设计文件')
+    return
+  }
+  const file = stat.isDirectory() ? join(target, 'index.html') : target
+  let finalStat
+  try {
+    finalStat = statSync(file)
+  } catch {
+    sendErrorPage(res, 404, '目录里没有 index.html')
+    return
+  }
+  if (!finalStat.isFile()) {
+    sendErrorPage(res, 404, '不是文件')
+    return
+  }
+  const type = MIME[extname(file).toLowerCase()] ?? 'application/octet-stream'
+  res.setHeader('content-type', type)
+  res.setHeader('cache-control', 'no-store')
+  res.setHeader('x-content-type-options', 'nosniff')
+  if (req.method === 'HEAD') {
+    res.setHeader('content-length', String(finalStat.size))
+    res.end()
+    return
+  }
+  const html = /\.html?$/i.test(file)
+  if (html && finalStat.size <= MAX_HTML_BYTES) {
+    let text = ''
+    try {
+      text = readFileSync(file, 'utf8')
+    } catch {
+      sendErrorPage(res, 500, '读取设计文件失败')
+      return
+    }
+    if (viewport) text = injectViewport(text)
+    if (picker) text = injectPicker(text)
+    res.setHeader('content-length', String(Buffer.byteLength(text)))
+    res.end(text)
+    return
+  }
+  res.setHeader('content-length', String(finalStat.size))
+  createReadStream(file)
+    .on('error', () => res.destroy())
+    .pipe(res)
+}
+
 export class DesignServer {
   constructor({ root, onChange, log } = {}) {
     this.root = resolve(root)
@@ -694,57 +775,8 @@ export class DesignServer {
   }
 
   serveFile(pathname, req, res) {
-    const target = resolveInside(this.root, pathname === '/' ? '/index.html' : pathname)
-    if (!target) {
-      sendErrorPage(res, 404, '未找到设计文件')
-      return
-    }
-    let stat
-    try {
-      stat = statSync(target)
-    } catch {
-      sendErrorPage(res, 404, '未找到设计文件')
-      return
-    }
-    const file = stat.isDirectory() ? join(target, 'index.html') : target
-    let finalStat
-    try {
-      finalStat = statSync(file)
-    } catch {
-      sendErrorPage(res, 404, '目录里没有 index.html')
-      return
-    }
-    if (!finalStat.isFile()) {
-      sendErrorPage(res, 404, '不是文件')
-      return
-    }
-    const type = MIME[extname(file).toLowerCase()] ?? 'application/octet-stream'
-    res.setHeader('content-type', type)
-    res.setHeader('cache-control', 'no-store')
-    res.setHeader('x-content-type-options', 'nosniff')
-    if (req.method === 'HEAD') {
-      res.setHeader('content-length', String(finalStat.size))
-      res.end()
-      return
-    }
-    const html = /\.html?$/i.test(file)
-    if (html && finalStat.size <= MAX_HTML_BYTES) {
-      let text = ''
-      try {
-        text = readFileSync(file, 'utf8')
-      } catch {
-        sendErrorPage(res, 500, '读取设计文件失败')
-        return
-      }
-      const body = injectPicker(text)
-      res.setHeader('content-length', String(Buffer.byteLength(body)))
-      res.end(body)
-      return
-    }
-    res.setHeader('content-length', String(finalStat.size))
-    createReadStream(file)
-      .on('error', () => res.destroy())
-      .pipe(res)
+    // 画布这一侧要注入 picker（点选元素），手机分享那边走 serveDesignFile 不注入。
+    serveDesignFile(this.root, req, res, { pathname, picker: true })
   }
 
   startWatch() {
