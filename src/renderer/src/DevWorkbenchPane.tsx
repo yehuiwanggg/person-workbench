@@ -196,7 +196,6 @@ export function DevWorkbenchPane({
   // 启动时还没有预览地址的项目先停在日志页，等 Host 报出 URL 再切预览。
   const autoPreviewPathRef = useRef<string | null>(null)
   const [skipBuild, setSkipBuild] = useState(false)
-  const [publishTab, setPublishTab] = useState<'publish' | 'ssh'>('publish')
   const [hotInfo, setHotInfo] = useState<HotReloadInspection | null>(null)
   const [hotEnabled, setHotEnabled] = useState<boolean>(() => {
     try {
@@ -1239,19 +1238,14 @@ export function DevWorkbenchPane({
             publishHost ? (
               <PublishPanel
                 host={publishHost}
-                tab={publishTab}
                 activePath={activePath}
                 targets={targets}
                 busy={busy}
                 building={buildRunning}
-                isMaven={isMaven}
                 lastDeploy={lastDeploy}
                 skipBuild={skipBuild}
-                onTab={setPublishTab}
                 onSkipBuild={setSkipBuild}
                 onDeploy={deployProject}
-                onBuild={buildProject}
-                onMaven={mavenGoal}
               />
             ) : null
           }
@@ -1468,6 +1462,27 @@ export function DevWorkbenchPane({
                 <button type="button" onClick={buildProject} disabled={buildBusy}>
                   构建
                 </button>
+              ) : null}
+              {/* Maven 的 clean/install 原来在发布 tab 里，发布 tab 取消后收到构建旁边 */}
+              {isMaven ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => mavenGoal('clean')}
+                    disabled={!activePath || Boolean(busy) || buildBusy}
+                    title="mvn clean"
+                  >
+                    Maven Clean
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => mavenGoal('install')}
+                    disabled={!activePath || Boolean(busy) || buildBusy}
+                    title="mvn -DskipTests install"
+                  >
+                    Maven Install
+                  </button>
+                </>
               ) : null}
               <button type="button" onClick={clearLogs} disabled={!server || Boolean(busy)}>
                 清空

@@ -406,6 +406,13 @@ button.primary:hover:not(:disabled) {
   overflow: hidden;
 }
 
+/* 服务器面板顶部的部署区：固定高度，不跟 SSH 抢空间 */
+.dev-publish-body .dev-server-deploy {
+  flex: 0 0 auto;
+  max-height: 150px;
+  overflow: auto;
+}
+
 .publish-slot .dev-section-head {
   flex: 0 0 32px;
   height: 32px;
