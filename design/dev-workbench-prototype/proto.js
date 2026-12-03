@@ -12,7 +12,6 @@
   const PROJECTS = {
     fe: { name: '前端 dev', href: '01-run.html', port: ':5173', on: true },
     api: { name: '后端 API', href: '02-backend.html', port: ':8000', on: false },
-    build: { name: '构建任务', href: '04-tasks.html', port: '', on: false },
   }
 
   /* ── 提示条 ─────────────────────────────────────────── */

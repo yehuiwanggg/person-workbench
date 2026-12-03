@@ -77,14 +77,14 @@
     <section class="main">
       <div class="targets" style="position:relative">
         <span class="targets-label">项目</span>
-        <button class="btn sm" type="button" data-menu="#pick-proj">识别到 3 个 <span style="font-size:9px;color:var(--faint);margin-left:2px">▾</span></button>
+        <button class="btn sm" type="button" data-menu="#pick-proj">识别到 2 个 <span style="font-size:9px;color:var(--faint);margin-left:2px">▾</span></button>
         <span class="tsep"></span>
         <span class="faint" style="font-size:11.5px">还没有选项目</span>
         <button class="tchip add" type="button" data-menu="#pick-proj">+ 选择</button>
         <span style="margin-left:auto" class="faint" style="font-size:11px">识别依据：package.json · pom.xml · Makefile</span>
 
         <div class="pw-menu" id="pick-proj" data-min-width="352">
-          <div class="pick-h">识别到的项目 · 3</div>
+          <div class="pick-h">识别到的项目 · 2</div>
           <div class="pick-row" data-pick-row="fe">
             <span class="pi">FE</span>
             <div class="pm"><div class="pt">前端 dev <span class="tag">Node · Vite</span></div><div class="ps">npm run dev · :5173 · frontend/package.json</div></div>
@@ -95,11 +95,6 @@
             <div class="pm"><div class="pt">后端 API <span class="tag">Java · Spring Boot</span></div><div class="ps">mvn spring-boot:run · :8000 · backend/pom.xml</div></div>
             <button class="btn sm primary pick-btn" type="button" data-pick="api">选择</button>
           </div>
-          <div class="pick-row" data-pick-row="build">
-            <span class="pi">TASK</span>
-            <div class="pm"><div class="pt">构建任务 <span class="tag">无端口</span></div><div class="ps">npm run build · frontend/package.json</div></div>
-            <button class="btn sm primary pick-btn" type="button" data-pick="build">选择</button>
-          </div>
           <div class="sep"></div>
           <div class="item" data-toast="可手动新增一条命令">手动添加命令…</div>
         </div>
@@ -108,8 +103,8 @@
       <div class="view">
         <div class="discover">
           <div class="discover-head">
-            <h1>为 tradeBeacon 找到 3 个项目</h1>
-            <span>选一个加到顶部项目栏，启动和构建都在选中的项目里操作。</span>
+            <h1>为 tradeBeacon 找到 2 个可运行项目</h1>
+            <span>选一个加到顶部项目栏；构建、清理这类动作在选中的项目里执行。</span>
           </div>
 
           <div class="discover-list" data-target-list>
@@ -138,19 +133,6 @@
                 <button class="btn" type="button" data-edit-cmd="1">编辑命令</button>
               </div>
             </div>
-
-            <div class="tdis tcard">
-              <span class="id num">3</span>
-              <div class="info">
-                <div class="name">构建 <span class="tag">任务</span><span class="tag">无端口</span></div>
-                <div class="cmd"><code>npm run build</code><span class="faint" style="font-size:11px">在 frontend/ 下执行</span></div>
-                <div class="evidence">来源：<a href="05-files.html">frontend/package.json</a> scripts.build</div>
-              </div>
-              <div class="acts">
-                <button class="btn primary" type="button" data-pick="build">选择</button>
-                <button class="btn" type="button" data-edit-cmd="1">编辑命令</button>
-              </div>
-            </div>
           </div>
 
           <div class="addrow">
@@ -167,11 +149,21 @@
       </div>
 
       <div class="drawer">
-        <div class="drawer-head">
-          <span class="dot stop"></span>
-          <span class="title">输出</span>
-          <span class="last">还没有运行中的目标</span>
-          <button class="btn sm ghost" type="button" disabled>展开日志</button>
+        <div class="logtabs">
+          <span class="ltab is-on" data-logtab="run">运行日志<span class="ln">0</span></span>
+          <span class="ltab" data-logtab="build">构建日志<span class="ln">0</span></span>
+          <span class="ltab" data-logtab="task">任务日志<span class="ln">0</span></span>
+          <span class="grow"></span>
+          <button class="btn sm ghost" type="button" data-toast="日志已清空">清空</button>
+        </div>
+        <div class="drawer-body" data-log-body data-logpane="run">
+          <div class="log-empty">还没有运行中的项目。选一个项目、启动后，这里显示运行日志。</div>
+        </div>
+        <div class="drawer-body" data-log-body data-logpane="build" hidden>
+          <div class="log-empty">构建、清理、Maven 任务的输出会写在这里。</div>
+        </div>
+        <div class="drawer-body" data-log-body data-logpane="task" hidden>
+          <div class="log-empty">还没有任务日志。</div>
         </div>
       </div>
     </section>

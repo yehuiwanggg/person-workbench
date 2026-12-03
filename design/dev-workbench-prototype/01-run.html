@@ -91,7 +91,7 @@
     <section class="main">
       <div class="targets" style="position:relative">
         <span class="targets-label">项目</span>
-        <button class="btn sm" type="button" data-menu="#pick-proj">识别到 3 个 <span style="font-size:9px;color:var(--faint);margin-left:2px">▾</span></button>
+        <button class="btn sm" type="button" data-menu="#pick-proj">识别到 2 个 <span style="font-size:9px;color:var(--faint);margin-left:2px">▾</span></button>
         <span class="tsep"></span>
         <a class="ptab is-on" href="01-run.html" data-chip="fe" data-port=":5173"><span class="pdot"></span>前端 dev<span class="pkind">:5173</span><span class="x" data-pclose="fe">×</span></a>
         <a class="ptab is-off" href="02-backend.html" data-chip="api" data-port=":8000"><span class="pdot"></span>后端 API<span class="pkind">:8000</span><span class="x" data-pclose="api">×</span></a>
@@ -99,7 +99,7 @@
         <span class="faint" style="margin-left:auto;font-size:11px">识别依据：package.json · pom.xml · Makefile</span>
 
         <div class="pw-menu" id="pick-proj" data-min-width="352">
-          <div class="pick-h">识别到的项目 · 3</div>
+          <div class="pick-h">识别到的项目 · 2</div>
           <div class="pick-row is-in" data-pick-row="fe">
             <span class="pi">FE</span>
             <div class="pm"><div class="pt">前端 dev <span class="tag">Node · Vite</span></div><div class="ps">npm run dev · :5173 · frontend/package.json</div></div>
@@ -109,11 +109,6 @@
             <span class="pi">API</span>
             <div class="pm"><div class="pt">后端 API <span class="tag">Java · Spring Boot</span></div><div class="ps">mvn spring-boot:run · :8000 · backend/pom.xml</div></div>
             <button class="btn sm ghost pick-btn" type="button" data-pick="api">已选</button>
-          </div>
-          <div class="pick-row" data-pick-row="build">
-            <span class="pi">TASK</span>
-            <div class="pm"><div class="pt">构建任务 <span class="tag">无端口</span></div><div class="ps">npm run build · frontend/package.json</div></div>
-            <button class="btn sm primary pick-btn" type="button" data-pick="build">选择</button>
           </div>
           <div class="sep"></div>
           <div class="item" data-toast="打开目标发现，可手动新增命令">手动添加命令…</div>
