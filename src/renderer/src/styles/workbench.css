@@ -784,7 +784,7 @@
 /* 运行实例 tab：每个 tab 是一次应用运行，不是目录。 */
 .dev-run-tabs {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 4px;
   flex: 0 0 auto;
   min-height: 32px;
@@ -793,15 +793,30 @@
   background: #fbfcfb;
 }
 
-/* tab 区自己横向滚动；选择项目的下拉留在行尾常驻可见。 */
+/* tab 区自己横向滚动；固定高度始终算进滚动条那几像素，
+   有/没有滚动条行高都不变，下面的「运行」栏不会下沉。 */
 .dev-run-tabs-scroll {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 4px;
-  flex: 1 1 auto;
+  flex: 0 1 auto;
   min-width: 0;
+  height: 34px;
   overflow-x: auto;
   scrollbar-width: thin;
+}
+
+.dev-run-tabs-scroll::-webkit-scrollbar {
+  height: 7px;
+}
+
+.dev-run-tabs-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.dev-run-tabs-scroll::-webkit-scrollbar-thumb {
+  background: #cdd7d1;
+  border-radius: 4px;
 }
 
 .dev-run-tab {
@@ -891,6 +906,7 @@
 }
 
 .dev-add-select {
+  flex: 0 0 auto;
   max-width: 150px;
   padding: 0 4px;
   font: inherit;
