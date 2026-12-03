@@ -1125,6 +1125,27 @@
   text-transform: none;
 }
 
+/* 搜索框右侧的清空按钮：有输入才出现，点掉后回到目录树。 */
+.dev-search-clear {
+  flex: 0 0 auto;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: #e8eeea;
+  color: #66756d;
+  font-size: 12px;
+  line-height: 18px;
+  text-align: center;
+  cursor: pointer;
+}
+
+.dev-search-clear:hover {
+  background: #dbe6df;
+  color: #2f5d50;
+}
+
 .dev-hit-group {
   padding: 2px 0 3px;
 }

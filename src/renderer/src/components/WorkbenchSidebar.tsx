@@ -91,6 +91,17 @@ export function WorkbenchSidebar({
             disabled={!root}
           />
           {trimmed ? (
+            <button
+              type="button"
+              className="dev-search-clear"
+              title="清除搜索"
+              aria-label="清除搜索"
+              onClick={() => onQuery('')}
+            >
+              ×
+            </button>
+          ) : null}
+          {trimmed ? (
             <span className="dev-search-count">
               {searching ? '搜索中…' : hitList.length ? `${hitList.length} 处` : resultList.length ? `${resultList.length} 个文件` : '0'}
             </span>
