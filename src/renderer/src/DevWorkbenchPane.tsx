@@ -842,7 +842,8 @@ export function DevWorkbenchPane({
 
   const stopServer = (): void => {
     autoPreviewPathRef.current = null
-    const id = activeProject?.id || server?.id
+    // 以真实的服务记录为准：重复项目记录会让 activeProject.id 指向另一条已停止的旧记录。
+    const id = server?.id || activeProject?.id
     if (!id) return
     void runAction('stop', () => api().request('/server', 'POST', { action: 'stop', id }), '已停止')
   }
@@ -878,7 +879,7 @@ export function DevWorkbenchPane({
   }
 
   const clearLogs = (): void => {
-    const id = activeProject?.id || server?.id
+    const id = server?.id || activeProject?.id
     if (!id || !activePath) return
     void runAction('clear', () => api().request('/server', 'POST', { action: 'clear', id }), '日志已清空').then(
       (ok) => {

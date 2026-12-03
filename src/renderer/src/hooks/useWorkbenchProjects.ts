@@ -44,13 +44,17 @@ export function useWorkbenchProjects({ snapshot, scan, root, activePath }: Optio
     () => targetOptions.find((item) => samePath(item.path, activePath)) ?? null,
     [targetOptions, activePath],
   )
-  const server = useMemo(
-    () =>
-      (activeProject ? snapshot?.servers?.find((item) => item.id === activeProject.id) : null) ??
-      snapshot?.servers?.find((item) => samePath(item.path, activePath)) ??
-      null,
-    [snapshot, activeProject, activePath],
-  )
+  // 同一物理目录可能留下多条项目/服务记录（旧版扫描把 D:/x 与 D:\x 当成两个项目），
+  // 先按路径找“活着的”服务，避免命中同 id 的已停止记录而误判成未运行。
+  // 停止后仍要能拿到最后一份记录，所以没有活记录时再退回按 id、按路径的第一条。
+  const server = useMemo(() => {
+    const list = snapshot?.servers ?? []
+    const byPath = activePath ? list.filter((item) => samePath(item.path, activePath)) : []
+    const live = byPath.find((item) => item.status !== 'stopped' && item.status !== 'exited')
+    if (live) return live
+    const byId = activeProject ? list.find((item) => item.id === activeProject.id) : null
+    return byId ?? byPath[0] ?? null
+  }, [snapshot, activeProject, activePath])
   const serverForPath = useCallback(
     (path: string) => snapshot?.servers?.find((item) => samePath(item.path, path)) ?? null,
     [snapshot],

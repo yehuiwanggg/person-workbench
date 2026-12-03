@@ -7,6 +7,13 @@
   - 预览区改成原型 `design/dev-workbench-prototype/01-run.html` 的三段式：顶部「运行」操作条（启动/停止、构建、Maven Clean/Install、浏览器、Git）、中间浏览器外框（三点 + 状态点 + URL + 刷新预览/DevTools + Web/H5 + 设备/手机访问/热更新）、底部常驻日志抽屉（运行日志/构建日志/任务日志 + 状态 + 清空）。
   - 实现：`DevWorkbenchPane.tsx` 新增 `logTab` 状态与 `buildLogs`/`taskOutputLogs` 两个日志源（运行=`logs`、构建=`lastBuild.output`、任务=`taskJob.output`）；删掉「预览/日志」切换（预览常驻、日志进抽屉）；`WorkbenchPreviewBody.tsx` 抽出 `LogView` 供三个 tab 复用，`view==='logs'` 才在正文显示日志；`preview.css` 增加 `.dev-ops/.dev-browser*/.dev-drawer/.dev-logtabs/.dev-ltab` 等样式，`.dev-app-view` 从 `display:contents` 改为纵向 flex 容器。
   - 验证：`npm run typecheck` 0、`npm run test` 226/226、`npm run build` 通过；重启单实例后用 Host API 启动 jipei-admin，真机确认 tab 切到该应用、浏览器外框显示 `http://127.0.0.1:80/`、页面正常、底部「运行日志」出现 Vite 日志（截图 `.shots/mid-align-01.png` 未运行态、`.shots/mid-align-02.png` 运行态），随后已停止该服务。
+- 2026-12-03 修复「点启动没有任何输出」：
+  - 根因：同一物理目录存在重复项目记录（旧扫描把 D:/x 与 D:\x 记成两个项目），ctiveProject.id 命中了一条已停止的旧服务记录；server 先按 id 取值就拿到 stopped，导致服务明明在跑却显示「服务未运行」、日志也不拉取。
+  - 修复：src/renderer/src/hooks/useWorkbenchProjects.ts 的 server 改为先按路径找 status 不是 stopped/exited 的活服务，找不到再退回按 id / 按路径第一条；src/renderer/src/DevWorkbenchPane.tsx 的 stopServer / clearLogs 改为优先用 server?.id（重复记录下 ctiveProject.id 可能指向旧记录）。
+  - 验证：
+pm run typecheck 0、
+pm run test 226/226、
+pm run build 通过；重启单实例后用 API 启动 D:\project\行情监测与分析\backend，真机显示「停止 / 运行中」、预览加载 8000 的 JSON、运行日志 5 行（截图 .shots/fix-logs-01.png）。
 - 2026-12-03 开发工作台第二批（顶栏项目栏）：
   - 「项目」栏放在内容区顶部（右侧预览上方、与预览左对齐；左边文件树保持通高），横跨内容区宽度；就是已打开项目/运行实例的 tab 行。行首加「＋选择项目」下拉；数据取探测结果 `targetOptions`（不是部署目标 `targets`）。选一条就 `setOpenPaths` 加进来并切为当前项，**不再要求先启动出 tab**。
   - 实现：`src/renderer/src/DevWorkbenchPane.tsx` 新增 `openProject(path)`（登记 openPaths + `setTaskTabActive(false)` + `setActivePath` + 按 `previewKnownFor` 选预览/日志），`.dev-run-tabs` 行首加「项目」标签和 `<select className="dev-add-tab dev-add-select">`；`src/renderer/src/styles/workbench.css` 补 `.dev-projects-label` / `.dev-add-select`。
