@@ -2,6 +2,7 @@
 
 ## 当前状态（2026-12-03）
 
+- 2026-12-03 项目栏「＋选择项目」下拉固定行尾：`DevWorkbenchPane.tsx` 把 `<select className="dev-add-tab dev-add-select">` 移到最后，tab 区包进 `.dev-run-tabs-scroll`（独立横向滚动）；`workbench.css` 去掉 `.dev-run-tabs` 的 `overflow-x`，新增 `.dev-run-tabs-scroll{flex:1 1 auto;min-width:0;overflow-x:auto}`，下拉常驻最右不被裁切（截图 `.shots/pick-right2.png`）。
 - 2026-12-03 开发工作台第二批（中间区域按原型对齐）：
   - 预览区改成原型 `design/dev-workbench-prototype/01-run.html` 的三段式：顶部「运行」操作条（启动/停止、构建、Maven Clean/Install、浏览器、Git）、中间浏览器外框（三点 + 状态点 + URL + 刷新预览/DevTools + Web/H5 + 设备/手机访问/热更新）、底部常驻日志抽屉（运行日志/构建日志/任务日志 + 状态 + 清空）。
   - 实现：`DevWorkbenchPane.tsx` 新增 `logTab` 状态与 `buildLogs`/`taskOutputLogs` 两个日志源（运行=`logs`、构建=`lastBuild.output`、任务=`taskJob.output`）；删掉「预览/日志」切换（预览常驻、日志进抽屉）；`WorkbenchPreviewBody.tsx` 抽出 `LogView` 供三个 tab 复用，`view==='logs'` 才在正文显示日志；`preview.css` 增加 `.dev-ops/.dev-browser*/.dev-drawer/.dev-logtabs/.dev-ltab` 等样式，`.dev-app-view` 从 `display:contents` 改为纵向 flex 容器。

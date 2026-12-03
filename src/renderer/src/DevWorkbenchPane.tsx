@@ -1289,28 +1289,8 @@ export function DevWorkbenchPane({
             {/* 项目栏 = 已打开的项目/运行实例 tab。选择项目不再要求先启动： */}
             {/* 点「＋选择项目」从探测结果 targetOptions 里加一条即可出现在这里。 */}
             <span className="dev-projects-label">项目</span>
-            <select
-              className="dev-add-tab dev-add-select"
-              value=""
-              onChange={(event) => {
-                const path = event.target.value
-                if (path) openProject(path)
-              }}
-              disabled={!targetOptions.length}
-              title="从识别到的可运行项目里选择，加入项目栏（不会自动启动）"
-            >
-              <option value="">＋ 选择项目 ({targetOptions.length})</option>
-              {targetOptions.map((item) => {
-                const opened = openPaths.some((path) => samePath(path, item.path))
-                const cmd = item.devCommand || item.buildCommand || '未探测到命令'
-                return (
-                  <option key={item.path} value={item.path} disabled={opened}>
-                    {relativeLabel(item.path, root)} · {cmd}
-                    {opened ? ' · 已打开' : ''}
-                  </option>
-                )
-              })}
-            </select>
+            {/* tab 区单独滚动，选择项目的下拉固定在行尾，不被横向滚动裁掉。 */}
+            <div className="dev-run-tabs-scroll">
             {taskJob ? (
               <div className={`dev-run-tab${taskTabActive ? ' is-active' : ''}`} key={`task-${taskJob.id}`}>
                 <button
@@ -1390,6 +1370,29 @@ export function DevWorkbenchPane({
                 </div>
               )
             })}
+            </div>
+            <select
+              className="dev-add-tab dev-add-select"
+              value=""
+              onChange={(event) => {
+                const path = event.target.value
+                if (path) openProject(path)
+              }}
+              disabled={!targetOptions.length}
+              title="从识别到的可运行项目里选择，加入项目栏（不会自动启动）"
+            >
+              <option value="">＋ 选择项目 ({targetOptions.length})</option>
+              {targetOptions.map((item) => {
+                const opened = openPaths.some((path) => samePath(path, item.path))
+                const cmd = item.devCommand || item.buildCommand || '未探测到命令'
+                return (
+                  <option key={item.path} value={item.path} disabled={opened}>
+                    {relativeLabel(item.path, root)} · {cmd}
+                    {opened ? ' · 已打开' : ''}
+                  </option>
+                )
+              })}
+            </select>
           </div>
 
           {fileTabs.length ? (

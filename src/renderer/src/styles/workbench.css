@@ -789,9 +789,18 @@
   flex: 0 0 auto;
   min-height: 32px;
   padding: 3px 10px;
-  overflow-x: auto;
   border-bottom: 1px solid #e3e7e4;
   background: #fbfcfb;
+}
+
+/* tab 区自己横向滚动；选择项目的下拉留在行尾常驻可见。 */
+.dev-run-tabs-scroll {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-x: auto;
   scrollbar-width: thin;
 }
 
