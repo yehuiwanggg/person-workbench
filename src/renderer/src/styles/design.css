@@ -94,20 +94,21 @@
   flex: 1;
   grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
   align-content: start;
-  gap: 16px;
+  /* 行距留大一点，竖排屏之间的连线才看得出来；列距保持紧凑。 */
+  gap: 24px 16px;
   min-width: 0;
   padding: 16px;
   overflow: auto;
 }
 
-/* 屏间连线：盖在画布上但不挡点击；卡片单独抬高一层，曲线从卡片后面穿过。 */
+/* 屏间连线：盖在画布上，指针事件只给线本身；线在卡片之上，才能看清是从哪个按钮出发。 */
 .design-links {
   position: absolute;
   top: 0;
   left: 0;
   overflow: visible;
   pointer-events: none;
-  z-index: 1;
+  z-index: 3;
 }
 
 .design-link-path {
@@ -116,6 +117,15 @@
   stroke-width: 1.6;
   stroke-dasharray: 6 4;
   opacity: 0.85;
+  /* 父级 svg 不吃事件，只有线本身可点；点线定位目标屏。 */
+  pointer-events: stroke;
+  cursor: pointer;
+  transition: stroke-width 0.12s ease, opacity 0.12s ease;
+}
+
+.design-link-path:hover {
+  stroke-width: 2.6;
+  opacity: 1;
 }
 
 .design-demo {
@@ -402,6 +412,37 @@
 .design-versions button.is-active {
   border-color: #2f5d50;
   background: #eef4f0;
+}
+
+/* 连线列表：一行「源屏 → 目标屏」，窄栏里两段都允许省略。 */
+.design-link-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.design-link-list button {
+  justify-content: flex-start;
+  gap: 4px;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 11px;
+}
+
+.design-link-list button span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.design-link-list button small {
+  flex: none;
+  color: #c8763f;
+}
+
+.design-link-list button.is-active {
+  border-color: #c8763f;
+  background: #fdf4ec;
 }
 
 .design-side-section h3 small {

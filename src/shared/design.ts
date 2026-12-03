@@ -215,10 +215,49 @@ export interface DesignArrow {
  * 水平/垂直进出的三次曲线看起来更像原型工具里的连线，也不需要做避让计算。
  * 出线方向按两屏之间空隙最大的一侧决定：竖排的屏如果还走左右，就会横穿整块画布。
  * offset 用于同一目标有多条入线时错开，避免完全重叠。
+ * origin 是页面里真实按钮的位置（屏内坐标转成画布坐标）：有它就从按钮出发，
+ * 这样连线指向的是「哪个按钮跳到哪一屏」，而不是笼统的卡片边缘。
  */
-export function designArrow(from: DesignRect, to: DesignRect, offset = 0): DesignArrow {
+export function designArrow(
+  from: DesignRect,
+  to: DesignRect,
+  offset = 0,
+  origin?: { x: number; y: number },
+): DesignArrow {
   const clamp = (value: number, min: number, max: number): number =>
     Math.round(Math.min(max, Math.max(min, value)) * 10) / 10
+
+  if (origin) {
+    // 按钮出发：按按钮到目标四条边里最宽的那条空隙选落点，曲线只在一条轴上拉控制点。
+    const gapRight = to.x - origin.x
+    const gapLeft = origin.x - (to.x + to.width)
+    const gapDown = to.y - origin.y
+    const gapUp = origin.y - (to.y + to.height)
+    const widest = Math.max(gapRight, gapLeft, gapDown, gapUp)
+    if (widest === gapRight || widest === gapLeft) {
+      const forward = widest === gapRight
+      const ex = forward ? to.x : to.x + to.width
+      const ey = clamp(origin.y, to.y + 8, to.y + to.height - 8)
+      const dx = Math.max(40, Math.round(Math.abs(ex - origin.x) * 0.45))
+      return {
+        d: `M${origin.x} ${origin.y}C${origin.x + (forward ? dx : -dx)} ${origin.y} ${ex - (forward ? dx : -dx)} ${ey} ${ex} ${ey}`,
+        start: { x: origin.x, y: origin.y },
+        end: { x: ex, y: ey },
+        direction: forward ? 1 : -1,
+      }
+    }
+    const down = widest === gapDown
+    const ex = clamp(origin.x, to.x + 8, to.x + to.width - 8)
+    const ey = down ? to.y : to.y + to.height
+    const dy = Math.max(40, Math.round(Math.abs(ey - origin.y) * 0.45))
+    return {
+      d: `M${origin.x} ${origin.y}C${origin.x} ${origin.y + (down ? dy : -dy)} ${ex} ${ey - (down ? dy : -dy)} ${ex} ${ey}`,
+      start: { x: origin.x, y: origin.y },
+      end: { x: ex, y: ey },
+      direction: down ? 1 : -1,
+    }
+  }
+
   const gapRight = to.x - (from.x + from.width)
   const gapLeft = from.x - (to.x + to.width)
   const gapDown = to.y - (from.y + from.height)

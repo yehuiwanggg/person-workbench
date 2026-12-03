@@ -105,6 +105,28 @@ test('draws screen links out of the side facing the target screen', () => {
   assert.deepEqual(above.end, { x: 214, y: -120 })
 })
 
+test('starts a link from the real button when its position is known', () => {
+  const source = { x: 0, y: 0, width: 400, height: 300 }
+  const target = { x: 520, y: 0, width: 400, height: 300 }
+
+  // 按钮在左卡片右下：线从按钮出发，落到目标屏左边缘的同一高度。
+  const fromButton = designArrow(source, target, 0, { x: 320, y: 240 })
+  assert.deepEqual(fromButton.start, { x: 320, y: 240 })
+  assert.deepEqual(fromButton.end, { x: 520, y: 240 })
+  assert.equal(fromButton.direction, 1)
+  assert.match(fromButton.d, /^M320 240C/)
+
+  // 按钮比目标屏更靠上：从按钮向上入屏，不再走左右。
+  const upward = designArrow(source, { x: 0, y: -420, width: 400, height: 300 }, 0, { x: 120, y: 60 })
+  assert.equal(upward.direction, -1)
+  assert.deepEqual(upward.start, { x: 120, y: 60 })
+  assert.deepEqual(upward.end, { x: 120, y: -120 })
+
+  // 按钮靠近卡片边缘时落点仍被限制在目标屏内部。
+  const clamped = designArrow(source, { x: 520, y: 0, width: 400, height: 20 }, 0, { x: 380, y: 2 })
+  assert.equal(clamped.end.y, 8)
+})
+
 test('resolves demo jumps to a screen inside the design directory', () => {
   const files = [
     { rel: 'index.html' },

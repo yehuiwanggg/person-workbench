@@ -211,6 +211,46 @@ const PICKER_SCRIPT = String.raw`(function () {
     try { window.parent.postMessage({ source: 'pw-design', type: 'nav', path: path }, '*') } catch (_) {}
   }
 
+  /**
+   * 把页面里所有「会跳到别的屏」的按钮位置报给父页面：画布连线从真实按钮出发，
+   * 而不是只从卡片边缘拉一条概览线。位置用视口坐标（未缩放），父页面按卡片缩放换算。
+   */
+  function linkBoxes() {
+    var nodes = document.querySelectorAll(LINK_SEL)
+    var out = []
+    for (var i = 0; i < nodes.length && out.length < 60; i++) {
+      var el = nodes[i]
+      var path = linkPath(el)
+      if (!path) continue
+      var rect = el.getBoundingClientRect()
+      if (rect.width < 2 || rect.height < 2) continue
+      out.push({
+        path: path,
+        x: Math.round(rect.left * 10) / 10,
+        y: Math.round(rect.top * 10) / 10,
+        width: Math.round(rect.width * 10) / 10,
+        height: Math.round(rect.height * 10) / 10,
+      })
+    }
+    return out
+  }
+
+  function sendLinks() {
+    try { window.parent.postMessage({ source: 'pw-design', type: 'links', links: linkBoxes() }, '*') } catch (_) {}
+  }
+
+  var linkTimer = 0
+  function scheduleLinks() {
+    if (linkTimer) return
+    linkTimer = window.setTimeout(function () { linkTimer = 0; sendLinks() }, 160)
+  }
+  window.addEventListener('load', function () {
+    sendLinks()
+    // 字体/图片落位后按钮还会挪一点，再补报一次。
+    window.setTimeout(sendLinks, 600)
+  })
+  window.addEventListener('resize', scheduleLinks)
+
   window.addEventListener('message', function (event) {
     var data = event.data || {}
     if (data.source !== 'pw-design-host') return

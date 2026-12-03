@@ -114,6 +114,9 @@ try {
     const picker = await get(info.origin, '/__pw_design__/picker.js')
     assert.equal(picker.status, 200)
     assert.match(picker.headers['content-type'], /javascript/)
+    // picker 既要能选元素、也要把真实按钮位置报给画布连线。
+    assert.match(picker.body, /type: 'links'/)
+    assert.match(picker.body, /linkBoxes/)
 
     const css = await get(info.origin, '/tokens.css')
     assert.equal(css.status, 200)

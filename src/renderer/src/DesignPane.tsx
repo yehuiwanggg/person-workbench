@@ -37,6 +37,11 @@ function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
+/** 画布坐标保留 1 位小数，避免 path 里出现超长浮点串。 */
+function round1(value: number): number {
+  return Math.round(value * 10) / 10
+}
+
 /** 每屏按容器宽度等比缩放；设计页仍用自己的 1280×800 / 390×844 视口渲染。 */
 function ScreenCard(props: ScreenCardProps): ReactElement {
   const { file, origin, changeKey, selected, onSelect, register, registerCard, onLoad } = props
@@ -112,7 +117,10 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
   const [linkSize, setLinkSize] = useState({ width: 0, height: 0 })
   const [demo, setDemo] = useState<{ stack: string[]; dir: 1 | -1 } | null>(null)
   const [demoScale, setDemoScale] = useState(1)
+  // iframe 里真按钮的位置（屏内坐标），有它就连线从按钮出发。
+  const [linkBoxVersion, setLinkBoxVersion] = useState(0)
   const iframesRef = useRef(new Map<string, HTMLIFrameElement>())
+  const linkBoxesRef = useRef(new Map<string, Array<{ path: string; x: number; y: number; width: number; height: number }>>())
   const pickingRef = useRef(false)
   const canvasRef = useRef<HTMLDivElement | null>(null)
   const cardsRef = useRef(new Map<string, HTMLElement>())
@@ -160,6 +168,7 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
     pickingRef.current = false
     setDemo(null)
     setArrows([])
+    linkBoxesRef.current.clear()
   }, [root])
 
   useEffect(() => {
@@ -193,6 +202,28 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
         })
         return
       }
+      if (data.type === 'links') {
+        const rel = [...iframesRef.current.entries()]
+          .find(([, frame]) => frame.contentWindow === event.source)?.[0]
+        if (!rel) return
+        const raw = (data as unknown as { links?: unknown }).links
+        const boxes = Array.isArray(raw)
+          ? raw
+            .map(item => item as { path?: unknown; x?: unknown; y?: unknown; width?: unknown; height?: unknown })
+            .filter(item => typeof item.path === 'string'
+              && [item.x, item.y, item.width, item.height].every(value => typeof value === 'number'))
+            .map(item => ({
+              path: String(item.path),
+              x: Number(item.x),
+              y: Number(item.y),
+              width: Number(item.width),
+              height: Number(item.height),
+            }))
+          : []
+        linkBoxesRef.current.set(rel, boxes)
+        setLinkBoxVersion(value => value + 1)
+        return
+      }
       if (data.type !== 'select') return
       setSelection({ ...data, file: selectedRel ?? undefined })
       setNotice(`已选中 ${data.selector}`)
@@ -224,6 +255,22 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
     }
     const incoming = new Map<string, number>()
     const next: Array<{ key: string; d: string; from: string; to: string }> = []
+    const files = state?.files ?? []
+    /** 按钮在画布内容坐标系里的位置：屏内坐标 × 放缩 + iframe 实际位置。 */
+    const originOf = (rel: string, target: string): { x: number; y: number } | undefined => {
+      const boxes = linkBoxesRef.current.get(rel) ?? []
+      const box = boxes.find(item => resolveDesignNav(item.path, files) === target)
+      const frame = iframesRef.current.get(rel)
+      const file = files.find(item => item.rel === rel)
+      if (!box || !frame || !file || !file.width) return undefined
+      const frameRect = frame.getBoundingClientRect()
+      const scale = frameRect.width / file.width
+      if (!Number.isFinite(scale) || scale <= 0) return undefined
+      return {
+        x: round1(frameRect.left - base.left + canvas.scrollLeft + (box.x + box.width / 2) * scale),
+        y: round1(frameRect.top - base.top + canvas.scrollTop + (box.y + box.height / 2) * scale),
+      }
+    }
     for (const link of links) {
       const from = rectOf(link.from)
       const to = rectOf(link.to)
@@ -231,12 +278,17 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
       const count = incoming.get(link.to) ?? 0
       incoming.set(link.to, count + 1)
       // 同一目标有多条入线时上下错开，避免几条曲线完全叠在一起。
-      const arrow = designArrow(from, to, (count % 3) * 14)
+      let origin = originOf(link.from, link.to)
+      // 两屏互链时两条线起点几乎重合；只给字典序大的一侧平移，避免看起来像一条线。
+      if (origin && links.some(item => item.from === link.to && item.to === link.from) && link.from > link.to) {
+        origin = { x: origin.x + 12, y: origin.y }
+      }
+      const arrow = designArrow(from, to, (count % 3) * 14, origin)
       next.push({ key: `${link.from}>${link.to}`, d: arrow.d, from: link.from, to: link.to })
     }
     setLinkSize({ width: canvas.scrollWidth, height: canvas.scrollHeight })
     setArrows(next)
-  }, [state?.links])
+  }, [state?.files, state?.links])
 
   useEffect(() => {
     if (!state?.links?.length) {
@@ -256,7 +308,7 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
       observer.disconnect()
       window.removeEventListener('resize', measureArrows)
     }
-  }, [changeKey, measureArrows, state?.files.length, state?.links?.length])
+  }, [changeKey, linkBoxVersion, measureArrows, state?.files.length, state?.links?.length])
 
   useEffect(() => {
     if (!demo) return
@@ -421,6 +473,14 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
       const inserted = await onHandoff(`参考设计素材：${asset.rel}（设计目录：${state.root}）`)
       setNotice(inserted ? '已插入素材引用' : '已复制到剪贴板')
     })
+  }
+
+  /** 点连线或连线列表时把目标屏选中并滚进视野，避免长画布上找不到。 */
+  const focusScreen = (rel: string): void => {
+    setSelectedRel(rel)
+    setSelection(null)
+    const card = cardsRef.current.get(rel)
+    card?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' })
   }
 
   const handoff = (): void => {
@@ -597,8 +657,9 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
                     className="design-link-path"
                     d={arrow.d}
                     markerEnd="url(#design-link-tip)"
+                    onClick={() => focusScreen(arrow.to)}
                   >
-                    <title>{`${arrow.from} → ${arrow.to}`}</title>
+                    <title>{`${arrow.from} → ${arrow.to}（点击定位目标屏）`}</title>
                   </path>
                 ))}
               </svg>
@@ -645,6 +706,28 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
                 </div>
               ) : (
                 <p className="design-muted">未选中元素</p>
+              )}
+            </section>
+            <section className="design-side-section">
+              <h3>连线</h3>
+              {state.links.length ? (
+                <div className="design-link-list">
+                  {state.links.map(link => (
+                    <button
+                      key={`${link.from}>${link.to}`}
+                      type="button"
+                      className={link.to === selectedRel ? 'is-active' : ''}
+                      onClick={() => focusScreen(link.to)}
+                      title="点击定位目标屏"
+                    >
+                      <span>{link.from}</span>
+                      <small>→</small>
+                      <span>{link.to}</span>
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <p className="design-muted">页面之间还没有链接</p>
               )}
             </section>
             <DesignAssetList
