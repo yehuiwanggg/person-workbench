@@ -252,6 +252,40 @@
     })
   }
 
+  /* ── 快捷键录制：按一次组合键写回当前行 ─────────────── */
+  function recordKeys(btn) {
+    const row = btn.closest('.krow')
+    const cell = row && row.querySelector('.kbd')
+    if (!cell) return
+    const old = cell.innerHTML
+    const oldLabel = btn.textContent
+    cell.innerHTML = '<kbd>按下…</kbd>'
+    btn.textContent = '取消'
+    const finish = (html, label, message) => {
+      cell.innerHTML = html
+      btn.textContent = label
+      document.removeEventListener('keydown', onKey, true)
+      if (message) toast(message)
+    }
+    const onKey = (ev) => {
+      ev.preventDefault()
+      ev.stopPropagation()
+      if (ev.key === 'Escape') {
+        finish(old, oldLabel, '没有改动')
+        return
+      }
+      const parts = []
+      if (ev.ctrlKey) parts.push('Ctrl')
+      if (ev.metaKey) parts.push('⌘')
+      if (ev.altKey) parts.push('Alt')
+      if (ev.shiftKey && ev.key.length === 1) parts.push('Shift')
+      const key = ev.key.length === 1 ? ev.key.toUpperCase() : ev.key
+      parts.push(key)
+      finish(parts.map((p) => '<kbd>' + p + '</kbd>').join(''), oldLabel, '快捷键已改为 ' + parts.join(' + '))
+    }
+    document.addEventListener('keydown', onKey, true)
+  }
+
   /* ── 全局点击代理 ────────────────────────────────────── */
   document.addEventListener('click', async (e) => {
     const menuBtn = e.target.closest('[data-menu]')
@@ -286,6 +320,22 @@
 
     const toastBtn = e.target.closest('[data-toast]')
     if (toastBtn) toast(toastBtn.dataset.toast)
+
+    const nav = e.target.closest('[data-nav]')
+    if (nav) {
+      const host = nav.closest('.modal') || document
+      $$('[data-nav]', host).forEach((n) => n.classList.toggle('is-on', n === nav))
+      $$('[data-nav-pane]', host).forEach((pane) => {
+        pane.hidden = pane.dataset.navPane !== nav.dataset.nav
+      })
+      return
+    }
+
+    const rec = e.target.closest('[data-record-keys]')
+    if (rec) {
+      recordKeys(rec)
+      return
+    }
 
     const seg = e.target.closest('[data-seg]')
     if (seg) {

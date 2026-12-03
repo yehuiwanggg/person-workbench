@@ -8,12 +8,17 @@
 <link rel="stylesheet" href="app.css">
 <style>
   .dim { position: fixed; inset: 0; background: rgba(24, 30, 27, 0.26); z-index: 35; }
-  .set { position: fixed; left: 50%; top: 62px; transform: translateX(-50%); z-index: 40; width: 640px; max-height: none; }
-  .set-body { padding: 0 16px 6px; }
-  .sec { padding: 12px 0 4px; color: var(--faint); font-size: 10.5px; letter-spacing: 0.04em; }
+  .set { position: fixed; left: 50%; top: 56px; transform: translateX(-50%); z-index: 40; width: 766px; }
+  .set-body { display: grid; grid-template-columns: 150px minmax(0, 1fr); padding: 0; min-height: 404px; }
+  .setnav { border-right: 1px solid var(--line); padding: 9px 8px; background: var(--surface-2); }
+  .nrow { display: flex; align-items: center; height: 30px; padding: 0 9px; border-radius: 6px; color: var(--text-2); font-size: 11.5px; cursor: pointer; }
+  .nrow.is-on { background: var(--surface); color: var(--text); font-weight: 500; box-shadow: var(--sh-1); }
+  .nrow .n { margin-left: auto; color: var(--faint); font-size: 10px; font-variant-numeric: tabular-nums; }
+  .setmain { padding: 4px 14px 2px; min-width: 0; }
+  .setfoot { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-top: 1px solid var(--line); }
   .srow2 { display: flex; align-items: center; gap: 12px; min-height: 44px; border-bottom: 1px solid #eef1ee; }
   .srow2:last-child { border-bottom: 0; }
-  .srow2 .lb { flex: 1; }
+  .srow2 .lb { flex: 1; min-width: 0; }
   .srow2 .lb .t { font-size: 12px; }
   .srow2 .lb .d { margin-top: 2px; color: var(--faint); font-size: 10.5px; }
   .switch { width: 32px; height: 18px; border-radius: 9px; background: var(--primary); position: relative; flex: none; }
@@ -32,6 +37,19 @@
   .kbd kbd { min-width: 18px; height: 18px; padding: 0 4px; display: inline-grid; place-items: center; border: 1px solid var(--line-strong); border-bottom-width: 2px; border-radius: 4px; background: var(--surface-2); color: var(--muted); font: 10px var(--mono); }
   .datapath { display: flex; align-items: center; gap: 6px; }
   .datapath .p { height: 24px; display: flex; align-items: center; padding: 0 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface-2); color: var(--muted); font: 10.5px var(--mono); }
+  .scgroup { margin: 12px 0 2px; color: var(--faint); font-size: 10.5px; letter-spacing: 0.04em; }
+  .krow { display: flex; align-items: center; gap: 10px; min-height: 36px; border-bottom: 1px solid #eef1ee; }
+  .krow:last-child { border-bottom: 0; }
+  .krow .kt { flex: 1; font-size: 12px; }
+  .krow .kbd { justify-content: flex-end; width: 118px; }
+  .krow .btn { flex: none; }
+  .thumbs { display: flex; gap: 8px; margin-top: 8px; }
+  .thumb { width: 108px; height: 66px; border: 1px solid var(--line); border-radius: 7px; overflow: hidden; background: #fbfcfa; cursor: pointer; }
+  .thumb .tb { height: 12px; background: var(--surface-2); border-bottom: 1px solid var(--line); }
+  .thumb .tc { padding: 6px 7px; }
+  .thumb .tc i { display: block; height: 4px; border-radius: 2px; background: var(--surface-4); margin-bottom: 4px; }
+  .thumb .tc i:first-child { width: 62%; background: #cfe0d7; }
+  .thumb .tc i:nth-child(3) { width: 78%; }
   .scene a { color: #bcd3c8; margin-left: 6px; }
 </style>
 </head>
@@ -98,79 +116,160 @@
         <div class="drawer-head">
           <span class="dot run"></span><span class="title">前端 dev · 日志</span>
           <span class="last">hmr update /src/views/Watchlist.vue</span>
-          <button class="btn sm ghost" type="button">展开</button>
+          <button class="btn sm ghost" type="button" data-drawer="#log13">展开</button>
+        </div>
+        <div class="drawer-body" id="log13" data-log-body hidden>
+          <div class="log-line"><span class="ts">15:20:44</span><span class="lvl info">INFO</span><span>VITE ready · http://localhost:5173/</span></div>
+          <div class="log-line"><span class="ts">15:22:10</span><span class="lvl ok">OK</span><span>hmr update /src/views/Watchlist.vue</span></div>
         </div>
       </div>
 
-      <div class="dim"></div>
+      <div class="dim" id="dim13"></div>
 
-      <div class="modal set">
+      <div class="modal set" id="settings13">
         <div class="modal-head">
           <span class="title">设置</span>
-          <span style="margin-left:auto" class="faint" style="font-size:10.5px">Person Workbench 0.2.0</span>
+          <span class="faint" style="margin-left:8px;font-size:10.5px">Person Workbench 0.2.0</span>
+          <span style="margin-left:auto"></span>
+          <button class="btn sm ghost" type="button" data-close="1">关闭</button>
         </div>
         <div class="modal-body set-body">
-          <div class="sec">通知</div>
-          <div class="srow2">
-            <div class="lb"><div class="t">任务完成提示音</div><div class="d">只在窗口不在前台时响</div></div>
-            <span class="switch" data-switch="1" style="cursor:pointer"></span>
-          </div>
-          <div class="srow2">
-            <div class="lb"><div class="t">提示音</div></div>
-            <div class="presets">
-              <span class="preset is-on" data-seg="tone">叮咚</span>
-              <span class="preset" data-seg="tone">清脆</span>
-              <span class="preset" data-seg="tone">温和</span>
-              <span class="preset" data-seg="tone">低沉</span>
-            </div>
-            <button class="btn sm" type="button" data-toast="正在播放叮咚">试听</button>
-          </div>
-          <div class="srow2">
-            <div class="lb"><div class="t">音量</div></div>
-            <div class="vol"><span class="track" data-vol="1" style="cursor:pointer"><i></i><b></b></span><span class="n">62%</span></div>
-          </div>
+          <nav class="setnav">
+            <div class="nrow is-on" data-nav="notice">通知</div>
+            <div class="nrow" data-nav="window">窗口</div>
+            <div class="nrow" data-nav="keys">快捷键<span class="n">12</span></div>
+            <div class="nrow" data-nav="shot">截图</div>
+            <div class="nrow" data-nav="data">数据</div>
+          </nav>
 
-          <div class="sec">窗口</div>
-          <div class="srow2">
-            <div class="lb"><div class="t">启动画面</div><div class="d">准备引擎时显示，加载完淡出</div></div>
-            <span class="switch" data-switch="1" style="cursor:pointer"></span>
-          </div>
-          <div class="srow2">
-            <div class="lb"><div class="t">只允许一个实例</div><div class="d">再次打开会切回已开的窗口</div></div>
-            <span class="switch" data-switch="1" style="cursor:pointer"></span>
-          </div>
+          <div class="setmain">
+            <section data-nav-pane="notice">
+              <div class="srow2">
+                <div class="lb"><div class="t">任务完成提示音</div><div class="d">只在窗口不在前台时响</div></div>
+                <span class="switch" data-switch="1" style="cursor:pointer"></span>
+              </div>
+              <div class="srow2">
+                <div class="lb"><div class="t">提示音</div></div>
+                <div class="presets">
+                  <span class="preset is-on" data-seg="tone">叮咚</span>
+                  <span class="preset" data-seg="tone">清脆</span>
+                  <span class="preset" data-seg="tone">温和</span>
+                  <span class="preset" data-seg="tone">低沉</span>
+                </div>
+                <button class="btn sm" type="button" data-toast="正在播放叮咚">试听</button>
+              </div>
+              <div class="srow2">
+                <div class="lb"><div class="t">音量</div></div>
+                <div class="vol"><span class="track" data-vol="1" style="cursor:pointer"><i></i><b></b></span><span class="n">62%</span></div>
+              </div>
+            </section>
 
-          <div class="sec">快捷键</div>
-          <div class="srow2">
-            <div class="lb"><div class="t">会话中心</div></div>
-            <span class="kbd"><kbd>Ctrl</kbd><kbd>K</kbd></span>
-          </div>
-          <div class="srow2">
-            <div class="lb"><div class="t">重载界面</div></div>
-            <span class="kbd"><kbd>Ctrl</kbd><kbd>R</kbd></span>
-          </div>
-          <div class="srow2">
-            <div class="lb"><div class="t">单页查看 / 退出</div></div>
-            <span class="kbd"><kbd>Esc</kbd></span>
-          </div>
-          <div class="srow2">
-            <div class="lb"><div class="t">画布回到 100%</div></div>
-            <span class="kbd"><kbd>双击</kbd><kbd>百分比</kbd></span>
-          </div>
+            <section data-nav-pane="window" hidden>
+              <div class="srow2">
+                <div class="lb"><div class="t">启动画面</div><div class="d">准备引擎时显示，加载完淡出</div></div>
+                <span class="switch" data-switch="1" style="cursor:pointer"></span>
+              </div>
+              <div class="srow2">
+                <div class="lb"><div class="t">只允许一个实例</div><div class="d">再次打开会切回已开的窗口</div></div>
+                <span class="switch" data-switch="1" style="cursor:pointer"></span>
+              </div>
+              <div class="srow2">
+                <div class="lb"><div class="t">关闭到托盘</div><div class="d">运行目标继续跑，点图标恢复</div></div>
+                <span class="switch off" data-switch="1" style="cursor:pointer"></span>
+              </div>
+            </section>
 
-          <div class="sec">数据</div>
-          <div class="srow2">
-            <div class="lb"><div class="t">数据目录</div></div>
-            <div class="datapath">
-              <span class="p">%APPDATA%\Person Workbench</span>
-              <button class="btn sm ghost" type="button" data-toast="已在资源管理器中打开">打开</button>
-            </div>
+            <section data-nav-pane="keys" hidden>
+              <div class="scgroup">全局</div>
+              <div class="krow"><span class="kt">打开文件夹</span><span class="kbd"><kbd>Ctrl</kbd><kbd>O</kbd></span><button class="btn sm ghost" type="button" data-record-keys="1">修改</button></div>
+              <div class="krow"><span class="kt">会话中心</span><span class="kbd"><kbd>Ctrl</kbd><kbd>K</kbd></span><button class="btn sm ghost" type="button" data-record-keys="1">修改</button></div>
+              <div class="krow"><span class="kt">重载界面</span><span class="kbd"><kbd>Ctrl</kbd><kbd>R</kbd></span><button class="btn sm ghost" type="button" data-record-keys="1">修改</button></div>
+              <div class="krow"><span class="kt">新建会话</span><span class="kbd"><kbd>Ctrl</kbd><kbd>N</kbd></span><button class="btn sm ghost" type="button" data-record-keys="1">修改</button></div>
+              <div class="krow"><span class="kt">开发者工具</span><span class="kbd"><kbd>F12</kbd></span><button class="btn sm ghost" type="button" data-record-keys="1">修改</button></div>
+
+              <div class="scgroup">编辑器</div>
+              <div class="krow"><span class="kt">文件搜索</span><span class="kbd"><kbd>Ctrl</kbd><kbd>P</kbd></span><button class="btn sm ghost" type="button" data-record-keys="1">修改</button></div>
+              <div class="krow"><span class="kt">保存文件</span><span class="kbd"><kbd>Ctrl</kbd><kbd>S</kbd></span><button class="btn sm ghost" type="button" data-record-keys="1">修改</button></div>
+              <div class="krow"><span class="kt">关闭标签页</span><span class="kbd"><kbd>Ctrl</kbd><kbd>W</kbd></span><button class="btn sm ghost" type="button" data-record-keys="1">修改</button></div>
+
+              <div class="scgroup">设计画布</div>
+              <div class="krow"><span class="kt">缩放</span><span class="kbd"><kbd>Ctrl</kbd><kbd>滚轮</kbd></span><button class="btn sm ghost" type="button" data-record-keys="1">修改</button></div>
+              <div class="krow"><span class="kt">适合画布</span><span class="kbd"><kbd>Ctrl</kbd><kbd>0</kbd></span><button class="btn sm ghost" type="button" data-record-keys="1">修改</button></div>
+              <div class="krow"><span class="kt">单页查看</span><span class="kbd"><kbd>Ctrl</kbd><kbd>Enter</kbd></span><button class="btn sm ghost" type="button" data-record-keys="1">修改</button></div>
+              <div class="krow"><span class="kt">退出单页</span><span class="kbd"><kbd>Esc</kbd></span><button class="btn sm ghost" type="button" data-record-keys="1">修改</button></div>
+            </section>
+
+            <section data-nav-pane="shot" hidden>
+              <div class="srow2">
+                <div class="lb"><div class="t">截图范围</div></div>
+                <div class="presets">
+                  <span class="preset is-on" data-seg="shotarea">当前预览</span>
+                  <span class="preset" data-seg="shotarea">设计画布</span>
+                  <span class="preset" data-seg="shotarea">整个窗口</span>
+                </div>
+              </div>
+              <div class="srow2">
+                <div class="lb"><div class="t">保存位置</div><div class="d">相对项目根目录，没填就用 .shots/</div></div>
+                <div class="datapath">
+                  <span class="p">.shots\</span>
+                  <button class="btn sm ghost" type="button" data-toast="已重新选择截图目录">选择</button>
+                </div>
+              </div>
+              <div class="srow2">
+                <div class="lb"><div class="t">同时复制到剪贴板</div></div>
+                <span class="switch" data-switch="1" style="cursor:pointer"></span>
+              </div>
+              <div class="srow2">
+                <div class="lb"><div class="t">格式</div></div>
+                <div class="presets">
+                  <span class="preset is-on" data-seg="shotfmt">PNG</span>
+                  <span class="preset" data-seg="shotfmt">JPG</span>
+                </div>
+              </div>
+              <div class="srow2">
+                <div class="lb"><div class="t">缩放</div></div>
+                <div class="presets">
+                  <span class="preset is-on" data-seg="shotscale">1x</span>
+                  <span class="preset" data-seg="shotscale">2x（高清）</span>
+                </div>
+              </div>
+              <div class="srow2">
+                <div class="lb"><div class="t">截图快捷键</div></div>
+                <span class="kbd"><kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>S</kbd></span>
+                <button class="btn sm ghost" type="button" data-record-keys="1">修改</button>
+              </div>
+              <div class="srow2">
+                <div class="lb"><div class="t">最近截图</div><div class="d">今天 3 张，点缩略图打开</div></div>
+                <button class="btn sm ghost" type="button" data-toast="已打开 .shots 目录">打开文件夹</button>
+              </div>
+              <div class="thumbs">
+                <div class="thumb" data-toast="打开 15-31-42-watchlist.png"><div class="tb"></div><div class="tc"><i></i><i></i><i></i></div></div>
+                <div class="thumb" data-toast="打开 15-24-19-detail.png"><div class="tb"></div><div class="tc"><i></i><i></i><i></i></div></div>
+                <div class="thumb" data-toast="打开 15-04-07-home.png"><div class="tb"></div><div class="tc"><i></i><i></i><i></i></div></div>
+              </div>
+            </section>
+
+            <section data-nav-pane="data" hidden>
+              <div class="srow2">
+                <div class="lb"><div class="t">数据目录</div></div>
+                <div class="datapath">
+                  <span class="p">%APPDATA%\Person Workbench</span>
+                  <button class="btn sm ghost" type="button" data-toast="已在资源管理器中打开">打开</button>
+                </div>
+              </div>
+              <div class="srow2">
+                <div class="lb"><div class="t">DSH 与插件</div><div class="d">引擎、模型、插件在右侧聊天里配置</div></div>
+                <a class="btn sm" href="01-run.html">DSH 设置</a>
+                <span class="btn sm ghost" data-toast="DSH 正在重载，约 5 秒">重载 DSH</span>
+              </div>
+            </section>
           </div>
-          <div class="srow2">
-            <div class="lb"><div class="t">DSH 与插件</div><div class="d">引擎、模型、插件在右侧聊天里配置</div></div>
-            <a class="btn sm" href="01-run.html">DSH 设置</a>
-            <span class="btn sm ghost" data-toast="DSH 正在重载，约 5 秒">重载 DSH</span>
-          </div>
+        </div>
+        <div class="setfoot">
+          <button class="btn sm ghost" type="button" data-toast="已恢复默认设置">恢复默认</button>
+          <span style="margin-left:auto"></span>
+          <button class="btn sm" type="button" data-close="1">取消</button>
+          <button class="btn sm primary" type="button" data-close="1" data-toast="设置已保存">保存</button>
         </div>
       </div>
     </section>
@@ -210,7 +309,7 @@
   </div>
 </div>
 
-<div class="scene"><b>13</b> 设置 · 通知/窗口/快捷键/数据<a href="12-sessions.html">← 上一屏</a><a href="01-run.html">回到第一屏 →</a></div>
+<div class="scene"><b>13</b> 设置 · 通知/窗口/快捷键/截图/数据<a href="12-sessions.html">← 上一屏</a><a href="01-run.html">回到第一屏 →</a></div>
 <script src="proto.js"></script>
 </body>
 </html>
