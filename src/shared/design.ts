@@ -65,7 +65,14 @@ export interface DesignState {
   variables: DesignVariable[]
   assets: DesignAsset[]
   versions: DesignVersion[]
+  /** 屏与屏之间的跳转（来自 HTML 里的 a[href]/data-href/onclick），画布画连线用。 */
+  links: DesignLink[]
   updatedAt: number
+}
+
+export interface DesignLink {
+  from: string
+  to: string
 }
 
 export interface DesignSelection {
@@ -183,4 +190,87 @@ export function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${Math.round(bytes)} B`
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(bytes < 10 * 1024 ? 1 : 0)} KB`
   return `${(bytes / 1024 / 1024).toFixed(1)} MB`
+}
+
+export interface DesignRect {
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
+export interface DesignArrow {
+  /** SVG path 的 d，用来画屏与屏之间的三次曲线。 */
+  d: string
+  start: { x: number; y: number }
+  end: { x: number; y: number }
+  /** 1 表示顺着坐标轴正向（右/下），-1 表示反向（左/上）。 */
+  direction: 1 | -1
+}
+
+/**
+ * 屏间连线的几何：从源屏朝向目标的一侧出来，落到目标屏朝向源的一侧。
+ *
+ * 为什么不直接在两张卡片中心之间画直线：屏很高、横排时直线会穿过卡片内容；
+ * 水平/垂直进出的三次曲线看起来更像原型工具里的连线，也不需要做避让计算。
+ * 出线方向按两屏之间空隙最大的一侧决定：竖排的屏如果还走左右，就会横穿整块画布。
+ * offset 用于同一目标有多条入线时错开，避免完全重叠。
+ */
+export function designArrow(from: DesignRect, to: DesignRect, offset = 0): DesignArrow {
+  const clamp = (value: number, min: number, max: number): number =>
+    Math.round(Math.min(max, Math.max(min, value)) * 10) / 10
+  const gapRight = to.x - (from.x + from.width)
+  const gapLeft = from.x - (to.x + to.width)
+  const gapDown = to.y - (from.y + from.height)
+  const gapUp = from.y - (to.y + to.height)
+  const horizontal = Math.max(gapRight, gapLeft)
+  const vertical = Math.max(gapDown, gapUp)
+
+  if (vertical > horizontal) {
+    const down = gapDown >= gapUp
+    // 竖排：从下/上边缘出线，沿 y 轴拉控制点，入线位置用 offset 横向错开。
+    const sx = clamp(from.x + from.width / 2 + offset, from.x + 8, from.x + from.width - 8)
+    const sy = down ? from.y + from.height : from.y
+    const ex = clamp(to.x + to.width / 2 + offset, to.x + 8, to.x + to.width - 8)
+    const ey = down ? to.y : to.y + to.height
+    const dy = Math.max(48, Math.round(Math.abs(ey - sy) * 0.45))
+    const c1 = down ? sy + dy : sy - dy
+    const c2 = down ? ey - dy : ey + dy
+    return {
+      d: `M${sx} ${sy}C${sx} ${c1} ${ex} ${c2} ${ex} ${ey}`,
+      start: { x: sx, y: sy },
+      end: { x: ex, y: ey },
+      direction: down ? 1 : -1,
+    }
+  }
+
+  const forward = gapRight >= gapLeft
+  const sx = forward ? from.x + from.width : from.x
+  const sy = clamp(from.y + from.height / 2 + offset, from.y + 8, from.y + from.height - 8)
+  const ex = forward ? to.x : to.x + to.width
+  const ey = clamp(to.y + to.height / 2 + offset, to.y + 8, to.y + to.height - 8)
+  const dx = Math.max(48, Math.round(Math.abs(ex - sx) * 0.45))
+  const c1 = forward ? sx + dx : sx - dx
+  const c2 = forward ? ex - dx : ex + dx
+  return {
+    d: `M${sx} ${sy}C${c1} ${sy} ${c2} ${ey} ${ex} ${ey}`,
+    start: { x: sx, y: sy },
+    end: { x: ex, y: ey },
+    direction: forward ? 1 : -1,
+  }
+}
+
+/** 演示时点按钮跳转的路径 → 设计目录里的相对路径；不在设计目录内返回空。 */
+export function resolveDesignNav(pathname: string, files: DesignFile[]): string {
+  let rel = String(pathname || '').trim()
+  if (!rel || rel.startsWith('//')) return ''
+  rel = rel.split('#')[0].split('?')[0]
+  rel = rel.replace(/^\/+/, '')
+  try {
+    rel = decodeURIComponent(rel)
+  } catch {
+    // 非法编码就按原样比较。
+  }
+  if (!rel) return ''
+  return files.some(file => file.rel === rel) ? rel : ''
 }

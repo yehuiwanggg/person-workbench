@@ -181,9 +181,45 @@ const PICKER_SCRIPT = String.raw`(function () {
     try { window.parent.postMessage({ source: 'pw-design', type: 'picker-state', enabled: false }, '*') } catch (_) {}
   }
 
+  // 演示：点页面里跳到别的屏的按钮时，不在 iframe 里直接跳，交给父页面换一屏（带过场）。
+  var demo = false
+  var LINK_SEL = 'a[href], [data-href], [data-to], [onclick]'
+  var LINK_JS = /location(?:\.href)?\s*=\s*(?:"([^"]+)"|'([^']+)')|location\.(?:assign|replace)\(\s*(?:"([^"]+)"|'([^']+)')/
+
+  function linkPath(el) {
+    var raw = el.getAttribute('href') || el.getAttribute('data-href') || el.getAttribute('data-to') || ''
+    if (!raw && el.hasAttribute('onclick')) {
+      var hit = LINK_JS.exec(el.getAttribute('onclick') || '')
+      if (hit) raw = hit[1] || hit[2] || hit[3] || hit[4] || ''
+    }
+    raw = String(raw || '').trim()
+    if (!raw || raw.charAt(0) === '#' || /^(javascript|mailto|tel|sms|data):/i.test(raw)) return ''
+    var url
+    try { url = new URL(raw, location.href) } catch (_) { return '' }
+    if (url.origin !== location.origin || url.pathname === location.pathname) return ''
+    try { return decodeURIComponent(url.pathname) } catch (_) { return url.pathname }
+  }
+
+  function onDemoClick(event) {
+    if (!demo || enabled) return
+    var el = event.target && event.target.closest ? event.target.closest(LINK_SEL) : null
+    if (!el) return
+    var path = linkPath(el)
+    if (!path) return
+    event.preventDefault()
+    event.stopPropagation()
+    try { window.parent.postMessage({ source: 'pw-design', type: 'nav', path: path }, '*') } catch (_) {}
+  }
+
   window.addEventListener('message', function (event) {
     var data = event.data || {}
-    if (data.source !== 'pw-design-host' || data.type !== 'picker') return
+    if (data.source !== 'pw-design-host') return
+    if (data.type === 'demo') {
+      demo = Boolean(data.enabled)
+      document.documentElement.style.cursor = demo && !enabled ? 'pointer' : ''
+      return
+    }
+    if (data.type !== 'picker') return
     enabled = Boolean(data.enabled)
     ensure()
     if (enabled) {
@@ -191,11 +227,13 @@ const PICKER_SCRIPT = String.raw`(function () {
       document.documentElement.style.cursor = 'crosshair'
     } else {
       hide()
+      document.documentElement.style.cursor = demo ? 'pointer' : ''
     }
   })
 
   document.addEventListener('mousemove', onMove, true)
   document.addEventListener('click', onClick, true)
+  document.addEventListener('click', onDemoClick, true)
   document.addEventListener('keydown', onKey, true)
   ensure()
   try { window.parent.postMessage({ source: 'pw-design', type: 'ready' }, '*') } catch (_) {}
@@ -303,9 +341,89 @@ export function listDesignFiles(root) {
   return screens
 }
 
-/** 从 tokens.css / 各 CSS 里抽设计变量，供画布侧边栏展示。 */
-export function readDesignVariables(root) {
+/**
+ * 屏与屏之间的跳转：从 HTML 里认出 <a href>、data-href / data-to、
+ * onclick="location.href='…'"，把目标归一成设计目录里的相对路径。
+ *
+ * 为什么在服务端解析而不是等 iframe 报：画布要先把连线画出来，iframe 可能还在加载、
+ * 或者因为设备缩放拿不到真实坐标；解析源码不依赖页面是否渲染完，也更省事。
+ * 只保留目标确实存在于设计目录的链接，避免把外链、锚点、接口地址画成连线。
+ */
+export function parseDesignLinks(root) {
   const base = resolve(root)
+  const files = listDesignFiles(base)
+  const known = new Set(files.map((file) => file.rel))
+  const links = []
+  const seen = new Set()
+  const TAG_RE = /<([a-z][\w-]*)\b([^>]*)>/gi
+  const ATTR_RE = /([\w:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g
+  const ONCLICK_RE = /location(?:\.href)?\s*=\s*(?:"([^"]+)"|'([^']+)')|location\.(?:assign|replace)\(\s*(?:"([^"]+)"|'([^']+)')/
+  for (const file of files) {
+    let source = ''
+    try {
+      if (file.size > 512 * 1024) continue
+      source = readFileSync(file.path, 'utf8')
+    } catch {
+      continue
+    }
+    let tag
+    while ((tag = TAG_RE.exec(source))) {
+      const attrs = tag[2] || ''
+      let raw = ''
+      let attr
+      ATTR_RE.lastIndex = 0
+      while ((attr = ATTR_RE.exec(attrs))) {
+        const name = attr[1].toLowerCase()
+        const value = attr[2] ?? attr[3] ?? ''
+        if (name === 'href' || name === 'data-href' || name === 'data-to') {
+          raw = value
+          break
+        }
+        if (name === 'onclick' && !raw) {
+          const hit = ONCLICK_RE.exec(value)
+          if (hit) raw = hit[1] || hit[2] || hit[3] || hit[4] || ''
+        }
+      }
+      if (!raw) continue
+      const to = normalizeDesignLink(file.rel, raw)
+      if (!to || to === file.rel || !known.has(to)) continue
+      const key = `${file.rel}>${to}`
+      if (seen.has(key)) continue
+      seen.add(key)
+      links.push({ from: file.rel, to })
+    }
+  }
+  links.sort((a, b) => (a.from === b.from ? a.to.localeCompare(b.to) : a.from.localeCompare(b.from)))
+  return links
+}
+
+/** 跳转地址 → 设计目录内的相对路径；外链、锚点、协议地址和越界路径都返回空。 */
+export function normalizeDesignLink(fromRel, raw) {
+  let value = String(raw || '').trim()
+  if (!value || value.startsWith('#') || value.startsWith('//')) return ''
+  if (/^[a-z][a-z0-9+.-]*:/i.test(value)) return ''
+  value = value.split('#')[0].split('?')[0].trim()
+  if (!value) return ''
+  const fromDir = fromRel.includes('/') ? fromRel.slice(0, fromRel.lastIndexOf('/')) : ''
+  const joined = value.startsWith('/') ? value.slice(1) : fromDir ? `${fromDir}/${value}` : value
+  const parts = []
+  for (const part of joined.replace(/\\/g, '/').split('/')) {
+    if (!part || part === '.') continue
+    if (part === '..') {
+      if (!parts.length) return ''
+      parts.pop()
+      continue
+    }
+    parts.push(part)
+  }
+  if (!parts.length) return ''
+  let rel = parts.join('/')
+  if (rel.endsWith('/')) rel += 'index.html'
+  return rel
+}
+
+/** 从 tokens.css / 各 CSS 里抽设计变量，供画布侧边栏展示。 */
+export function readDesignVariables(root) {  const base = resolve(root)
   const candidates = []
   const walk = (dir, prefix, depth) => {
     let entries = []

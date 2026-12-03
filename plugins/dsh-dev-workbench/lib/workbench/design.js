@@ -4,6 +4,7 @@ import {
   DesignServer,
   createDesignScreen,
   listDesignFiles,
+  parseDesignLinks,
   readDesignVariables,
 } from '../design/static-server.js'
 import { captureVersion, listVersions, restoreVersion } from '../design/versions.js'
@@ -77,6 +78,11 @@ export const designMethods = {
 
   designVariableList(root) {
     return readDesignVariables(root)
+  },
+
+  // 屏间跳转：画布画连线、演示时点按钮换屏都靠这份映射。
+  designLinkList(root) {
+    return parseDesignLinks(root)
   },
 
   designAssetList(root) {

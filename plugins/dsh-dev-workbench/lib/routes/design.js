@@ -40,6 +40,7 @@ export async function handleDesignRoute({ route, body, res, wb }) {
       const variables = wb.designVariableList(root)
       const assets = wb.designAssetList(root)
       const versions = wb.designVersionList(root)
+      const links = wb.designLinkList(root)
       sendJson(res, 200, {
         ok: true,
         root,
@@ -49,6 +50,7 @@ export async function handleDesignRoute({ route, body, res, wb }) {
         variables,
         assets,
         versions,
+        links,
         updatedAt: files.reduce((latest, file) => Math.max(latest, file.mtime || 0), Date.now()),
       })
       return true

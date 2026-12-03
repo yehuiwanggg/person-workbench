@@ -9,7 +9,7 @@ import type {
   DesignVariable,
   DesignVersion,
 } from '../../shared/design'
-import { DESIGN_KIND_LABELS } from '../../shared/design'
+import { DESIGN_KIND_LABELS, designArrow, resolveDesignNav } from '../../shared/design'
 import { DesignAssetList } from './DesignAssetList'
 
 interface DesignPaneProps {
@@ -29,6 +29,7 @@ interface ScreenCardProps {
   selected: boolean
   onSelect: () => void
   register: (element: HTMLIFrameElement | null) => void
+  registerCard: (element: HTMLElement | null) => void
   onLoad: (element: HTMLIFrameElement) => void
 }
 
@@ -38,7 +39,7 @@ function errorText(error: unknown): string {
 
 /** 每屏按容器宽度等比缩放；设计页仍用自己的 1280×800 / 390×844 视口渲染。 */
 function ScreenCard(props: ScreenCardProps): ReactElement {
-  const { file, origin, changeKey, selected, onSelect, register, onLoad } = props
+  const { file, origin, changeKey, selected, onSelect, register, registerCard, onLoad } = props
   const hostRef = useRef<HTMLDivElement | null>(null)
   const [scale, setScale] = useState(0.5)
 
@@ -60,7 +61,12 @@ function ScreenCard(props: ScreenCardProps): ReactElement {
   const source = `${origin}/${encodeURI(file.rel.split('\\').join('/'))}?v=${changeKey}`
 
   return (
-    <article className={`design-card${selected ? ' is-selected' : ''}`} onClick={onSelect}>
+    <article
+      ref={registerCard}
+      className={`design-card${selected ? ' is-selected' : ''}`}
+      onClick={onSelect}
+      data-rel={file.rel}
+    >
       <header className="design-card-head">
         <span className="design-card-name" title={file.path}>{file.name}</span>
         <span className="design-card-kind">{DESIGN_KIND_LABELS[file.kind] ?? file.kind}</span>
@@ -102,8 +108,15 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
   const [newKind, setNewKind] = useState<DesignKind>('web')
   const [versionId, setVersionId] = useState('')
   const [changeKey, setChangeKey] = useState(0)
+  const [arrows, setArrows] = useState<Array<{ key: string; d: string; from: string; to: string }>>([])
+  const [linkSize, setLinkSize] = useState({ width: 0, height: 0 })
+  const [demo, setDemo] = useState<{ stack: string[]; dir: 1 | -1 } | null>(null)
+  const [demoScale, setDemoScale] = useState(1)
   const iframesRef = useRef(new Map<string, HTMLIFrameElement>())
   const pickingRef = useRef(false)
+  const canvasRef = useRef<HTMLDivElement | null>(null)
+  const cardsRef = useRef(new Map<string, HTMLElement>())
+  const demoStageRef = useRef<HTMLDivElement | null>(null)
 
   const load = useCallback(async (): Promise<void> => {
     if (!root) {
@@ -120,7 +133,9 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
       )
       if (!next?.ok || !Array.isArray(next.files)) throw new Error('设计状态无效')
       const assets = Array.isArray(next.assets) ? next.assets : []
-      setState({ ...next, assets })
+      // 插件版本可能比壳旧，缺 links 时退回空数组，不能让画布整页崩掉。
+      const links = Array.isArray(next.links) ? next.links : []
+      setState({ ...next, assets, links })
       setSelectedRel((current) => (
         current && next.files.some(file => file.rel === current) ? current : next.files[0]?.rel ?? null
       ))
@@ -143,6 +158,8 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
     setSelectedRel(null)
     setPicking(false)
     pickingRef.current = false
+    setDemo(null)
+    setArrows([])
   }, [root])
 
   useEffect(() => {
@@ -158,15 +175,122 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
 
   useEffect(() => {
     const handler = (event: MessageEvent): void => {
-      const data = event.data as (DesignSelection & { source?: unknown; type?: unknown }) | null
-      if (!data || data.source !== 'pw-design' || data.type !== 'select') return
+      const data = event.data as (DesignSelection & {
+        source?: unknown
+        type?: unknown
+        path?: unknown
+      }) | null
+      if (!data || data.source !== 'pw-design') return
       if (!state?.origin || event.origin !== state.origin) return
+      if (data.type === 'nav') {
+        const rel = resolveDesignNav(String(data.path ?? ''), state.files)
+        if (!rel) return
+        // 演示里的跳转由画布换屏，不在 iframe 里真的翻页，才能保留返回栈和过场。
+        setDemo((current) => {
+          if (!current) return current
+          if (current.stack[current.stack.length - 1] === rel) return current
+          return { stack: [...current.stack, rel], dir: 1 }
+        })
+        return
+      }
+      if (data.type !== 'select') return
       setSelection({ ...data, file: selectedRel ?? undefined })
       setNotice(`已选中 ${data.selector}`)
     }
     window.addEventListener('message', handler)
     return () => window.removeEventListener('message', handler)
-  }, [selectedRel, state?.origin])
+  }, [selectedRel, state?.files, state?.origin])
+
+  /** 量一次卡片位置，给屏间连线算曲线；画布滚动/缩放/文件变化后都要重算。 */
+  const measureArrows = useCallback((): void => {
+    const canvas = canvasRef.current
+    const links = state?.links ?? []
+    if (!canvas || !links.length) {
+      setArrows([])
+      return
+    }
+    const base = canvas.getBoundingClientRect()
+    const rectOf = (rel: string): { x: number; y: number; width: number; height: number } | null => {
+      const element = cardsRef.current.get(rel)
+      if (!element) return null
+      const rect = element.getBoundingClientRect()
+      if (rect.width < 4 || rect.height < 4) return null
+      return {
+        x: rect.left - base.left + canvas.scrollLeft,
+        y: rect.top - base.top + canvas.scrollTop,
+        width: rect.width,
+        height: rect.height,
+      }
+    }
+    const incoming = new Map<string, number>()
+    const next: Array<{ key: string; d: string; from: string; to: string }> = []
+    for (const link of links) {
+      const from = rectOf(link.from)
+      const to = rectOf(link.to)
+      if (!from || !to) continue
+      const count = incoming.get(link.to) ?? 0
+      incoming.set(link.to, count + 1)
+      // 同一目标有多条入线时上下错开，避免几条曲线完全叠在一起。
+      const arrow = designArrow(from, to, (count % 3) * 14)
+      next.push({ key: `${link.from}>${link.to}`, d: arrow.d, from: link.from, to: link.to })
+    }
+    setLinkSize({ width: canvas.scrollWidth, height: canvas.scrollHeight })
+    setArrows(next)
+  }, [state?.links])
+
+  useEffect(() => {
+    if (!state?.links?.length) {
+      setArrows([])
+      return
+    }
+    const canvas = canvasRef.current
+    if (!canvas) return
+    const frame = window.requestAnimationFrame(measureArrows)
+    // 卡片高度随 iframe 内容和缩放变化，监听容器和卡片本身比定时重算更稳。
+    const observer = new ResizeObserver(() => measureArrows())
+    observer.observe(canvas)
+    for (const element of cardsRef.current.values()) observer.observe(element)
+    window.addEventListener('resize', measureArrows)
+    return () => {
+      window.cancelAnimationFrame(frame)
+      observer.disconnect()
+      window.removeEventListener('resize', measureArrows)
+    }
+  }, [changeKey, measureArrows, state?.files.length, state?.links?.length])
+
+  useEffect(() => {
+    if (!demo) return
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key !== 'Escape') return
+      setDemo((current) => (
+        current && current.stack.length > 1
+          ? { stack: current.stack.slice(0, -1), dir: -1 }
+          : null
+      ))
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [demo])
+
+  const demoFile = demo && state
+    ? state.files.find(file => file.rel === demo.stack[demo.stack.length - 1]) ?? null
+    : null
+
+  useEffect(() => {
+    if (!demoFile) return
+    const stage = demoStageRef.current
+    if (!stage) return
+    const update = (): void => {
+      const width = stage.clientWidth - 72
+      const height = stage.clientHeight - 72
+      if (width <= 0 || height <= 0) return
+      setDemoScale(Math.min(1, width / demoFile.width, height / demoFile.height))
+    }
+    update()
+    const observer = new ResizeObserver(update)
+    observer.observe(stage)
+    return () => observer.disconnect()
+  }, [demoFile])
 
   const applyPicker = useCallback((enabled: boolean): void => {
     const origin = state?.origin
@@ -318,6 +442,16 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
     })
   }
 
+  const toggleDemo = (): void => {
+    if (demo) {
+      setDemo(null)
+      return
+    }
+    if (!state?.files.length) return
+    applyPicker(false)
+    setDemo({ stack: [selectedRel ?? state.files[0].rel], dir: 1 })
+  }
+
   const selectedFile = state?.files.find(file => file.rel === selectedRel) ?? null
   const projectName = projectRoot?.split(/[\\/]/).filter(Boolean).pop() ?? null
 
@@ -369,6 +503,15 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
             title="把选中屏导出为 PNG，存到 design/exports/"
           >
             导出
+          </button>
+          <button
+            type="button"
+            className={demo ? 'primary' : ''}
+            onClick={toggleDemo}
+            disabled={!state?.files.length || busy}
+            title="全屏演示：点页面里跳到别的屏的按钮可切换，Esc 返回"
+          >
+            演示
           </button>
           <select
             value={versionId}
@@ -427,7 +570,39 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
         </div>
       ) : (
         <div className="design-body">
-          <div className="design-canvas">
+          <div className="design-canvas" ref={canvasRef}>
+            {arrows.length ? (
+              <svg
+                className="design-links"
+                width={linkSize.width}
+                height={linkSize.height}
+                aria-hidden="true"
+              >
+                <defs>
+                  <marker
+                    id="design-link-tip"
+                    viewBox="0 0 10 10"
+                    refX="9"
+                    refY="5"
+                    markerWidth="7"
+                    markerHeight="7"
+                    orient="auto"
+                  >
+                    <path d="M0 0L10 5L0 10Z" fill="#c8763f" />
+                  </marker>
+                </defs>
+                {arrows.map(arrow => (
+                  <path
+                    key={arrow.key}
+                    className="design-link-path"
+                    d={arrow.d}
+                    markerEnd="url(#design-link-tip)"
+                  >
+                    <title>{`${arrow.from} → ${arrow.to}`}</title>
+                  </path>
+                ))}
+              </svg>
+            ) : null}
             {state.files.map((file) => (
               <ScreenCard
                 key={file.rel}
@@ -442,6 +617,10 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
                 register={(element) => {
                   if (element) iframesRef.current.set(file.rel, element)
                   else iframesRef.current.delete(file.rel)
+                }}
+                registerCard={(element) => {
+                  if (element) cardsRef.current.set(file.rel, element)
+                  else cardsRef.current.delete(file.rel)
                 }}
                 onLoad={(element) => {
                   if (pickingRef.current) {
@@ -515,6 +694,57 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
               )}
             </section>
           </aside>
+          {demo && demoFile && state ? (
+            <div className="design-demo">
+              <div className="design-demo-bar">
+                <button
+                  type="button"
+                  onClick={() => setDemo(current => (
+                    current && current.stack.length > 1
+                      ? { stack: current.stack.slice(0, -1), dir: -1 }
+                      : current
+                  ))}
+                  disabled={demo.stack.length <= 1}
+                  title="回到上一屏（Esc）"
+                >
+                  返回
+                </button>
+                <span className="design-demo-name">{demoFile.name}</span>
+                <span className="design-demo-count">{demo.stack.length} 屏</span>
+                <button type="button" onClick={() => setDemo(null)} title="退出演示">
+                  退出
+                </button>
+              </div>
+              <div className="design-demo-stage" ref={demoStageRef}>
+                <div
+                  className={`design-demo-device is-${demo.dir > 0 ? 'forward' : 'back'}`}
+                  key={`${demoFile.rel}:${demo.stack.length}`}
+                  style={{
+                    width: Math.round(demoFile.width * demoScale),
+                    height: Math.round(demoFile.height * demoScale),
+                  }}
+                >
+                  <iframe
+                    title={demoFile.title || demoFile.name}
+                    src={`${state.origin}/${encodeURI(demoFile.rel)}?demo=${changeKey}`}
+                    sandbox="allow-scripts allow-same-origin allow-forms allow-popups"
+                    style={{
+                      width: demoFile.width,
+                      height: demoFile.height,
+                      transform: `scale(${demoScale})`,
+                      transformOrigin: 'top left',
+                    }}
+                    onLoad={(event) => {
+                      event.currentTarget.contentWindow?.postMessage(
+                        { source: 'pw-design-host', type: 'demo', enabled: true },
+                        state.origin,
+                      )
+                    }}
+                  />
+                </div>
+              </div>
+            </div>
+          ) : null}
         </div>
       )}
     </section>

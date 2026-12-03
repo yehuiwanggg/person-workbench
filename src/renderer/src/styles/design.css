@@ -82,12 +82,14 @@
 }
 
 .design-body {
+  position: relative;
   display: flex;
   flex: 1;
   min-height: 0;
 }
 
 .design-canvas {
+  position: relative;
   display: grid;
   flex: 1;
   grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
@@ -98,7 +100,115 @@
   overflow: auto;
 }
 
+/* 屏间连线：盖在画布上但不挡点击；卡片单独抬高一层，曲线从卡片后面穿过。 */
+.design-links {
+  position: absolute;
+  top: 0;
+  left: 0;
+  overflow: visible;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.design-link-path {
+  fill: none;
+  stroke: #c8763f;
+  stroke-width: 1.6;
+  stroke-dasharray: 6 4;
+  opacity: 0.85;
+}
+
+.design-demo {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  background: #222826;
+}
+
+.design-demo-bar {
+  display: flex;
+  flex: 0 0 40px;
+  align-items: center;
+  gap: 10px;
+  padding: 0 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  color: #e8efe9;
+}
+
+.design-demo-bar button {
+  border-color: rgba(255, 255, 255, 0.24);
+  background: transparent;
+  color: #e8efe9;
+}
+
+.design-demo-bar button:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.design-demo-name {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.design-demo-count {
+  margin-left: auto;
+  color: #9fb0a6;
+  font-size: 11px;
+}
+
+.design-demo-stage {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+  padding: 24px;
+  overflow: hidden;
+}
+
+.design-demo-device {
+  overflow: hidden;
+  border-radius: 6px;
+  background: #ffffff;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+}
+
+/* 前进从右边滑进来、返回从左边，方向感来自用户点的那条链接。 */
+.design-demo-device.is-forward {
+  animation: design-demo-in-right 0.24s ease-out;
+}
+
+.design-demo-device.is-back {
+  animation: design-demo-in-left 0.24s ease-out;
+}
+
+@keyframes design-demo-in-right {
+  from {
+    opacity: 0;
+    transform: translateX(48px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes design-demo-in-left {
+  from {
+    opacity: 0;
+    transform: translateX(-48px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
 .design-card {
+  position: relative;
+  z-index: 2;
   display: flex;
   flex-direction: column;
   min-width: 0;

@@ -2,13 +2,16 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
   DESIGN_KIND_SIZES,
+  designArrow,
   designDirOf,
   designExportFileName,
   formatBytes,
   isLoopbackDesignUrl,
   projectRootOfDesign,
+  resolveDesignNav,
   sameDesignRoot,
 } from '../src/shared/design'
+import type { DesignFile } from '../src/shared/design'
 
 test('puts the design directory under the project root', () => {
   assert.equal(designDirOf('D:\\project\\foo'), 'D:\\project\\foo\\design')
@@ -68,4 +71,49 @@ test('only accepts loopback design preview urls for export', () => {
   assert.equal(isLoopbackDesignUrl('http://127.0.0.1.evil.example/screen-1.html'), false)
   assert.equal(isLoopbackDesignUrl('file:///D:/project/design/screen-1.html'), false)
   assert.equal(isLoopbackDesignUrl('not a url'), false)
+})
+
+test('draws screen links out of the side facing the target screen', () => {
+  const source = { x: 0, y: 0, width: 400, height: 300 }
+  const right = designArrow(source, { x: 520, y: 0, width: 400, height: 300 })
+  // 目标在右侧：从源屏右边缘中点出发，落到目标屏左边缘中点。
+  assert.deepEqual(right.start, { x: 400, y: 150 })
+  assert.deepEqual(right.end, { x: 520, y: 150 })
+  assert.equal(right.direction, 1)
+  assert.match(right.d, /^M400 150C/)
+
+  const left = designArrow(source, { x: -520, y: 0, width: 400, height: 300 }, 14)
+  assert.equal(left.direction, -1)
+  assert.deepEqual(left.start, { x: 0, y: 164 })
+  assert.deepEqual(left.end, { x: -120, y: 164 })
+
+  // 卡片很矮时上下错开的落点也不能跑出卡片。
+  const tiny = designArrow({ x: 0, y: 0, width: 400, height: 20 }, { x: 520, y: 0, width: 400, height: 20 }, 40)
+  assert.equal(tiny.start.y, 12)
+  assert.equal(tiny.end.y, 12)
+
+  // 竖排的屏走上下，否则连线会横穿整块画布。
+  const below = designArrow(source, { x: 0, y: 400, width: 400, height: 300 })
+  assert.equal(below.direction, 1)
+  assert.deepEqual(below.start, { x: 200, y: 300 })
+  assert.deepEqual(below.end, { x: 200, y: 400 })
+  assert.match(below.d, /^M200 300C/)
+
+  const above = designArrow(source, { x: 0, y: -420, width: 400, height: 300 }, 14)
+  assert.equal(above.direction, -1)
+  assert.deepEqual(above.start, { x: 214, y: 0 })
+  assert.deepEqual(above.end, { x: 214, y: -120 })
+})
+
+test('resolves demo jumps to a screen inside the design directory', () => {
+  const files = [
+    { rel: 'index.html' },
+    { rel: 'login.html' },
+    { rel: 'pages/detail.html' },
+  ] as DesignFile[]
+  assert.equal(resolveDesignNav('/login.html', files), 'login.html')
+  assert.equal(resolveDesignNav('/pages/detail.html?from=home', files), 'pages/detail.html')
+  assert.equal(resolveDesignNav('/pages/detail.html#top', files), 'pages/detail.html')
+  assert.equal(resolveDesignNav('/missing.html', files), '')
+  assert.equal(resolveDesignNav('', files), '')
 })

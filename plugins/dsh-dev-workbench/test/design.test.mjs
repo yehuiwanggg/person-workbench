@@ -9,6 +9,8 @@ import {
   hostOk,
   injectPicker,
   listDesignFiles,
+  normalizeDesignLink,
+  parseDesignLinks,
   parseDesignMeta,
   readDesignVariables,
 } from '../lib/design/static-server.js'
@@ -201,6 +203,38 @@ try {
   }
 } finally {
   await rm(root, { recursive: true, force: true })
+}
+
+// 屏间连线：a[href] / data-href / onclick 都认，外链、锚点和目录外目标忽略。
+{
+  const linkRoot = await mkdtemp(join(tmpdir(), 'wb-design-links-'))
+  try {
+    await mkdir(join(linkRoot, 'pages'), { recursive: true })
+    await writeFile(
+      join(linkRoot, 'index.html'),
+      '<html><body><a href="b.html">去 B</a><a href="#top">锚点</a><a href="https://example.com/x.html">外链</a></body></html>',
+    )
+    await writeFile(
+      join(linkRoot, 'b.html'),
+      '<html><body><button data-href="pages/detail.html">详情</button>'
+        + '<button onclick="location.href=\'index.html\'">回首页</button></body></html>',
+    )
+    await writeFile(
+      join(linkRoot, 'pages', 'detail.html'),
+      '<html><body><a href="../b.html">返回</a><a href="missing.html">缺失</a></body></html>',
+    )
+    assert.deepEqual(parseDesignLinks(linkRoot), [
+      { from: 'b.html', to: 'index.html' },
+      { from: 'b.html', to: 'pages/detail.html' },
+      { from: 'index.html', to: 'b.html' },
+      { from: 'pages/detail.html', to: 'b.html' },
+    ])
+    assert.equal(normalizeDesignLink('pages/detail.html', '../b.html'), 'b.html')
+    assert.equal(normalizeDesignLink('index.html', 'javascript:void(0)'), '')
+    assert.equal(normalizeDesignLink('index.html', '../../outside.html'), '')
+  } finally {
+    await rm(linkRoot, { recursive: true, force: true })
+  }
 }
 
 console.log('design tests passed')
