@@ -14,6 +14,12 @@
 pm run typecheck 0、
 pm run test 226/226、
 pm run build 通过；重启单实例后用 API 启动 D:\project\行情监测与分析\backend，真机显示「停止 / 运行中」、预览加载 8000 的 JSON、运行日志 5 行（截图 .shots/fix-logs-01.png）。
+- 2026-12-03 纯后端服务状态面板（工作台预览区）：
+  - 用户反馈「和原型不一样。接口可以不需要，运行中面板是要吧」：纯后端/接口服务（FastAPI/Flask/Django/Spring 等）启动后没有网页可预览，原来预览区只显示「服务未运行」或裸 JSON。
+  - 新增 `src/renderer/src/components/ServiceStatusPanel.tsx`：状态卡显示名称、运行状态（运行中/启动中/安装依赖中/已停止/已退出）、最近重启时间、框架、启动命令，以及已运行/监听端口/进程 PID/访问地址四项指标；已运行按 `startedAt` 每秒刷新；不展示接口清单。
+  - `src/renderer/src/components/WorkbenchPreviewBody.tsx` 增加 `service?: ReactNode`，服务卡优先于 iframe/空态；`src/renderer/src/DevWorkbenchPane.tsx` 用 `server.framework/kind` 与 `activeProject.detected` 判定 `isApiService`（fastapi/flask/django/spring 或 python/java），命中则传 `<ServiceStatusPanel>`；`src/renderer/src/styles/preview.css` 补 `.dev-service*` 样式。
+  - 验证：`npm run check` 全过（typecheck 0、226 测试、build renderer 1,573.41 kB / CSS 147.63 kB）；重启单实例后用 `POST /server action=start path=D:\project\行情监测与分析\backend` 拉起 FastAPI，真机确认状态卡「backend 运行中 / 最近重启 21:24 / 框架 fastapi / 已运行 9s / 8000 / — / 127.0.0.1:8000」，运行日志 4 行（截图 `.shots/service-panel-02.png`）。
+  - 限制：进程 PID 依赖宿主回传，`pid<=0` 显示 —；接口清单未做（用户明确不需要）。
 - 2026-12-03 开发工作台第二批（顶栏项目栏）：
   - 「项目」栏放在内容区顶部（右侧预览上方、与预览左对齐；左边文件树保持通高），横跨内容区宽度；就是已打开项目/运行实例的 tab 行。行首加「＋选择项目」下拉；数据取探测结果 `targetOptions`（不是部署目标 `targets`）。选一条就 `setOpenPaths` 加进来并切为当前项，**不再要求先启动出 tab**。
   - 实现：`src/renderer/src/DevWorkbenchPane.tsx` 新增 `openProject(path)`（登记 openPaths + `setTaskTabActive(false)` + `setActivePath` + 按 `previewKnownFor` 选预览/日志），`.dev-run-tabs` 行首加「项目」标签和 `<select className="dev-add-tab dev-add-select">`；`src/renderer/src/styles/workbench.css` 补 `.dev-projects-label` / `.dev-add-select`。

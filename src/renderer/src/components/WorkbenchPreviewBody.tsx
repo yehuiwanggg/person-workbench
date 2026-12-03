@@ -1,4 +1,4 @@
-import type { Ref, RefObject } from 'react'
+import type { ReactNode, Ref, RefObject } from 'react'
 import type { H5Device } from '../../../shared/h5-devices'
 import { logLineTone } from '../../../shared/log-line'
 import type { WebviewElement } from '../webview'
@@ -24,6 +24,8 @@ interface Props {
   onPreviewGuest: (id: number | null) => void
   onPreviewError: (message: string) => void
   activeBuildCommand: string
+  // 纯后端/接口服务替换掉空白预览：由面板传入状态卡。
+  service?: ReactNode
 }
 
 // 预览/日志正文只负责按当前状态选画面；webview 生命周期仍由 hook 管理。
@@ -47,6 +49,7 @@ export function WorkbenchPreviewBody({
   onPreviewGuest,
   onPreviewError,
   activeBuildCommand,
+  service,
 }: Props) {
   return (
     <div className="dev-preview-body">
@@ -55,7 +58,9 @@ export function WorkbenchPreviewBody({
           微信小程序不能网页预览；构建后在微信开发者工具里打开 unpackage/dist/build/mp-weixin。
         </div>
       ) : null}
-      {view === 'preview' && hasPreview ? (
+      {service ? (
+        service
+      ) : view === 'preview' && hasPreview ? (
         <div className={`dev-preview-stage${previewMode === 'h5' ? ' is-h5' : ''}`} ref={previewStageRef as unknown as Ref<HTMLDivElement>}>
           {previewMode === 'h5' ? (
             <div className="dev-preview-phone" style={{ width: h5FrameWidth, height: h5FrameHeight }}>

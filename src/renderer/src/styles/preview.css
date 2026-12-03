@@ -598,3 +598,133 @@
 .dev-drawer-body .dev-logs {
   height: 100%;
 }
+
+/* 纯后端/接口服务状态卡：没有网页可预览时替代空白 iframe。
+   只显示运行状态与关键指标，不列接口清单。 */
+.dev-service {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 18px 22px;
+  background: #f7f9f8;
+}
+
+.dev-service-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.dev-service-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: #2f3b35;
+}
+
+.dev-service-sub {
+  font-size: 11px;
+  color: #8a968f;
+}
+
+.dev-service-card {
+  border: 1px solid #e2e7e4;
+  border-radius: 10px;
+  background: #fff;
+  padding: 14px 16px 12px;
+}
+
+.dev-service-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.dev-service-name {
+  font-size: 14px;
+  color: #1f2a24;
+}
+
+.dev-service-tag {
+  font-size: 10px;
+  line-height: 1;
+  padding: 3px 6px;
+  border-radius: 999px;
+  background: #eef2f0;
+  color: #6b7a72;
+}
+
+.dev-service-tag.running {
+  background: #e7f4ec;
+  color: #2f8a55;
+}
+
+.dev-service-tag.starting,
+.dev-service-tag.installing {
+  background: #fdf3e2;
+  color: #a9742a;
+}
+
+.dev-service-tag.exited,
+.dev-service-tag.stopped {
+  background: #f1f2f2;
+  color: #8b938e;
+}
+
+.dev-service-spacer {
+  flex: 1;
+}
+
+.dev-service-meta {
+  font-size: 11px;
+  color: #8a968f;
+}
+
+.dev-service-meta b {
+  color: #3c4841;
+  font-weight: 600;
+}
+
+.dev-service-cmd {
+  margin-top: 8px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+  color: #5c6862;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dev-service-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid #eef1ef;
+}
+
+.dev-service-stats > div {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.dev-service-stats b {
+  font-size: 16px;
+  color: #1f2a24;
+  font-weight: 600;
+}
+
+.dev-service-stats span {
+  font-size: 10px;
+  color: #93a099;
+}
+
+.dev-service-link {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

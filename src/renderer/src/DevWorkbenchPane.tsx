@@ -46,6 +46,7 @@ import { TreeRow } from './components/TreeRow'
 import { PublishPanel } from './components/PublishPanel'
 import { FileContextMenu, FileTabMenu } from './components/ContextMenu'
 import { LogView, WorkbenchPreviewBody } from './components/WorkbenchPreviewBody'
+import { ServiceStatusPanel } from './components/ServiceStatusPanel'
 import { WorkbenchSidebar } from './components/WorkbenchSidebar'
 import { FilePreview } from './components/FilePreview'
 import { ProjectConfigDialog } from './components/ProjectConfigDialog'
@@ -540,6 +541,17 @@ export function DevWorkbenchPane({
           ? `http://127.0.0.1:${activeTarget.port}/`
           : '')
   const hasPreview = !isMiniprogram && running && Boolean(previewUrl)
+  // 纯后端/接口服务（FastAPI、Flask、Django、Spring 等）没有网页可预览，
+  // 用服务状态卡代替空白/JSON 预览；接口清单不展示，只留运行状态与关键指标。
+  const apiFramework = (
+    server?.framework ||
+    activeProject?.detected?.framework ||
+    ''
+  ).toLowerCase()
+  const apiKind = (server?.kind || activeProject?.detected?.kind || '').toLowerCase()
+  const isApiService =
+    ['fastapi', 'flask', 'django', 'spring', 'springboot', 'spring-boot'].includes(apiFramework) ||
+    ['python', 'java'].includes(apiKind)
   // 只认已探测到的端口/地址：没有预览能力的项目启动后不该被强行拽到预览页。
   const previewKnownFor = useCallback(
     (path: string): boolean => {
@@ -1631,6 +1643,15 @@ export function DevWorkbenchPane({
                 onPreviewGuest={handlePreviewGuest}
                 onPreviewError={handlePreviewError}
                 activeBuildCommand={activeBuildCommand}
+                service={
+                  isApiService ? (
+                    <ServiceStatusPanel
+                      name={activeProject?.name || baseName(activePath ?? '') || '服务'}
+                      server={server}
+                      framework={apiFramework}
+                    />
+                  ) : undefined
+                }
               />
             </div>
 
