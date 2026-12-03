@@ -51,8 +51,20 @@ export async function handleDesignRoute({ route, body, res, wb }) {
         assets,
         versions,
         links,
+        theme: wb.designThemeGet(root),
         updatedAt: files.reduce((latest, file) => Math.max(latest, file.mtime || 0), Date.now()),
       })
+      return true
+    }
+
+    // 设计基底主题：GET 查当前、POST 切换；只写一个点文件，不碰设计稿。
+    if (action === 'theme') {
+      if (body?.theme) {
+        const theme = wb.designThemeSet(root, text(body.theme))
+        sendJson(res, 200, { ok: true, root, theme })
+      } else {
+        sendJson(res, 200, { ok: true, root, theme: wb.designThemeGet(root) })
+      }
       return true
     }
 

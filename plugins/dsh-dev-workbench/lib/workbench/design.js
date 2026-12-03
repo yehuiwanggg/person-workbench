@@ -8,7 +8,9 @@ import {
   createDesignScreen,
   listDesignFiles,
   parseDesignLinks,
+  readDesignTheme,
   readDesignVariables,
+  writeDesignTheme,
 } from '../design/static-server.js'
 import { captureVersion, listVersions, restoreVersion } from '../design/versions.js'
 
@@ -81,6 +83,16 @@ export const designMethods = {
 
   designVariableList(root) {
     return readDesignVariables(root)
+  },
+
+  // 设计基底主题存在 design/.design-theme（点开头，不会出现在屏列表里）；
+  // 磁盘是权威，重启后仍沿用用户上次选的风格。
+  designThemeGet(root) {
+    return readDesignTheme(root)
+  },
+
+  designThemeSet(root, theme) {
+    return writeDesignTheme(root, theme)
   },
 
   // 屏间跳转：画布画连线、演示时点按钮换屏都靠这份映射。

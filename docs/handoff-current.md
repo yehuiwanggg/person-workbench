@@ -2,6 +2,8 @@
 
 ## 当前状态（2026-12-03）
 
+- 2026-12-04 设计画布现代化与流畅度：starter 模板重写为现代版式（web 为导航 + 双栏 hero + 统计 + 三卡；app 为 appbar + 进度卡 + 任务列表 + 底栏），token 全走 `--pw-*` 并用 `color-mix` 派生；新增 `MODERN_BASE_CSS`、`DESIGN_THEMES`（现代简约/科技/温暖）与 `injectDesignBase(html, theme)`——只把基础样式注入 `<head>` 最前、给 `<html>` 加 `data-pw-theme`，不覆盖作者 token，因此原型 13 屏在深色主题下仍保持原配色；主题持久化在 `design/.design-theme`，`/design/state` 返回 theme、新增 `action:'theme'` 读写。`DesignPane.tsx` 加主题下拉（切换后 `changeKey+1` 强制重载 iframe，修复「切了没反应」）、`ScreenCard` 改 `memo` 比较 file/origin/changeKey/selected/shielding、世界变换改 `translate3d`；连线改为默认不画（`linksFocus` 只在用户点选某屏时设，否则全画会糊满 17 条）、线样式改浅灰虚线 hover 高亮、右栏连线标签只显示文件名。`use-design-camera.ts` 新增 rAF 合帧 `scheduleCam`，实测 65 次 pointermove → 65 次样式提交、0 longtask。
+
 - 2026-12-03 设置弹窗按原型 13 改成左导航布局：`SettingsDialog.tsx` 从单页列表改为「通知 / 快捷键」两个分区（左栏 150px 导航、右侧内容、底部恢复默认/完成），通知区用开关 + 提示音胶囊 + 音量滑块 + 试听，快捷键区用 `kbd` 键帽 + 修改/清除；只保留真实存在的设置项（没有为原型的窗口/截图/数据页造假开关）。`settings.css` 同步重写为导航/行/开关/胶囊/音量/键帽样式，窄屏时导航转横向。
 
 - 2026-12-03 截图遮罩加深：`ScreenshotOverlay.tsx` 遮罩填充从 `selection ? 0.42 : 0.3` 改为 `selection ? 0.5 : 0.38`，取帧后的整屏更暗，选区对比更明显。CDP 抽样画布像素 `rgba(8,13,11,97)`（alpha=0.38 符合预期）。

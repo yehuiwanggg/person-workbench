@@ -2,6 +2,15 @@
 
 export type DesignKind = 'web' | 'app' | 'tablet' | 'poster' | 'slides' | 'email'
 
+/** 设计基底主题：只影响没写自定义样式的元素，作者 CSS 仍然优先。 */
+export type DesignTheme = 'minimal' | 'tech' | 'warm'
+
+export const DESIGN_THEME_LABELS: Record<DesignTheme, string> = {
+  minimal: '现代简约',
+  tech: '科技',
+  warm: '温暖',
+}
+
 export const DESIGN_KIND_LABELS: Record<DesignKind, string> = {
   web: '网页',
   app: '手机',
@@ -67,6 +76,8 @@ export interface DesignState {
   versions: DesignVersion[]
   /** 屏与屏之间的跳转（来自 HTML 里的 a[href]/data-href/onclick），画布画连线用。 */
   links: DesignLink[]
+  /** 当前设计基底主题；旧响应没有这个字段时按 minimal 处理。 */
+  theme?: DesignTheme
   updatedAt: number
 }
 

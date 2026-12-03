@@ -643,21 +643,189 @@ export function readDesignVariables(root) {  const base = resolve(root)
 }
 
 const STARTER_TOKENS = `:root {
-  --bg: #fbfaf7;
-  --surface: #ffffff;
-  --text: #1f2321;
-  --muted: #6b7670;
-  --line: #e3e7e4;
-  --brand: #2f5d50;
-  --accent: #c8763f;
-  --radius: 12px;
-  --space: 16px;
+  /* 现代设计基底：颜色、字体、间距、圆角、阴影全部收敛成一套 token。
+     调色板取自 --pw-* 系列，所以切换设计主题时新设计稿会跟着变；
+     想固定成自己的品牌色，把下面几行换成具体色值即可，主题就不会再覆盖。 */
+  --bg: var(--pw-bg, #fbfaf7);
+  --surface: var(--pw-elev, #ffffff);
+  --surface-2: color-mix(in srgb, var(--pw-elev, #ffffff) 92%, var(--pw-text, #1b1f1d) 8%);
+  --text: var(--pw-text, #1b1f1d);
+  --text-2: color-mix(in srgb, var(--pw-text, #1b1f1d) 80%, var(--pw-elev, #ffffff));
+  --muted: var(--pw-muted, #66716b);
+  --faint: color-mix(in srgb, var(--pw-muted, #66716b) 62%, var(--pw-elev, #ffffff));
+  --line: var(--pw-line, #e4e8e4);
+  --line-strong: color-mix(in srgb, var(--pw-line, #e4e8e4) 72%, var(--pw-text, #1b1f1d) 28%);
+  --brand: var(--pw-brand, #2f5d50);
+  --brand-soft: color-mix(in srgb, var(--pw-brand, #2f5d50) 12%, var(--pw-elev, #ffffff));
+  --brand-ink: var(--pw-ink, #ffffff);
+  --accent: var(--pw-accent, #c8763f);
+  --font-sans: var(--pw-font, "Inter", "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei UI", "Segoe UI", system-ui, -apple-system, sans-serif);
+  --font-mono: var(--pw-mono, ui-monospace, "SF Mono", "JetBrains Mono", Consolas, monospace);
+  --radius-sm: 8px;
+  --radius: 14px;
+  --radius-lg: 22px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+  --space-8: 64px;
+  --shadow-1: 0 1px 2px rgba(20, 25, 22, 0.05);
+  --shadow-2: 0 2px 6px rgba(20, 25, 22, 0.06), 0 18px 40px -18px rgba(20, 25, 22, 0.22);
 }
 `
+
+/** 设计基底主题：只影响没有自定义样式的元素，作者自己的 CSS 仍然优先。 */
+export const DESIGN_THEMES = ['minimal', 'tech', 'warm']
+
+const MODERN_BASE_CSS = `
+:root,
+:root[data-pw-theme="minimal"] {
+  --pw-bg: #fbfaf7; --pw-elev: #ffffff; --pw-text: #1b1f1d; --pw-muted: #66716b;
+  --pw-line: #e4e8e4; --pw-brand: #2f5d50; --pw-ink: #ffffff; --pw-accent: #c8763f;
+  --pw-font: "Inter", "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei UI", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --pw-mono: ui-monospace, "SF Mono", "JetBrains Mono", Consolas, monospace;
+}
+:root[data-pw-theme="tech"] {
+  --pw-bg: #0f1418; --pw-elev: #161d23; --pw-text: #e8eef2; --pw-muted: #93a3ae;
+  --pw-line: #26323b; --pw-brand: #3ddc97; --pw-ink: #06231a; --pw-accent: #4ea8ff;
+  --pw-font: "Inter", "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei UI", "Segoe UI", system-ui, sans-serif;
+  --pw-mono: ui-monospace, "SF Mono", "JetBrains Mono", Consolas, monospace;
+}
+:root[data-pw-theme="warm"] {
+  --pw-bg: #fdf7ef; --pw-elev: #fffdf9; --pw-text: #2a211b; --pw-muted: #7b6a5d;
+  --pw-line: #efe2d4; --pw-brand: #b4552d; --pw-ink: #ffffff; --pw-accent: #2f6f5e;
+  --pw-font: "Inter", "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei UI", "Segoe UI", system-ui, sans-serif;
+  --pw-mono: ui-monospace, "SF Mono", "JetBrains Mono", Consolas, monospace;
+}
+html { -webkit-text-size-adjust: 100%; text-rendering: optimizeLegibility; }
+body {
+  margin: 0;
+  font-family: var(--pw-font);
+  font-size: 15px;
+  line-height: 1.65;
+  color: var(--pw-text);
+  background: var(--pw-bg);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+:where(h1, h2, h3, h4) { margin: 0 0 .5em; line-height: 1.2; letter-spacing: -.015em; font-weight: 650; color: inherit; }
+:where(h1) { font-size: clamp(28px, 3.2vw, 40px); }
+:where(h2) { font-size: 24px; }
+:where(h3) { font-size: 19px; }
+:where(h4) { font-size: 16px; }
+:where(p) { margin: 0 0 1em; color: var(--pw-muted); }
+:where(a) { color: var(--pw-brand); text-decoration: none; }
+:where(a:hover) { text-decoration: underline; }
+:where(button, input, select, textarea) { font: inherit; color: inherit; }
+:where(button) { cursor: pointer; }
+:where(img, svg, video) { max-width: 100%; height: auto; }
+::selection { background: color-mix(in srgb, var(--pw-brand) 24%, transparent); }
+`
+
+/**
+ * 把现代设计基底注入到设计稿里，放在作者样式之前。
+ *
+ * 用 :where() 降低选择器权重、并且插在 <head> 的最前面，
+ * 这样作者自己写的 body/字体/按钮样式仍然优先；没有写样式的裸 HTML 也能直接看起来是现代版式，
+ * 不会出现「一打开像 2008 年的网页」。
+ */
+export function injectDesignBase(html, theme = 'minimal') {
+  const chosen = DESIGN_THEMES.includes(theme) ? theme : 'minimal'
+  const style = `<style data-pw-base>${MODERN_BASE_CSS}</style>`
+  let out = String(html)
+  out = out.replace(/<html\b([^>]*)>/i, (_match, attrs) => `<html${attrs} data-pw-theme="${chosen}">`)
+  const head = out.search(/<head[^>]*>/i)
+  if (head >= 0) return out.replace(/<head[^>]*>/i, (match) => `${match}${style}`)
+  return `${style}${out}`
+}
+
+const THEME_FILE = '.design-theme'
+
+export function readDesignTheme(root) {
+  try {
+    const raw = readFileSync(join(resolve(root), THEME_FILE), 'utf8').trim()
+    return DESIGN_THEMES.includes(raw) ? raw : 'minimal'
+  } catch {
+    return 'minimal'
+  }
+}
+
+export function writeDesignTheme(root, theme) {
+  const base = resolve(root)
+  const chosen = DESIGN_THEMES.includes(String(theme)) ? String(theme) : 'minimal'
+  mkdirSync(base, { recursive: true })
+  writeFileSync(join(base, THEME_FILE), `${chosen}\n`, 'utf8')
+  return chosen
+}
 
 function starterHtml(kind) {
   const size = DESIGN_SIZES[kind] ?? DESIGN_SIZES.web
   const app = kind === 'app'
+  const body = app
+    ? `    <header class="appbar">
+      <span class="avatar">P</span>
+      <div><b>下午好，Alex</b><small>今天有 3 项待办</small></div>
+      <button class="icon-btn" aria-label="通知">◎</button>
+    </header>
+    <main class="app-main">
+      <div class="search">搜索任务、项目或成员</div>
+      <section class="app-hero">
+        <span class="kicker">本周进度</span>
+        <strong>72%</strong>
+        <p>还有 6 个任务待完成，预计周五收尾。</p>
+        <div class="bar"><i style="width:72%"></i></div>
+      </section>
+      <section class="stack">
+        <article class="row"><span class="dot"></span><div><b>品牌视觉升级</b><small>设计 · 今天 18:00</small></div><em>进行中</em></article>
+        <article class="row"><span class="dot is-warm"></span><div><b>首页数据看板</b><small>开发 · 明天</small></div><em>待开始</em></article>
+        <article class="row"><span class="dot is-cool"></span><div><b>用户访谈整理</b><small>研究 · 周四</small></div><em>进行中</em></article>
+      </section>
+    </main>
+    <nav class="tabbar"><span class="is-on">今天</span><span>项目</span><span>日历</span><span>我的</span></nav>`
+    : `    <nav class="nav">
+      <span class="brand">NORTHWIND</span>
+      <span class="nav-links"><a href="#">产品</a><a href="#">方案</a><a href="#">价格</a><a href="#">文档</a></span>
+      <span class="nav-actions"><a class="btn ghost" href="#">登录</a><a class="btn" href="#">免费开始</a></span>
+    </nav>
+    <main class="page-main">
+      <section class="hero">
+        <div class="hero-copy">
+          <span class="kicker">新一代协作平台</span>
+          <h1>把想法变成<br>可交付的产品</h1>
+          <p class="lead">从原型到上线，团队在同一块画布上协作。实时同步、清晰权限、自动交付，不用再在十个工具之间来回切换。</p>
+          <div class="cta-row"><a class="btn" href="#">开始使用</a><a class="btn ghost" href="#">观看演示</a></div>
+          <div class="trust"><span>已有 12,000+ 团队在用</span><span class="avatars"><i></i><i></i><i></i></span></div>
+        </div>
+        <div class="hero-visual" aria-hidden="true">
+          <div class="pane pane-back"></div>
+          <div class="pane pane-mid">
+            <span class="pane-label">迭代进度</span>
+            <div class="mini-bars"><i style="height:38%"></i><i style="height:64%"></i><i style="height:48%"></i><i style="height:82%"></i><i style="height:70%"></i><i style="height:94%"></i></div>
+          </div>
+          <div class="pane pane-front">
+            <div class="pane-row"><span class="chip">上线检查</span><em>12 / 12</em></div>
+            <div class="pane-line"><i style="width:92%"></i></div>
+            <div class="pane-line is-soft"><i style="width:64%"></i></div>
+            <div class="pane-foot"><span class="dot"></span>今天 16:20 自动发布</div>
+          </div>
+          <div class="float-card float-a"><b>+38%</b><span>交付提速</span></div>
+        </div>
+      </section>
+      <section class="stats">
+        <div><b>12k+</b><span>活跃团队</span></div>
+        <div><b>4.9</b><span>满意度</span></div>
+        <div><b>3.2×</b><span>交付提速</span></div>
+        <div><b>99.9%</b><span>服务可用</span></div>
+      </section>
+      <section class="cards">
+        <article class="card"><span class="card-icon">◲</span><h3>同一块画布</h3><p>设计、开发、评审在一个实时空间里同步推进，意见落在具体元素上。</p></article>
+        <article class="card"><span class="card-icon">⌁</span><h3>一键上线</h3><p>通过检查自动发布，回滚只需一次点击，环境与版本始终对得上。</p></article>
+        <article class="card"><span class="card-icon">◷</span><h3>数据看板</h3><p>关键指标实时可见，从访问到转化一条链路看清，决策不再靠猜。</p></article>
+      </section>
+    </main>`
   return `<!doctype html>
 <html lang="zh-CN">
 <head>
@@ -668,26 +836,94 @@ function starterHtml(kind) {
   <link rel="stylesheet" href="./tokens.css">
   <style>
     * { box-sizing: border-box; }
-    body { margin: 0; background: var(--bg); color: var(--text); font-family: -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif; }
-    main { width: min(${app ? '100%' : '920px'}, 100%); margin: 0 auto; padding: ${app ? '28px 20px' : '64px 32px'}; }
-    h1 { margin: 0 0 10px; font-size: ${app ? '26px' : '40px'}; line-height: 1.2; }
-    p { margin: 0 0 24px; color: var(--muted); line-height: 1.7; }
-    .card { padding: 24px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
-    .action { display: inline-flex; align-items: center; height: 38px; padding: 0 18px; border-radius: 8px; background: var(--brand); color: #fff; font-size: 14px; text-decoration: none; }
+    html, body { overflow-x: hidden; }
+    body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--font-sans); -webkit-font-smoothing: antialiased; }
+    a { color: inherit; text-decoration: none; }
+    .nav { position: sticky; top: 0; z-index: 10; display: flex; align-items: center; gap: 32px; padding: 18px 40px; border-bottom: 1px solid var(--line); background: color-mix(in srgb, var(--bg) 82%, transparent); backdrop-filter: blur(14px); }
+    .brand { font-weight: 700; letter-spacing: .14em; font-size: 12.5px; color: var(--brand); }
+    .nav-links { display: flex; gap: 24px; color: var(--muted); font-size: 13.5px; }
+    .nav-links a:hover { color: var(--text); }
+    .nav-actions { display: flex; gap: 10px; margin-left: auto; }
+    .page-main { width: min(1160px, 100%); margin: 0 auto; padding: 0 40px 72px; }
+    .hero { display: grid; grid-template-columns: minmax(0, 1.02fr) minmax(0, 0.98fr); align-items: center; gap: 56px; padding: 76px 0 56px; }
+    .kicker { display: inline-flex; align-items: center; gap: 8px; padding: 5px 12px; border: 1px solid color-mix(in srgb, var(--brand) 22%, var(--line)); border-radius: 999px; color: var(--brand); background: var(--brand-soft); font-size: 11.5px; font-weight: 600; letter-spacing: .04em; }
+    h1 { margin: 20px 0 18px; font-size: clamp(38px, 4.2vw, 56px); line-height: 1.08; letter-spacing: -.04em; }
+    .lead { margin: 0; max-width: 46ch; color: var(--muted); font-size: 16px; line-height: 1.75; }
+    .cta-row { display: flex; gap: 12px; margin: 30px 0 26px; }
+    .btn { display: inline-flex; align-items: center; justify-content: center; height: 44px; padding: 0 22px; border-radius: 11px; background: var(--brand); color: var(--brand-ink); font-size: 14px; font-weight: 600; box-shadow: 0 1px 2px rgba(20,25,22,.1), 0 10px 24px -12px color-mix(in srgb, var(--brand) 60%, transparent); transition: transform .16s ease, box-shadow .16s ease; }
+    .btn:hover { transform: translateY(-1px); box-shadow: 0 2px 4px rgba(20,25,22,.12), 0 16px 30px -12px color-mix(in srgb, var(--brand) 65%, transparent); }
+    .btn.ghost { background: var(--surface); color: var(--text); border: 1px solid var(--line-strong); box-shadow: none; }
+    .trust { display: flex; align-items: center; gap: 12px; color: var(--faint); font-size: 12.5px; }
+    .avatars { display: inline-flex; }
+    .avatars i { width: 22px; height: 22px; margin-left: -6px; border: 2px solid var(--bg); border-radius: 50%; background: linear-gradient(140deg, #8fb3a5, var(--brand)); }
+    .avatars i:nth-child(2) { background: linear-gradient(140deg, #e0b18f, var(--accent)); }
+    .avatars i:nth-child(3) { background: linear-gradient(140deg, #9fa8b8, #4c5d70); }
+    .hero-visual { position: relative; height: 420px; }
+    .pane { position: absolute; border-radius: 18px; background: var(--surface); border: 1px solid var(--line); box-shadow: 0 2px 6px rgba(20,25,22,.06), 0 30px 60px -30px rgba(20,25,22,.35); }
+    .pane-back { inset: 54px 18px auto 26px; height: 260px; background: linear-gradient(150deg, color-mix(in srgb, var(--brand) 24%, var(--surface)), color-mix(in srgb, var(--brand) 8%, var(--surface))); transform: rotate(-4deg); }
+    .pane-mid { right: 0; top: 10px; width: 216px; padding: 16px 18px; transform: rotate(3deg); }
+    .pane-label { display: block; color: var(--muted); font-size: 11.5px; letter-spacing: .04em; }
+    .mini-bars { display: flex; align-items: flex-end; gap: 7px; height: 86px; margin-top: 12px; }
+    .mini-bars i { flex: 1; border-radius: 4px 4px 2px 2px; background: linear-gradient(180deg, color-mix(in srgb, var(--brand) 78%, #fff), var(--brand)); }
+    .pane-front { left: 6px; bottom: 34px; width: 320px; padding: 20px; }
+    .pane-row { display: flex; align-items: center; gap: 10px; }
+    .pane-row em { margin-left: auto; font-style: normal; font-size: 12px; color: var(--muted); }
+    .chip { display: inline-flex; padding: 3px 9px; border-radius: 999px; background: var(--brand-soft); color: var(--brand); font-size: 11px; font-weight: 600; }
+    .pane-line { height: 9px; margin: 14px 0 0; border-radius: 999px; background: var(--surface-2); overflow: hidden; }
+    .pane-line i { display: block; height: 100%; border-radius: 999px; background: var(--brand); }
+    .pane-line.is-soft i { background: color-mix(in srgb, var(--brand) 45%, #fff); }
+    .pane-foot { display: flex; align-items: center; gap: 8px; margin-top: 18px; color: var(--muted); font-size: 11.5px; }
+    .float-card { position: absolute; display: grid; gap: 2px; padding: 12px 16px; border-radius: 14px; background: var(--surface); border: 1px solid var(--line); box-shadow: 0 12px 30px -14px rgba(20,25,22,.4); }
+    .float-card b { font-size: 18px; letter-spacing: -.02em; }
+    .float-card span { color: var(--muted); font-size: 11px; }
+    .float-a { right: 6px; bottom: 62px; }
+    .stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; padding: 26px 0 44px; border-top: 1px solid var(--line); }
+    .stats div { padding: 6px 4px; }
+    .stats b { display: block; font-size: clamp(22px, 2.4vw, 30px); letter-spacing: -.03em; }
+    .stats span { color: var(--muted); font-size: 12.5px; }
+    .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(258px, 1fr)); gap: 16px; }
+    .card { padding: 26px; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface); box-shadow: var(--shadow-1); transition: transform .18s ease, box-shadow .18s ease; }
+    .card:hover { transform: translateY(-2px); box-shadow: var(--shadow-2); }
+    .card-icon { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 12px; background: var(--brand-soft); color: var(--brand); font-size: 18px; }
+    .card h3 { margin: 16px 0 8px; font-size: 17px; letter-spacing: -.01em; }
+    .card p { margin: 0; color: var(--muted); font-size: 13.5px; line-height: 1.72; }
+    .appbar { display: flex; align-items: center; gap: 12px; padding: 18px 20px 12px; }
+    .appbar b { display: block; font-size: 15px; }
+    .appbar small { color: var(--muted); font-size: 11.5px; }
+    .avatar { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 13px; background: linear-gradient(150deg, color-mix(in srgb, var(--brand) 80%, #fff), var(--brand)); color: var(--brand-ink); font-weight: 700; }
+    .icon-btn { margin-left: auto; width: 36px; height: 36px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--muted); font-size: 14px; }
+    .app-main { padding: 4px 20px 84px; }
+    .search { height: 42px; display: flex; align-items: center; padding: 0 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--faint); font-size: 13px; }
+    .app-hero { margin: 16px 0; padding: 22px; border-radius: var(--radius-lg); background: linear-gradient(145deg, color-mix(in srgb, var(--brand) 92%, #fff), var(--brand) 62%, color-mix(in srgb, var(--brand) 70%, #103)); color: var(--brand-ink); box-shadow: 0 18px 40px -22px color-mix(in srgb, var(--brand) 80%, transparent); }
+    .app-hero .kicker { border: 0; background: rgba(255,255,255,.18); color: inherit; }
+    .app-hero strong { display: block; margin: 14px 0 4px; font-size: 42px; letter-spacing: -.03em; }
+    .app-hero p { margin: 0; color: inherit; opacity: .82; font-size: 12.5px; }
+    .bar { height: 6px; margin-top: 16px; border-radius: 999px; background: rgba(255,255,255,.24); overflow: hidden; }
+    .bar i { display: block; height: 100%; border-radius: 999px; background: #fff; }
+    .stack { display: flex; flex-direction: column; gap: 10px; }
+    .row { display: flex; align-items: center; gap: 12px; padding: 15px 16px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+    .row b { display: block; font-size: 13.5px; }
+    .row small { color: var(--muted); font-size: 11.5px; }
+    .row em { margin-left: auto; font-style: normal; font-size: 11px; color: var(--brand); }
+    .dot { flex: 0 0 auto; width: 9px; height: 9px; border-radius: 50%; background: var(--brand); }
+    .dot.is-warm { background: var(--accent); }
+    .dot.is-cool { background: #4c7a8f; }
+    .tabbar { position: sticky; bottom: 0; display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; padding: 10px 12px 22px; border-top: 1px solid var(--line); background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(12px); text-align: center; color: var(--faint); font-size: 11.5px; }
+    .tabbar .is-on { color: var(--brand); font-weight: 600; }
+    @media (max-width: 900px) {
+      .hero { grid-template-columns: minmax(0, 1fr); gap: 28px; padding-top: 44px; }
+      .hero-visual { height: 320px; }
+      .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
   </style>
 </head>
 <body>
-  <main>
-    <h1>${app ? '新界面' : '新页面'}</h1>
-    <p>这是设计稿的第一屏，直接在右侧让 DSH 改内容与布局。</p>
-    <div class="card">
-      <div class="action">主操作</div>
-    </div>
-  </main>
+${body}
 </body>
 </html>
 `
 }
+
 
 /** 新建一屏；只做最小起始稿，内容由 DSH 继续写。 */
 export function createDesignScreen(root, kind = 'web') {
@@ -765,7 +1001,8 @@ export function injectViewport(html) {
  * HTML 是否注入 picker / viewport 由调用方决定——画布要点选，手机不需要浮层。
  */
 export function serveDesignFile(root, req, res, options = {}) {
-  const { picker = false, viewport = false } = options
+  // base 默认开：任何设计稿都先铺一层现代基底，作者自己的 CSS 仍然优先。
+  const { picker = false, viewport = false, base = true, theme } = options
   let pathname = options.pathname
   if (typeof pathname !== 'string') {
     try {
@@ -817,6 +1054,7 @@ export function serveDesignFile(root, req, res, options = {}) {
       sendErrorPage(res, 500, '读取设计文件失败')
       return
     }
+    if (base) text = injectDesignBase(text, theme ?? readDesignTheme(root))
     if (viewport) text = injectViewport(text)
     if (picker) text = injectPicker(text)
     res.setHeader('content-length', String(Buffer.byteLength(text)))

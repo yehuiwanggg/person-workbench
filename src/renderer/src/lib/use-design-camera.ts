@@ -29,6 +29,28 @@ export function useDesignCamera({ viewport, world, leftDragPans = false }: Optio
   camRef.current = cam
   const panRef = useRef<PanStart | null>(null)
   const spaceRef = useRef(false)
+  // 交互时每帧只提交一次状态：滚轮和 pointermove 的频率远高于屏幕刷新，
+  // 每个事件都 setState 会让整块画布（含多个 iframe）反复重渲染，拖起来就发涩。
+  const liveRef = useRef(cam)
+  const frameRef = useRef<number | null>(null)
+  const scheduleCam = useCallback((next: DesignCamera): void => {
+    liveRef.current = next
+    camRef.current = next
+    if (frameRef.current !== null) return
+    frameRef.current = window.requestAnimationFrame(() => {
+      frameRef.current = null
+      setCam(liveRef.current)
+    })
+  }, [])
+
+  useEffect(() => {
+    return () => {
+      if (frameRef.current !== null) {
+        window.cancelAnimationFrame(frameRef.current)
+        frameRef.current = null
+      }
+    }
+  }, [])
 
   useEffect(() => {
     const onWheel = (event: WheelEvent): void => {
@@ -43,19 +65,20 @@ export function useDesignCamera({ viewport, world, leftDragPans = false }: Optio
       if (event.ctrlKey || event.metaKey) {
         // 捏合手势在浏览器里就是 ctrl + wheel，和 Ctrl + 滚轮走同一条缩放路径。
         const factor = Math.exp(-event.deltaY * 0.0025)
-        setCam(current => zoomCamera(current, factor, px, py))
+        scheduleCam(zoomCamera(liveRef.current, factor, px, py))
         return
       }
       // 普通滚轮平移画布；Shift 换成横向，和常见设计工具一致。
-      setCam(current => ({
+      const current = liveRef.current
+      scheduleCam({
         ...current,
         x: Math.round((current.x - (event.shiftKey ? event.deltaY : event.deltaX)) * 10) / 10,
         y: Math.round((current.y - (event.shiftKey ? 0 : event.deltaY)) * 10) / 10,
-      }))
+      })
     }
     window.addEventListener('wheel', onWheel, { passive: false })
     return () => window.removeEventListener('wheel', onWheel)
-  }, [viewport])
+  }, [viewport, scheduleCam])
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
@@ -87,12 +110,12 @@ export function useDesignCamera({ viewport, world, leftDragPans = false }: Optio
     const rect = element?.getBoundingClientRect()
     const px = (rect?.width ?? 0) / 2
     const py = (rect?.height ?? 0) / 2
-    setCam(current => zoomCamera(current, factor, px, py))
-  }, [viewport])
+    scheduleCam(zoomCamera(liveRef.current, factor, px, py))
+  }, [viewport, scheduleCam])
 
   const reset = useCallback((): void => {
-    setCam({ x: 0, y: 0, z: 1 })
-  }, [])
+    scheduleCam({ x: 0, y: 0, z: 1 })
+  }, [scheduleCam])
 
   const fit = useCallback((): void => {
     const element = viewport.current
@@ -105,21 +128,21 @@ export function useDesignCamera({ viewport, world, leftDragPans = false }: Optio
       width: content.offsetWidth || rect.width,
       height: content.offsetHeight || rect.height,
     }
-    setCam(fitCamera(box, { width: rect.width, height: rect.height }))
-  }, [viewport, world])
+    scheduleCam(fitCamera(box, { width: rect.width, height: rect.height }))
+  }, [viewport, world, scheduleCam])
 
   /** 把世界坐标里的某块内容移到视口中央；缩放倍数保持不变。 */
   const centerOn = useCallback((box: DesignRect): void => {
     const element = viewport.current
     if (!element) return
     const rect = element.getBoundingClientRect()
-    const z = camRef.current.z
-    setCam(current => ({
-      ...current,
+    const z = liveRef.current.z
+    scheduleCam({
+      ...liveRef.current,
       x: Math.round((rect.width / 2 - (box.x + box.width / 2) * z) * 10) / 10,
       y: Math.round((rect.height / 2 - (box.y + box.height / 2) * z) * 10) / 10,
-    }))
-  }, [viewport])
+    })
+  }, [viewport, scheduleCam])
 
   const onPointerDown = useCallback((event: React.PointerEvent<HTMLElement>): void => {
     // 中键，或按住空格 / Alt 时左键：平移画布。其它按键留给卡片点击和选择元素。
@@ -142,12 +165,12 @@ export function useDesignCamera({ viewport, world, leftDragPans = false }: Optio
   const onPointerMove = useCallback((event: React.PointerEvent<HTMLElement>): void => {
     const start = panRef.current
     if (!start || start.pointerId !== event.pointerId) return
-    setCam(current => ({
-      ...current,
+    scheduleCam({
+      ...liveRef.current,
       x: Math.round((start.x + event.clientX - start.clientX) * 10) / 10,
       y: Math.round((start.y + event.clientY - start.clientY) * 10) / 10,
-    }))
-  }, [])
+    })
+  }, [scheduleCam])
 
   const endPan = useCallback((event: React.PointerEvent<HTMLElement>): void => {
     if (panRef.current?.pointerId !== event.pointerId) return
@@ -160,8 +183,8 @@ export function useDesignCamera({ viewport, world, leftDragPans = false }: Optio
     panning,
     zoomBy,
     zoomAt: useCallback((factor: number, px: number, py: number) => {
-      setCam(current => zoomCamera(current, factor, px, py))
-    }, []),
+      scheduleCam(zoomCamera(liveRef.current, factor, px, py))
+    }, [scheduleCam]),
     reset,
     fit,
     centerOn,

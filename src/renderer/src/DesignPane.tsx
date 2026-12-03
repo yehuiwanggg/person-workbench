@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useRef, useState } from 'react'
 import type { ReactElement } from 'react'
 import type {
   DesignAsset,
@@ -9,10 +9,11 @@ import type {
   DesignShareState,
   DesignSourceFile,
   DesignState,
+  DesignTheme,
   DesignVariable,
   DesignVersion,
 } from '../../shared/design'
-import { DESIGN_KIND_LABELS, bytesToBase64, designArrow, resolveDesignNav } from '../../shared/design'
+import { DESIGN_KIND_LABELS, DESIGN_THEME_LABELS, bytesToBase64, designArrow, resolveDesignNav } from '../../shared/design'
 import { DesignAssetList } from './DesignAssetList'
 import { DesignFocusView } from './DesignFocusView'
 import { DesignShareCard } from './DesignShareCard'
@@ -56,7 +57,8 @@ function round1(value: number): number {
 }
 
 /** 每屏按容器宽度等比缩放；设计页仍用自己的 1280×800 / 390×844 视口渲染。 */
-function ScreenCard(props: ScreenCardProps): ReactElement {
+const ScreenCard = memo(
+  function ScreenCardInner(props: ScreenCardProps): ReactElement {
   const { file, origin, changeKey, selected, onSelect, register, registerCard, onLoad, onEdit, onFocus, shielding } = props
   const hostRef = useRef<HTMLDivElement | null>(null)
   const [scale, setScale] = useState(0.5)
@@ -136,7 +138,16 @@ function ScreenCard(props: ScreenCardProps): ReactElement {
       </div>
     </article>
   )
-}
+  },
+  // 卡片只在文件、来源、刷新序号、选中态或挡板变化时重建；
+  // 画布平移/缩放时父组件每帧重渲染，但如果连卡片一起重渲染，多个 iframe 会明显掉帧。
+  (prev, next) =>
+    prev.file === next.file &&
+    prev.origin === next.origin &&
+    prev.changeKey === next.changeKey &&
+    prev.selected === next.selected &&
+    prev.shielding === next.shielding,
+)
 
 export function DesignPane(props: DesignPaneProps): ReactElement {
   const { root, projectRoot, active, changeSeq, onHandoff } = props
@@ -164,6 +175,10 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
   const [grid, setGrid] = useState(true)
   const [textMode, setTextMode] = useState(false)
   const [canvasSize, setCanvasSize] = useState({ width: 0, height: 0 })
+  // 连线默认只画选中屏的：原型屏之间互链很多，全画出来会糊满画布、也拖慢缩放。
+  const [linksAll, setLinksAll] = useState(false)
+  // 只有用户主动点选某一屏才连它的线；自动选中的第一屏不拉线，避免一打开就糊满。
+  const [linksFocus, setLinksFocus] = useState<string | null>(null)
   // iframe 里真按钮的位置（屏内坐标），有它就连线从按钮出发。
   const [linkBoxVersion, setLinkBoxVersion] = useState(0)
   const iframesRef = useRef(new Map<string, HTMLIFrameElement>())
@@ -232,6 +247,7 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
   useEffect(() => {
     setSelection(null)
     setSelectedRel(null)
+    setLinksFocus(null)
     setPicking(false)
     pickingRef.current = false
     setDemo(null)
@@ -373,8 +389,9 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
   const measureArrows = useCallback((): void => {
     const canvas = canvasRef.current
     const world = worldRef.current
-    const links = state?.links ?? []
-    if (!canvas || !world || !links.length) {
+    const every = state?.links ?? []
+    const visible = linksAll ? every : linksFocus ? every.filter(link => link.from === linksFocus || link.to === linksFocus) : []
+    if (!canvas || !world || !visible.length) {
       setArrows([])
       return
     }
@@ -411,7 +428,7 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
         y: round1((frameRect.top - base.top) / z + (box.y + box.height / 2) * scale),
       }
     }
-    for (const link of links) {
+    for (const link of visible) {
       const from = rectOf(link.from)
       const to = rectOf(link.to)
       if (!from || !to) continue
@@ -420,7 +437,7 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
       // 同一目标有多条入线时上下错开，避免几条曲线完全叠在一起。
       let origin = originOf(link.from, link.to)
       // 两屏互链时两条线起点几乎重合；只给字典序大的一侧平移，避免看起来像一条线。
-      if (origin && links.some(item => item.from === link.to && item.to === link.from) && link.from > link.to) {
+      if (origin && every.some(item => item.from === link.to && item.to === link.from) && link.from > link.to) {
         origin = { x: origin.x + 12, y: origin.y }
       }
       const arrow = designArrow(from, to, (count % 3) * 14, origin)
@@ -429,14 +446,14 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
     setLinkSize({ width: world.offsetWidth, height: world.offsetHeight })
     setArrows(next)
     // 缩放/切 tab 时卡片可能刚好在重建，这一帧量不到位置；补量一次，避免连线凭空消失。
-    if (links.length && next.length < links.length && retryArrowsRef.current < 2) {
+    if (visible.length && next.length < visible.length && retryArrowsRef.current < 2) {
       retryArrowsRef.current += 1
       window.setTimeout(() => {
         retryArrowsRef.current -= 1
         measureArrows()
       }, 80)
     }
-  }, [cam.z, state?.files, state?.links])
+  }, [cam.z, state?.files, state?.links, linksFocus, linksAll])
 
   useEffect(() => {
     if (!state?.links?.length) {
@@ -633,6 +650,17 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
     })
   }
 
+  // 主题只影响注入的 CSS，必须让 iframe 重新加载才会生效，否则画布看起来没变化。
+  const changeTheme = (theme: DesignTheme): void => {
+    if (!root) return
+    void run(async () => {
+      await window.personWorkbench.devWorkbench.request('/design/theme', 'POST', { root, theme })
+      await load()
+      setChangeKey(value => value + 1)
+      setNotice(`已切换主题：${DESIGN_THEME_LABELS[theme]}`)
+    })
+  }
+
   const exportImage = (): void => {
     if (!state?.origin || !state.files.length) return
     const target = state.files.find(file => file.rel === selectedRel) ?? state.files[0]
@@ -822,6 +850,13 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
 
   const selectedFile = state?.files.find(file => file.rel === selectedRel) ?? null
   const focusFile = state?.files.find(file => file.rel === focusRel) ?? null
+  const sideLinks = state
+    ? linksAll
+      ? state.links
+      : linksFocus
+        ? state.links.filter(link => link.from === linksFocus || link.to === linksFocus)
+        : []
+    : []
   const projectName = projectRoot?.split(/[\\/]/).filter(Boolean).pop() ?? null
 
   return (
@@ -876,6 +911,15 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
               <option key={kind} value={kind}>{label}</option>
             ))}
           </select>
+          <button
+            type="button"
+            className={linksAll ? 'primary' : ''}
+            onClick={() => setLinksAll(value => !value)}
+            disabled={!state?.files.length}
+            title="显示全部屏间连线；关闭时只显示选中屏的连线"
+          >
+            连线
+          </button>
           <button type="button" onClick={createScreen} disabled={!root || busy} title="新建一屏空白 HTML">
             新建
           </button>
@@ -933,6 +977,16 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
             恢复
           </button>
           <select
+            value={state?.theme ?? 'minimal'}
+            onChange={(event) => changeTheme(event.target.value as DesignTheme)}
+            disabled={busy}
+            title="设计基底主题：字体、配色和控件默认风格"
+          >
+            {(Object.keys(DESIGN_THEME_LABELS) as DesignTheme[]).map(theme => (
+              <option key={theme} value={theme}>{DESIGN_THEME_LABELS[theme]}</option>
+            ))}
+          </select>
+          <select
             value={framework}
             onChange={(event) => setFramework(event.target.value as Framework)}
             disabled={busy}
@@ -988,7 +1042,7 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
               ref={worldRef}
               style={{
                 width: Math.max(320, canvasSize.width || 0),
-                transform: `translate(${cam.x}px, ${cam.y}px) scale(${cam.z})`,
+                transform: `translate3d(${cam.x}px, ${cam.y}px, 0) scale(${cam.z})`,
               }}
             >
             {arrows.length ? (
@@ -1033,6 +1087,7 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
                 selected={file.rel === selectedRel}
                 onSelect={() => {
                   setSelectedRel(file.rel)
+                  setLinksFocus(file.rel)
                   setSelection(null)
                 }}
                 register={(element) => {
@@ -1113,9 +1168,9 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
             </section>
             <section className="design-side-section">
               <h3>连线</h3>
-              {state.links.length ? (
+              {sideLinks.length ? (
                 <div className="design-link-list">
-                  {state.links.map(link => (
+                  {sideLinks.map(link => (
                     <button
                       key={`${link.from}>${link.to}`}
                       type="button"
@@ -1123,14 +1178,14 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
                       onClick={() => focusScreen(link.to)}
                       title="点击定位目标屏"
                     >
-                      <span>{link.from}</span>
+                      <span>{link.from.split('/').pop()}</span>
                       <small>→</small>
-                      <span>{link.to}</span>
+                      <span>{link.to.split('/').pop()}</span>
                     </button>
                   ))}
                 </div>
               ) : (
-                <p className="design-muted">页面之间还没有链接</p>
+                <p className="design-muted">{state.links.length ? '选中一屏，或打开「连线」查看全部' : '页面之间还没有链接'}</p>
               )}
             </section>
             <DesignAssetList
@@ -1216,6 +1271,7 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
                   <iframe
                     title={demoFile.title || demoFile.name}
                     src={`${state.origin}/${encodeURI(demoFile.rel)}?demo=${changeKey}`}
+                    loading="eager"
                     sandbox="allow-scripts allow-same-origin allow-forms allow-popups"
                     style={{
                       width: demoFile.width,

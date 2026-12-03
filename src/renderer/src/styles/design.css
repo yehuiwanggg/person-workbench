@@ -123,6 +123,8 @@
   box-sizing: border-box;
   transform-origin: 0 0;
   will-change: transform;
+  backface-visibility: hidden;
+  contain: layout style;
 }
 
 /* 屏间连线：盖在画布上，指针事件只给线本身；线在卡片之上，才能看清是从哪个按钮出发。 */
@@ -137,10 +139,11 @@
 
 .design-link-path {
   fill: none;
-  stroke: #c8763f;
-  stroke-width: 1.6;
-  stroke-dasharray: 6 4;
-  opacity: 0.85;
+  stroke: #9fb0a8;
+  stroke-width: 1.2;
+  stroke-dasharray: 5 5;
+  opacity: 0.55;
+  transition: opacity .12s ease, stroke .12s ease;
   /* 父级 svg 不吃事件，只有线本身可点；点线定位目标屏。 */
   pointer-events: stroke;
   cursor: pointer;
@@ -148,7 +151,8 @@
 }
 
 .design-link-path:hover {
-  stroke-width: 2.6;
+  stroke: #c8763f;
+  stroke-width: 2.2;
   opacity: 1;
 }
 
