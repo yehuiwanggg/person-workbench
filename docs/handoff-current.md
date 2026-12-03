@@ -2,6 +2,14 @@
 
 ## 当前状态（2026-12-03）
 
+- 2026-12-03 工作台左栏文件区收尾（文件页签 / 编辑器 / 右键菜单视觉对齐原型 05）：
+  - 文件页签：`.dev-open-tabs` 改 `align-items:flex-end;gap:2px;min-height:38px;padding:6px 10px 0`、底色 `#fbfcfb`；页签改顶部圆角 `border-radius:7px 7px 0 0`、高 30、默认透明边框、激活态白底盖住底部边线；文件名 11.5px，关闭 `×` 22px、hover 圆角浅底；「应用预览」页签同款。
+  - 代码编辑器：`.dev-file-code` 与 `.dev-code-gutter` 统一 `font-size:11.5px;line-height:1.95`，行号槽 52→46px、右对齐 `padding-right:10px`、右侧分隔线；新增 `.dev-code-current` 当前行底色 `#eaf2ec`（绝对定位在行号槽右侧、`pointer-events:none`）。
+  - `FilePreview.tsx`：`focusLine` 滚动改为按行号槽 `span.offsetTop - 60` 定位（rAF×2 后执行，等新文件行渲染完），并渲染当前行高亮条，避免旧文件高度导致滚动被裁剪。
+  - 右键菜单（`ssh.css` 的 `.file-menu`，文件与页签菜单共用）：宽 190→214px、圆角 6→10px、`padding:5px`、行高 30px、hover `#eef4f0`、danger `#a5392f`、分隔线 `margin:4px`，并加 `max-height:70vh` 滚动。
+  - 验证：`npm run check` 全过（exit 0、typecheck 0、226 测试、build renderer 1,583.27 kB / CSS 152.12 kB）；临时 CDP 真机核对：页签 x=399/宽 216/高 30、圆角生效；`.dev-code-gutter` 实测 46px、字体 11.5px、行高 22.425px 与代码一致；搜索 `const` 点首条命中打开第 175 行、`.dev-code-current` 在 `top:3907.6px`（`10+174×22.4`）、底色 `#eaf2ec`；右键菜单实测 214×279、圆角 10px、padding 5px、8 项（新建文件/新建文件夹/配置启动命令…/重命名/删除/在资源管理器显示/复制路径/刷新）。截图 `.shots/file-tabs-editor.png`、`.shots/file-hit-line2.png`、`.shots/file-context-menu2.png`。
+  - 调试后已用无 `--remote-debugging-port` 的 `npm start` 重启单实例（6 个 electron 进程）；临时 CDP 脚本与日志已删。
+
 - 2026-12-03 会话中心加载态：`.session-center` 改固定高度 `min(680px, calc(100vh - 120px))`（≤760px 宽屏时 `calc(100vh - 70px)`），加载前后尺寸不再跳动；加载中渲染 `.session-center-loading` + `.session-spinner` 旋转动画 + 「正在读取会话…」（`prefers-reduced-motion` 降速）。CDP 实测点开瞬间即 940×680、spinner=1，1s 后仍 940×680，截图 `.shots/session-fixed.png`。
 
 - 2026-12-03 开发工作台左栏文件区：内容搜索与命中列表

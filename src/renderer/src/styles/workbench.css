@@ -451,30 +451,35 @@
   display: none;
 }
 
+/* 文件页签按原型做成顶部圆角、贴底的标签，激活态用白底盖住底部边线。 */
 .dev-open-tabs {
   display: flex;
-  align-items: center;
-  gap: 5px;
+  align-items: flex-end;
+  gap: 2px;
   flex: 0 0 auto;
-  min-height: 32px;
-  padding: 3px 10px;
+  min-height: 38px;
+  padding: 6px 10px 0;
   overflow-x: auto;
   border-bottom: 1px solid #e3e7e4;
-  background: #f5f7f5;
+  background: #fbfcfb;
 }
 
 .dev-open-tabs > button {
   flex: 0 0 auto;
-  border: 0;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-bottom: 0;
+  border-radius: 7px 7px 0 0;
   background: transparent;
   color: #6e7872;
-  padding: 0 7px;
+  font-size: 11.5px;
 }
 
 .dev-open-tabs > button.is-active {
-  color: #1f2d26;
+  border-color: #e3e7e4;
   background: #ffffff;
-  box-shadow: inset 0 -2px 0 #2f5d50;
+  color: #1f2d26;
 }
 
 .dev-open-file-tab {
@@ -482,37 +487,51 @@
   align-items: center;
   flex: 0 1 auto;
   min-width: 0;
-  border: 1px solid #dfe5e0;
-  border-radius: 6px;
-  background: #ffffff;
+  height: 30px;
+  border: 1px solid transparent;
+  border-bottom: 0;
+  border-radius: 7px 7px 0 0;
+  background: transparent;
 }
 
 .dev-open-file-tab.is-active {
-  border-color: #b9c9bf;
+  border-color: #e3e7e4;
   background: #ffffff;
-  box-shadow: inset 0 -2px 0 #2f5d50;
 }
 
 .dev-open-file-name {
+  display: flex;
+  align-items: center;
   max-width: 220px;
-  height: 24px;
-  padding: 0 7px;
+  height: 28px;
+  padding: 0 4px 0 9px;
   overflow: hidden;
   border: 0;
   background: transparent;
   color: #344039;
+  font-size: 11.5px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
+.dev-open-file-tab.is-active .dev-open-file-name {
+  color: #1f2d26;
+}
+
 .dev-open-file-close {
-  width: 24px;
-  height: 24px;
+  width: 22px;
+  height: 28px;
   padding: 0;
   border: 0;
-  border-left: 1px solid #edf0ee;
   background: transparent;
-  color: #7c867f;
+  color: #a6b0aa;
+  font-size: 12px;
+}
+
+.dev-open-file-close:hover {
+  border-radius: 5px;
+  background: #eef2ef;
+  color: #4b5a52;
 }
 
 .dev-file-preview {
@@ -528,22 +547,23 @@
   align-items: center;
   flex: 0 0 auto;
   flex-wrap: wrap;
-  gap: 4px 10px;
-  min-height: 34px;
-  padding: 5px 10px;
-  border-bottom: 1px solid #edf0ee;
+  gap: 4px 8px;
+  min-height: 30px;
+  padding: 5px 12px;
+  border-bottom: 1px solid #e3e7e4;
+  background: #fbfcfb;
 }
 
 .dev-file-name {
-  color: #26322b;
-  font-size: 12px;
+  color: #3b4a42;
+  font-size: 11.5px;
   font-weight: 600;
 }
 
 .dev-file-path {
   max-width: 42%;
   overflow: hidden;
-  color: #8a948e;
+  color: #9aa49e;
   font-size: 11px;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -600,7 +620,9 @@
   background: #fff3f1;
 }
 
+/* 代码区按原型 46px 行号槽 + 11.5/1.95 行高，右侧留出滚动条空间。 */
 .dev-file-code {
+  position: relative;
   display: flex;
   align-items: flex-start;
   min-width: max-content;
@@ -608,19 +630,34 @@
   margin: 0;
   color: #26302b;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 11px;
-  line-height: 1.55;
+  font-size: 11.5px;
+  line-height: 1.95;
   white-space: pre;
+}
+
+/* 当前命中行的高亮条，铺在代码下方、行号槽右侧，不参与文本选择。 */
+.dev-code-current {
+  position: absolute;
+  right: 0;
+  left: 46px;
+  z-index: 0;
+  height: 22.4px;
+  border-radius: 3px;
+  background: #eaf2ec;
+  pointer-events: none;
 }
 
 .dev-code-gutter {
   position: sticky;
   left: 0;
   z-index: 1;
-  flex: 0 0 52px;
+  flex: 0 0 46px;
   box-sizing: border-box;
-  padding: 10px 10px 10px 0;
-  color: #a0a9a3;
+  padding: 10px 0;
+  border-right: 1px solid #eef1ef;
+  color: #a9b2ab;
+  font-size: 11.5px;
+  line-height: 1.95;
   text-align: right;
   background: #fbfcfb;
   user-select: none;
@@ -628,12 +665,15 @@
 
 .dev-code-gutter span {
   display: block;
+  padding-right: 10px;
 }
 
 .dev-code-highlight {
+  position: relative;
+  z-index: 1;
   flex: 0 0 auto;
   margin: 0;
-  padding: 10px 18px 10px 0;
+  padding: 10px 18px;
   color: inherit;
   font: inherit;
   white-space: pre;

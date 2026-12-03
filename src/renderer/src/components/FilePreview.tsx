@@ -76,12 +76,26 @@ export function FilePreview({
     view === 'image' && !canImage ? 'hex' : view === 'text' && !canText ? 'hex' : view
   const bodyRef = useRef<HTMLDivElement | null>(null)
 
-  // 从搜索命中打开时滚到目标行：代码视图固定 11px/1.55 行高，直接按行号估算即可。
+  // 从搜索命中打开时滚到目标行：优先用行号槽里该行的实际位置，避免行高误差。
+  // 等一帧再滚，确保新文件的代码行已经渲染出来（否则会按旧文件高度被裁剪）。
   useEffect(() => {
     const el = bodyRef.current
     if (!el || focusLine == null || activeView !== 'text') return
-    el.scrollTop = Math.max(0, (focusLine - 1) * 17.05 - 24)
-  }, [focusLine, activeView, path, preview?.version])
+    let raf2 = 0
+    const apply = () => {
+      const lineEl = el.querySelector<HTMLElement>(`.dev-code-gutter span:nth-child(${focusLine})`)
+      el.scrollTop = lineEl
+        ? Math.max(0, lineEl.offsetTop - 60)
+        : Math.max(0, (focusLine - 1) * 22.4 - 30)
+    }
+    const raf1 = requestAnimationFrame(() => {
+      raf2 = requestAnimationFrame(apply)
+    })
+    return () => {
+      cancelAnimationFrame(raf1)
+      cancelAnimationFrame(raf2)
+    }
+  }, [focusLine, activeView, path, preview?.version, code?.lines])
 
   return (
     <div className="dev-file-preview">
@@ -199,6 +213,13 @@ export function FilePreview({
           />
         ) : activeView === 'text' && preview.kind === 'text' && code ? (
           <div className="dev-file-code">
+            {focusLine != null && focusLine >= 1 && focusLine <= code.lines ? (
+              <div
+                className="dev-code-current"
+                style={{ top: 10 + (focusLine - 1) * 22.4 }}
+                aria-hidden="true"
+              />
+            ) : null}
             <div className="dev-code-gutter" aria-hidden="true">
               {Array.from({ length: code.lines }, (_, index) => (
                 <span key={index}>{index + 1}</span>
