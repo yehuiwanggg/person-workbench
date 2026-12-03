@@ -1112,9 +1112,8 @@
   position: relative;
   display: flex;
   align-items: center;
-  flex: 1 1 96px;
-  min-width: 60px;
-  max-width: 140px;
+  flex: 1 1 0%;
+  min-width: 0;
   margin-left: 6px;
 }
 
