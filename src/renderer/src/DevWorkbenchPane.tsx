@@ -1219,6 +1219,114 @@ export function DevWorkbenchPane({
         </button>
       </div>
 
+      <div className="dev-run-tabs">
+        {/* 项目栏 = 已打开的项目/运行实例 tab。选择项目不再要求先启动： */}
+        {/* 点「＋选择项目」从探测结果 targetOptions 里加一条即可出现在这里。 */}
+        <span className="dev-projects-label">项目</span>
+        <select
+          className="dev-add-tab dev-add-select"
+          value=""
+          onChange={(event) => {
+            const path = event.target.value
+            if (path) openProject(path)
+          }}
+          disabled={!targetOptions.length}
+          title="从识别到的可运行项目里选择，加入项目栏（不会自动启动）"
+        >
+          <option value="">＋ 选择项目 ({targetOptions.length})</option>
+          {targetOptions.map((item) => {
+            const opened = openPaths.some((path) => samePath(path, item.path))
+            const cmd = item.devCommand || item.buildCommand || '未探测到命令'
+            return (
+              <option key={item.path} value={item.path} disabled={opened}>
+                {relativeLabel(item.path, root)} · {cmd}
+                {opened ? ' · 已打开' : ''}
+              </option>
+            )
+          })}
+        </select>
+        {taskJob ? (
+          <div className={`dev-run-tab${taskTabActive ? ' is-active' : ''}`} key={`task-${taskJob.id}`}>
+            <button
+              type="button"
+              className="dev-run-tab-main"
+              title={taskJob.path ?? ''}
+              onClick={() => {
+                setTaskTabActive(true)
+                taskLogsStickRef.current = true
+                const taskPath = taskJob.path
+                if (taskPath && (!activePath || !samePath(activePath, taskPath))) setActivePath(taskPath)
+                autoPreviewPathRef.current = null
+                setView('logs')
+              }}
+            >
+              <span
+                className={`dev-dot ${
+                  taskJob.status === 'running'
+                    ? 'starting'
+                    : taskJob.status === 'success'
+                      ? 'running'
+                      : taskJob.status === 'failure'
+                        ? 'error'
+                        : 'stopped'
+                }`}
+              />
+              <span className="dev-run-tab-name">{relativeLabel(taskJob.path ?? '', root)}</span>
+              <span className="dev-muted">
+                {taskJob.goal ? `Maven ${taskJob.goal}` : '构建'}
+                {taskJob.status === 'running' ? ' · 运行中' : taskJob.status === 'failure' ? ' · 失败' : ''}
+              </span>
+            </button>
+            <button
+              type="button"
+              className="dev-run-tab-close"
+              title="关闭任务日志"
+              onClick={() => {
+                setTaskJobId(null)
+                setTaskTabActive(false)
+              }}
+            >
+              ×
+            </button>
+          </div>
+        ) : null}
+        {openPaths.map((path) => {
+          const tab = serverForPath(path)
+          const active = !taskTabActive && samePath(activePath, path)
+          const closable = tabClosable(tab?.status) && !busy
+          return (
+            <div className={`dev-run-tab${active ? ' is-active' : ''}`} key={path}>
+              <button
+                type="button"
+                className="dev-run-tab-main"
+                title={path}
+                onClick={() => {
+                  setTaskTabActive(false)
+                  setActivePath(path)
+                  autoPreviewPathRef.current = null
+                  setView(previewKnownFor(path) ? 'preview' : 'logs')
+                }}
+              >
+                <span className={`dev-dot ${tab?.status ?? 'stopped'}`} />
+                <span className="dev-run-tab-name">{relativeLabel(path, root)}</span>
+                <span className="dev-muted">{serverLabel(tab?.status)}</span>
+              </button>
+              <button
+                type="button"
+                className="dev-run-tab-close"
+                title={closable ? '关闭标签' : '先停止应用再关闭'}
+                disabled={!closable}
+                onClick={() => closeTab(path)}
+              >
+                ×
+              </button>
+            </div>
+          )
+        })}
+        </div>
+
+
+
       <div className="dev-body">
         <WorkbenchSidebar
           width={devSideWidth}
@@ -1522,112 +1630,6 @@ export function DevWorkbenchPane({
               </button>
             </div>
           </div>
-
-          <div className="dev-run-tabs">
-            {/* 项目栏 = 已打开的项目/运行实例 tab。选择项目不再要求先启动： */}
-            {/* 点「＋选择项目」从探测结果 targetOptions 里加一条即可出现在这里。 */}
-            <span className="dev-projects-label">项目</span>
-            <select
-              className="dev-add-tab dev-add-select"
-              value=""
-              onChange={(event) => {
-                const path = event.target.value
-                if (path) openProject(path)
-              }}
-              disabled={!targetOptions.length}
-              title="从识别到的可运行项目里选择，加入项目栏（不会自动启动）"
-            >
-              <option value="">＋ 选择项目 ({targetOptions.length})</option>
-              {targetOptions.map((item) => {
-                const opened = openPaths.some((path) => samePath(path, item.path))
-                const cmd = item.devCommand || item.buildCommand || '未探测到命令'
-                return (
-                  <option key={item.path} value={item.path} disabled={opened}>
-                    {relativeLabel(item.path, root)} · {cmd}
-                    {opened ? ' · 已打开' : ''}
-                  </option>
-                )
-              })}
-            </select>
-            {taskJob ? (
-              <div className={`dev-run-tab${taskTabActive ? ' is-active' : ''}`} key={`task-${taskJob.id}`}>
-                <button
-                  type="button"
-                  className="dev-run-tab-main"
-                  title={taskJob.path ?? ''}
-                  onClick={() => {
-                    setTaskTabActive(true)
-                    taskLogsStickRef.current = true
-                    const taskPath = taskJob.path
-                    if (taskPath && (!activePath || !samePath(activePath, taskPath))) setActivePath(taskPath)
-                    autoPreviewPathRef.current = null
-                    setView('logs')
-                  }}
-                >
-                  <span
-                    className={`dev-dot ${
-                      taskJob.status === 'running'
-                        ? 'starting'
-                        : taskJob.status === 'success'
-                          ? 'running'
-                          : taskJob.status === 'failure'
-                            ? 'error'
-                            : 'stopped'
-                    }`}
-                  />
-                  <span className="dev-run-tab-name">{relativeLabel(taskJob.path ?? '', root)}</span>
-                  <span className="dev-muted">
-                    {taskJob.goal ? `Maven ${taskJob.goal}` : '构建'}
-                    {taskJob.status === 'running' ? ' · 运行中' : taskJob.status === 'failure' ? ' · 失败' : ''}
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  className="dev-run-tab-close"
-                  title="关闭任务日志"
-                  onClick={() => {
-                    setTaskJobId(null)
-                    setTaskTabActive(false)
-                  }}
-                >
-                  ×
-                </button>
-              </div>
-            ) : null}
-            {openPaths.map((path) => {
-              const tab = serverForPath(path)
-              const active = !taskTabActive && samePath(activePath, path)
-              const closable = tabClosable(tab?.status) && !busy
-              return (
-                <div className={`dev-run-tab${active ? ' is-active' : ''}`} key={path}>
-                  <button
-                    type="button"
-                    className="dev-run-tab-main"
-                    title={path}
-                    onClick={() => {
-                      setTaskTabActive(false)
-                      setActivePath(path)
-                      autoPreviewPathRef.current = null
-                      setView(previewKnownFor(path) ? 'preview' : 'logs')
-                    }}
-                  >
-                    <span className={`dev-dot ${tab?.status ?? 'stopped'}`} />
-                    <span className="dev-run-tab-name">{relativeLabel(path, root)}</span>
-                    <span className="dev-muted">{serverLabel(tab?.status)}</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="dev-run-tab-close"
-                    title={closable ? '关闭标签' : '先停止应用再关闭'}
-                    disabled={!closable}
-                    onClick={() => closeTab(path)}
-                  >
-                    ×
-                  </button>
-                </div>
-              )
-            })}
-            </div>
 
           <div className="dev-server-line">
             <span className={`dev-dot ${server?.status ?? 'stopped'}`} />
