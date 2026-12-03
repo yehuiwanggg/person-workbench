@@ -80,9 +80,14 @@ export async function handleServerRoute({ route, body, res, wb, deps }) {
       const resolvedProject = wanted ? await wb.ensureProject(wanted) : null
       const id = resolvedProject ? resolvedProject.id : str(body.id)
       if (body.action === 'start') {
+        // command/port 可选：多模块仓库里探测出的命令经常起不来，
+        // 允许调用方显式指定（白名单校验在 startServer 里，路由只透传）。
         return sendJson(res, 200, {
           ok: true,
-          server: await wb.startServer(id, sanitizeEnv(body.env)),
+          server: await wb.startServer(id, sanitizeEnv(body.env), {
+            command: body.command,
+            port: body.port,
+          }),
         })
       }
       if (body.action === 'stop') {

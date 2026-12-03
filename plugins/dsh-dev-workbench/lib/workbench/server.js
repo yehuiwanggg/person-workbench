@@ -4,6 +4,7 @@ import { stat } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { clip, samePath, spawnOnce, str, stripAnsi, TEXT_PREVIEW } from '../shared.js'
 import { canClaimPort } from '../port-claim.js'
+import { normalizeRunPort, sanitizeRunCommand } from '../run-command.js'
 import { decodeText, probeAnyHost, probePort, previewUrlOf, urlForPort, splitCommand, shellArgv, LOG_RING, GRACE_MS, COMMAND_TIMEOUT_MS } from './common.js'
 
 export function serverState(id) {
@@ -68,7 +69,7 @@ export function envOf(project) {
     return extra
   }
 
-export async function startServer(id, extraEnv = {}) {
+export async function startServer(id, extraEnv = {}, options = {}) {
     const project = this.project(id)
     if (!project) throw new Error('项目不存在')
     const existing = this.servers.get(id)
@@ -77,7 +78,12 @@ export async function startServer(id, extraEnv = {}) {
     }
     if (!project.path) throw new Error('这个工作区还没有目录')
     const resolved = await this.resolveProject(project)
-    const command = resolved.devCommand
+    // 命令/端口可以由调用方（模型工具、HTTP 接口）显式给：多模块仓库里探测经常猜不准，
+    // 但命令仍必须过白名单——spawn 出来的是工作台进程，不能借它执行任意 shell。
+    const override = options && typeof options === 'object' ? options : {}
+    const overrideCommand = sanitizeRunCommand(override.command)
+    const overridePort = normalizeRunPort(override.port)
+    const command = overrideCommand || resolved.devCommand
     if (!command) {
       // 没有 package.json 或没有 dev/start 脚本时，探测给不出命令；
       // 这是「用户选了一个普通文件夹」，不是错误，所以在设置里填一条即可。
@@ -87,7 +93,7 @@ export async function startServer(id, extraEnv = {}) {
     // 启动前先看端口有没有被别的实例占着。旧实现只看「端口能连上」，
     // 于是另一个地方已经跑着的项目会被误认成本次启动成功，先打开预览、
     // 随后新进程才报 EADDRINUSE。这里记录基线，下面只接受「启动后新出现」的监听。
-    const wantedPort = resolved.port || 0
+    const wantedPort = overridePort || resolved.port || 0
     const portOpenBefore = wantedPort ? await probeAnyHost(wantedPort) : false
 
     const subprocess = this.ctx.get('subprocess')
@@ -103,7 +109,9 @@ export async function startServer(id, extraEnv = {}) {
     // 界面就会永远停在「安装依赖」。串成一条命令后，安装失败也自然停在这里。
     const detected = resolved.detected || {}
     const installCommand = project.installCommand || detected.installCommand || ''
-    const needsInstall = project.autoInstall !== false && detected.needsInstall && installCommand
+    // 显式命令由调用方负责依赖/构建顺序；工作台再插一条 install 会改变它给出的语义，
+    // 也会把「启动失败」变成「先装十分钟依赖」。
+    const needsInstall = !overrideCommand && project.autoInstall !== false && detected.needsInstall && installCommand
     const buildCommand = project.buildCommand || detected.buildCommand || ''
 
     // 三步按顺序拼成一条 shell 命令，而不是开三个进程：
@@ -115,6 +123,7 @@ export async function startServer(id, extraEnv = {}) {
     // 例外：用户显式填了构建命令；或项目本身要求先构建（Maven 聚合工程要先 install 依赖模块，
     // 或者没有 dev 脚本、只能 build + start 的项目）。
     const needsBuild =
+      !overrideCommand &&
       Boolean(buildCommand) &&
       (Boolean(project.buildCommand) || detected.buildFirst === true || detected.framework === 'spring')
     const steps = []
@@ -144,11 +153,11 @@ export async function startServer(id, extraEnv = {}) {
       handle,
       path: project.path,
       status: 'starting',
-      url: project.previewUrl || (resolved.port ? `http://127.0.0.1:${resolved.port}/` : ''),
-      port: resolved.port || 0,
+      url: project.previewUrl || (wantedPort ? `http://127.0.0.1:${wantedPort}/` : ''),
+      port: wantedPort,
       // 日志里的端口只作参考：堆栈、报错、依赖输出的 URL 里都可能出现别的端口号。
       // 记下本次启动认定的端口，认领时对不上就不采信（不然面板会显示一个没人监听的端口）。
-      portHint: resolved.port || 0,
+      portHint: wantedPort,
       // 启动前该端口是否已被占用；已被占用时只能等旧监听消失后再接受，
       // 不能把「别人正在跑」当成「本次启动成功」。
       initialPortOpen: portOpenBefore,

@@ -2,6 +2,23 @@
 
 ## 当前状态（2026-12-03）
 
+- 2026-12-03 开发工作台：把「启动」交给 DSH（`workbench_run` 工具）：
+  - 问题：多模块仓库（后端 + 前端）里自动探测的启动命令经常不对；而进程必须由工作台 spawn，用户按「停止」才停得掉（`stopServer` 只能杀自己起的 pid 树）。模型自己在 shell 里后台常驻，面板看不到、也停不掉。
+  - 工具：`plugins/dsh-dev-workbench/lib/workbench/tool-run.js` 注册 `workbench_run`，参数 `{action:start|stop|status, path?, command?, port?}`；start 返回 status/url/port/pid/command + 最近 30 行日志，失败时把日志尾和退出码直接给模型；stop 走 `stopServer`；status 看状态与日志。路径缺省取会话 cwd。
+  - 接口：`/server action=start` 新增可选 `command`、`port`（`startServer(id, env, {command, port})`）；显式命令跳过自动 install/build（顺序由调用方负责），端口参与探活与预览地址。
+  - 准入：`plugins/dsh-dev-workbench/lib/run-command.js` 的 `sanitizeRunCommand` 只允许单个运行时（node/npm/pnpm/yarn/bun/python/java/mvn/go/dotnet/uvicorn/flask 等，含 venv 绝对路径），拒绝 shell 语法（`| & ; < > \` $ ( ) %`、换行），长度 ≤400；`normalizeRunPort` 要求 1–65535 整数。
+  - 验证：插件 11 个测试文件全过（新增 `run-command.test.mjs` 6 项）；`npm run check` 224/224、typecheck 0、build 正常。真机（app 重启加载新插件）：非法命令 `npm run dev && rm -rf /` → 400 且不留进程；`node server.mjs 4811` + port 4811 → starting→running、日志有 banner、stop 后端口 refused；模型在 DSH 对话里真实调用 `workbench_run` 两次（start/status、stop），timeline 有记录、端口 4811 起停一致；launchHint 仍按项目根注入一次。
+  - 限制：一次只起一个服务（前后端要分两次调用），没有依赖编排；显式命令不自动装依赖/构建；白名单外命令（如 `npx vite`）被拒；宿主 subprocess 不给 pid 时（entry.pid=0）停止依赖宿主 terminate，实测端口仍能释放；启动按钮保留为兜底，本轮未改界面。
+
+- 2026-12-03 设计工作台补齐三项：手机预览、素材上传/删除、源码编辑：
+  - 手机预览（扫码）：插件 `lib/design/share.js` 的 `DesignShare` 绑本机局域网 IPv4（不是 0.0.0.0），Host 必须正好是 `<ip>:<port>`（防 DNS 重绑定），链接带一次性 `?k=` 口令，首次访问换 HttpOnly Cookie 后 302 去掉口令；只接受 GET/HEAD，路径仍走 `serveDesignFile` 的 realpath 校验，并给 HTML 补 viewport；30 分钟无请求自动关。二维码用移植的 `lib/design/qr.js`（MIT，版本 1–10、纠错 M）在前端画 SVG。侧栏「手机预览」卡片显示二维码、地址、复制链接/停止；关掉「手机」等于停分享，切屏会把分享地址跟到当前屏（`/design/share/file`）。
+  - 素材上传/删除：`/design/upload` 收 base64（只有这个路由把 body 限额放宽到 12MB，素材本身 8MB 上限），`saveDesignAsset` 只认图片/字体白名单、文件名去路径、同名 `-2/-3` 不覆盖；删除走 `/design/trash` 移到 `design/.trash/<时间戳>-<名字>`，不做永久删除。素材区有「上传」「×」，缩略图仍走设计服务器。
+  - 源码编辑：卡片头「源码」和选中面板「源码」打开等宽编辑器（`/design/file`、`/design/save`），只允许设计目录内 html/css/js/json/md/txt/svg/csv，512KB 上限；Ctrl/Cmd+S 保存、Esc 关闭，未保存关闭会确认。保存后 `load()` 刷新画布，设计服务器的文件监听会触发 iframe 重载。
+  - 顺带修：画布 `.design-canvas` 加 `grid-auto-rows: max-content`——默认 auto 行被画布高度平分，卡片比手机屏矮一截会裁掉页面底部，连线终点也会算到卡片外面。
+  - 验证：`npm run check` 全绿（38 文件 218/218、typecheck 0、native、build renderer 1,545.53 kB / CSS 137.88 kB）；插件 `node --test test/design.test.mjs` 通过（新增素材清洗/回收站/源码白名单/局域网地址/二维码/分享鉴权用例）。真机（`PERSON_WORKBENCH_DEBUG=1`）：上传 72KB PNG 出现在素材区、删除后进 `.trash`；源码改 `index.html` 标题保存成功、文件内容同步；「手机」生成 `http://192.168.0.111:60129/index.html?k=…` 二维码，探针验证 Host 不符 403、无口令 403、口令 302+HttpOnly、Cookie 页面 200 且含 viewport 无 picker、越界 404、POST 405；切到 detail.html 后地址跟着变；关面板后端口 ECONNREFUSED。截图 `.shots/design-share.png`、`.shots/design-source-editor.png`。
+  - 限制：手机预览只读；二维码占侧栏、不可拖动；分享按设计目录复用同一个端口/口令，30 分钟无访问自动回收；源码编辑器没有语法高亮/撤销栈（浏览器原生）。
+
+
 - 2026-12-03 设计工作台补齐三项：手机预览、素材上传/删除、源码编辑：
   - 手机预览（扫码）：插件 `lib/design/share.js` 的 `DesignShare` 绑本机局域网 IPv4（不是 0.0.0.0），Host 必须正好是 `<ip>:<port>`（防 DNS 重绑定），链接带一次性 `?k=` 口令，首次访问换 HttpOnly Cookie 后 302 去掉口令；只接受 GET/HEAD，路径仍走 `serveDesignFile` 的 realpath 校验，并给 HTML 补 viewport；30 分钟无请求自动关。二维码用移植的 `lib/design/qr.js`（MIT，版本 1–10、纠错 M）在前端画 SVG。侧栏「手机预览」卡片显示二维码、地址、复制链接/停止；关掉「手机」等于停分享，切屏会把分享地址跟到当前屏（`/design/share/file`）。
   - 素材上传/删除：`/design/upload` 收 base64（只有这个路由把 body 限额放宽到 12MB，素材本身 8MB 上限），`saveDesignAsset` 只认图片/字体白名单、文件名去路径、同名 `-2/-3` 不覆盖；删除走 `/design/trash` 移到 `design/.trash/<时间戳>-<名字>`，不做永久删除。素材区有「上传」「×」，缩略图仍走设计服务器。

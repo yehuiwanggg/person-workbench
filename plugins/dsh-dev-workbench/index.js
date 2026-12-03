@@ -3,6 +3,7 @@ import { eventsMethods } from './lib/workbench/events.js'
 import { buildMethods } from './lib/workbench/build.js'
 import { designMethods } from './lib/workbench/design.js'
 import { registerDesignTool } from './lib/design/tool.js'
+import { registerRunTool } from './lib/workbench/tool-run.js'
 /**
  * dsh-dev-workbench — 宿主半边。
  *
@@ -409,5 +410,9 @@ export function apply(ctx, config) {
   ctx.inject(['tools'], (inner) => {
     const disposer = registerDesignTool(inner, workbench)
     if (typeof disposer === 'function') inner.effect(() => disposer, 'dev-workbench: design tool')
+    // 运行工具同样可选：没有 tools 服务时只是少一个模型入口，
+    // 用户仍能在面板里手动启动/停止。
+    const runDisposer = registerRunTool(inner, workbench)
+    if (typeof runDisposer === 'function') inner.effect(() => runDisposer, 'dev-workbench: run tool')
   })
 }
