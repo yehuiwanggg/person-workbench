@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { canClaimPort } from '../lib/port-claim.js'
+import { canClaimPort, shouldAdoptExternalPort } from '../lib/port-claim.js'
 
 const base = {
   initialPortOpen: false,
@@ -30,4 +30,30 @@ test('进程退出后不能认领', () => {
 
 test('vite 自动换到新端口时不受旧端口基线影响', () => {
   assert.equal(canClaimPort({ ...base, initialPortOpen: true, port: 5174 }), true)
+})
+
+const adoptBase = {
+  initialPortOpen: true,
+  portReleased: false,
+  reachable: true,
+  childAlive: true,
+  waitedMs: 12_000,
+}
+
+test('外部进程一直占着端口：过了宽限期后按已在运行处理', () => {
+  assert.equal(shouldAdoptExternalPort(adoptBase), true)
+})
+
+test('宽限期内不急着认成外部进程', () => {
+  assert.equal(shouldAdoptExternalPort({ ...adoptBase, waitedMs: 3_000 }), false)
+})
+
+test('端口已释放或没在监听时不按外部进程处理', () => {
+  assert.equal(shouldAdoptExternalPort({ ...adoptBase, portReleased: true }), false)
+  assert.equal(shouldAdoptExternalPort({ ...adoptBase, reachable: false }), false)
+})
+
+test('本次子进程已退出或端口本来空闲时不按外部进程处理', () => {
+  assert.equal(shouldAdoptExternalPort({ ...adoptBase, childAlive: false }), false)
+  assert.equal(shouldAdoptExternalPort({ ...adoptBase, initialPortOpen: false }), false)
 })

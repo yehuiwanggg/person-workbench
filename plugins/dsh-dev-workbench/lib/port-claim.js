@@ -19,3 +19,23 @@ export function canClaimPort({
   if (initialPortOpen && !portReleased && port === portHint) return false
   return true
 }
+/**
+ * 启动前端口就已经在监听、且一直没释放时，是否按「外部进程已在运行」处理。
+ *
+ * 背景：用户常常先在别处（IDEA / 上一次工作台会话）把后端跑起来，再回来点「启动」。
+ * 旧逻辑只接受「先观察到端口释放、再由本次进程接管」，于是一直等下去，界面永久停在
+ * 「启动中」——而那个端口其实正在正常服务。等够一小段时间（默认 10 秒）后，如果端口
+ * 仍然可连、本次子进程也还活着，就如实标成「运行中（外部进程）」：不是本次启动的进程，
+ * 但服务确实可用。子进程随后若报 EADDRINUSE 退出，状态会照常翻成「已退出」。
+ */
+export function shouldAdoptExternalPort({
+  initialPortOpen,
+  portReleased,
+  reachable,
+  childAlive,
+  waitedMs,
+  graceMs = 10_000,
+}) {
+  if (!initialPortOpen || portReleased || !reachable || !childAlive) return false
+  return waitedMs >= graceMs
+}

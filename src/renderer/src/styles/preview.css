@@ -866,3 +866,8 @@ body.dragging-log * {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+.dev-service-tag.external {
+  background: #eef1fb;
+  color: #3f57d6;
+}

@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { stat } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { clip, samePath, spawnOnce, str, stripAnsi, TEXT_PREVIEW } from '../shared.js'
-import { canClaimPort } from '../port-claim.js'
+import { canClaimPort, shouldAdoptExternalPort } from '../port-claim.js'
 import { loggedPortOf } from '../log-port.js'
 import { normalizeRunPort, sanitizeRunCommand } from '../run-command.js'
 import { decodeText, probeAnyHost, probePort, previewUrlOf, urlForPort, splitCommand, shellArgv, LOG_RING, GRACE_MS, COMMAND_TIMEOUT_MS } from './common.js'
@@ -32,6 +32,9 @@ export function serverState(id) {
       exit: entry.exit || null,
       // 自检用：认领过几次端口（面板不显示，排查“状态卡在启动中”时看这个）。
       claims: entry.claims || 0,
+      // 端口在本次启动前就已被人监听、且一直没释放：服务其实是别人（多半是用户自己
+      // 在 IDEA 或上一次会话里）跑起来的。面板据此标注，避免把「外部进程」说成本次启动。
+      external: Boolean(entry.external),
     }
   }
 
@@ -221,6 +224,29 @@ export async function startServer(id, extraEnv = {}, options = {}) {
             if (!entryRef.portWaitLogged) {
               entryRef.portWaitLogged = true
               this.appendLog(id, `\n[workbench] 端口 ${wanted} 在启动前已被占用，等待本次进程接管或退出\n`)
+            }
+            // 端口一直由外部进程占着、本次子进程也还活着：等够宽限期就如实标成
+            // 「已在运行（外部进程）」。旧逻辑在这里无限等待，界面会永久停在启动中，
+            // 而用户看到的恰恰是「其实是已经启动了的」。
+            if (
+              shouldAdoptExternalPort({
+                initialPortOpen: entryRef.initialPortOpen,
+                portReleased: entryRef.portReleased,
+                reachable,
+                childAlive: Boolean(entryRef.handle),
+                waitedMs: Date.now() - entryRef.startedAt,
+              })
+            ) {
+              entryRef.external = true
+              entryRef.port = wanted
+              entryRef.url = await urlForPort(wanted, entryRef.url)
+              entryRef.status = 'running'
+              this.appendLog(
+                id,
+                `\n[workbench] 端口 ${wanted} 启动前已在监听，按「已在运行（外部进程）」处理，本次启动未接管该端口\n`,
+              )
+              this.broadcast({ type: 'server', server: this.serverState(id) })
+              return
             }
             await new Promise((resolve) => {
               setTimeout(resolve, 1500)

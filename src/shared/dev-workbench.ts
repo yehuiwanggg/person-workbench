@@ -75,6 +75,8 @@ export interface DevServer {
   pid?: number | null
   exit?: number | null
   phases?: unknown[]
+  // 端口在本次启动前就已被外部进程占用并持续监听：服务在跑，但不是这次启动拉起来的。
+  external?: boolean
 }
 
 export type MavenGoal = 'clean' | 'install'

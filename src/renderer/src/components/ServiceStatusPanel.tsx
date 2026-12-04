@@ -63,6 +63,11 @@ export function ServiceStatusPanel({ name, server, framework, command }: Props) 
           <span className={`dev-dot ${status}`} />
           <b className="dev-service-name">{name || '服务'}</b>
           <span className={`dev-service-tag ${status}`}>{STATUS_LABEL[status] ?? status}</span>
+          {server?.external ? (
+            <span className="dev-service-tag external" title="端口在本次启动前就已被其他进程占用，服务已在运行">
+              外部进程
+            </span>
+          ) : null}
           <span className="dev-service-spacer" />
           <span className="dev-service-meta">
             最近重启 <b>{restarted}</b>
