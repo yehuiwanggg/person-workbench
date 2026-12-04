@@ -427,6 +427,37 @@ export function designStraightArrow(
   const end = { x: round(forward ? to.x : to.x + to.width), y: ey }
   return { d: `M${start.x} ${sy}L${end.x} ${ey}`, start, end, direction: forward ? 1 : -1 }
 }
+/** 在一组候选值里找离 target 最近的一个；没有候选返回 null。 */
+export function snapToNearest(values: number[], target: number): number | null {
+  let best: number | null = null
+  for (const value of values) {
+    if (best === null || Math.abs(value - target) < Math.abs(best - target)) best = value
+  }
+  return best
+}
+
+/**
+ * 走廊走线：从起点先走到 lane（列/行间隙的中心），沿走廊竖向或横向走一段，
+ * 再拐到终点。连线只在页面之间的空隙里走，不横穿页面内容，看着像接线图。
+ * axis = 'x' 表示先横着走到 lane 这条竖走廊，再竖着走到目标高度；'y' 相反。
+ */
+export function designElbowPath(
+  start: { x: number; y: number },
+  end: { x: number; y: number },
+  axis: 'x' | 'y',
+  lane: number,
+): string {
+  const r = (value: number): number => Math.round(value * 10) / 10
+  if (axis === 'x') {
+    // 起点已经在走廊上就省掉第一段，避免出现零长度线段。
+    if (Math.abs(start.x - lane) < 0.5) return `M${r(start.x)} ${r(start.y)}V${r(end.y)}H${r(end.x)}`
+    if (Math.abs(start.y - end.y) < 0.5) return `M${r(start.x)} ${r(start.y)}H${r(end.x)}`
+    return `M${r(start.x)} ${r(start.y)}H${r(lane)}V${r(end.y)}H${r(end.x)}`
+  }
+  if (Math.abs(start.y - lane) < 0.5) return `M${r(start.x)} ${r(start.y)}H${r(end.x)}V${r(end.y)}`
+  if (Math.abs(start.x - end.x) < 0.5) return `M${r(start.x)} ${r(start.y)}V${r(end.y)}`
+  return `M${r(start.x)} ${r(start.y)}V${r(lane)}H${r(end.x)}V${r(end.y)}`
+}
 /** 演示时点按钮跳转的路径 → 设计目录里的相对路径；不在设计目录内返回空。 */
 export function resolveDesignNav(pathname: string, files: DesignFile[]): string {
   let rel = String(pathname || '').trim()

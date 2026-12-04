@@ -5,7 +5,9 @@ import {
   bytesToBase64,
   clampZoom,
   designArrow,
+  designElbowPath,
   designStraightArrow,
+  snapToNearest,
   designDirOf,
   designExportFileName,
   fitCamera,
@@ -160,6 +162,23 @@ test('draws straight links between facing edges', () => {
   // 很矮的目标屏也不能把落点推到卡片外面。
   const clamped = designStraightArrow(source, { x: 520, y: 0, width: 400, height: 20 }, 0, { x: 380, y: 2 })
   assert.equal(clamped.end.y, 10)
+})
+test('routes elbows through the corridor and snaps to the nearest lane', () => {
+  // 走廊走线：先横向到走廊，再竖向到目标高度，最后横向进目标边。
+  assert.equal(
+    designElbowPath({ x: 10, y: 20 }, { x: 120, y: 90 }, 'x', 50),
+    'M10 20H50V90H120',
+  )
+  // 起点已经在走廊上：省掉第一段，不要出现零长度线段。
+  assert.equal(designElbowPath({ x: 50, y: 20 }, { x: 120, y: 90 }, 'x', 50), 'M50 20V90H120')
+  // 两端同高：一条横线就够。
+  assert.equal(designElbowPath({ x: 10, y: 20 }, { x: 120, y: 20 }, 'x', 50), 'M10 20H120')
+  // 竖走廊版本。
+  assert.equal(designElbowPath({ x: 10, y: 20 }, { x: 120, y: 90 }, 'y', 60), 'M10 20V60H120V90')
+
+  assert.equal(snapToNearest([100, 200, 300], 210), 200)
+  assert.equal(snapToNearest([100, 300], 180), 100)
+  assert.equal(snapToNearest([], 180), null)
 })
 test('resolves demo jumps to a screen inside the design directory', () => {
   const files = [

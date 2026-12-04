@@ -515,6 +515,48 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
     }
     const incoming = new Map<string, number>()
     const next: Array<{ key: string; d: string; from: string; to: string; sx: number; sy: number }> = []
+    // 把所有卡片按列/行聚一次，算出列间、行间的空隙中心（走廊）：
+    // 连线只在走廊里竖着/横着走，不穿过页面内容。
+    const rects = [...cardsRef.current.keys()]
+      .map(rel => rectOf(rel))
+      .filter((rect): rect is { x: number; y: number; width: number; height: number } => Boolean(rect))
+    const cluster = (values: number[]): number[] => {
+      const sorted = [...values].sort((a, b) => a - b)
+      const out: number[] = []
+      for (const value of sorted) {
+        if (!out.length || value - out[out.length - 1] > 8) out.push(value)
+      }
+      return out
+    }
+    const bands = (leads: number[], sizes: number[]): Array<[number, number]> => {
+      const starts = cluster(leads)
+      return starts.map((start, index) => {
+        const nextStart = starts[index + 1] ?? Number.POSITIVE_INFINITY
+        let end = start
+        for (let i = 0; i < leads.length; i += 1) {
+          if (Math.abs(leads[i] - start) <= 8 && leads[i] < nextStart) end = Math.max(end, leads[i] + sizes[i])
+        }
+        return [start, end] as [number, number]
+      })
+    }
+    const gapCenters = (intervals: Array<[number, number]>): number[] => {
+      const out: number[] = []
+      for (let i = 0; i < intervals.length - 1; i += 1) {
+        const gapStart = intervals[i][1]
+        const gapEnd = intervals[i + 1][0]
+        if (gapEnd - gapStart > 10) out.push(round1((gapStart + gapEnd) / 2))
+      }
+      return out
+    }
+    const cols = bands(rects.map(rect => rect.x), rects.map(rect => rect.width))
+    const rows = bands(rects.map(rect => rect.y), rects.map(rect => rect.height))
+    const gapsX = gapCenters(cols)
+    const gapsY = gapCenters(rows)
+    const indexOf = (intervals: Array<[number, number]>, lead: number): number =>
+      intervals.findIndex(([start, end]) => lead >= start - 8 && lead <= end + 1)
+    const columnOf = (rect: { x: number }): number => indexOf(cols, rect.x)
+    const rowOf = (rect: { y: number }): number => indexOf(rows, rect.y)
+    const laneUse = new Map<string, number>()
     const files = state?.files ?? []
     /** 按钮在世界坐标系里的位置：屏内坐标 × 卡片缩放 + iframe 实际位置。 */
     const originOf = (rel: string, target: string): { x: number; y: number } | undefined => {
@@ -543,15 +585,49 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
       if (origin && every.some(item => item.from === link.to && item.to === link.from) && link.from > link.to) {
         origin = { x: origin.x + 12, y: origin.y }
       }
-      // 同一目标的多条入线在中心附近散开，避免全叠成一个点。
-      const arrow = designStraightArrow(from, to, (count % 5) * 12 - 24, origin)
+      // 入边锚点：从按钮（量不到就用边缘中点）到目标屏朝向源的那一侧。
+      const anchor = designStraightArrow(from, to, 0, origin)
+      // 走线规则：横段只跑在行间空隙、竖段只跑在列间空隙，这样线不会穿过任何页面内容。
+      //   源屏 →（横）列间走廊 →（竖）行间走廊 →（横）目标屏上方/下方 →（竖）进目标边。
+      let d = anchor.d
+      const sc = columnOf(from)
+      const tc = columnOf(to)
+      const sr = rowOf(from)
+      const tr = rowOf(to)
+      // 跨行才需要绕走廊；同一行的线直接在行内空隙走直线就够。
+      if (sc >= 0 && tc >= 0 && sr >= 0 && tr >= 0 && sr !== tr) {
+        // 同一列的上下游之间隔着中间那几屏，竖线不能穿过去：借用左右相邻的列间走廊。
+        let lane: number | undefined
+        if (sc !== tc) {
+          lane = tc > sc ? gapsX[sc] : gapsX[sc - 1]
+        } else {
+          const leftGap = gapsX[sc - 1]
+          const rightGap = gapsX[sc]
+          lane = leftGap === undefined
+            ? rightGap
+            : rightGap === undefined
+              ? leftGap
+              : Math.abs(anchor.start.x - leftGap) <= Math.abs(anchor.start.x - rightGap) ? leftGap : rightGap
+        }
+        const rowGap = sr < tr ? gapsY[tr - 1] ?? gapsY[tr] : gapsY[tr] ?? gapsY[tr - 1]
+        if (lane !== null && lane !== undefined && rowGap !== null && rowGap !== undefined) {
+          // 同一走廊里的多条线并排走，避免完全重叠。
+          const laneKey = `x:${lane}`
+          const used = laneUse.get(laneKey) ?? 0
+          laneUse.set(laneKey, used + 1)
+          const finalLane = round1(lane + ((used % 5) - 2) * 4)
+          const endX = round1(Math.min(to.x + to.width - 12, Math.max(to.x + 12, to.x + to.width / 2)))
+          const endY = round1(sr < tr ? to.y : to.y + to.height)
+          d = `M${anchor.start.x} ${anchor.start.y}H${finalLane}V${round1(rowGap)}H${endX}V${endY}`
+        }
+      }
       next.push({
         key: `${link.from}>${link.to}`,
-        d: arrow.d,
+        d,
         from: link.from,
         to: link.to,
-        sx: arrow.start.x,
-        sy: arrow.start.y,
+        sx: anchor.start.x,
+        sy: anchor.start.y,
       })
     }
     setLinkSize({ width: world.offsetWidth, height: world.offsetHeight })
