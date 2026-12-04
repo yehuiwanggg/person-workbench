@@ -4,6 +4,7 @@ import { stat } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { clip, samePath, spawnOnce, str, stripAnsi, TEXT_PREVIEW } from '../shared.js'
 import { canClaimPort } from '../port-claim.js'
+import { loggedPortOf } from '../log-port.js'
 import { normalizeRunPort, sanitizeRunCommand } from '../run-command.js'
 import { decodeText, probeAnyHost, probePort, previewUrlOf, urlForPort, splitCommand, shellArgv, LOG_RING, GRACE_MS, COMMAND_TIMEOUT_MS } from './common.js'
 
@@ -197,7 +198,15 @@ export async function startServer(id, extraEnv = {}, options = {}) {
           }
           return
         }
-        for (let attempt = 0; attempt < 120; attempt += 1) {
+        // 构建耗时不可控：Maven 多模块 install、首次 npm ci 都可能超过 3 分钟。
+        // 原来 120 次 ×1.5s 会在端口出现之前静默放弃，界面就永远停在「启动中」——
+        // yurun-zc 这种「先 mvn install 再 spring-boot:run」的项目正好踩到。
+        // 现在只按进程还在不在收尾，最多等 30 分钟，并每分钟写一条等待提示。
+        const maxAttempts = 1200
+        for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+          if (attempt > 0 && attempt % 40 === 0 && this.servers.get(id) === entryRef && entryRef.status === 'starting') {
+            this.appendLog(id, `\n[workbench] 仍在等待端口 ${wanted}（构建或启动较慢，已等待 ${Math.round(attempt * 1.5)} 秒）\n`)
+          }
           // 已经被日志横幅认领成 running 就别再抢 init 里猜的端口（uni-app 这类真实端口
           // 常常和 package.json/vite 配置里写的不是同一个）。
           if (this.servers.get(id) !== entryRef || entryRef.status === 'exited' || entryRef.status === 'running') return
@@ -376,54 +385,61 @@ export function appendLog(id, chunk) {
       if (!line) continue
       entry.logSequence++
       entry.logs.push({ t: Date.now(), text: line.length > 2000 ? line.slice(0, 2000) : line })
-      const match = /(localhost|127\.0\.0\.1|0\.0\.0\.0):(\d{2,5})/.exec(line)
-      if (match) {
-        const host = match[1] === '0.0.0.0' ? '127.0.0.1' : match[1]
-        const port = Number(match[2])
-        if (port <= 0 || port >= 65536) continue
-        // 日志里的横幅是首选线索（vite 端口被占会自动 +1，配置里写的端口就不作数了），
-        // 但横幅只是“声称”：真正算数的是这个端口上有没有人在收连接。
-        entry.claims = (entry.claims || 0) + 1
-        void (async () => {
-          const reachable =
-            (await probePort(port, host === '0.0.0.0' ? '127.0.0.1' : host)) ||
-            (await probePort(port, '127.0.0.1')) ||
-            (await probePort(port, 'localhost'))
-          if (!reachable) return
-          if (this.servers.get(id) !== entry) return
-          const claimable = canClaimPort({
-            initialPortOpen: entry.initialPortOpen,
-            portReleased: entry.portReleased,
-            portHint: entry.portHint,
-            port,
-            childAlive: entry.handle !== null,
-            status: entry.status,
-          })
-          if (!claimable) return
-          // 别人已经在这个端口上跑着（两个 vite 都默认 5173），横幅可能来自依赖或旧输出，
-          // 认领了就会把“端口就绪”和“服务是谁的”搞混。
-          const ownedByOther = Array.from(this.servers.entries()).some(
-            ([otherId, other]) =>
-              otherId !== id &&
-              other.port === port &&
-              (other.status === 'running' || other.status === 'starting' || other.status === 'installing'),
-          )
-          if (ownedByOther) return
-          // 启动前就存在的端口，不能因为日志里出现过就认领；必须等旧监听先释放。
-          // vite 自动换端口时会写一个新端口，不受这条影响（canClaimPort 已覆盖）。
-          entry.port = port
-          // 用横幅里的主机：dev server 只监听 ::1 时写 127.0.0.1 会连不上（vite 默认如此）。
-          entry.url = `http://${host}:${port}/`
-          if (entry.status === 'starting' || entry.status === 'installing') {
-            entry.status = 'running'
-            this.broadcast({ type: 'server', id, status: 'running', url: entry.url })
-          }
-        })()
-      }
+      const claim = loggedPortOf(line)
+      if (claim) this.claimLoggedPort(id, claim.port, claim.host)
     }
     if (entry.logs.length > LOG_RING) entry.logs.splice(0, entry.logs.length - LOG_RING)
     this.scheduleLogFlush(id)
   }
+
+/**
+ * 用日志里声称的端口去“认领”本次启动。
+ *
+ * 两种来源：vite/next 的 `Local: http://127.0.0.1:5173`，和 Spring Boot 的
+ * `Tomcat started on port 17888`。横幅只是声称，必须再连一次端口、
+ * 并确认这个监听不是启动前就存在的旧实例（canClaimPort）才改成 running。
+ */
+export function claimLoggedPort(id, port, host) {
+    const entry = this.servers.get(id)
+    if (!entry) return
+    if (!(port > 0 && port < 65536)) return
+    entry.claims = (entry.claims || 0) + 1
+    void (async () => {
+      const reachable =
+        (await probePort(port, host === '0.0.0.0' ? '127.0.0.1' : host)) ||
+        (await probePort(port, '127.0.0.1')) ||
+        (await probePort(port, 'localhost'))
+      if (!reachable) return
+      if (this.servers.get(id) !== entry) return
+      const claimable = canClaimPort({
+        initialPortOpen: entry.initialPortOpen,
+        portReleased: entry.portReleased,
+        portHint: entry.portHint,
+        port,
+        childAlive: entry.handle !== null,
+        status: entry.status,
+      })
+      if (!claimable) return
+      // 别人已经在这个端口上跑着（两个 vite 都默认 5173），横幅可能来自依赖或旧输出，
+      // 认领了就会把“端口就绪”和“服务是谁的”搞混。
+      const ownedByOther = Array.from(this.servers.entries()).some(
+        ([otherId, other]) =>
+          otherId !== id &&
+          other.port === port &&
+          (other.status === 'running' || other.status === 'starting' || other.status === 'installing'),
+      )
+      if (ownedByOther) return
+      // 启动前就存在的端口，不能因为日志里出现过就认领；必须等旧监听先释放。
+      // vite 自动换端口时会写一个新端口，不受这条影响（canClaimPort 已覆盖）。
+      entry.port = port
+      // 用横幅里的主机：dev server 只监听 ::1 时写 127.0.0.1 会连不上（vite 默认如此）。
+      entry.url = `http://${host === '0.0.0.0' ? '127.0.0.1' : host}:${port}/`
+      if (entry.status === 'starting' || entry.status === 'installing') {
+        entry.status = 'running'
+        this.broadcast({ type: 'server', id, status: 'running', url: entry.url })
+      }
+    })()
+}
 
 export function scheduleLogFlush(id) {
     if (this.logTimers.has(id)) return
@@ -562,4 +578,4 @@ export async function test(id, extraEnv = {}) {
    * 只构建不启动时，这两步就是全部——不需要端口，也不需要常驻进程。
    */
 
-export const serverMethods = { serverState, listServers, ensureProject, envOf, startServer, stopServer, clearLogs, stopAll, appendLog, scheduleLogFlush, readLogs, argvOf, runCommand, test }
+export const serverMethods = { serverState, listServers, ensureProject, envOf, startServer, stopServer, clearLogs, stopAll, appendLog, claimLoggedPort, scheduleLogFlush, readLogs, argvOf, runCommand, test }
