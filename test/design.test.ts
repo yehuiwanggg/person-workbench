@@ -5,6 +5,7 @@ import {
   bytesToBase64,
   clampZoom,
   designArrow,
+  designStraightArrow,
   designDirOf,
   designExportFileName,
   fitCamera,
@@ -131,6 +132,35 @@ test('starts a link from the real button when its position is known', () => {
   assert.equal(clamped.end.y, 8)
 })
 
+test('draws straight links between facing edges', () => {
+  const source = { x: 0, y: 0, width: 400, height: 300 }
+  // 横排：从源屏右边缘中点直着连到目标屏左边缘中点，不走曲线。
+  const right = designStraightArrow(source, { x: 520, y: 0, width: 400, height: 300 })
+  assert.deepEqual(right.start, { x: 400, y: 150 })
+  assert.deepEqual(right.end, { x: 520, y: 150 })
+  assert.equal(right.direction, 1)
+  assert.equal(right.d, 'M400 150L520 150')
+
+  // 知道按钮位置时从按钮出发，落点仍限制在目标屏内部。
+  const fromButton = designStraightArrow(source, { x: 520, y: 0, width: 400, height: 300 }, 0, { x: 320, y: 240 })
+  assert.deepEqual(fromButton.start, { x: 320, y: 240 })
+  assert.deepEqual(fromButton.end, { x: 520, y: 240 })
+
+  // 竖排走上下，offset 让同一目标的入线横向错开。
+  const below = designStraightArrow(source, { x: 0, y: 400, width: 400, height: 300 }, 14)
+  assert.equal(below.direction, 1)
+  assert.deepEqual(below.start, { x: 214, y: 300 })
+  assert.deepEqual(below.end, { x: 214, y: 400 })
+
+  const above = designStraightArrow(source, { x: 0, y: -420, width: 400, height: 300 })
+  assert.equal(above.direction, -1)
+  assert.deepEqual(above.start, { x: 200, y: 0 })
+  assert.deepEqual(above.end, { x: 200, y: -120 })
+
+  // 很矮的目标屏也不能把落点推到卡片外面。
+  const clamped = designStraightArrow(source, { x: 520, y: 0, width: 400, height: 20 }, 0, { x: 380, y: 2 })
+  assert.equal(clamped.end.y, 10)
+})
 test('resolves demo jumps to a screen inside the design directory', () => {
   const files = [
     { rel: 'index.html' },

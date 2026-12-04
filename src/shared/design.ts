@@ -356,6 +356,77 @@ export function designArrow(
   }
 }
 
+/**
+ * 屏间连线的几何（直线版）：从源屏朝向目标的一侧出去，直着落到目标屏朝向源的一侧。
+ *
+ * 曲线在大画布上会互相压、看着乱，直线在网格布局里更像接线图：
+ * 每条线只走一个方向，横排走左右、竖排走上下，线不会拐到别的屏内容上。
+ * offset 用于同一目标多条入线错开，origin 是页面里真实按钮的位置（量到就从按钮出发）。
+ */
+export function designStraightArrow(
+  from: DesignRect,
+  to: DesignRect,
+  offset = 0,
+  origin?: { x: number; y: number },
+): DesignArrow {
+  const clamp = (value: number, min: number, max: number): number =>
+    Math.round(Math.min(max, Math.max(min, value)) * 10) / 10
+  const round = (value: number): number => Math.round(value * 10) / 10
+
+  if (origin) {
+    // 从按钮出发：按按钮到目标四条边的空隙选一个方向，走一条直线。
+    const gapRight = to.x - origin.x
+    const gapLeft = origin.x - (to.x + to.width)
+    const gapDown = to.y - origin.y
+    const gapUp = origin.y - (to.y + to.height)
+    const widest = Math.max(gapRight, gapLeft, gapDown, gapUp)
+    if (widest === gapRight || widest === gapLeft) {
+      const forward = widest === gapRight
+      const end = {
+        x: round(forward ? to.x : to.x + to.width),
+        y: clamp(origin.y + offset, to.y + 10, to.y + to.height - 10),
+      }
+      return {
+        d: `M${round(origin.x)} ${round(origin.y)}L${end.x} ${end.y}`,
+        start: { x: round(origin.x), y: round(origin.y) },
+        end,
+        direction: forward ? 1 : -1,
+      }
+    }
+    const down = widest === gapDown
+    const end = {
+      x: clamp(origin.x + offset, to.x + 10, to.x + to.width - 10),
+      y: round(down ? to.y : to.y + to.height),
+    }
+    return {
+      d: `M${round(origin.x)} ${round(origin.y)}L${end.x} ${end.y}`,
+      start: { x: round(origin.x), y: round(origin.y) },
+      end,
+      direction: down ? 1 : -1,
+    }
+  }
+
+  const gapRight = to.x - (from.x + from.width)
+  const gapLeft = from.x - (to.x + to.width)
+  const gapDown = to.y - (from.y + from.height)
+  const gapUp = from.y - (to.y + to.height)
+
+  if (Math.max(gapDown, gapUp) > Math.max(gapRight, gapLeft)) {
+    const down = gapDown >= gapUp
+    const sx = clamp(from.x + from.width / 2 + offset, from.x + 10, from.x + from.width - 10)
+    const ex = clamp(to.x + to.width / 2 + offset, to.x + 10, to.x + to.width - 10)
+    const start = { x: sx, y: round(down ? from.y + from.height : from.y) }
+    const end = { x: ex, y: round(down ? to.y : to.y + to.height) }
+    return { d: `M${sx} ${start.y}L${ex} ${end.y}`, start, end, direction: down ? 1 : -1 }
+  }
+
+  const forward = gapRight >= gapLeft
+  const sy = clamp(from.y + from.height / 2 + offset, from.y + 10, from.y + from.height - 10)
+  const ey = clamp(to.y + to.height / 2 + offset, to.y + 10, to.y + to.height - 10)
+  const start = { x: round(forward ? from.x + from.width : from.x), y: sy }
+  const end = { x: round(forward ? to.x : to.x + to.width), y: ey }
+  return { d: `M${start.x} ${sy}L${end.x} ${ey}`, start, end, direction: forward ? 1 : -1 }
+}
 /** 演示时点按钮跳转的路径 → 设计目录里的相对路径；不在设计目录内返回空。 */
 export function resolveDesignNav(pathname: string, files: DesignFile[]): string {
   let rel = String(pathname || '').trim()

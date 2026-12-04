@@ -13,7 +13,7 @@ import type {
   DesignVariable,
   DesignVersion,
 } from '../../shared/design'
-import { DESIGN_KIND_LABELS, DESIGN_THEME_LABELS, bytesToBase64, designArrow, resolveDesignNav } from '../../shared/design'
+import { DESIGN_KIND_LABELS, DESIGN_THEME_LABELS, bytesToBase64, designStraightArrow, resolveDesignNav } from '../../shared/design'
 import { DesignAssetList } from './DesignAssetList'
 import { DesignFocusView } from './DesignFocusView'
 import { DesignShareCard } from './DesignShareCard'
@@ -33,6 +33,8 @@ type Framework = 'react' | 'vue' | 'html'
 
 interface ScreenCardProps {
   file: DesignFile
+  /** 卡片序号：按文件顺序编号，像原型画布那样标在标题前面。 */
+  index: number
   origin: string
   changeKey: number
   selected: boolean
@@ -48,6 +50,9 @@ interface ScreenCardProps {
   live: boolean
 }
 
+/** 屏间连线的主色：信号色要跟卡片的绿灰底色区分开，才看得出是「跳转关系」。 */
+const DESIGN_LINK_COLOR = '#4d6bfe'
+
 function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
@@ -61,7 +66,7 @@ function round1(value: number): number {
 /** 每屏按容器宽度等比缩放；设计页仍用自己的 1280×800 / 390×844 视口渲染。 */
 const ScreenCard = memo(
   function ScreenCardInner(props: ScreenCardProps): ReactElement {
-  const { file, origin, changeKey, selected, onSelect, register, registerCard, onLoad, onEdit, onFocus, shielding, live } = props
+  const { file, index, origin, changeKey, selected, onSelect, register, registerCard, onLoad, onEdit, onFocus, shielding, live } = props
   const hostRef = useRef<HTMLDivElement | null>(null)
   const [scale, setScale] = useState(0.5)
 
@@ -90,70 +95,74 @@ const ScreenCard = memo(
       onDoubleClick={onFocus}
       data-rel={file.rel}
     >
-      <header className="design-card-head">
-        <span className="design-card-name" title={file.path}>{file.name}</span>
-        <span className="design-card-kind">{DESIGN_KIND_LABELS[file.kind] ?? file.kind}</span>
-        <span className="design-card-size">{file.width}×{file.height}</span>
-        <button
-          type="button"
-          className="design-card-edit"
-          onClick={(event) => {
-            event.stopPropagation()
-            onFocus()
-          }}
-          title="单页查看：可缩放、拖动、切换预览尺寸"
-        >
-          放大
-        </button>
-        <button
-          type="button"
-          className="design-card-edit"
-          onClick={(event) => {
-            event.stopPropagation()
-            onEdit()
-          }}
-          title="编辑这一屏的源码"
-        >
-          源码
-        </button>
-      </header>
-      <div ref={hostRef} className="design-card-screen" style={{ height: height + 20 }}>
-        <div className="design-screen" style={{ width, height }}>
-          {live ? (
-            <iframe
-              ref={register}
-              title={file.title || file.name}
-              src={source}
-              loading="lazy"
-              sandbox="allow-scripts allow-same-origin allow-forms allow-popups"
-              style={{
-                width: file.width,
-                height: file.height,
-                transform: `scale(${scale})`,
-                transformOrigin: 'top left',
-              }}
-              onLoad={(event) => onLoad(event.currentTarget)}
-            />
-          ) : (
-            <span className="design-card-skeleton" aria-hidden="true" />
-          )}
-          {shielding ? (
-            <span className="design-card-shield" title="双击单页查看；滚轮平移，Ctrl + 滚轮缩放" />
-          ) : null}
+      <div className="design-card-title">
+        <span className="design-card-index">{String(index).padStart(2, '0')}</span>
+        <span className="design-card-name" title={`${file.path} · ${file.width}×${file.height}`}>{file.name}</span>
+        <span className="design-card-actions">
+          <button
+            type="button"
+            className="design-card-edit"
+            onClick={(event) => {
+              event.stopPropagation()
+              onFocus()
+            }}
+            title="单页查看：可缩放、拖动、切换预览尺寸"
+          >
+            放大
+          </button>
+          <button
+            type="button"
+            className="design-card-edit"
+            onClick={(event) => {
+              event.stopPropagation()
+              onEdit()
+            }}
+            title="编辑这一屏的源码"
+          >
+            源码
+          </button>
+        </span>
+      </div>
+      <div className="design-card-frame">
+        <div ref={hostRef} className="design-card-screen" style={{ height: height + 20 }}>
+          <div className="design-screen" style={{ width, height }}>
+            {live ? (
+              <iframe
+                ref={register}
+                title={file.title || file.name}
+                src={source}
+                loading="lazy"
+                sandbox="allow-scripts allow-same-origin allow-forms allow-popups"
+                style={{
+                  width: file.width,
+                  height: file.height,
+                  transform: `scale(${scale})`,
+                  transformOrigin: 'top left',
+                }}
+                onLoad={(event) => onLoad(event.currentTarget)}
+              />
+            ) : (
+              <span className="design-card-skeleton" aria-hidden="true" />
+            )}
+            {shielding ? (
+              <span className="design-card-shield" title="双击单页查看；滚轮平移，Ctrl + 滚轮缩放" />
+            ) : null}
+          </div>
         </div>
       </div>
     </article>
   )
   },
-  // 卡片只在文件、来源、刷新序号、选中态或挡板变化时重建；
+  // 卡片只在文件、序号、来源、刷新序号、选中态或挡板变化时重建；
   // 画布平移/缩放时父组件每帧重渲染，但如果连卡片一起重渲染，多个 iframe 会明显掉帧。
   (prev, next) =>
     prev.file === next.file &&
+    prev.index === next.index &&
     prev.origin === next.origin &&
     prev.changeKey === next.changeKey &&
     prev.selected === next.selected &&
     prev.shielding === next.shielding &&
-prev.live === next.live,
+    prev.live === next.live,
 )
 
 export function DesignPane(props: DesignPaneProps): ReactElement {
@@ -170,7 +179,7 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
   const [newKind, setNewKind] = useState<DesignKind>('web')
   const [versionId, setVersionId] = useState('')
   const [changeKey, setChangeKey] = useState(0)
-  const [arrows, setArrows] = useState<Array<{ key: string; d: string; from: string; to: string }>>([])
+  const [arrows, setArrows] = useState<Array<{ key: string; d: string; from: string; to: string; sx: number; sy: number }>>([])
   const [linkSize, setLinkSize] = useState({ width: 0, height: 0 })
   const [demo, setDemo] = useState<{ stack: string[]; dir: 1 | -1 } | null>(null)
   const [demoScale, setDemoScale] = useState(1)
@@ -182,9 +191,10 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
   const [grid, setGrid] = useState(true)
   const [textMode, setTextMode] = useState(false)
   const [canvasSize, setCanvasSize] = useState({ width: 0, height: 0 })
-  // 连线默认只画选中屏的：原型屏之间互链很多，全画出来会糊满画布、也拖慢缩放。
+  // 默认只连选中屏：原型屏之间每个导航都会互链，全画出来是 70 多条线糊成一团，
+// 看不出流程。点「连线」再切到全部，配合选中高亮看整体结构。
   const [linksAll, setLinksAll] = useState(false)
-  // 只有用户主动点选某一屏才连它的线；自动选中的第一屏不拉线，避免一打开就糊满。
+  // 用户主动点选某一屏后连它的进出线；自动选中的第一屏也连，方便一打开就知道从哪开始。
   const [linksFocus, setLinksFocus] = useState<string | null>(null)
   // iframe 里真按钮的位置（屏内坐标），有它就连线从按钮出发。
   const [linkBoxVersion, setLinkBoxVersion] = useState(0)
@@ -199,6 +209,8 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
   const cardObserverRef = useRef<IntersectionObserver | null>(null)
   const [liveVersion, setLiveVersion] = useState(0)
   const retryArrowsRef = useRef(0)
+  // 打开设计页先给一次「适合」全览：默认 100% 只能看到半块画布，看不出整体流程。
+  const didFitRef = useRef(false)
   const snapshotBeforeEditRef = useRef(new Set<string>())
   const demoStageRef = useRef<HTMLDivElement | null>(null)
   const { cam, panning, zoomBy, zoomAt, reset: resetZoom, fit: fitZoom, centerOn, bind: canvasBind } = useDesignCamera({
@@ -258,6 +270,26 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
     observer.observe(canvas)
     return () => observer.disconnect()
   }, [state?.files.length])
+
+  /**
+   * 首次拿到设计稿且画布量到宽度后，自动缩放到能看全所有屏。
+   * 只做一次：用户之后手动缩放/平移，不再被刷新打断。
+   * 延迟一帧再量，是因为卡片高度由 iframe 撑开，同一帧里量到的是过渡中的高度。
+   */
+  useEffect(() => {
+    if (didFitRef.current) return
+    if (!state?.files.length || !canvasSize.width) return
+    const timer = window.setTimeout(() => {
+      didFitRef.current = true
+      fitZoom()
+    }, 120)
+    return () => window.clearTimeout(timer)
+  }, [canvasSize.width, state?.files.length, fitZoom])
+
+  // 换项目（root）后重新给一次全览。
+  useEffect(() => {
+    didFitRef.current = false
+  }, [root])
 
   const load = useCallback(async (): Promise<void> => {
     if (!root) {
@@ -460,6 +492,7 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
     const canvas = canvasRef.current
     const world = worldRef.current
     const every = state?.links ?? []
+    // 只有用户点选了某一屏才画它的进出线；没选时保持干净，要看全部用「连线」。
     const visible = linksAll ? every : linksFocus ? every.filter(link => link.from === linksFocus || link.to === linksFocus) : []
     if (!canvas || !world || !visible.length) {
       setArrows([])
@@ -481,7 +514,7 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
       }
     }
     const incoming = new Map<string, number>()
-    const next: Array<{ key: string; d: string; from: string; to: string }> = []
+    const next: Array<{ key: string; d: string; from: string; to: string; sx: number; sy: number }> = []
     const files = state?.files ?? []
     /** 按钮在世界坐标系里的位置：屏内坐标 × 卡片缩放 + iframe 实际位置。 */
     const originOf = (rel: string, target: string): { x: number; y: number } | undefined => {
@@ -510,8 +543,16 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
       if (origin && every.some(item => item.from === link.to && item.to === link.from) && link.from > link.to) {
         origin = { x: origin.x + 12, y: origin.y }
       }
-      const arrow = designArrow(from, to, (count % 3) * 14, origin)
-      next.push({ key: `${link.from}>${link.to}`, d: arrow.d, from: link.from, to: link.to })
+      // 同一目标的多条入线在中心附近散开，避免全叠成一个点。
+      const arrow = designStraightArrow(from, to, (count % 5) * 12 - 24, origin)
+      next.push({
+        key: `${link.from}>${link.to}`,
+        d: arrow.d,
+        from: link.from,
+        to: link.to,
+        sx: arrow.start.x,
+        sy: arrow.start.y,
+      })
     }
     setLinkSize({ width: world.offsetWidth, height: world.offsetHeight })
     setArrows(next)
@@ -1111,7 +1152,8 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
               className="design-world"
               ref={worldRef}
               style={{
-                width: Math.max(320, canvasSize.width || 0),
+                // 画布世界固定按 4 列排：跟视口等宽时只有 2 列，屏一多就整块又窄又长，全览缩到看不清。
+                width: Math.max(1500, canvasSize.width || 0),
                 transform: `translate3d(${cam.x}px, ${cam.y}px, 0) scale(${cam.z})`,
               }}
             >
@@ -1121,6 +1163,8 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
                 width={linkSize.width}
                 height={linkSize.height}
                 aria-hidden="true"
+                // 线宽跟着缩放倒数给：缩小时线不跟着变细到看不见，放大时也不会糊成一条带。
+                style={{ '--design-link-w': `${round1(2 / (cam.z || 1))}px` } as React.CSSProperties}
               >
                 <defs>
                   <marker
@@ -1128,30 +1172,43 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
                     viewBox="0 0 10 10"
                     refX="9"
                     refY="5"
-                    markerWidth="7"
-                    markerHeight="7"
+                    markerWidth="5"
+                    markerHeight="5"
+                    markerUnits="strokeWidth"
                     orient="auto"
                   >
-                    <path d="M0 0L10 5L0 10Z" fill="#c8763f" />
+                    <path d="M0 0L10 5L0 10Z" fill={DESIGN_LINK_COLOR} />
                   </marker>
                 </defs>
-                {arrows.map(arrow => (
-                  <path
-                    key={arrow.key}
-                    className="design-link-path"
-                    d={arrow.d}
-                    markerEnd="url(#design-link-tip)"
-                    onClick={() => focusScreen(arrow.to)}
-                  >
-                    <title>{`${arrow.from} → ${arrow.to}（点击定位目标屏）`}</title>
-                  </path>
-                ))}
+                {arrows.map(arrow => {
+                  // 选中某屏时，和它无关的线降权：既看得见整体流程，又突出当前这屏的进出关系。
+                  const dim = Boolean(selectedRel) && arrow.from !== selectedRel && arrow.to !== selectedRel
+                  return (
+                    <g key={arrow.key} className={`design-link${dim ? ' is-dim' : ''}`}>
+                      <path
+                        className="design-link-path"
+                        d={arrow.d}
+                        markerEnd="url(#design-link-tip)"
+                        onClick={() => focusScreen(arrow.to)}
+                      >
+                        <title>{`${arrow.from} → ${arrow.to}（点击定位目标屏）`}</title>
+                      </path>
+                      <circle
+                        className="design-link-dot"
+                        cx={arrow.sx}
+                        cy={arrow.sy}
+                        r={round1(4.5 / (cam.z || 1))}
+                      />
+                    </g>
+                  )
+                })}
               </svg>
             ) : null}
-            {state.files.map((file) => (
+            {state.files.map((file, index) => (
               <ScreenCard
                 key={file.rel}
                 file={file}
+                index={index + 1}
                 origin={state.origin}
                 changeKey={changeKey}
                 selected={file.rel === selectedRel}
