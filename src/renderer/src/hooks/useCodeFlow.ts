@@ -14,18 +14,19 @@ const MAX_ITEMS = 12
  */
 export function useCodeFlow(port: number | null, scopeKey: string) {
   const [items, setItems] = useState<CodeFlowItem[]>([])
-  const [dismissed, setDismissed] = useState(false)
+  // 面板默认收起：只有用户点「编辑流」时才展开。AI 改文件时只更新计数，
+  // 不自动弹出来打扰正在看预览的人。
+  const [open, setOpen] = useState(false)
   const itemsRef = useRef<CodeFlowItem[]>([])
   itemsRef.current = items
 
-  const merge = useCallback((incoming: CodeFlowItem, isNew: boolean) => {
+  const merge = useCallback((incoming: CodeFlowItem) => {
     setItems((prev) => {
       const index = prev.findIndex((item) => item.id === incoming.id)
       const next = index >= 0 ? prev.map((item) => (item.id === incoming.id ? incoming : item)) : [...prev, incoming]
       return next.length > MAX_ITEMS ? next.slice(next.length - MAX_ITEMS) : next
     })
-    // 新的编辑开始就把面板打开：用户让它在 AI 动文件时自动出现，收起只针对当前这一批。
-    if (isNew) setDismissed(false)
+    // 新编辑只累积计数，不再自动展开：展开与否完全由用户决定。
   }, [])
 
   // 面板可能比事件晚挂载，先用插件环形缓冲补最近的记录。
@@ -52,8 +53,7 @@ export function useCodeFlow(port: number | null, scopeKey: string) {
       if (event.type !== 'edit') return
       const item = (event as { item?: CodeFlowItem }).item
       if (!item || typeof item.id !== 'string') return
-      const exists = itemsRef.current.some((prev) => prev.id === item.id)
-      merge(item, !exists)
+      merge(item)
     })
     return off
   }, [port, merge])
@@ -61,15 +61,15 @@ export function useCodeFlow(port: number | null, scopeKey: string) {
   // 切项目就清空：上一轮项目的编辑记录留在面板里只会误导「这个文件在哪改的」。
   useEffect(() => {
     setItems([])
-    setDismissed(false)
+    setOpen(false)
   }, [scopeKey])
 
-  const dismiss = useCallback(() => setDismissed(true), [])
-  const show = useCallback(() => setDismissed(false), [])
+  const dismiss = useCallback(() => setOpen(false), [])
+  const show = useCallback(() => setOpen(true), [])
   const clear = useCallback(() => {
     setItems([])
-    setDismissed(true)
+    setOpen(false)
   }, [])
 
-  return { items, visible: items.length > 0 && !dismissed, dismiss, show, clear }
+  return { items, visible: open && items.length > 0, dismiss, show, clear }
 }
