@@ -25,6 +25,17 @@ export const SKIP_DIRS = new Set([
 ])
 
 /**
+ * 产物目录：文件树里要显示（打完包用户要能看到 jar / dist），
+ * 但搜索、项目识别、发布扫描仍然跳过——那些场景里产物只是噪音。
+ */
+export const TREE_ARTIFACT_DIRS = new Set(['target', 'dist', 'build', 'out', 'obj', 'bin', 'coverage'])
+
+/** 目录树的过滤名单：只藏依赖、缓存和别家工具的工作目录。 */
+export const TREE_SKIP_DIRS = new Set(
+  [...SKIP_DIRS].filter((name) => !TREE_ARTIFACT_DIRS.has(name)),
+)
+
+/**
  * 起一个用完就走的短命令（比如 taskkill），不等它、不接管输出。
  * 用 node:child_process 直连，不经过宿主的 subprocess 服务：
  * 这里要的不是被托管的进程，而是一次性副作用。

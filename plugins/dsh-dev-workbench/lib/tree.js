@@ -1,6 +1,6 @@
 import { readdir, readFile, stat } from 'node:fs/promises'
 import { basename, join, relative, resolve } from 'node:path'
-import { SKIP_DIRS } from './shared.js'
+import { SKIP_DIRS, TREE_SKIP_DIRS } from './shared.js'
 const TREE_MAX_ENTRIES = 40
 const TREE_MAX_CHILDREN = 20
 const TREE_MAX_NODES = 400
@@ -11,7 +11,8 @@ export async function readTree(target, depth) {
   if (!info || !info.isDirectory()) return { path: target, name: basename(target) || target, entries: [] }
   const entries = await readdir(target, { withFileTypes: true }).catch(() => [])
   const sorted = entries
-    .filter((entry) => !SKIP_DIRS.has(entry.name) && !entry.name.startsWith('.git'))
+    // 树用 TREE_SKIP_DIRS：产物目录（target/dist…）要显示，用户打完包得能看到 jar。
+    .filter((entry) => !TREE_SKIP_DIRS.has(entry.name) && !entry.name.startsWith('.git'))
     .sort((left, right) => {
       const dirDelta = Number(right.isDirectory()) - Number(left.isDirectory())
       return dirDelta !== 0 ? dirDelta : left.name.localeCompare(right.name)
@@ -31,7 +32,7 @@ export async function readTree(target, depth) {
     const rows = []
     const pending = []
     const ordered = children
-      .filter((entry) => !SKIP_DIRS.has(entry.name) && !entry.name.startsWith('.git'))
+      .filter((entry) => !TREE_SKIP_DIRS.has(entry.name) && !entry.name.startsWith('.git'))
       .sort((a, b) => {
         const dirDelta = Number(b.isDirectory()) - Number(a.isDirectory())
         return dirDelta !== 0 ? dirDelta : a.name.localeCompare(b.name)

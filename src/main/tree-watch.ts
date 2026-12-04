@@ -28,13 +28,6 @@ interface TreeSender {
 /** 和插件 SKIP_DIRS 对齐的噪音目录：监听它们既无意义又很贵。 */
 const IGNORED_DIRS = new Set([
   'node_modules',
-  'dist',
-  'build',
-  'out',
-  'obj',
-  'bin',
-  'coverage',
-  'target',
   'vendor',
   'venv',
   '.venv',
@@ -44,6 +37,13 @@ const IGNORED_DIRS = new Set([
   '.cache',
   '.git',
 ])
+
+/**
+ * 产物目录：文件树里是可见的（用户要看到 target 下的 jar），所以目录自身
+ * 新建/更新时要通知；但构建过程中目录里成千上万次文件变动不追，否则每次
+ * mvn install 都会把渲染层刷爆。
+ */
+const ARTIFACT_DIRS = new Set(['target', 'dist', 'build', 'out', 'obj', 'bin', 'coverage'])
 /** 编辑器保存时的临时文件同样不关心。 */
 const IGNORED_SUFFIXES = ['.tmp', '.swp', '.swx', '.crswap', '~']
 const DEBOUNCE_MS = 180
@@ -62,7 +62,12 @@ function isIgnoredName(name: string): boolean {
 /** 相对根目录的任意一段命中忽略名单，整条事件都不要。 */
 function isIgnoredPath(root: string, changed: string): boolean {
   const parts = relative(root, changed).split(/[\\/]/).filter(Boolean)
-  return parts.some((part) => IGNORED_DIRS.has(part) || part.startsWith('.git'))
+  if (parts.some((part) => IGNORED_DIRS.has(part) || part.startsWith('.git'))) return true
+  // 产物目录（target/dist…）在树里可见：目录自身和它的直接子项（jar、dist 包）
+  // 都要刷新，否则打完包看不到 jar、删掉后树里还留着。更深层的 class/静态文件
+  // 变动忽略，避免构建时整棵树跟着刷。
+  const artifact = parts.findIndex((part) => ARTIFACT_DIRS.has(part))
+  return artifact !== -1 && artifact < parts.length - 2
 }
 
 /** 事件里的目录要么是直接父目录，要么是目录本身被改（rename）。 */

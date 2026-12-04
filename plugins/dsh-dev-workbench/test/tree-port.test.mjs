@@ -10,6 +10,7 @@ import { basename, join } from 'node:path'
 import {
   collectProjects,
   FILE_PREVIEW_BYTES,
+  findFiles,
   portHint,
   publishHints,
   readTree,
@@ -78,6 +79,28 @@ test('深度边界目录不带空 children，展开时可以继续补读', async
   assert.equal(c.children, undefined)
   const next = await readTree(c.path, 1)
   assert.deepEqual(next.entries.map((entry) => entry.name), ['deep.txt'])
+})
+
+test('目录树显示产物目录（target/dist），但搜索仍跳过它们', async (t) => {
+  const root = await tempDir(t)
+  await mkdir(join(root, 'src'), { recursive: true })
+  await writeFile(join(root, 'src', 'main.java'), '')
+  // 打完包的 jar：用户要在树里看到，而不是只剩一个“构建成功”的日志。
+  await mkdir(join(root, 'target'), { recursive: true })
+  await writeFile(join(root, 'target', 'app-1.0.0.jar'), '')
+  await mkdir(join(root, 'node_modules', 'pkg'), { recursive: true })
+  await writeFile(join(root, 'node_modules', 'pkg', 'index.js'), '')
+
+  const tree = await readTree(root, 2)
+  const names = tree.entries.map((entry) => entry.name)
+  assert.ok(names.includes('target'), `目录树应包含 target，实际 ${names.join(',')}`)
+  assert.ok(!names.includes('node_modules'), '依赖目录仍然不显示')
+  const targetNode = tree.entries.find((entry) => entry.name === 'target')
+  assert.ok(targetNode.children.some((entry) => entry.name.endsWith('.jar')), '展开 target 应能读到 jar')
+
+  // 搜索是找源码的：产物目录里翻出来的文件只会挤掉真正想找的源码。
+  const found = await findFiles(root, 'jar')
+  assert.equal(found.items.length, 0, '文件名搜索不应进入 target')
 })
 
 test('端口支持 .env 表达式，不再回退默认 5173', async (t) => {

@@ -41,6 +41,43 @@ test('文件变化只通知受影响的目录，且忽略噪音目录', async ()
   }
 })
 
+test('产物目录变化会通知，依赖目录仍然静默', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'pw-tree-art-'))
+  const watcher = new WorkbenchTreeWatcher()
+  const sender = fakeSender()
+  try {
+    await mkdir(join(root, 'target', 'classes'), { recursive: true })
+    await writeFile(join(root, 'target', 'classes', 'App.class'), '')
+    watcher.add(sender)
+    watcher.watch(root)
+    await new Promise((resolve) => setTimeout(resolve, 150))
+    // 写完 jar 后树要能刷新到 target：Windows 会把目录内写的文件报成 target 本身变化，
+    // 所以这里只重读一层目录列表（开销很小），不追 classes 里的每个 class 文件。
+    await writeFile(join(root, 'target', 'app-1.0.0.jar'), '')
+    await new Promise((resolve) => setTimeout(resolve, 700))
+    const seen = sender.sent.filter((event) => event.type === 'devwb:tree-changed')
+    const dirs = seen.flatMap((event) => event.payload.dirs.map((dir) => dir.toLowerCase()))
+    assert.ok(dirs.some((dir) => dir.endsWith('\\target')), `应刷新 target，实际 ${dirs.join(',')}`)
+
+    // 删掉 jar 也要通知，否则树里会一直留着已经不存在的产物。
+    sender.sent.length = 0
+    await rm(join(root, 'target', 'app-1.0.0.jar'))
+    await new Promise((resolve) => setTimeout(resolve, 700))
+    const removed = sender.sent.filter((event) => event.type === 'devwb:tree-changed')
+    const removedDirs = removed.flatMap((event) => event.payload.dirs.map((dir) => dir.toLowerCase()))
+    assert.ok(removedDirs.some((dir) => dir.endsWith('\\target')), '删除 jar 后应刷新 target')
+
+    sender.sent.length = 0
+    await mkdir(join(root, 'node_modules', 'pkg'), { recursive: true })
+    await writeFile(join(root, 'node_modules', 'pkg', 'index.js'), '')
+    await new Promise((resolve) => setTimeout(resolve, 600))
+    assert.equal(sender.sent.length, 0, '依赖目录的变化不应通知')
+  } finally {
+    watcher.dispose()
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
 test('忽略 node_modules 与编辑器临时文件', async () => {
   const root = await mkdtemp(join(tmpdir(), 'pw-tree-b-'))
   const watcher = new WorkbenchTreeWatcher()
