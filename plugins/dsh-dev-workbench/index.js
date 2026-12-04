@@ -4,6 +4,13 @@ import { buildMethods } from './lib/workbench/build.js'
 import { designMethods } from './lib/workbench/design.js'
 import { registerDesignTool } from './lib/design/tool.js'
 import { registerRunTool } from './lib/workbench/tool-run.js'
+import {
+  WORKBENCH_SECTION_NAME,
+  WORKBENCH_SECTION_ORDER,
+  capabilitySectionText,
+  designScreensFor,
+  skillProvider,
+} from './lib/workbench/prompt.js'
 /**
  * dsh-dev-workbench — 宿主半边。
  *
@@ -370,6 +377,7 @@ export class Workbench {
 // ---------------------------------------------------------------- 纯函数
 
 export { memoryTranscript, parseMemoryCandidates, parseMemorySemanticTerms, redactMemorySecrets, selectMemoryContext, formatMemoryContext, memoryPathInside } from './lib/memory-api.js'
+export { capabilitySectionText, designScreensFor, skillProvider } from './lib/workbench/prompt.js'
 
 // ---------------------------------------------------------------- 插件入口
 
@@ -418,5 +426,33 @@ export function apply(ctx, config) {
     // 用户仍能在面板里手动启动/停止。
     const runDisposer = registerRunTool(inner, workbench)
     if (typeof runDisposer === 'function') inner.effect(() => runDisposer, 'dev-workbench: run tool')
+  })
+
+  // 系统提示里的工作台能力清单：模型每一步都能看到有哪些面板、该用哪个工具。
+  // 文本按当前项目的 design/ 动态拼接（带缓存），其余是固定短句。
+  // systemPrompt 属于宿主可选契约，老版本没有就跳过，不影响其它功能。
+  ctx.inject(['systemPrompt'], (inner) => {
+    try {
+      const disposer = inner.systemPrompt.section({
+        name: WORKBENCH_SECTION_NAME,
+        order: WORKBENCH_SECTION_ORDER,
+        // 设计稿文件名里可能出现 {{ }}，不参与变量插值。
+        interpolate: false,
+        text: (context) => capabilitySectionText(designScreensFor(context?.agent?.session?.header?.cwd)),
+      })
+      if (typeof disposer === 'function') inner.effect(() => disposer, 'dev-workbench: capability prompt')
+    } catch {
+      // 宿主版本没有 section 时静默跳过。
+    }
+  })
+
+  // 完整说明书做成技能：常驻提示只留短清单，细节等模型自己加载。
+  ctx.inject(['skills'], (inner) => {
+    try {
+      const disposer = inner.skills.registerProvider(() => skillProvider)
+      if (typeof disposer === 'function') inner.effect(() => disposer, 'dev-workbench: workbench skill')
+    } catch {
+      // 没有技能服务时忽略。
+    }
   })
 }

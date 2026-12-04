@@ -1,0 +1,101 @@
+/**
+ * 工作台能力注入：让 DSH 引擎知道这个壳里有哪些面板、该用哪个工具，
+ * 以及「按原型做」这类说法的确切含义。
+ *
+ * 分两层（和 DSH desktop 的三层结构一致）：
+ *  - 系统提示段：短清单，每步都在，带当前项目的设计稿列表（动态、有缓存）；
+ *  - 技能：完整说明书，模型需要细节时自己加载，不占常驻上下文。
+ */
+import { readdirSync, readFileSync } from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+export const WORKBENCH_SECTION_NAME = 'workbench:capabilities'
+/** 放在工具说明之后、persona 之前的位置；外部贡献可以用任意有限值。 */
+export const WORKBENCH_SECTION_ORDER = 1700
+
+const SKILL_DIR = fileURLToPath(new URL('../../skills/workbench/', import.meta.url))
+const SKILL_FILE = path.join(SKILL_DIR, 'SKILL.md')
+
+/** 每步组装都会问到设计稿清单，扫目录要缓存，否则每步都打一次文件系统。 */
+const DESIGN_CACHE_TTL = 5000
+const designCache = new Map()
+
+/** 只认设计稿本身：tokens.css、素材、导出的 PNG 都不算一屏。 */
+export function designScreensFor(cwd, now = Date.now()) {
+  if (!cwd || typeof cwd !== 'string') return []
+  const root = path.join(cwd, 'design')
+  const cached = designCache.get(root)
+  if (cached && now - cached.at < DESIGN_CACHE_TTL) return cached.files
+  let files = []
+  try {
+    files = readdirSync(root)
+      .filter((name) => /\.html?$/i.test(name))
+      .sort()
+  } catch {
+    // 没有 design/ 目录就是普通开发项目，不是错误。
+    files = []
+  }
+  designCache.set(root, { at: now, files })
+  while (designCache.size > 50) {
+    designCache.delete(designCache.keys().next().value)
+  }
+  return files
+}
+
+export function clearDesignCache() {
+  designCache.clear()
+}
+
+function designLine(files) {
+  if (!files.length) return ''
+  const shown = files.slice(0, 10)
+  const more = files.length > shown.length ? ` 等 ${files.length} 屏` : ''
+  return `本项目设计稿：design/ 下共 ${files.length} 屏（${shown.join('、')}${more}）。`
+    + '用户说「按原型做」「按设计稿实现」「照这个来」时，先读 design/ 里对应的 HTML 和 design/tokens.css，'
+    + '按同样的结构、间距和状态在项目里实现，不要重新设计；实现完用 workbench_run 启动看效果。'
+}
+
+/** 常驻清单：控制在十几行内，细节放技能里，避免每步都背一整本说明书。 */
+export function capabilitySectionText(files = []) {
+  const lines = [
+    '【Person Workbench 工作台】这个会话跑在 person-workbench 桌面壳里：左侧是原生工作台，右侧是当前对话。',
+    '- 开发工作台：启动/停止项目（端口探活、日志、预览由工作台管理）、构建（npm / mvn clean|install）、Git（提交/推送/拉取在「源代码管理」弹窗）、服务器（SSH/SFTP）、文件树与编辑器、环境（JDK/Maven 等工具链）。',
+    '- 设计工作台：项目 design/ 下的静态 HTML 屏，画布可点选、预览、导出；用 design_open 打开。',
+    '- 记忆：工作台「记忆」页按项目保存规则、决策、进度、笔记，相关条目每轮会自动注入。长期有效的要求要写进项目记忆，不要只写在回复里。',
+    '- 会话中心：同一台机器上跨项目的历史会话。',
+    '工具：design_open（打开设计画布）、workbench_run（启动/停止/查询本地服务）。需要常驻的服务用 workbench_run，不要自己在 shell 里后台起 npm run dev / java -jar 这类命令。',
+  ]
+  const extra = designLine(files)
+  if (extra) lines.push(extra)
+  return lines.join('\n')
+}
+
+export const workbenchSkill = {
+  name: 'person-workbench',
+  description:
+    '在 Person Workbench 桌面壳里工作前先加载：开发工作台（运行/构建/Git/服务器/文件/环境）、'
+    + '设计工作台（design/ 静态屏、画布、导出）、项目记忆、会话中心的完整用法，以及「设计完按原型实现」的约定。',
+  whenToUse: '需要启动或预览项目、做界面设计或按设计稿实现、读写项目记忆、查历史会话时',
+  invocation: { modelInvocable: true, userInvocable: true },
+  provider: 'dsh-dev-workbench',
+  source: 'bundled',
+  resourceBase: { kind: 'directory', path: SKILL_DIR },
+  rank: 100,
+  locator: SKILL_FILE,
+}
+
+export const skillProvider = {
+  name: 'dsh-dev-workbench',
+  list: () => Promise.resolve([workbenchSkill]),
+  async get() {
+    const { name, description, whenToUse, invocation, provider, source, resourceBase } = workbenchSkill
+    let content = ''
+    try {
+      content = readFileSync(SKILL_FILE, 'utf8')
+    } catch {
+      return undefined
+    }
+    return { name, description, whenToUse, invocation, provider, source, resourceBase, content }
+  },
+}
