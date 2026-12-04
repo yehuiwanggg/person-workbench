@@ -71,6 +71,8 @@ const api: PersonWorkbenchApi = {
       ipcRenderer.invoke('devwb:request', { path, method, body }) as Promise<T>,
     openPath: (path: string, root: string) =>
       ipcRenderer.invoke('devwb:openPath', { path, root }) as Promise<void>,
+    openFolder: (path: string, root: string) =>
+      ipcRenderer.invoke('devwb:openFolder', { path, root }) as Promise<void>,
     pickFolder: () => ipcRenderer.invoke('devwb:pickFolder') as Promise<string | null>,
     onEvent: (callback) => {
       const listener = (_event: Electron.IpcRendererEvent, payload: DevWorkbenchEvent): void => {
@@ -231,7 +233,7 @@ const api: PersonWorkbenchApi = {
       return () => ipcRenderer.removeListener('design:signal', listener)
     },
     exportImage: (request: DesignExportRequest) =>
-      ipcRenderer.invoke('design:export-image', request) as Promise<DesignExportResult>,
+      ipcRenderer.invoke('design:export-image', request) as Promise<DesignExportResult | null>,
   },
   workbench: {
     ensureWorkspace: (id: 'design' | 'memory') =>

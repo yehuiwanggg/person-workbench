@@ -151,7 +151,9 @@ export interface DesignExportRequest {
 export interface DesignExportResult {
   ok: true
   path: string
-  rel: string
+  /** 文件名和所在目录分开返回，提示里能直接说清楚导到哪儿了。 */
+  name: string
+  dir: string
   width: number
   height: number
   bytes: number
@@ -160,8 +162,11 @@ export interface DesignExportResult {
 export interface DesignApi {
   /** 设计信号来自插件 SSE：工具打开、关键词兜底或设计文件变化。 */
   onSignal: (callback: (signal: DesignSignal) => void) => () => void
-  /** 把一屏设计稿渲染成 PNG 存进 design/exports/；主进程用隐藏窗口截图。 */
-  exportImage: (request: DesignExportRequest) => Promise<DesignExportResult>
+  /**
+   * 把一屏设计稿渲染成 PNG 存进用户选的导出目录；主进程用隐藏窗口截图。
+   * 第一次导出会弹出目录选择，取消时返回 null。
+   */
+  exportImage: (request: DesignExportRequest) => Promise<DesignExportResult | null>
 }
 
 function trimRoot(root: string): string {

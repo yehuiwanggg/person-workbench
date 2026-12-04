@@ -3,7 +3,7 @@ import { get as httpGet, type ClientRequest } from 'node:http'
 import { isSafeHostRoute } from '../shared/dev-workbench-route'
 import { consumeSseChunk, sseFrameData } from '../shared/sse'
 import { requestWorkbench } from './dev-workbench-request'
-import { resolveOpenTarget } from './open-path'
+import { resolveFolderTarget, resolveOpenTarget } from './open-path'
 import { WorkbenchTreeWatcher } from './tree-watch'
 
 const PREFIX = '/dsh-dev-workbench'
@@ -232,6 +232,15 @@ export function registerDevWorkbenchIpc(
   ipcMain.handle('devwb:openPath', async (_event, input: unknown) => {
     const request = (input ?? {}) as RequestInput
     const path = await resolveOpenTarget(request.path, request.root)
+    const error = await shell.openPath(path)
+    if (error) throw new Error(error)
+    return null
+  })
+
+  // 「打开目录」以前复用 openPath，目录会被「只能打开文件」拦掉；这里单独走目录校验。
+  ipcMain.handle('devwb:openFolder', async (_event, input: unknown) => {
+    const request = (input ?? {}) as RequestInput
+    const path = await resolveFolderTarget(request.path, request.root)
     const error = await shell.openPath(path)
     if (error) throw new Error(error)
     return null

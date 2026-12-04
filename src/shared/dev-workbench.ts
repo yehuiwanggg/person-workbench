@@ -259,6 +259,8 @@ export interface TreeChangeEvent {
 export interface DevWorkbenchApi {
   request: <T = unknown>(path: string, method?: 'GET' | 'POST', body?: unknown) => Promise<T>
   openPath: (path: string, root: string) => Promise<void>
+  /** 在资源管理器里打开工作区内的目录。 */
+  openFolder: (path: string, root: string) => Promise<void>
   pickFolder: () => Promise<string | null>
   onEvent: (callback: (event: DevWorkbenchEvent) => void) => () => void
   /** 让壳开始监听某个根目录；传 null 停止监听。 */

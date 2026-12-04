@@ -803,7 +803,8 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
   const openFolder = (): void => {
     if (!root) return
     void run(async () => {
-      await window.personWorkbench.devWorkbench.openPath(root, root)
+      // 打开的是目录而不是文件，走 openFolder；用 openPath 会被「只能打开文件」拦掉。
+      await window.personWorkbench.devWorkbench.openFolder(root, root)
     })
   }
 
@@ -883,8 +884,13 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
         width: target.width,
         height: target.height,
       })
+      // 用户在选目录时点了取消，不当成错误。
+      if (!result) {
+        setNotice('已取消导出')
+        return
+      }
       await window.personWorkbench.clipboard.writeText(result.path).catch(() => undefined)
-      setNotice(`已导出 ${result.rel}，路径已复制`)
+      setNotice(`已导出 ${result.name} 到 ${result.dir}，路径已复制`)
     })
   }
 
@@ -1140,7 +1146,7 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
             type="button"
             onClick={exportImage}
             disabled={!state?.files.length || busy || loading}
-            title="把选中屏导出为 PNG，存到 design/exports/"
+            title="把选中屏导出为 PNG；第一次会让你选目录，之后都导到那个目录"
           >
             导出
           </button>

@@ -1,6 +1,6 @@
-import { BrowserWindow, ipcMain } from 'electron'
-import { access, mkdir, stat, writeFile } from 'node:fs/promises'
-import { basename, isAbsolute, join, relative, resolve } from 'node:path'
+import { app, BrowserWindow, dialog, ipcMain } from 'electron'
+import { access, mkdir, readFile, stat, writeFile } from 'node:fs/promises'
+import { basename, isAbsolute, join, resolve } from 'node:path'
 import {
   designExportFileName,
   isLoopbackDesignUrl,
@@ -12,6 +12,8 @@ const LOAD_TIMEOUT_MS = 20_000
 const MAX_WIDTH = 4096
 const MAX_PAGE_HEIGHT = 12_000
 const MIN_SIZE = 200
+/** 导出目录记在 userData 里的一个小文件，重启后仍然按上次选的目录导出。 */
+const PREFS_FILE = 'design-export.json'
 
 function wait(ms: number): Promise<void> {
   return new Promise((done) => setTimeout(done, ms))
@@ -48,12 +50,57 @@ async function uniqueTarget(dir: string, fileName: string): Promise<string> {
   return join(dir, `${stem}-${Date.now()}.png`)
 }
 
+async function readExportDir(): Promise<string | null> {
+  const file = join(app.getPath('userData'), PREFS_FILE)
+  const raw = await readFile(file, 'utf8').catch(() => null)
+  if (!raw) return null
+  try {
+    const saved = (JSON.parse(raw) as { dir?: unknown }).dir
+    return typeof saved === 'string' && saved.trim() ? saved : null
+  } catch {
+    return null
+  }
+}
+
+async function saveExportDir(dir: string): Promise<void> {
+  const file = join(app.getPath('userData'), PREFS_FILE)
+  await mkdir(app.getPath('userData'), { recursive: true }).catch(() => undefined)
+  await writeFile(file, JSON.stringify({ dir }, null, 2), 'utf8').catch(() => undefined)
+}
+
 /**
- * 把一屏设计稿渲染成 PNG 存进 design/exports/。
+ * 导出目录：第一次让用户自己挑，之后一直用这个目录。
+ * 已保存的目录被删掉（或移动硬盘拔掉）时不能静默失败，重新弹一次选择。
+ */
+async function resolveExportDir(window: BrowserWindow | null): Promise<string | null> {
+  const saved = await readExportDir()
+  if (saved && isAbsolute(saved)) {
+    const info = await stat(saved).catch(() => null)
+    if (info?.isDirectory()) return saved
+  }
+  const options: Electron.OpenDialogOptions = {
+    title: '选择导出目录',
+    buttonLabel: '导出到这里',
+    properties: ['openDirectory', 'createDirectory'],
+  }
+  const result = window ? await dialog.showOpenDialog(window, options) : await dialog.showOpenDialog(options)
+  if (result.canceled || !result.filePaths.length) return null
+  const dir = result.filePaths[0]
+  if (!dir || !isAbsolute(dir)) return null
+  await mkdir(dir, { recursive: true })
+  await saveExportDir(dir)
+  return dir
+}
+
+/**
+ * 把一屏设计稿渲染成 PNG 存进用户选的导出目录。
  * 用隐藏的 BrowserWindow 打开设计服务器页面再截图，而不是在渲染层画 canvas：
  * 设计稿是 HTML/CSS，只有真实浏览器排版才和画布上看到的一致。
  */
-async function exportDesignImage(input: DesignExportRequest): Promise<DesignExportResult> {
+async function exportDesignImage(
+  input: DesignExportRequest,
+  window: BrowserWindow | null,
+): Promise<DesignExportResult | null> {
   const url = String(input?.url ?? '')
   if (!isLoopbackDesignUrl(url)) throw new Error('只能导出本机设计预览')
   const rawRoot = String(input?.root ?? '')
@@ -64,6 +111,10 @@ async function exportDesignImage(input: DesignExportRequest): Promise<DesignExpo
 
   const width = clampSize(input.width, 1280, MAX_WIDTH)
   const height = clampSize(input.height, 800, MAX_PAGE_HEIGHT)
+
+  // 目录在选择阶段就确定：用户取消时直接返回 null，不要先渲染再丢结果。
+  const exportDir = await resolveExportDir(window)
+  if (!exportDir) return null
 
   const win = new BrowserWindow({
     show: false,
@@ -112,21 +163,15 @@ async function exportDesignImage(input: DesignExportRequest): Promise<DesignExpo
     }
     if (image.isEmpty()) throw new Error('没能截取设计稿画面')
 
-    const exportsDir = join(root, 'exports')
-    await mkdir(exportsDir, { recursive: true })
     const fileName = designExportFileName(String(input.rel ?? 'design'))
-    const target = await uniqueTarget(exportsDir, fileName)
-    // 文件名已经清理成单段，这里再按 realpath 之外的相对路径兜一层越界检查。
-    const relPath = relative(root, target)
-    if (!relPath || relPath.startsWith('..') || isAbsolute(relPath)) {
-      throw new Error('导出路径越界')
-    }
+    const target = await uniqueTarget(exportDir, fileName)
     const png = image.toPNG()
     await writeFile(target, png)
     return {
       ok: true,
       path: target,
-      rel: `exports/${basename(target)}`,
+      name: basename(target),
+      dir: exportDir,
       width,
       height: finalHeight,
       bytes: png.length,
@@ -136,8 +181,8 @@ async function exportDesignImage(input: DesignExportRequest): Promise<DesignExpo
   }
 }
 
-export function registerDesignExportIpc(): void {
+export function registerDesignExportIpc(getWindow: () => BrowserWindow | null): void {
   ipcMain.handle('design:export-image', (_event, input: unknown) =>
-    exportDesignImage((input ?? {}) as DesignExportRequest),
+    exportDesignImage((input ?? {}) as DesignExportRequest, getWindow()),
   )
 }
