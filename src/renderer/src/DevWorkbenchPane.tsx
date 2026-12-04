@@ -144,11 +144,30 @@ export function DevWorkbenchPane({
   const [envOpen, setEnvOpen] = useState(false)
   const [gitPath, setGitPath] = useState<string | null>(null)
   const [qrOpen, setQrOpen] = useState(false)
+  // 项目选择菜单的位置：跟随触发按钮，用 portal 渲染，避免被 tab 区的横向滚动裁掉。
+  const [pickMenu, setPickMenu] = useState<{ x: number; y: number } | null>(null)
   const [qrUrl, setQrUrl] = useState('')
   const [qrImage, setQrImage] = useState('')
   const [qrError, setQrError] = useState('')
   const [qrBusy, setQrBusy] = useState(false)
   const [qrCopied, setQrCopied] = useState(false)
+
+  // 菜单是 fixed 定位的 portal：Esc、窗口尺寸变化或滚动都会让它错位，直接关掉。
+  useEffect(() => {
+    if (!pickMenu) return
+    const close = () => setPickMenu(null)
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') close()
+    }
+    window.addEventListener('keydown', onKey)
+    window.addEventListener('resize', close)
+    window.addEventListener('scroll', close, true)
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      window.removeEventListener('resize', close)
+      window.removeEventListener('scroll', close, true)
+    }
+  }, [pickMenu])
   const {
     tree,
     setTree,
@@ -1556,28 +1575,71 @@ export function DevWorkbenchPane({
               )
             })}
             </div>
-            <select
+            <button
+              type="button"
               className="dev-add-tab dev-add-select"
-              value=""
-              onChange={(event) => {
-                const path = event.target.value
-                if (path) openProject(path)
-              }}
               disabled={!targetOptions.length}
+              aria-haspopup="listbox"
+              aria-expanded={pickMenu ? 'true' : 'false'}
               title="从识别到的可运行项目里选择，加入项目栏（不会自动启动）"
+              onClick={(event) => {
+                if (pickMenu) {
+                  setPickMenu(null)
+                  return
+                }
+                const rect = event.currentTarget.getBoundingClientRect()
+                const width = 460
+                setPickMenu({
+                  x: Math.max(8, Math.min(rect.left, window.innerWidth - width - 8)),
+                  y: rect.bottom + 6,
+                })
+              }}
             >
-              <option value="">＋ 选择项目 ({targetOptions.length})</option>
-              {targetOptions.map((item) => {
-                const opened = openPaths.some((path) => samePath(path, item.path))
-                const cmd = item.devCommand || item.buildCommand || '未探测到命令'
-                return (
-                  <option key={item.path} value={item.path} disabled={opened}>
-                    {relativeLabel(item.path, root)} · {cmd}
-                    {opened ? ' · 已打开' : ''}
-                  </option>
+              ＋ 选择项目 ({targetOptions.length})
+            </button>
+            {pickMenu
+              ? createPortal(
+                  <div className="file-menu-backdrop" onMouseDown={() => setPickMenu(null)}>
+                    <div
+                      className="dev-pick-menu"
+                      style={{ left: pickMenu.x, top: pickMenu.y }}
+                      role="listbox"
+                      onMouseDown={(event) => event.stopPropagation()}
+                    >
+                      {targetOptions.map((item) => {
+                        const opened = openPaths.some((path) => samePath(path, item.path))
+                        const status = serverStatusForPath(item.path)
+                        const live =
+                          status === 'running' || status === 'starting' || status === 'installing'
+                        return (
+                          <button
+                            key={item.path}
+                            type="button"
+                            role="option"
+                            className="dev-pick-row"
+                            title={item.path}
+                            onClick={() => {
+                              setPickMenu(null)
+                              openProject(item.path)
+                            }}
+                          >
+                            <span className={`dev-dot ${status ?? 'stopped'}`} />
+                            <span className="dev-pick-name">{relativeLabel(item.path, root)}</span>
+                            <span className="dev-pick-cmd">
+                              {item.devCommand || item.buildCommand || '未探测到命令'}
+                            </span>
+                            <span className={`dev-pick-state${live ? ' is-live' : ''}`}>
+                              {serverLabel(status ?? undefined)}
+                            </span>
+                            {opened ? <span className="dev-pick-tag">已打开</span> : null}
+                          </button>
+                        )
+                      })}
+                    </div>
+                  </div>,
+                  document.body,
                 )
-              })}
-            </select>
+              : null}
           </div>
 
           {fileTabs.length ? (
