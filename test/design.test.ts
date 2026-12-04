@@ -5,6 +5,7 @@ import {
   bytesToBase64,
   clampZoom,
   designArrow,
+  designBowPath,
   designElbowPath,
   designRoundedPath,
   designStraightArrow,
@@ -248,4 +249,19 @@ test('fits content into the viewport and centers it', () => {
   assert.equal(small.z, 3)
   assert.equal(small.x, (500 - 100 * 3) / 2 - 20 * 3)
   assert.equal(small.y, Math.round((400 - 50 * 3) / 2 - 10 * 3))
+})
+
+test('bows short links between neighbouring screens', () => {
+  // 横向连线：上下各鼓 10px，控制点在 1/3 与 2/3 处。
+  assert.equal(
+    designBowPath([0, 100], [300, 100], -10),
+    'M0 100C100 90 200 90 300 100',
+  )
+  // 纵向连线改为左右偏移，鼓的方向垂直于连线。
+  assert.equal(
+    designBowPath([50, 0], [50, 200], 10),
+    'M50 0C60 66.7 60 133.3 50 200',
+  )
+  // 起点终点重合时不画弧，避免出现 NaN。
+  assert.equal(designBowPath([10, 10], [10, 10], 8), 'M10 10')
 })

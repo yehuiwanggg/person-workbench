@@ -13,7 +13,7 @@ import type {
   DesignVariable,
   DesignVersion,
 } from '../../shared/design'
-import { DESIGN_KIND_LABELS, DESIGN_THEME_LABELS, bytesToBase64, designRoundedPath, designStraightArrow, resolveDesignNav } from '../../shared/design'
+import { DESIGN_KIND_LABELS, DESIGN_THEME_LABELS, bytesToBase64, designBowPath, designRoundedPath, designStraightArrow, resolveDesignNav } from '../../shared/design'
 import { DesignAssetList } from './DesignAssetList'
 import { DesignFocusView } from './DesignFocusView'
 import { DesignShareCard } from './DesignShareCard'
@@ -640,9 +640,12 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
           ]
         }
       }
+      // 相邻两屏之间没有走廊可绕，短直线看起来像用尺子画的；给一条轻微外鼓的弧，
+      // 互链的两侧按字典序取相反方向，两条线就不会完全叠在一起。
+      const bow = (link.from < link.to ? -1 : 1) * 10
       next.push({
         key: `${link.from}>${link.to}`,
-        d: designRoundedPath(points, 40),
+        d: points.length > 2 ? designRoundedPath(points, 40) : designBowPath(points[0], points[1], bow),
         from: link.from,
         to: link.to,
         sx: anchor.start.x,

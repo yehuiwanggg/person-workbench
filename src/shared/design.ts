@@ -462,6 +462,26 @@ export function designElbowPath(
  * 把一串折点画成带圆角的折线（拐角用二次贝塞尔过渡）。比直角折线柔和，也不会像
  * 纯贝塞尔那样两屏一远就甩出卡片以外。圆角半径按相邻两段长度各自截断，短段不会被吃穿。
  */
+/**
+ * 相邻两屏之间没有走廊可绕，直接用直线会像拿尺子画的；给一条轻微外鼓的三次贝塞尔。
+ * bow 为正负时分别向两侧鼓，互链的两条线因此不会完全重叠。垂直方向的连线则改在 x 上偏移。
+ */
+export function designBowPath(start: [number, number], end: [number, number], bow: number): string {
+  const r = (value: number): number => Math.round(value * 10) / 10
+  const dx = end[0] - start[0]
+  const dy = end[1] - start[1]
+  if (Math.abs(dx) < 1 && Math.abs(dy) < 1) return `M${r(start[0])} ${r(start[1])}`
+  // 鼓的方向垂直于连线：横向连线上下偏移，纵向连线左右偏移。
+  const axisY = Math.abs(dx) >= Math.abs(dy)
+  const offX = axisY ? 0 : bow
+  const offY = axisY ? bow : 0
+  const c1x = start[0] + dx / 3 + offX
+  const c1y = start[1] + dy / 3 + offY
+  const c2x = start[0] + (dx * 2) / 3 + offX
+  const c2y = start[1] + (dy * 2) / 3 + offY
+  return `M${r(start[0])} ${r(start[1])}C${r(c1x)} ${r(c1y)} ${r(c2x)} ${r(c2y)} ${r(end[0])} ${r(end[1])}`
+}
+
 export function designRoundedPath(points: Array<[number, number]>, radius: number): string {
   const r = (value: number): number => Math.round(value * 10) / 10
   // 相邻重复点会算出零向量、圆角方向变成 NaN，先去重。
