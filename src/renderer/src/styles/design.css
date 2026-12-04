@@ -436,41 +436,6 @@
   font-size: 11px;
 }
 
-.design-selected {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  padding: 8px;
-  border: 1px solid #e4d3c6;
-  border-radius: 7px;
-  background: #fffaf6;
-}
-
-.design-selected code {
-  overflow-wrap: anywhere;
-  color: #a35424;
-  font-size: 11px;
-}
-
-.design-selected p {
-  margin: 0;
-  max-height: 66px;
-  overflow: hidden;
-  color: #4a544e;
-  font-size: 11px;
-  line-height: 1.45;
-}
-
-.design-selected span {
-  color: #8b958e;
-  font-size: 10px;
-}
-
-.design-selected button {
-  align-self: flex-start;
-  height: 24px;
-  font-size: 11px;
-}
 
 .design-vars,
 .design-versions {
@@ -662,6 +627,12 @@
   line-height: 1.6;
 }
 
+.design-empty-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
 .design-empty.is-error strong {
   color: #a43f2f;
 }
@@ -737,11 +708,6 @@
   color: #2f5d50;
 }
 
-.design-selected-actions {
-  display: flex;
-  gap: 6px;
-  align-items: center;
-}
 
 /* ── 手机预览浮层 ────────────────────────────────────────────────── */
 
@@ -1018,29 +984,6 @@
   color: #ffffff;
 }
 
-/* 选中元素的对齐：文字对齐 + 块级居中，走改字同一条保存链路。 */
-.design-selected-align {
-  display: flex;
-  gap: 4px;
-  margin: 6px 0 2px;
-}
-
-.design-selected-align button {
-  height: 22px;
-  min-width: 26px;
-  padding: 0 6px;
-  border: 1px solid #d8ded9;
-  border-radius: 5px;
-  background: #ffffff;
-  color: #4b554f;
-  font-size: 11px;
-  cursor: pointer;
-}
-
-.design-selected-align button:hover {
-  border-color: #c8763f;
-  color: #c8763f;
-}
 
 @media (max-width: 760px) {
   .design-editor {

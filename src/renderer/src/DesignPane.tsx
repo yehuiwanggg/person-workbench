@@ -5,15 +5,13 @@ import type {
   DesignAssetUploadResult,
   DesignFile,
   DesignKind,
-  DesignSelection,
   DesignShareState,
   DesignSourceFile,
   DesignState,
-  DesignTheme,
   DesignVariable,
   DesignVersion,
 } from '../../shared/design'
-import { DESIGN_KIND_LABELS, DESIGN_THEME_LABELS, bytesToBase64, designBowPath, designRoundedPath, designStraightArrow, resolveDesignNav } from '../../shared/design'
+import { DESIGN_KIND_LABELS, bytesToBase64, designBowPath, designRoundedPath, designStraightArrow, resolveDesignNav } from '../../shared/design'
 import { DesignAssetList } from './DesignAssetList'
 import { DesignFocusView } from './DesignFocusView'
 import { DesignShareCard } from './DesignShareCard'
@@ -28,8 +26,6 @@ interface DesignPaneProps {
   changeSeq: number
   onHandoff: (text: string) => Promise<boolean>
 }
-
-type Framework = 'react' | 'vue' | 'html'
 
 interface ScreenCardProps {
   file: DesignFile
@@ -175,9 +171,6 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [selectedRel, setSelectedRel] = useState<string | null>(null)
-  const [selection, setSelection] = useState<DesignSelection | null>(null)
-  const [picking, setPicking] = useState(false)
-  const [framework, setFramework] = useState<Framework>('react')
   const [newKind, setNewKind] = useState<DesignKind>('web')
   const [versionId, setVersionId] = useState('')
   const [changeKey, setChangeKey] = useState(0)
@@ -193,16 +186,12 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
   const [grid, setGrid] = useState(true)
   const [textMode, setTextMode] = useState(false)
   const [canvasSize, setCanvasSize] = useState({ width: 0, height: 0 })
-  // 默认只连选中屏：原型屏之间每个导航都会互链，全画出来是 70 多条线糊成一团，
-// 看不出流程。点「连线」再切到全部，配合选中高亮看整体结构。
-  const [linksAll, setLinksAll] = useState(false)
-  // 用户主动点选某一屏后连它的进出线；自动选中的第一屏也连，方便一打开就知道从哪开始。
+  // 连线只跟选中屏走：原型屏之间每个导航都会互链，全画出来是 70 多条线糊成一团。
   const [linksFocus, setLinksFocus] = useState<string | null>(null)
   // iframe 里真按钮的位置（屏内坐标），有它就连线从按钮出发。
   const [linkBoxVersion, setLinkBoxVersion] = useState(0)
   const iframesRef = useRef(new Map<string, HTMLIFrameElement>())
   const linkBoxesRef = useRef(new Map<string, Array<{ path: string; x: number; y: number; width: number; height: number; inNav?: boolean }>>())
-  const pickingRef = useRef(false)
   const canvasRef = useRef<HTMLDivElement | null>(null)
   const worldRef = useRef<HTMLDivElement | null>(null)
   const cardsRef = useRef(new Map<string, HTMLElement>())
@@ -329,11 +318,8 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
   }, [root])
 
   useEffect(() => {
-    setSelection(null)
     setSelectedRel(null)
     setLinksFocus(null)
-    setPicking(false)
-    pickingRef.current = false
     setDemo(null)
     setArrows([])
     linkBoxesRef.current.clear()
@@ -408,7 +394,9 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
 
   useEffect(() => {
     const handler = (event: MessageEvent): void => {
-      const data = event.data as (DesignSelection & {
+      const data = event.data as ({
+        selector?: unknown
+        text?: unknown
         source?: unknown
         type?: unknown
         path?: unknown
@@ -480,12 +468,6 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
         setLinkBoxVersion(value => value + 1)
         return
       }
-      if (data.type !== 'select') return
-      // 选中消息可能来自任意一屏：按 contentWindow 反查是哪个文件，别只认当前选中的卡。
-      const sourceRel = [...iframesRef.current.entries()]
-        .find(([, frame]) => frame.contentWindow === event.source)?.[0]
-      setSelection({ ...data, file: sourceRel ?? selectedRel ?? undefined })
-      setNotice(`已选中 ${data.selector}`)
     }
     window.addEventListener('message', handler)
     return () => window.removeEventListener('message', handler)
@@ -497,7 +479,7 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
     const world = worldRef.current
     const every = state?.links ?? []
     // 只有用户点选了某一屏才画它的进出线；没选时保持干净，要看全部用「连线」。
-    const visible = linksAll ? every : linksFocus ? every.filter(link => link.from === linksFocus || link.to === linksFocus) : []
+    const visible = linksFocus ? every.filter(link => link.from === linksFocus || link.to === linksFocus) : []
     if (!canvas || !world || !visible.length) {
       setArrows([])
       return
@@ -663,7 +645,7 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
         measureArrows()
       }, 80)
     }
-  }, [cam.z, state?.files, state?.links, linksFocus, linksAll])
+  }, [cam.z, state?.files, state?.links, linksFocus])
 
   useEffect(() => {
     if (!state?.links?.length) {
@@ -721,35 +703,15 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
     return () => observer.disconnect()
   }, [demoFile])
 
-  const applyPicker = useCallback((enabled: boolean): void => {
-    const origin = state?.origin
-    if (!origin) return
-    pickingRef.current = enabled
-    setPicking(enabled)
-    for (const iframe of iframesRef.current.values()) {
-      iframe.contentWindow?.postMessage({ source: 'pw-design-host', type: 'picker', enabled }, origin)
-    }
-  }, [state?.origin])
-
-  useEffect(() => {
-    if (!picking) return
-    const onKey = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') applyPicker(false)
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [applyPicker, picking])
-
-  /** 改字模式：点 iframe 里的文字直接改；和选择元素互斥，避免两种点击拦截打架。 */
+  /** 改字模式：点 iframe 里的文字直接改。 */
   const applyTextMode = useCallback((enabled: boolean): void => {
-    if (enabled) applyPicker(false)
     setTextMode(enabled)
     const origin = state?.origin
     if (!origin) return
     for (const frame of iframesRef.current.values()) {
       frame.contentWindow?.postMessage({ source: 'pw-design-host', type: 'text', enabled }, origin)
     }
-  }, [applyPicker, state?.origin])
+  }, [state?.origin])
 
   useEffect(() => {
     if (!textMode) return
@@ -760,25 +722,14 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
     return () => window.removeEventListener('keydown', onKey)
   }, [applyTextMode, textMode])
 
-  /** 对齐作用于选中的元素；带上选择器，保存导致 iframe 重载后还能继续对齐。 */
-  const alignSelection = (mode: 'left' | 'center' | 'right' | 'block'): void => {
-    const rel = selection?.file ?? selectedRel
-    const origin = state?.origin
-    if (!rel || !origin) return
-    const frame = iframesRef.current.get(rel)
-    frame?.contentWindow?.postMessage(
-      { source: 'pw-design-host', type: 'align', mode, selector: selection?.selector ?? '' },
-      origin,
-    )
-  }
 
-  /** 取色：优先系统吸管，直接复制十六进制；不支持时提示用选择元素看颜色。 */
+  /** 取色：优先系统吸管，直接复制十六进制；不支持时给出提示。 */
   const pickColor = (): void => {
     const Ctor = (window as unknown as {
       EyeDropper?: new () => { open: () => Promise<{ sRGBHex: string }> }
     }).EyeDropper
     if (!Ctor) {
-      setNotice('当前环境不支持吸管，可在「选择元素」里看颜色')
+      setNotice('当前环境不支持吸管取色')
       return
     }
     void run(async () => {
@@ -829,7 +780,6 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
         const normalizedRoot = root.split('\\').join('/').replace(/\/+$/, '')
         if (normalized.startsWith(normalizedRoot)) {
           setSelectedRel(normalized.slice(normalizedRoot.length).replace(/^\/+/, ''))
-          setSelection(null)
         }
       }
       setNotice('已新建设计屏')
@@ -861,16 +811,6 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
     })
   }
 
-  // 主题只影响注入的 CSS，必须让 iframe 重新加载才会生效，否则画布看起来没变化。
-  const changeTheme = (theme: DesignTheme): void => {
-    if (!root) return
-    void run(async () => {
-      await window.personWorkbench.devWorkbench.request('/design/theme', 'POST', { root, theme })
-      await load()
-      setChangeKey(value => value + 1)
-      setNotice(`已切换主题：${DESIGN_THEME_LABELS[theme]}`)
-    })
-  }
 
   const exportImage = (): void => {
     if (!state?.origin || !state.files.length) return
@@ -1024,7 +964,6 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
   /** 点连线或连线列表时把目标屏选中并移到视口中央，避免长画布上找不到。 */
   const focusScreen = (rel: string): void => {
     setSelectedRel(rel)
-    setSelection(null)
     const card = cardsRef.current.get(rel)
     if (!card) return
     centerOn({
@@ -1035,24 +974,6 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
     })
   }
 
-  const handoff = (): void => {
-    if (!state?.files.length) return
-    const target = state.files.find(file => file.rel === selectedRel) ?? state.files[0]
-    const parts = [
-      '请按设计稿实现 UI',
-      `设计目录：${state.root}`,
-      `设计文件：${target.rel}`,
-      selection
-        ? `选中元素：${selection.selector}${selection.text ? `，文本「${selection.text.slice(0, 120)}」` : ''}`
-        : '',
-      `目标框架：${framework === 'html' ? 'HTML/CSS' : framework}`,
-      '先读设计文件和 tokens.css，再在项目里实现组件，保留设计变量、间距和状态',
-    ].filter(Boolean)
-    void run(async () => {
-      const inserted = await onHandoff(parts.join('；'))
-      setNotice(inserted ? '已插入 DSH 输入框' : '已复制到剪贴板')
-    })
-  }
 
   const toggleDemo = (): void => {
     if (demo) {
@@ -1060,18 +981,12 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
       return
     }
     if (!state?.files.length) return
-    applyPicker(false)
     setDemo({ stack: [selectedRel ?? state.files[0].rel], dir: 1 })
   }
 
-  const selectedFile = state?.files.find(file => file.rel === selectedRel) ?? null
   const focusFile = state?.files.find(file => file.rel === focusRel) ?? null
-  const sideLinks = state
-    ? linksAll
-      ? state.links
-      : linksFocus
-        ? state.links.filter(link => link.from === linksFocus || link.to === linksFocus)
-        : []
+  const sideLinks = state && linksFocus
+    ? state.links.filter(link => link.from === linksFocus || link.to === linksFocus)
     : []
   const projectName = projectRoot?.split(/[\\/]/).filter(Boolean).pop() ?? null
 
@@ -1091,15 +1006,7 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
           <button type="button" onClick={refresh} disabled={!root || busy || loading} title="重新读取设计文件">
             刷新
           </button>
-          <button
-            type="button"
-            className={picking ? 'primary' : ''}
-            onClick={() => applyPicker(!picking)}
-            disabled={!state?.files.length || busy}
-            title="在预览里点选元素，选中内容会进入右侧说明"
-          >
-            选择元素
-          </button>
+
           <button
             type="button"
             className={textMode ? 'primary' : ''}
@@ -1117,28 +1024,8 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
           >
             取色
           </button>
-          <select
-            value={newKind}
-            onChange={(event) => setNewKind(event.target.value as DesignKind)}
-            disabled={!root || busy}
-            title="新建设计屏的尺寸类型"
-          >
-            {Object.entries(DESIGN_KIND_LABELS).map(([kind, label]) => (
-              <option key={kind} value={kind}>{label}</option>
-            ))}
-          </select>
-          <button
-            type="button"
-            className={linksAll ? 'primary' : ''}
-            onClick={() => setLinksAll(value => !value)}
-            disabled={!state?.files.length}
-            title="显示全部屏间连线；关闭时只显示选中屏的连线"
-          >
-            连线
-          </button>
-          <button type="button" onClick={createScreen} disabled={!root || busy} title="新建一屏空白 HTML">
-            新建
-          </button>
+
+
           <button type="button" onClick={takeSnapshot} disabled={!root || busy} title="保存当前 design 目录快照">
             快照
           </button>
@@ -1192,35 +1079,9 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
           <button type="button" onClick={restoreVersion} disabled={!versionId || busy} title="恢复选中的版本">
             恢复
           </button>
-          <select
-            value={state?.theme ?? 'minimal'}
-            onChange={(event) => changeTheme(event.target.value as DesignTheme)}
-            disabled={busy}
-            title="设计基底主题：字体、配色和控件默认风格"
-          >
-            {(Object.keys(DESIGN_THEME_LABELS) as DesignTheme[]).map(theme => (
-              <option key={theme} value={theme}>{DESIGN_THEME_LABELS[theme]}</option>
-            ))}
-          </select>
-          <select
-            value={framework}
-            onChange={(event) => setFramework(event.target.value as Framework)}
-            disabled={busy}
-            title="交给开发时使用的目标框架"
-          >
-            <option value="react">React</option>
-            <option value="vue">Vue</option>
-            <option value="html">HTML/CSS</option>
-          </select>
-          <button
-            type="button"
-            className="primary"
-            onClick={handoff}
-            disabled={!state?.files.length || busy}
-            title="把设计目录、文件和选中元素写进 DSH 输入框"
-          >
-            交给开发
-          </button>
+
+
+
         </div>
       </div>
 
@@ -1240,7 +1101,19 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
       ) : !state?.files.length ? (
         <div className="design-empty">
           <strong>还没有设计稿</strong>
-          <button type="button" className="primary" onClick={createScreen} disabled={busy}>新建设计屏</button>
+          <div className="design-empty-actions">
+            <select
+              value={newKind}
+              onChange={(event) => setNewKind(event.target.value as DesignKind)}
+              disabled={busy}
+              title="新建设计屏的尺寸类型"
+            >
+              {Object.entries(DESIGN_KIND_LABELS).map(([kind, label]) => (
+                <option key={kind} value={kind}>{label}</option>
+              ))}
+            </select>
+            <button type="button" className="primary" onClick={createScreen} disabled={busy}>新建设计屏</button>
+          </div>
         </div>
       ) : (
         <div className="design-body">
@@ -1333,7 +1206,6 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
                 onSelect={() => {
                   setSelectedRel(file.rel)
                   setLinksFocus(file.rel)
-                  setSelection(null)
                 }}
                 register={(element) => {
                   if (element) iframesRef.current.set(file.rel, element)
@@ -1345,15 +1217,8 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
                 }}
                 onEdit={() => openSource(file.rel)}
                 onFocus={() => setFocusRel(file.rel)}
-                shielding={!picking && !textMode}
+                shielding={!textMode}
                 onLoad={(element) => {
-                  if (pickingRef.current) {
-                    element.contentWindow?.postMessage(
-                      { source: 'pw-design-host', type: 'picker', enabled: true },
-                      state.origin,
-                    )
-                    return
-                  }
                   if (textMode) {
                     element.contentWindow?.postMessage(
                       { source: 'pw-design-host', type: 'text', enabled: true },
@@ -1385,32 +1250,7 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
                 onClose={() => setShareOpen(false)}
               />
             ) : null}
-            <section className="design-side-section">
-              <h3>选中</h3>
-              {selection ? (
-                <div className="design-selected">
-                  <code>{selection.selector}</code>
-                  {selection.text ? <p>{selection.text.slice(0, 200)}</p> : null}
-                  <span>{selection.file ?? selectedFile?.rel ?? ''}</span>
-                  <span className="design-selected-align">
-                    <button type="button" onClick={() => alignSelection('left')} title="文字左对齐">左</button>
-                    <button type="button" onClick={() => alignSelection('center')} title="文字居中">中</button>
-                    <button type="button" onClick={() => alignSelection('right')} title="文字右对齐">右</button>
-                    <button type="button" onClick={() => alignSelection('block')} title="块级居中（左右外边距自动）">居中块</button>
-                  </span>
-                  <span className="design-selected-actions">
-                    {(selection.file || selectedRel) ? (
-                      <button type="button" onClick={() => openSource(selection.file ?? selectedRel ?? '')}>
-                        源码
-                      </button>
-                    ) : null}
-                    <button type="button" onClick={() => setSelection(null)}>清除</button>
-                  </span>
-                </div>
-              ) : (
-                <p className="design-muted">未选中元素</p>
-              )}
-            </section>
+
             <section className="design-side-section">
               <h3>连线</h3>
               {sideLinks.length ? (
@@ -1430,7 +1270,7 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
                   ))}
                 </div>
               ) : (
-                <p className="design-muted">{state.links.length ? '选中一屏，或打开「连线」查看全部' : '页面之间还没有链接'}</p>
+                <p className="design-muted">{state.links.length ? '选中一屏后显示它的连线' : '页面之间还没有链接'}</p>
               )}
             </section>
             <DesignAssetList
