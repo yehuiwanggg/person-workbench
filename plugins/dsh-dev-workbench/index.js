@@ -2,6 +2,7 @@ import { serverMethods } from './lib/workbench/server.js'
 import { eventsMethods } from './lib/workbench/events.js'
 import { buildMethods } from './lib/workbench/build.js'
 import { designMethods } from './lib/workbench/design.js'
+import { codeFlowMethods } from './lib/workbench/editflow.js'
 import { registerDesignTool } from './lib/design/tool.js'
 import { registerRunTool } from './lib/workbench/tool-run.js'
 import {
@@ -60,6 +61,8 @@ export class Workbench {
      * 留一份计数，出问题时 GET /diag 看看到底收到哪些类型，不用猜。
      */
     this.eventTypes = new Map()
+    /** 诊断：每个宿主事件名的监听是否注册成功（注册失败会被吞掉，出问题时只能靠它看出来）。 */
+    this.hostListen = { ok: 0, failed: [], error: '' }
     this.saveQueue = Promise.resolve()
     this.detections = new Map()
     this.file = stateFile()
@@ -69,6 +72,8 @@ export class Workbench {
     /** 活动环形缓冲，最新的在尾部。 */
     this.activity = []
     this.activitySeq = 0
+    /** 代码编辑流：每次写/改文件一条，最新的在尾部，供面板实时展示。 */
+    this.codeFlow = []
     /**
      * 最近的 Jenkins 构建结果（最新的在头部）。
      * 发布请求必须立刻返回，构建结果只能靠后台跟出来再广播，所以单独存一份给 /state。
@@ -382,7 +387,7 @@ export { capabilitySectionText, designScreensFor, skillProvider } from './lib/wo
 // ---------------------------------------------------------------- 插件入口
 
 // 方法按域拆到 lib/workbench/*.js，用 mixin 装回原型：拆的是文件，不是对象模型。
-Object.assign(Workbench.prototype, serverMethods, eventsMethods, buildMethods, designMethods)
+Object.assign(Workbench.prototype, serverMethods, eventsMethods, buildMethods, designMethods, codeFlowMethods)
 
 export const name = 'dsh-dev-workbench'
 

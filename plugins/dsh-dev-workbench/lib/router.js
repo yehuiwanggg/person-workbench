@@ -82,6 +82,7 @@ export async function handleRequest(req, res, wb, ctx, deps = {}) {
         version: wb.state.version,
         activeSessionId: wb.activeSessionId,
         eventTypes: Object.fromEntries(wb.eventTypes),
+        hostListen: wb.hostListen,
         logTypes,
         changeSeqs,
         changeSets: [...wb.changeSets.keys()],
@@ -463,6 +464,11 @@ export async function handleRequest(req, res, wb, ctx, deps = {}) {
 
     if (method === 'GET' && route === '/activity') {
       return sendJson(res, 200, { items: wb.readActivity(url.searchParams.get('after') || '0'), seq: wb.activitySeq })
+    }
+
+    // 代码编辑流：面板可能比事件晚打开，先用它补最近几条；之后靠 SSE 的 edit 事件增量。
+    if (method === 'GET' && route === '/edit-flow') {
+      return sendJson(res, 200, { items: wb.readCodeFlow(url.searchParams.get('limit') || '20') })
     }
 
     if (route === '/snapshots' && method === 'GET') {

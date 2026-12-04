@@ -115,6 +115,35 @@ export interface DevDeploy {
   duration?: number
 }
 
+/** 代码编辑流里的一行：新增 / 删除 / 上下文。 */
+export interface CodeFlowRow {
+  t: 'add' | 'del' | 'ctx'
+  text: string
+}
+
+/**
+ * 一次文件写/改操作。由插件在 tool/call 时按参数算出来，tool/result 后更新 status。
+ * rows 只带变化附近的少量行，完整 diff 仍在宿主那边，面板不做代码查看器。
+ */
+export interface CodeFlowItem {
+  id: string
+  callId: string
+  sessionId: string
+  at: number
+  tool: string
+  path: string
+  display: string
+  name: string
+  language: string
+  status: 'writing' | 'done' | 'failed'
+  added: number
+  deleted: number
+  rows: CodeFlowRow[]
+  truncated: boolean
+  masked: boolean
+  error?: string
+}
+
 export interface DevStateSnapshot {
   mode?: string
   projects?: DevProject[]

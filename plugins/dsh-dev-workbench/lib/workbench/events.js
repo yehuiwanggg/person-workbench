@@ -239,14 +239,36 @@ export async function injectMemoryContextSemantic(payload, decision) {
     return this.injectMemoryContext(payload, decision, extraTerms)
   }
 
-export function subscribeHostEvents() {
+// 会话事件不是广播在应用根 ctx 上：dsh-session 用「会话仓库自己的 ctx + 会话作用域载体」
+  // 派发 'session/event'，只在同一作用域链（或未打标签的监听者）上才会被投递。
+  // 实测在本插件根 ctx 上注册监听能注册成功但收不到任何事件，所以优先挂到 sessions 服务的 ctx 上。
+  export function storeEventCtx() {
     const ctx = this.ctx
-    const listen = (name, handler) => {
+    this.hostListen.target = 'root'
+    try {
+      const store = ctx.get && ctx.get('sessions')
+      if (store && store.ctx && typeof store.ctx.on === 'function') {
+        this.hostListen.target = 'store'
+        return store.ctx
+      }
+    } catch {
+      /* 取不到服务时退回根 ctx，至少不影响其它监听 */
+    }
+    return ctx
+  }
+
+  export function subscribeHostEvents() {
+    const ctx = this.ctx
+    const listen = (name, handler, target = ctx) => {
       try {
-        const stop = ctx.on(name, handler)
+        const stop = target.on(name, handler)
         if (typeof stop === 'function') this.disposers.push(stop)
-      } catch {
+        this.hostListen.failed = this.hostListen.failed.filter((item) => item !== name)
+        this.hostListen.ok += 1
+      } catch (error) {
         // 事件名属于宿主可选契约：这个版本没有就跳过，不影响其它功能。
+        this.hostListen.failed.push(name)
+        if (name === 'session/event') this.hostListen.error = String(error && error.message ? error.message : error)
       }
     }
 
@@ -256,7 +278,7 @@ export function subscribeHostEvents() {
       } catch {
         /* 活动流是旁路功能，解析失败不能影响会话本身 */
       }
-    })
+    }, this.storeEventCtx())
 
     // 项目记忆注入点：官方 agent-instructions 也用同一 waterfall。
     // 失败时原样返回决策，记忆不能阻断正常对话。
@@ -447,9 +469,20 @@ export function findSession(requested) {
 
 export function ingestSessionEvent(session, event) {
     if (!event || typeof event !== 'object' || !event.type) return
-    this.eventTypes.set(event.type, (this.eventTypes.get(event.type) || 0) + 1)
+    // 同一事件可能同时从根 ctx 与会话仓库 ctx 各投递一次（订阅做了兜底），按 会话+seq 去重，
+    // 否则过程流会重影、编辑流会重复出卡。
     const sessionId = session && session.id ? String(session.id) : ''
+    const seqKey = `${sessionId}:${Number(event.seq) || 0}`
+    if (!this.seenEvents) this.seenEvents = new Set()
+    if (this.seenEvents.has(seqKey)) return
+    if (this.seenEvents.size > 4000) this.seenEvents.clear()
+    this.seenEvents.add(seqKey)
+
+    this.eventTypes.set(event.type, (this.eventTypes.get(event.type) || 0) + 1)
     if (sessionId) this.activeSessionId = sessionId
+
+    // 代码编辑流和活动流并行采集：活动流是给人看过程，编辑流是给面板看具体改了哪几行。
+    this.ingestCodeEdit(session, event)
 
     const item = this.activityForEvent(sessionId, event, true)
     if (item) {
@@ -562,4 +595,4 @@ export function broadcast(payload) {
    * 存下来只会让界面显示上一次的事实。每次都现读，慢一点但永远是真的。
    */
 
-export const eventsMethods = { pushActivity, readActivity, setMemoryContext, memoryContextFor, searchMemory, memoryInjectionState, recordMemoryInjection, injectMemoryContext, injectMemoryContextSemantic, injectLaunchHint, subscribeHostEvents, activityForEvent, timelineFromSession, findSession, ingestSessionEvent, maybeDesignFromUserMessage, addStream, removeStream, ensureKeepalive, broadcast }
+export const eventsMethods = { pushActivity, readActivity, setMemoryContext, memoryContextFor, searchMemory, memoryInjectionState, recordMemoryInjection, injectMemoryContext, injectMemoryContextSemantic, injectLaunchHint, subscribeHostEvents, storeEventCtx, activityForEvent, timelineFromSession, findSession, ingestSessionEvent, maybeDesignFromUserMessage, addStream, removeStream, ensureKeepalive, broadcast }

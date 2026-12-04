@@ -1,0 +1,300 @@
+/* ---------------------------------------------------------------- 代码编辑流
+   预览右下角的 HUD：深色玻璃 + 等宽字体 + 逐行入场，克制但一眼能看出
+   「AI 正在写哪个文件、在加哪些行」。刻意用深色，和浅色工作台形成前后景层次。 */
+
+.dev-op-count {
+  margin-left: 5px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: rgba(31, 35, 33, 0.1);
+  font-size: 10px;
+  line-height: 15px;
+}
+
+.cs-panel {
+  position: absolute;
+  right: 16px;
+  bottom: 16px;
+  z-index: 6;
+  width: min(400px, calc(100% - 32px));
+  max-height: 62%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 14px;
+  border: 1px solid rgba(94, 231, 170, 0.18);
+  background: linear-gradient(180deg, rgba(17, 23, 20, 0.97), rgba(10, 14, 12, 0.98));
+  box-shadow:
+    0 20px 50px rgba(6, 10, 8, 0.45),
+    0 0 0 1px rgba(0, 0, 0, 0.35);
+  animation: cs-panel-in 180ms cubic-bezier(0.22, 0.7, 0.3, 1) both;
+  backdrop-filter: blur(8px);
+}
+
+@keyframes cs-panel-in {
+  from { opacity: 0; transform: translateY(10px) scale(0.985); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.cs-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+  height: 34px;
+  padding: 0 10px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  color: #cfe0d6;
+  font-size: 11px;
+}
+
+.cs-live {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.cs-live i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #43d98a;
+  box-shadow: 0 0 0 0 rgba(67, 217, 138, 0.5);
+  animation: cs-pulse 1.6s ease-out infinite;
+}
+
+@keyframes cs-pulse {
+  0% { box-shadow: 0 0 0 0 rgba(67, 217, 138, 0.45); }
+  70% { box-shadow: 0 0 0 7px rgba(67, 217, 138, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(67, 217, 138, 0); }
+}
+
+.cs-hint {
+  color: #7d8f86;
+  font-size: 10.5px;
+}
+
+.cs-act {
+  margin-left: auto;
+  height: 22px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #93a79c;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.cs-act + .cs-act {
+  margin-left: 0;
+}
+
+.cs-act:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: #e4f1ea;
+}
+
+.cs-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 8px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.14) transparent;
+}
+
+.cs-card {
+  margin-bottom: 6px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  background: rgba(255, 255, 255, 0.02);
+  overflow: hidden;
+}
+
+.cs-card:last-child {
+  margin-bottom: 0;
+}
+
+.cs-card.is-latest {
+  border-color: rgba(94, 231, 170, 0.3);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.28);
+}
+
+.cs-card.is-failed {
+  border-color: rgba(255, 107, 107, 0.32);
+}
+
+.cs-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  background: transparent;
+  color: #dbe9e0;
+  font-size: 11px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.cs-head:hover {
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.cs-dot {
+  flex: 0 0 auto;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #8a998f;
+}
+
+.cs-dot.is-writing {
+  background: #f0c46a;
+  animation: cs-blink 1s steps(2, start) infinite;
+}
+
+.cs-dot.is-done { background: #43d98a; }
+.cs-dot.is-failed { background: #ff6b6b; }
+
+@keyframes cs-blink {
+  50% { opacity: 0.35; }
+}
+
+.cs-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-weight: 600;
+}
+
+.cs-tool {
+  flex: 0 0 auto;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.06);
+  color: #93a79c;
+  font-size: 10px;
+  line-height: 16px;
+}
+
+.cs-counts {
+  display: inline-flex;
+  gap: 4px;
+  margin-left: auto;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 10.5px;
+}
+
+.cs-add { color: #43d98a; font-weight: 600; }
+.cs-del { color: #ff8080; font-weight: 600; }
+
+.cs-status {
+  flex: 0 0 auto;
+  color: #7d8f86;
+  font-size: 10px;
+}
+
+.cs-dir {
+  padding: 0 8px 6px 20px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #6f827a;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 10px;
+}
+
+.cs-body {
+  max-height: 220px;
+  overflow: auto;
+  padding: 2px 0 6px;
+  border-top: 1px solid rgba(255, 255, 255, 0.05);
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.14) transparent;
+}
+
+.cs-line {
+  display: flex;
+  gap: 6px;
+  padding: 0 8px 0 6px;
+  color: #c6d6cc;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 11px;
+  line-height: 1.55;
+  white-space: pre;
+  animation: cs-row-in 160ms ease both;
+}
+
+@keyframes cs-row-in {
+  from { opacity: 0; transform: translateY(-3px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.cs-line.is-add {
+  background: rgba(67, 217, 138, 0.1);
+  box-shadow: inset 2px 0 0 #43d98a;
+  color: #d9f5e5;
+}
+
+.cs-line.is-del {
+  background: rgba(255, 107, 107, 0.09);
+  box-shadow: inset 2px 0 0 #ff6b6b;
+  color: #f3cdcd;
+}
+
+.cs-line.is-ctx {
+  color: #7f9188;
+}
+
+.cs-sign {
+  flex: 0 0 8px;
+  text-align: center;
+  opacity: 0.75;
+}
+
+.cs-line code {
+  font: inherit;
+  background: transparent;
+  padding: 0;
+}
+
+/* highlight.js 的基础标记色：深底上只给关键字/字符串/注释三种主色，避免花。 */
+.cs-line code .hljs-keyword,
+.cs-line code .hljs-built_in,
+.cs-line code .hljs-selector-tag { color: #7fd0ff; }
+.cs-line code .hljs-string,
+.cs-line code .hljs-attr { color: #a7e2a0; }
+.cs-line code .hljs-comment { color: #6f827a; font-style: italic; }
+.cs-line code .hljs-number,
+.cs-line code .hljs-literal { color: #f0c46a; }
+.cs-line code .hljs-title,
+.cs-line code .hljs-function { color: #e8d39a; }
+
+.cs-caret {
+  display: flex;
+  padding: 2px 0 2px 14px;
+}
+
+.cs-caret span {
+  width: 6px;
+  height: 12px;
+  background: #43d98a;
+  animation: cs-blink 1s steps(2, start) infinite;
+}
+
+.cs-empty,
+.cs-more,
+.cs-error {
+  padding: 2px 12px 4px;
+  color: #7d8f86;
+  font-size: 10.5px;
+}
+
+.cs-error { color: #ff9b9b; }

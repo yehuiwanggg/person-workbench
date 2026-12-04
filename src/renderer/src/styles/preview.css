@@ -481,6 +481,8 @@
   flex: 1;
   min-height: 0;
   flex-direction: column;
+  /* 编辑流面板浮在预览右下角，需要它做定位容器。 */
+  position: relative;
 }
 
 .dev-browser-bar {

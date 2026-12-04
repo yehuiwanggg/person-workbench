@@ -46,6 +46,8 @@ import { TreeRow } from './components/TreeRow'
 import { PublishPanel } from './components/PublishPanel'
 import { FileContextMenu, FileTabMenu } from './components/ContextMenu'
 import { LogView, WorkbenchPreviewBody } from './components/WorkbenchPreviewBody'
+import { CodeStream } from './components/CodeStream'
+import { useCodeFlow } from './hooks/useCodeFlow'
 import { ServiceStatusPanel } from './components/ServiceStatusPanel'
 import { WorkbenchSidebar } from './components/WorkbenchSidebar'
 import { FilePreview } from './components/FilePreview'
@@ -523,6 +525,15 @@ export function DevWorkbenchPane({
     refreshLogs,
   } = useWorkbenchLogs(activePath, server, port, view)
   refreshLogsRef.current = refreshLogs
+
+  // AI 每写/改一个文件就推一条：面板浮在预览上，实时显示改了哪几行。
+  const {
+    items: codeFlowItems,
+    visible: codeFlowVisible,
+    dismiss: dismissCodeFlow,
+    clear: clearCodeFlow,
+    show: showCodeFlow,
+  } = useCodeFlow(port, activePath || root || '')
 
   useEffect(() => {
     if (!activePath) {
@@ -1705,6 +1716,16 @@ export function DevWorkbenchPane({
                 </>
               ) : null}
               <span className="dev-spacer" />
+              {codeFlowItems.length > 0 ? (
+                <button
+                  type="button"
+                  className={codeFlowVisible ? 'primary' : ''}
+                  onClick={() => (codeFlowVisible ? dismissCodeFlow() : showCodeFlow())}
+                  title="AI 改文件时实时显示改了哪些行"
+                >
+                  编辑流<span className="dev-op-count">{codeFlowItems.length}</span>
+                </button>
+              ) : null}
               {!isMiniprogram ? (
                 <button type="button" onClick={openPreviewExternal} disabled={!previewUrl}>
                   浏览器
@@ -1839,6 +1860,9 @@ export function DevWorkbenchPane({
                   ) : undefined
                 }
               />
+              {codeFlowVisible ? (
+                <CodeStream items={codeFlowItems} onDismiss={dismissCodeFlow} onClear={clearCodeFlow} />
+              ) : null}
             </div>
 
             <div
