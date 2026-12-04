@@ -8,6 +8,7 @@ import { loggedPortOf } from '../log-port.js'
 import { clearBuildStamp, parseModules, planSpringInstall, readBuildStamp, runModuleOf, writeBuildStamp } from '../maven-plan.js'
 import { normalizeRunPort, sanitizeRunCommand } from '../run-command.js'
 import { decodeText, probeAnyHost, probePort, previewUrlOf, urlForPort, splitCommand, shellArgv, LOG_RING, GRACE_MS, COMMAND_TIMEOUT_MS } from './common.js'
+import { listeningPorts } from '../listen-ports.js'
 
 export function serverState(id) {
     const entry = this.servers.get(id)
@@ -100,6 +101,9 @@ export async function startServer(id, extraEnv = {}, options = {}) {
     // 随后新进程才报 EADDRINUSE。这里记录基线，下面只接受「启动后新出现」的监听。
     const wantedPort = overridePort || resolved.port || 0
     const portOpenBefore = wantedPort ? await probeAnyHost(wantedPort) : false
+    // 启动前的监听端口快照：猜的端口可能被 profile/命令行覆盖（yurun-zc 猜 17888、实际 8080），
+    // 真端口只能靠「启动后新出现的监听」发现。
+    const listenBefore = await listeningPorts()
 
     const subprocess = this.ctx.get('subprocess')
     if (!subprocess || typeof subprocess.spawn !== 'function') {
@@ -196,6 +200,9 @@ export async function startServer(id, extraEnv = {}, options = {}) {
       // 不能把「别人正在跑」当成「本次启动成功」。
       initialPortOpen: portOpenBefore,
       portReleased: false,
+      // 启动前的监听集合 + 日志里是否已经出现「启动成功」标记，供端口发现用。
+      listenBefore,
+      startupSeen: false,
       startedAt: Date.now(),
       pid: handle.pid || 0,
       logs: [],
@@ -318,6 +325,13 @@ export async function startServer(id, extraEnv = {}, options = {}) {
             this.appendLog(id, `\n[workbench] 端口 ${wanted} 已就绪\n`)
             this.broadcast({ type: 'server', server: this.serverState(id) })
             return
+          }
+          // 猜的端口一直没人监听、但日志已经说「Started」：多半是 server.port 被
+          // profile/命令行/启动参数覆盖了（yurun-zc 猜 17888、实际监听 8080）。
+          // 这里按「启动后新出现的监听端口」认领一次，否则界面会永久停在启动中。
+          if (entryRef.startupSeen && listenBefore && attempt % 3 === 0) {
+            const claimed = await this.claimDiscoveredPort(id, entryRef, listenBefore)
+            if (claimed) return
           }
           await new Promise((resolve) => {
             setTimeout(resolve, 1500)
@@ -446,6 +460,11 @@ export function appendLog(id, chunk) {
       if (!line) continue
       entry.logSequence++
       entry.logs.push({ t: Date.now(), text: line.length > 2000 ? line.slice(0, 2000) : line })
+      // 「应用已经起来了」的标记：Spring 的 Started XApplication / 前端 Ready in / 中文启动成功。
+      // 只作为端口发现的闸门——光有日志不算 running，还得真探测到端口。
+      if (!entry.startupSeen && /Started\s+\S*Application|启动成功|Ready in \d|Listening on/i.test(line)) {
+        entry.startupSeen = true
+      }
       const claim = loggedPortOf(line)
       if (claim) this.claimLoggedPort(id, claim.port, claim.host)
     }
@@ -500,6 +519,45 @@ export function claimLoggedPort(id, port, host) {
         this.broadcast({ type: 'server', id, status: 'running', url: entry.url })
       }
     })()
+}
+
+/**
+ * 从「启动后新出现的监听端口」里认领真实端口。
+ *
+ * 为什么需要：`server.port` 可能被 profile、命令行参数或环境变量覆盖，
+ * 探测到的端口经常不等于真端口（yurun-zc 探测 17888，实际监听 8080）。
+ * 宿主的 subprocess 不返回 pid，拿不到进程树，所以比较启动前后的监听集合：
+ * 只认「启动前没有、启动后出现、能连上、不属于别的服务」的端口。
+ */
+export function claimDiscoveredPort(id, entry, before) {
+  return (async () => {
+    if (!before || !(before instanceof Set)) return false
+    const current = await listeningPorts()
+    if (!current) return false
+    const candidates = Array.from(current)
+      .filter((port) => !before.has(port) && port !== entry.portHint && port >= 1024)
+      .sort((a, b) => a - b)
+    for (const port of candidates) {
+      if (this.servers.get(id) !== entry || entry.status !== 'starting') return false
+      if (!(await probeAnyHost(port))) continue
+      const ownedByOther = Array.from(this.servers.entries()).some(
+        ([otherId, other]) =>
+          otherId !== id &&
+          other.port === port &&
+          (other.status === 'running' || other.status === 'starting' || other.status === 'installing'),
+      )
+      if (ownedByOther) continue
+      entry.port = port
+      entry.url = await urlForPort(port, entry.url)
+      entry.status = 'running'
+      // 这个端口不是启动前占用的，不需要 external 标记；但记下来源，便于排查。
+      entry.discovered = true
+      this.appendLog(id, `\n[workbench] 端口 ${entry.portHint || '?'} 没有监听，应用实际在 ${port} 上，已按 ${port} 打开预览\n`)
+      this.broadcast({ type: 'server', server: this.serverState(id) })
+      return true
+    }
+    return false
+  })()
 }
 
 export function scheduleLogFlush(id) {
@@ -639,4 +697,4 @@ export async function test(id, extraEnv = {}) {
    * 只构建不启动时，这两步就是全部——不需要端口，也不需要常驻进程。
    */
 
-export const serverMethods = { serverState, listServers, ensureProject, envOf, startServer, stopServer, clearLogs, stopAll, appendLog, claimLoggedPort, scheduleLogFlush, readLogs, argvOf, runCommand, test }
+export const serverMethods = { serverState, listServers, ensureProject, envOf, startServer, stopServer, clearLogs, stopAll, appendLog, claimLoggedPort, claimDiscoveredPort, scheduleLogFlush, readLogs, argvOf, runCommand, test }

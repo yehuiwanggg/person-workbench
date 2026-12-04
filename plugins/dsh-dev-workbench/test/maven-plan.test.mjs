@@ -84,10 +84,10 @@ test('plans an install only for changed sibling modules, never the run module', 
     await writeModule(root, 'system', { 'src/main/java/S.java': 'class S {}', 'target/classes/S.class': 'x' })
     await age(join(root, 'system', 'target', 'classes', 'S.class'), 60_000)
 
-    const plan = await planSpringInstall({ root, command: 'mvn -pl app spring-boot:run', modules: ['app', 'common', 'system'] })
+    const plan = await planSpringInstall({ root, command: 'mvn -pl app spring-boot:run', modules: ['app', 'common', 'system'], stamp: { app: Date.now() + 60_000, common: 0, system: 0 } })
     assert.equal(plan.needed, true)
     assert.deepEqual(plan.changed, ['common', 'system'])
-    assert.equal(plan.command, 'mvn -pl common,system -DskipTests install')
+    assert.equal(plan.command, 'mvn -pl common,system -am -DskipTests install')
   } finally {
     await rm(root, { recursive: true, force: true })
   }
@@ -99,7 +99,7 @@ test('skips the build entirely when nothing changed', async () => {
     await writeModule(root, 'app', { 'src/main/java/App.java': 'class App {}' })
     await writeModule(root, 'common', { 'src/main/java/C.java': 'class C {}', 'target/classes/C.class': 'x' })
     await age(join(root, 'common', 'src', 'main', 'java', 'C.java'), 60_000)
-    const plan = await planSpringInstall({ root, command: 'mvn -pl app spring-boot:run', modules: ['app', 'common'] })
+    const plan = await planSpringInstall({ root, command: 'mvn -pl app spring-boot:run', modules: ['app', 'common'], stamp: { app: Date.now() + 60_000, common: Date.now() + 60_000 } })
     assert.equal(plan.needed, false)
     assert.equal(plan.command, '')
     assert.deepEqual(plan.changed, [])
@@ -141,6 +141,19 @@ test('a stamp from the last successful start suppresses false changes after chec
     const third = await planSpringInstall({ root, command: 'mvn -pl app spring-boot:run', modules: ['app', 'common'], stamp })
     assert.equal(third.needed, true)
     assert.deepEqual(third.changed, ['common'])
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+test('the first start installs every sibling module before running', async () => {
+  const root = await fixture()
+  try {
+    await writeModule(root, 'app', { 'src/main/java/App.java': 'class App {}' })
+    await writeModule(root, 'common', { 'src/main/java/C.java': 'class C {}', 'target/classes/C.class': 'x' })
+    // 本地仓库可能是空的（新克隆/换过 repository），此时 target/classes 存在也不能跳过 install
+    const plan = await planSpringInstall({ root, command: 'mvn -pl app spring-boot:run', modules: ['app', 'common'] })
+    assert.equal(plan.needed, true)
+    assert.deepEqual(plan.changed, ['common'])
   } finally {
     await rm(root, { recursive: true, force: true })
   }

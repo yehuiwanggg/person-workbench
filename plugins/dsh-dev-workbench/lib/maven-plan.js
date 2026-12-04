@@ -150,9 +150,20 @@ export async function planSpringInstall(input) {
     const src = join(dir, 'src', 'main')
     if (!(await isDirectory(src))) continue
     next[name] = await newestMtime(src)
-    if (await moduleNeedsInstall(dir, stamp ? stamp[name] : undefined)) changed.push(name)
+    // 没有基线 = 这个仓库还没被工作台成功启动过。此时不能按 mtime 猜「已经编译好了」：
+    // 本地 Maven 仓库里可能根本没有兄弟模块的构件（新克隆、换了 repository、
+    // 刚做过 mvn clean），spring-boot:run 只能看到 reactor 里的 admin，
+    // 会直接报 ruoyi-xxx:5.6.2 is missing。第一次宁可全装一遍。
+    if (!stamp) {
+      changed.push(name)
+      continue
+    }
+    if (await moduleNeedsInstall(dir, stamp[name])) changed.push(name)
   }
   if (!changed.length) return { needed: false, command: '', changed: [], stamp: next }
-  // 只装改过的模块，不再 `-am` 把整条依赖链重跑一遍。
-  return { needed: true, command: `mvn -pl ${changed.join(',')} -DskipTests install`, changed, stamp: next }
+  // 只装改过的模块，但必须带 `-am`：reactor 只选中叶子模块时，父 pom
+  // （ruoyi-common / ruoyi-modules 这类聚合 pom）不会被安装，叶子模块读 artifact
+  // descriptor 就会报 `org.dromara:ruoyi-modules:pom:5.6.2 (absent)`。
+  // `-am` 只补上被依赖的祖先，不会把整棵树重跑一遍。
+  return { needed: true, command: `mvn -pl ${changed.join(',')} -am -DskipTests install`, changed, stamp: next }
 }
