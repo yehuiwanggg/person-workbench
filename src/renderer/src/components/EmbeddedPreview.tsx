@@ -18,12 +18,11 @@ export interface EmbeddedPreviewProps {
 const RETRYABLE = new Set([-3, -7, -100, -102, -105, -118, -324])
 const RETRY_DELAYS = [500, 1200, 2400]
 const FIRST_LOAD_TIMEOUT = 6000
-// 页面加载完了但应用还是空的（Vite/uniapp 首次编译没跑完就会这样），
-// 等一会儿自动刷新，避免用户自己点「刷新预览」。
-const BLANK_CHECK_INTERVAL = 900
-const BLANK_GRACE = 3000
-const MAX_BLANK_RELOADS = 3
-const BLANK_WATCH_WINDOW = 60000
+// 页面加载完了但应用还是空的（Vite/uniapp 首次编译没跑完就会这样）：
+// 等 4 秒再看一次，仍然空白就自动刷新一次，之后不再自动动页面。
+// 之前的定时轮询会误判慢渲染的页面，反复重载反而更不稳。
+const BLANK_RECHECK_MS = 4000
+const MAX_BLANK_RELOADS = 1
 
 function errorText(code?: number, description?: string): string {
   if (code === -102 || code === -100) return '预览服务还没准备好（连接被拒绝）'
@@ -59,14 +58,12 @@ export function EmbeddedPreview({
   const attemptRef = useRef(0)
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const readyRef = useRef(false)
-  const paintedRef = useRef(false)
   const blankReloadsRef = useRef(0)
 
   // 地址变化视为一次全新加载：清掉错误与重试计数，避免上一个项目的失败状态串过来。
   useEffect(() => {
     attemptRef.current = 0
     readyRef.current = false
-    paintedRef.current = false
     blankReloadsRef.current = 0
     setAttempt(0)
     if (timerRef.current) {
@@ -80,59 +77,56 @@ export function EmbeddedPreview({
   useEffect(() => {
     const element = webviewRef.current
     if (!element) return
-    let blankTimer: ReturnType<typeof setInterval> | null = null
-    const stopBlankWatch = (): void => {
-      if (blankTimer) clearInterval(blankTimer)
+    let blankTimer: ReturnType<typeof setTimeout> | null = null
+    const stopBlankCheck = (): void => {
+      if (blankTimer) clearTimeout(blankTimer)
       blankTimer = null
     }
-    // 加载完成但页面仍然空白：开发服务器多半还在首次编译，等几秒自动刷新。
-    // 只刷新空页面，已经有内容的页面不会被重载。
-    const startBlankWatch = (): void => {
-      stopBlankWatch()
-      const startedAt = Date.now()
-      blankTimer = setInterval(() => {
-        if (!element.isConnected || paintedRef.current) {
-          stopBlankWatch()
-          return
-        }
-        if (Date.now() - startedAt > BLANK_WATCH_WINDOW) {
-          // 探测窗口到期还没画出东西：撤掉加载遮罩，让用户自己判断（可能是空白页）。
-          onLoading(false)
-          stopBlankWatch()
-          return
-        }
-        element
-          .executeJavaScript?.(PAINT_PROBE)
-          .then((value) => {
-            if (Number(value) > 0) {
-              paintedRef.current = true
-              onLoading(false)
-              stopBlankWatch()
-              return
-            }
-            if (Date.now() - startedAt < BLANK_GRACE) return
-            if (blankReloadsRef.current >= MAX_BLANK_RELOADS) {
-              // 重试次数用完仍是空白：撤掉遮罩，避免一直盖着影响看页面。
-              onLoading(false)
-              stopBlankWatch()
-              return
-            }
+    const probePainted = async (): Promise<boolean> => {
+      try {
+        const value = await element.executeJavaScript?.(PAINT_PROBE)
+        return Number(value) > 0
+      } catch {
+        // guest 还没准备好时探测会失败，按「还没画出来」处理，交给下一次检查。
+        return false
+      }
+    }
+    // 加载完成但仍然空白：多半是开发服务器还在首次编译。等 4 秒再看一眼，
+    // 仍空白就刷新一次；只刷新一次，避免把渲染慢的页面当成空白反复重载。
+    const scheduleBlankCheck = (): void => {
+      stopBlankCheck()
+      blankTimer = setTimeout(() => {
+        blankTimer = null
+        void (async () => {
+          if (!element.isConnected) return
+          if (await probePainted()) {
+            onLoading(false)
+            return
+          }
+          if (readyRef.current && blankReloadsRef.current < MAX_BLANK_RELOADS) {
             blankReloadsRef.current += 1
-            onLoading(true)
             readyRef.current = false
+            onLoading(true)
             element.reload?.()
-          })
-          .catch(() => {
-            // guest 还没准备好时探测会失败，下一轮再看。
-          })
-      }, BLANK_CHECK_INTERVAL)
+            return
+          }
+          // 刷新过还是空白：撤掉遮罩，让用户看到真实页面或错误提示。
+          onLoading(false)
+        })()
+      }, BLANK_RECHECK_MS)
     }
     const ready = (): void => {
       readyRef.current = true
       onError('')
       const id = element.getWebContentsId?.()
       if (id) onGuest(id)
-      startBlankWatch()
+      void probePainted().then((painted) => {
+        if (painted) {
+          onLoading(false)
+          return
+        }
+        scheduleBlankCheck()
+      })
     }
     const failed = (event: Event): void => {
       const detail = event as Event & {
@@ -160,17 +154,12 @@ export function EmbeddedPreview({
       onLoading(false)
       onError(errorText(detail.errorCode, detail.errorDescription))
     }
-    const shown = (): void => {
-      if (paintedRef.current) onLoading(false)
-    }
     element.addEventListener('dom-ready', ready)
     element.addEventListener('did-fail-load', failed)
-    element.addEventListener('did-stop-loading', shown)
     return () => {
-      stopBlankWatch()
+      stopBlankCheck()
       element.removeEventListener('dom-ready', ready)
       element.removeEventListener('did-fail-load', failed)
-      element.removeEventListener('did-stop-loading', shown)
       if (timerRef.current) {
         clearTimeout(timerRef.current)
         timerRef.current = null
@@ -203,6 +192,9 @@ export function EmbeddedPreview({
       className="dev-preview-webview"
       src={url}
       partition={PREVIEW_PARTITION}
+      // webview 默认屏蔽 window.open / target=_blank，必须显式放开，弹窗才会
+      // 走到主进程的 setWindowOpenHandler；真正开在哪里由那边决定。
+      allowpopups=""
       style={{ width, height }}
     />
   )

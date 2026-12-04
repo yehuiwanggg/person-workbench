@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, dialog, ipcMain, shell } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, ipcMain, session, shell } from 'electron'
 import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { BootTracker } from './boot'
@@ -414,7 +414,49 @@ async function createWindow(): Promise<void> {
 
   // DSH 在 webview 里时，快捷键事件不会冒泡到壳页面；设置键由主进程转给壳一次。
   // 只监听 guest，不监听主窗口，避免录制快捷键时被主进程提前拦截。
+  // 预览页里的 window.open / target=_blank：Electron 默认直接拒绝（点了没反应）。
+  // 回环地址打开一个同 partition 的应用内新窗口，外部链接仍然交给系统浏览器；
+  // DSH 自己的页面不走新窗口，避免把引擎页面复制出第二份。
+  const openPreviewPopup = (url: string): void => {
+    if (!mainWindow) return
+    const popup = new BrowserWindow({
+      width: 1024,
+      height: 760,
+      parent: mainWindow,
+      title: '预览',
+      webPreferences: {
+        partition: PREVIEW_PARTITION,
+        nodeIntegration: false,
+        contextIsolation: true,
+        sandbox: true,
+      },
+    })
+    popup.webContents.setWindowOpenHandler(({ url: next }) => {
+      if (isLoopbackHttpUrl(next)) openPreviewPopup(next)
+      else if (/^https?:\/\//i.test(next)) void shell.openExternal(next)
+      return { action: 'deny' }
+    })
+    popup.webContents.on('will-navigate', (event, next) => {
+      if (isLoopbackHttpUrl(next)) return
+      event.preventDefault()
+      if (/^https?:\/\//i.test(next)) void shell.openExternal(next)
+    })
+    void popup.loadURL(url).catch(() => undefined)
+  }
+
   mainWindow.webContents.on('did-attach-webview', (_event, contents) => {
+    contents.setWindowOpenHandler(({ url }) => {
+      const isPreview = contents.session === session.fromPartition(PREVIEW_PARTITION)
+      if (isLoopbackHttpUrl(url)) {
+        // 预览要的是「新标签页」这个行为，所以开应用内窗口；DSH 页面里的
+        // 回环链接只是页面跳转，交回系统浏览器更省事。
+        if (isPreview) openPreviewPopup(url)
+        else void shell.openExternal(url)
+      } else if (/^https?:\/\//i.test(url)) {
+        void shell.openExternal(url)
+      }
+      return { action: 'deny' }
+    })
     // 页面内导航也只允许回环地址：预览页里的外部链接交给系统浏览器，
     // 避免内嵌页被导航到任意站点后仍留在应用窗口里。
     contents.on('will-navigate', (event, url) => {

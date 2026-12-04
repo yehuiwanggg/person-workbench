@@ -25,6 +25,8 @@ interface Props {
   onPreviewGuest: (id: number | null) => void
   onPreviewError: (message: string) => void
   onPreviewLoading: (loading: boolean) => void
+  // 内嵌预览加载失败时的退路：用系统浏览器打开同一个地址。
+  onOpenExternal?: () => void
   activeBuildCommand: string
   // 纯后端/接口服务替换掉空白预览：由面板传入状态卡。
   service?: ReactNode
@@ -52,6 +54,7 @@ export function WorkbenchPreviewBody({
   onPreviewGuest,
   onPreviewError,
   onPreviewLoading,
+  onOpenExternal,
   activeBuildCommand,
   service,
 }: Props) {
@@ -103,7 +106,16 @@ export function WorkbenchPreviewBody({
           {previewLoading && previewStage.width > 0 ? (
             <div className="dev-preview-loading">正在加载预览…</div>
           ) : null}
-          {previewError ? <div className="dev-preview-error">{previewError}</div> : null}
+          {previewError ? (
+            <div className="dev-preview-error">
+              <span>{previewError}</span>
+              {onOpenExternal ? (
+                <button type="button" onClick={onOpenExternal}>
+                  在浏览器打开
+                </button>
+              ) : null}
+            </div>
+          ) : null}
         </div>
       ) : null}
       {view === 'logs' ? (

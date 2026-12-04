@@ -226,11 +226,31 @@
   left: 12px;
   right: 12px;
   bottom: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
   padding: 8px 10px;
   border-radius: 8px;
   background: rgba(180, 35, 24, 0.92);
   color: #ffffff;
   font-size: 12px;
+}
+
+.dev-preview-error button {
+  flex: 0 0 auto;
+  height: 24px;
+  padding: 0 10px;
+  border: 1px solid rgba(255, 255, 255, 0.6);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.dev-preview-error button:hover {
+  background: rgba(255, 255, 255, 0.26);
 }
 
 .dev-preview-surface {

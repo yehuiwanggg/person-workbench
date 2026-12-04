@@ -1914,6 +1914,7 @@ export function DevWorkbenchPane({
                 onPreviewGuest={handlePreviewGuest}
                 onPreviewError={handlePreviewError}
                 onPreviewLoading={handlePreviewLoading}
+                onOpenExternal={openPreviewExternal}
                 activeBuildCommand={activeBuildCommand}
                 service={
                   isApiService ? (
