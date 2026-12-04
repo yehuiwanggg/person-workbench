@@ -458,6 +458,44 @@ export function designElbowPath(
   if (Math.abs(start.x - end.x) < 0.5) return `M${r(start.x)} ${r(start.y)}V${r(end.y)}`
   return `M${r(start.x)} ${r(start.y)}V${r(lane)}H${r(end.x)}V${r(end.y)}`
 }
+/**
+ * 把一串折点画成带圆角的折线（拐角用二次贝塞尔过渡）。比直角折线柔和，也不会像
+ * 纯贝塞尔那样两屏一远就甩出卡片以外。圆角半径按相邻两段长度各自截断，短段不会被吃穿。
+ */
+export function designRoundedPath(points: Array<[number, number]>, radius: number): string {
+  const r = (value: number): number => Math.round(value * 10) / 10
+  // 相邻重复点会算出零向量、圆角方向变成 NaN，先去重。
+  const pts: Array<[number, number]> = []
+  for (const point of points) {
+    const last = pts[pts.length - 1]
+    if (last && Math.abs(last[0] - point[0]) < 0.5 && Math.abs(last[1] - point[1]) < 0.5) continue
+    pts.push(point)
+  }
+  if (!pts.length) return ''
+  if (pts.length === 1) return `M${r(pts[0][0])} ${r(pts[0][1])}`
+  let d = `M${r(pts[0][0])} ${r(pts[0][1])}`
+  for (let i = 1; i < pts.length - 1; i += 1) {
+    const prev = pts[i - 1]
+    const cur = pts[i]
+    const next = pts[i + 1]
+    const inLen = Math.hypot(cur[0] - prev[0], cur[1] - prev[1])
+    const outLen = Math.hypot(next[0] - cur[0], next[1] - cur[1])
+    if (inLen < 1 || outLen < 1) {
+      d += `L${r(cur[0])} ${r(cur[1])}`
+      continue
+    }
+    const cut = Math.min(radius, inLen / 2, outLen / 2)
+    const inX = cur[0] + ((prev[0] - cur[0]) / inLen) * cut
+    const inY = cur[1] + ((prev[1] - cur[1]) / inLen) * cut
+    const outX = cur[0] + ((next[0] - cur[0]) / outLen) * cut
+    const outY = cur[1] + ((next[1] - cur[1]) / outLen) * cut
+    d += `L${r(inX)} ${r(inY)}Q${r(cur[0])} ${r(cur[1])} ${r(outX)} ${r(outY)}`
+  }
+  const last = pts[pts.length - 1]
+  d += `L${r(last[0])} ${r(last[1])}`
+  return d
+}
+
 /** 演示时点按钮跳转的路径 → 设计目录里的相对路径；不在设计目录内返回空。 */
 export function resolveDesignNav(pathname: string, files: DesignFile[]): string {
   let rel = String(pathname || '').trim()

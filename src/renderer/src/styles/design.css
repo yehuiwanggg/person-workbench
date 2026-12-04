@@ -158,14 +158,21 @@
 
 .design-link-path {
   fill: none;
-  stroke: #4d6bfe;
+  /* 默认是「功能连接」：内容按钮跳转，数量多、画浅色；页面级（导航）连线由 .is-page 加深。 */
+  stroke: #9aa9e0;
   stroke-width: var(--design-link-w, 2px);
   stroke-linecap: round;
-  opacity: 0.85;
+  stroke-linejoin: round;
+  opacity: 0.55;
   transition: opacity 0.12s ease;
   /* 父级 svg 不吃事件，只有线本身可点；点线定位目标屏。 */
   pointer-events: stroke;
   cursor: pointer;
+}
+
+.design-link.is-page .design-link-path {
+  stroke: #3f57d6;
+  opacity: 0.95;
 }
 
 .design-link-path:hover {
@@ -174,10 +181,14 @@
 }
 
 .design-link-dot {
-  fill: #4d6bfe;
+  fill: #9aa9e0;
   stroke: #f3f4f1;
   stroke-width: 1.5;
   pointer-events: none;
+}
+
+.design-link.is-page .design-link-dot {
+  fill: #3f57d6;
 }
 
 .design-demo {

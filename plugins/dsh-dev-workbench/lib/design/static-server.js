@@ -341,6 +341,8 @@ const PICKER_SCRIPT = String.raw`(function () {
         y: Math.round(rect.top * 10) / 10,
         width: Math.round(rect.width * 10) / 10,
         height: Math.round(rect.height * 10) / 10,
+        // 导航/顶栏/底栏里的入口算「页面级」跳转，画布上画深色；内容里的按钮算「功能级」，画浅色。
+        inNav: Boolean(el.closest('nav, header, [role="navigation"], .nav, .navbar, .topbar, .appbar, .tabbar, .sidebar, .menu, .targets, .wtabs, .scene')),
       })
     }
     return out

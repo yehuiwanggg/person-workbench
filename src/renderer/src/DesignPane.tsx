@@ -13,7 +13,7 @@ import type {
   DesignVariable,
   DesignVersion,
 } from '../../shared/design'
-import { DESIGN_KIND_LABELS, DESIGN_THEME_LABELS, bytesToBase64, designStraightArrow, resolveDesignNav } from '../../shared/design'
+import { DESIGN_KIND_LABELS, DESIGN_THEME_LABELS, bytesToBase64, designRoundedPath, designStraightArrow, resolveDesignNav } from '../../shared/design'
 import { DesignAssetList } from './DesignAssetList'
 import { DesignFocusView } from './DesignFocusView'
 import { DesignShareCard } from './DesignShareCard'
@@ -52,6 +52,8 @@ interface ScreenCardProps {
 
 /** 屏间连线的主色：信号色要跟卡片的绿灰底色区分开，才看得出是「跳转关系」。 */
 const DESIGN_LINK_COLOR = '#4d6bfe'
+// 功能级（内容按钮）连线用的浅色，和页面级（导航）连线拉开层级。
+const DESIGN_LINK_SOFT = '#9aa9e0'
 
 function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
@@ -179,7 +181,7 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
   const [newKind, setNewKind] = useState<DesignKind>('web')
   const [versionId, setVersionId] = useState('')
   const [changeKey, setChangeKey] = useState(0)
-  const [arrows, setArrows] = useState<Array<{ key: string; d: string; from: string; to: string; sx: number; sy: number }>>([])
+  const [arrows, setArrows] = useState<Array<{ key: string; d: string; from: string; to: string; sx: number; sy: number; page: boolean }>>([])
   const [linkSize, setLinkSize] = useState({ width: 0, height: 0 })
   const [demo, setDemo] = useState<{ stack: string[]; dir: 1 | -1 } | null>(null)
   const [demoScale, setDemoScale] = useState(1)
@@ -199,7 +201,7 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
   // iframe 里真按钮的位置（屏内坐标），有它就连线从按钮出发。
   const [linkBoxVersion, setLinkBoxVersion] = useState(0)
   const iframesRef = useRef(new Map<string, HTMLIFrameElement>())
-  const linkBoxesRef = useRef(new Map<string, Array<{ path: string; x: number; y: number; width: number; height: number }>>())
+  const linkBoxesRef = useRef(new Map<string, Array<{ path: string; x: number; y: number; width: number; height: number; inNav?: boolean }>>())
   const pickingRef = useRef(false)
   const canvasRef = useRef<HTMLDivElement | null>(null)
   const worldRef = useRef<HTMLDivElement | null>(null)
@@ -461,7 +463,7 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
         const raw = (data as unknown as { links?: unknown }).links
         const boxes = Array.isArray(raw)
           ? raw
-            .map(item => item as { path?: unknown; x?: unknown; y?: unknown; width?: unknown; height?: unknown })
+            .map(item => item as { path?: unknown; x?: unknown; y?: unknown; width?: unknown; height?: unknown; inNav?: unknown })
             .filter(item => typeof item.path === 'string'
               && [item.x, item.y, item.width, item.height].every(value => typeof value === 'number'))
             .map(item => ({
@@ -470,6 +472,8 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
               y: Number(item.y),
               width: Number(item.width),
               height: Number(item.height),
+              // 导航里的入口算页面级跳转；旧脚本没有这个字段时按功能级处理，不至于整屏都画成深色。
+              inNav: item.inNav === true,
             }))
           : []
         linkBoxesRef.current.set(rel, boxes)
@@ -514,7 +518,7 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
       }
     }
     const incoming = new Map<string, number>()
-    const next: Array<{ key: string; d: string; from: string; to: string; sx: number; sy: number }> = []
+    const next: Array<{ key: string; d: string; from: string; to: string; sx: number; sy: number; page: boolean }> = []
     // 把所有卡片按列/行聚一次，算出列间、行间的空隙中心（走廊）：
     // 连线只在走廊里竖着/横着走，不穿过页面内容。
     const rects = [...cardsRef.current.keys()]
@@ -559,7 +563,7 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
     const laneUse = new Map<string, number>()
     const files = state?.files ?? []
     /** 按钮在世界坐标系里的位置：屏内坐标 × 卡片缩放 + iframe 实际位置。 */
-    const originOf = (rel: string, target: string): { x: number; y: number } | undefined => {
+    const originOf = (rel: string, target: string): { x: number; y: number; inNav: boolean } | undefined => {
       const boxes = linkBoxesRef.current.get(rel) ?? []
       const box = boxes.find(item => resolveDesignNav(item.path, files) === target)
       const frame = iframesRef.current.get(rel)
@@ -571,6 +575,7 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
       return {
         x: round1((frameRect.left - base.left) / z + (box.x + box.width / 2) * scale),
         y: round1((frameRect.top - base.top) / z + (box.y + box.height / 2) * scale),
+        inNav: Boolean(box.inNav),
       }
     }
     for (const link of visible) {
@@ -583,13 +588,20 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
       let origin = originOf(link.from, link.to)
       // 两屏互链时两条线起点几乎重合；只给字典序大的一侧平移，避免看起来像一条线。
       if (origin && every.some(item => item.from === link.to && item.to === link.from) && link.from > link.to) {
-        origin = { x: origin.x + 12, y: origin.y }
+        origin = { x: origin.x + 12, y: origin.y, inNav: origin.inNav }
       }
       // 入边锚点：从按钮（量不到就用边缘中点）到目标屏朝向源的那一侧。
       const anchor = designStraightArrow(from, to, 0, origin)
+      // 层级：内容里的按钮属于「功能连接」，画浅色；导航/顶栏/底栏入口、以及量不到元素时
+      // 属于「页面连接」，画深色。层级靠颜色区分，不靠粗细，避免线一多整屏发花。
+      const pageLevel = origin ? origin.inNav : true
       // 走线规则：横段只跑在行间空隙、竖段只跑在列间空隙，这样线不会穿过任何页面内容。
       //   源屏 →（横）列间走廊 →（竖）行间走廊 →（横）目标屏上方/下方 →（竖）进目标边。
-      let d = anchor.d
+      // 拐角交给 designRoundedPath 画圆角，不是生硬的直角折线。
+      let points: Array<[number, number]> = [
+        [anchor.start.x, anchor.start.y],
+        [anchor.end.x, anchor.end.y],
+      ]
       const sc = columnOf(from)
       const tc = columnOf(to)
       const sr = rowOf(from)
@@ -618,16 +630,24 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
           const finalLane = round1(lane + ((used % 5) - 2) * 4)
           const endX = round1(Math.min(to.x + to.width - 12, Math.max(to.x + 12, to.x + to.width / 2)))
           const endY = round1(sr < tr ? to.y : to.y + to.height)
-          d = `M${anchor.start.x} ${anchor.start.y}H${finalLane}V${round1(rowGap)}H${endX}V${endY}`
+          const elbowY = round1(rowGap)
+          points = [
+            [anchor.start.x, anchor.start.y],
+            [finalLane, anchor.start.y],
+            [finalLane, elbowY],
+            [endX, elbowY],
+            [endX, endY],
+          ]
         }
       }
       next.push({
         key: `${link.from}>${link.to}`,
-        d,
+        d: designRoundedPath(points, 40),
         from: link.from,
         to: link.to,
         sx: anchor.start.x,
         sy: anchor.start.y,
+        page: pageLevel,
       })
     }
     setLinkSize({ width: world.offsetWidth, height: world.offsetHeight })
@@ -1255,16 +1275,28 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
                   >
                     <path d="M0 0L10 5L0 10Z" fill={DESIGN_LINK_COLOR} />
                   </marker>
+                  <marker
+                    id="design-link-tip-soft"
+                    viewBox="0 0 10 10"
+                    refX="9"
+                    refY="5"
+                    markerWidth="5"
+                    markerHeight="5"
+                    markerUnits="strokeWidth"
+                    orient="auto"
+                  >
+                    <path d="M0 0L10 5L0 10Z" fill={DESIGN_LINK_SOFT} />
+                  </marker>
                 </defs>
                 {arrows.map(arrow => {
                   // 选中某屏时，和它无关的线降权：既看得见整体流程，又突出当前这屏的进出关系。
                   const dim = Boolean(selectedRel) && arrow.from !== selectedRel && arrow.to !== selectedRel
                   return (
-                    <g key={arrow.key} className={`design-link${dim ? ' is-dim' : ''}`}>
+                    <g key={arrow.key} className={`design-link${arrow.page ? ' is-page' : ''}${dim ? ' is-dim' : ''}`}>
                       <path
                         className="design-link-path"
                         d={arrow.d}
-                        markerEnd="url(#design-link-tip)"
+                        markerEnd={`url(#${arrow.page ? 'design-link-tip' : 'design-link-tip-soft'})`}
                         onClick={() => focusScreen(arrow.to)}
                       >
                         <title>{`${arrow.from} → ${arrow.to}（点击定位目标屏）`}</title>

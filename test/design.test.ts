@@ -6,6 +6,7 @@ import {
   clampZoom,
   designArrow,
   designElbowPath,
+  designRoundedPath,
   designStraightArrow,
   snapToNearest,
   designDirOf,
@@ -179,6 +180,22 @@ test('routes elbows through the corridor and snaps to the nearest lane', () => {
   assert.equal(snapToNearest([100, 200, 300], 210), 200)
   assert.equal(snapToNearest([100, 300], 180), 100)
   assert.equal(snapToNearest([], 180), null)
+})
+test('rounds corridor corners instead of drawing hard elbows', () => {
+  // 两段折线：拐角前后各留 40px，拐点本身作为二次贝塞尔的控制点。
+  assert.equal(
+    designRoundedPath([[0, 0], [100, 0], [100, 100]], 40),
+    'M0 0L60 0Q100 0 100 40L100 100',
+  )
+  // 短段不会被圆角吃穿：长度 20 的段只切 10。
+  assert.equal(
+    designRoundedPath([[0, 0], [20, 0], [20, 100]], 40),
+    'M0 0L10 0Q20 0 20 10L20 100',
+  )
+  // 相邻重复点要先合并，否则圆角方向算不出、路径会出现 NaN。
+  assert.equal(designRoundedPath([[0, 0], [0, 0], [0, 80]], 40), 'M0 0L0 80')
+  assert.equal(designRoundedPath([[0, 0]], 40), 'M0 0')
+  assert.equal(designRoundedPath([], 40), '')
 })
 test('resolves demo jumps to a screen inside the design directory', () => {
   const files = [
