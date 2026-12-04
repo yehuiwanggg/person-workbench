@@ -65,6 +65,7 @@ export function capabilitySectionText(files = []) {
     '- 记忆：工作台「记忆」页按项目保存规则、决策、进度、笔记，相关条目每轮会自动注入。长期有效的要求要写进项目记忆，不要只写在回复里。',
     '- 会话中心：同一台机器上跨项目的历史会话。',
     '工具：design_open（打开设计画布）、workbench_run（启动/停止/查询本地服务）。需要常驻的服务用 workbench_run，不要自己在 shell 里后台起 npm run dev / java -jar 这类命令。',
+    '- 启动 Java / 多模块项目时构建可能要几分钟：工作台已经在后台起了，不要另起一份，用 workbench_run action=status 看进度和日志。',
   ]
   const extra = designLine(files)
   if (extra) lines.push(extra)

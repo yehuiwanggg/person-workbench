@@ -2,9 +2,10 @@
 import { randomUUID } from 'node:crypto'
 import { stat } from 'node:fs/promises'
 import { resolve } from 'node:path'
-import { clip, samePath, spawnOnce, str, stripAnsi, TEXT_PREVIEW } from '../shared.js'
+import { clip, readTextSafe, samePath, spawnOnce, str, stripAnsi, TEXT_PREVIEW } from '../shared.js'
 import { canClaimPort, shouldAdoptExternalPort } from '../port-claim.js'
 import { loggedPortOf } from '../log-port.js'
+import { clearBuildStamp, parseModules, planSpringInstall, readBuildStamp, runModuleOf, writeBuildStamp } from '../maven-plan.js'
 import { normalizeRunPort, sanitizeRunCommand } from '../run-command.js'
 import { decodeText, probeAnyHost, probePort, previewUrlOf, urlForPort, splitCommand, shellArgv, LOG_RING, GRACE_MS, COMMAND_TIMEOUT_MS } from './common.js'
 
@@ -124,17 +125,46 @@ export async function startServer(id, extraEnv = {}, options = {}) {
     // 阶段名用 ASCII 输出，避免 cmd 的代码页把中文 echo 成乱码。
     // 开发态默认不先构建：vite / uni-app 这类 dev 服务自己会边编译边服务，
     // 每次启动都多跑一次 build 只会让「点运行 → 能用」变慢。
-    // 例外：用户显式填了构建命令；或项目本身要求先构建（Maven 聚合工程要先 install 依赖模块，
-    // 或者没有 dev 脚本、只能 build + start 的项目）。
-    const needsBuild =
+    // 例外：用户显式填了构建命令；或项目本身要求先构建（没有 dev 脚本、只能 build + start）。
+    //
+    // Spring 单独处理：`mvn spring-boot:run` 自己会编译改过的类，单体工程不需要先 package；
+    // 聚合工程也不用每次都 `-am install`，只有在兄弟模块的 src/main 比 target/classes 新时，
+    // 才把改过的模块装进本地仓库——否则启动模块会拿到仓库里的旧 jar。
+    let needsBuild =
       !overrideCommand &&
       Boolean(buildCommand) &&
-      (Boolean(project.buildCommand) || detected.buildFirst === true || detected.framework === 'spring')
+      (Boolean(project.buildCommand) || detected.buildFirst === true)
+    let buildPlanCommand = buildCommand
+    // 基线：启动时把各模块当前源码时间写到 <root>/target/.workbench-maven.json，
+    // 下次启动只把比它新的模块视为需要重装（git 检出会刷新所有文件的 mtime）。
+    let mavenRoot = ''
+    let mavenStamp = null
+    if (!overrideCommand && !project.buildCommand && detected.framework === 'spring') {
+      if (!runModuleOf(command)) {
+        needsBuild = false
+      } else {
+        const pom = await readTextSafe(resolve(project.path, 'pom.xml'))
+        const plan = await planSpringInstall({
+          root: project.path,
+          command,
+          modules: parseModules(pom),
+          stamp: await readBuildStamp(project.path),
+        })
+        needsBuild = plan.needed
+        if (plan.needed) buildPlanCommand = plan.command
+        mavenRoot = project.path
+        mavenStamp = plan.stamp
+      }
+    }
     const steps = []
     if (needsInstall) steps.push({ key: 'install', command: installCommand })
-    if (needsBuild) steps.push({ key: 'build', command: buildCommand })
+    if (needsBuild) steps.push({ key: 'build', command: buildPlanCommand })
     steps.push({ key: 'run', command })
     const runCommand = steps.length > 1 ? steps.map((step) => `echo [workbench] ${step.key} && ${step.command}`).join(' && ') : command
+
+    // 先把「当前源码状态」记成构建基线：build/install 跑完这一轮就算对齐了。
+    // 进程异常退出时下面会清掉它，下次启动重新判断，避免把半个成功当成已构建。
+    if (mavenRoot && mavenStamp) void writeBuildStamp(mavenRoot, mavenStamp)
 
     const spec = await this.argvOf(runCommand, resolved.shell, project.path)
     const argv = spec.argv
@@ -173,6 +203,9 @@ export async function startServer(id, extraEnv = {}, options = {}) {
       logGeneration: randomUUID(),
       exit: null,
       command: runCommand,
+      // Maven 聚合工程的构建基线：启动时写到 <root>/target/.workbench-maven.json。
+      mavenRoot,
+      mavenStamp,
       // 这次启动会依次做哪几步：面板据此显示「安装 → 构建 → 启动」。
       phases: steps.map((step) => step.key),
       // 类型决定「运行与预览」给网页还是给终端：web/app 是前端，其余按后端处理。
@@ -241,7 +274,7 @@ export async function startServer(id, extraEnv = {}, options = {}) {
               entryRef.port = wanted
               entryRef.url = await urlForPort(wanted, entryRef.url)
               entryRef.status = 'running'
-              this.appendLog(
+                this.appendLog(
                 id,
                 `\n[workbench] 端口 ${wanted} 启动前已在监听，按「已在运行（外部进程）」处理，本次启动未接管该端口\n`,
               )
@@ -310,6 +343,8 @@ export async function startServer(id, extraEnv = {}, options = {}) {
           if (this.servers.get(id) !== entry) return // 已被 stopServer 接管，不再改状态
           const code = outcome && typeof outcome.exitCode === 'number' ? outcome.exitCode : null
           entry.exit = { at: Date.now(), code, signal: (outcome && outcome.signal) || null }
+          // 构建或启动报错退出：这条基线不可信，删掉让下次启动重新判断要不要 install。
+          if (code !== 0 && entry.mavenRoot) void clearBuildStamp(entry.mavenRoot)
           entry.status = 'exited'
           entry.handle = null
           this.appendLog(id, `\n[workbench] 进程已结束${code === null ? '' : `（退出码 ${code}）`}\n`)

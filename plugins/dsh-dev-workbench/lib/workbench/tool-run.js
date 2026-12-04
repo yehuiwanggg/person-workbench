@@ -140,16 +140,18 @@ export function registerRunTool(ctx, wb) {
         const tail = tailText(wb, id)
         const running = settled.status === 'running'
         const lines = [
-          running ? `已在工作台启动：${project.name}` : `启动未完成（${settled.status}）：${project.name}`,
+          running ? `已在工作台启动：${project.name}` : `已交给工作台后台启动（${settled.status === 'starting' ? '构建或启动中' : settled.status}）：${project.name}`,
           `目录：${target}`,
           settled.command ? `命令：${settled.command}` : '',
+          settled.phases && settled.phases.length > 1 ? `步骤：${settled.phases.join(' → ')}` : '',
           settled.url ? `地址：${settled.url}` : settled.port ? `端口：${settled.port}` : '',
           settled.exit ? `退出码：${settled.exit.code === null || settled.exit.code === undefined ? '被终止' : settled.exit.code}` : '',
           tail ? `最近日志：\n${tail}` : '',
           running
             ? '进程由工作台管理，用户在工作台点「停止」即可结束。'
             : settled.status === 'starting' || settled.status === 'installing'
-              ? '仍在启动中，稍后用 action=status 再看。'
+              ? '进程还在工作台里继续起（Java 多模块构建几分钟是正常的），不要自己在 shell 里另起一份；' +
+                '稍后用 action=status 查看进度和日志，起来后工作台会显示地址。'
               : '看日志调整命令后可用本工具重试。',
         ].filter(Boolean)
         return resultOf(lines.join('\n'), settled)
