@@ -19,6 +19,7 @@ export function useWorkbenchPreview(activePath: string | null, enabled: boolean,
   const [deviceModes, setDeviceModes] = useState<Record<string, string>>(readDeviceModes)
   const [previewGuestId, setPreviewGuestId] = useState<number | null>(null)
   const [previewError, setPreviewError] = useState('')
+  const [previewLoading, setPreviewLoading] = useState(false)
   const [previewStage, setPreviewStage] = useState({ width: 0, height: 0 })
   const previewWebviewRef = useRef<WebviewElement | null>(null)
   const previewStageRef = useRef<HTMLDivElement | null>(null)
@@ -81,6 +82,15 @@ export function useWorkbenchPreview(activePath: string | null, enabled: boolean,
     setPreviewError(message)
   }, [])
 
+  const handlePreviewLoading = useCallback((loading: boolean): void => {
+    setPreviewLoading(loading)
+  }, [])
+
+  // 项目没在跑时不留加载态，否则空态上面会一直盖一层「正在加载」。
+  useEffect(() => {
+    if (!enabled) setPreviewLoading(false)
+  }, [enabled])
+
   // 设备档案变化时重新下发模拟参数；webview 保留当前页面，不重新加载。
   useEffect(() => {
     if (!previewGuestId) return
@@ -98,12 +108,36 @@ export function useWorkbenchPreview(activePath: string | null, enabled: boolean,
   useEffect(() => {
     const element = previewStageRef.current
     if (!element) return
+    // 先同步量一次：ResizeObserver 在窗口被遮挡/最小化时不会回调，
+    // 只靠它会让 webview 一直挂不上，用户必须手动刷新才看到预览。
+    const apply = (width: number, height: number): void => {
+      if (width <= 0 || height <= 0) return
+      const next = { width: Math.round(width), height: Math.round(height) }
+      setPreviewStage((current) =>
+        current.width === next.width && current.height === next.height ? current : next,
+      )
+    }
+    const measure = (): void => {
+      const rect = element.getBoundingClientRect()
+      apply(rect.width, rect.height)
+    }
+    measure()
     const observer = new ResizeObserver((entries) => {
       const rect = entries[0]?.contentRect
-      if (rect) setPreviewStage({ width: rect.width, height: rect.height })
+      if (rect) apply(rect.width, rect.height)
     })
     observer.observe(element)
-    return () => observer.disconnect()
+    // 首帧布局可能还没定高，短时间内补测几次；有尺寸后就不再打扰。
+    const timers: Array<ReturnType<typeof setTimeout>> = []
+    if (element.getBoundingClientRect().height <= 0) {
+      for (const delay of [60, 160, 320, 640]) {
+        timers.push(setTimeout(measure, delay))
+      }
+    }
+    return () => {
+      observer.disconnect()
+      for (const timer of timers) clearTimeout(timer)
+    }
   }, [enabled, view])
 
   const refreshPreview = useCallback((): void => {
@@ -126,8 +160,10 @@ export function useWorkbenchPreview(activePath: string | null, enabled: boolean,
     previewStageRef,
     previewWebviewRef,
     previewError,
+    previewLoading,
     handlePreviewGuest,
     handlePreviewError,
+    handlePreviewLoading,
     refreshPreview,
     openPreviewDevtools,
   }

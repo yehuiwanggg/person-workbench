@@ -185,6 +185,42 @@
   height: 100%;
 }
 
+.dev-preview-loading {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  color: #5d6b64;
+  font-size: 12px;
+  letter-spacing: 0.02em;
+  background: rgba(238, 241, 239, 0.86);
+  pointer-events: none;
+}
+
+.dev-preview-loading::before {
+  content: '';
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 2px solid rgba(47, 93, 80, 0.22);
+  border-top-color: #2f5d50;
+  animation: dev-preview-spin 0.7s linear infinite;
+}
+
+@keyframes dev-preview-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dev-preview-loading::before {
+    animation: none;
+  }
+}
+
 .dev-preview-error {
   position: absolute;
   left: 12px;

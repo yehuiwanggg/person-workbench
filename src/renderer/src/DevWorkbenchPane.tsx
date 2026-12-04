@@ -703,8 +703,10 @@ export function DevWorkbenchPane({
     previewStageRef,
     previewWebviewRef,
     previewError,
+    previewLoading,
     handlePreviewGuest,
     handlePreviewError,
+    handlePreviewLoading,
     refreshPreview,
     openPreviewDevtools,
   } = useWorkbenchPreview(activePath, hasPreview, view)
@@ -1898,6 +1900,7 @@ export function DevWorkbenchPane({
                 previewMode={previewMode}
                 previewUrl={previewUrl}
                 previewError={previewError}
+                previewLoading={previewLoading}
                 previewStage={previewStage}
                 previewStageRef={previewStageRef}
                 previewWebviewRef={previewWebviewRef}
@@ -1910,6 +1913,7 @@ export function DevWorkbenchPane({
                 onLogsScroll={onLogsScroll}
                 onPreviewGuest={handlePreviewGuest}
                 onPreviewError={handlePreviewError}
+                onPreviewLoading={handlePreviewLoading}
                 activeBuildCommand={activeBuildCommand}
                 service={
                   isApiService ? (

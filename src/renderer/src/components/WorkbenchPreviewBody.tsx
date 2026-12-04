@@ -11,6 +11,7 @@ interface Props {
   previewMode: 'web' | 'h5'
   previewUrl: string | null
   previewError: string
+  previewLoading: boolean
   previewStage: { width: number; height: number }
   previewStageRef: RefObject<HTMLDivElement | null>
   previewWebviewRef: RefObject<WebviewElement | null>
@@ -23,6 +24,7 @@ interface Props {
   onLogsScroll: () => void
   onPreviewGuest: (id: number | null) => void
   onPreviewError: (message: string) => void
+  onPreviewLoading: (loading: boolean) => void
   activeBuildCommand: string
   // 纯后端/接口服务替换掉空白预览：由面板传入状态卡。
   service?: ReactNode
@@ -36,6 +38,7 @@ export function WorkbenchPreviewBody({
   previewMode,
   previewUrl,
   previewError,
+  previewLoading,
   previewStage,
   previewStageRef,
   previewWebviewRef,
@@ -48,6 +51,7 @@ export function WorkbenchPreviewBody({
   onLogsScroll,
   onPreviewGuest,
   onPreviewError,
+  onPreviewLoading,
   activeBuildCommand,
   service,
 }: Props) {
@@ -79,6 +83,7 @@ export function WorkbenchPreviewBody({
                   webviewRef={previewWebviewRef}
                   onGuest={onPreviewGuest}
                   onError={onPreviewError}
+                  onLoading={onPreviewLoading}
                 />
               </div>
             </div>
@@ -90,7 +95,13 @@ export function WorkbenchPreviewBody({
               webviewRef={previewWebviewRef}
               onGuest={onPreviewGuest}
               onError={onPreviewError}
+              onLoading={onPreviewLoading}
             />
+          ) : (
+            <div className="dev-preview-loading">正在准备预览…</div>
+          )}
+          {previewLoading && previewStage.width > 0 ? (
+            <div className="dev-preview-loading">正在加载预览…</div>
           ) : null}
           {previewError ? <div className="dev-preview-error">{previewError}</div> : null}
         </div>
