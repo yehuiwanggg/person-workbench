@@ -2,10 +2,12 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   createDefaultSettings,
+  DEFAULT_CHAT_SETTINGS,
   DEFAULT_SHORTCUTS,
   keyEventToAccelerator,
   matchesAccelerator,
   normalizeAccelerator,
+  normalizeChatSettings,
   shortcutScope,
   validateAccelerator,
 } from '../src/shared/settings'
@@ -68,4 +70,13 @@ test('默认设置包含两个可用快捷键', () => {
   assert.deepEqual(state.shortcuts, DEFAULT_SHORTCUTS)
   assert.equal(state.status.screenshot.ok, true)
   assert.equal(state.status.openSettings.ok, true)
+})
+
+test('对话外观默认隐藏侧边栏，旧配置缺省也按默认处理', () => {
+  assert.equal(createDefaultSettings().chat.hideSidebar, true)
+  assert.deepEqual(normalizeChatSettings(undefined), DEFAULT_CHAT_SETTINGS)
+  assert.deepEqual(normalizeChatSettings({}), DEFAULT_CHAT_SETTINGS)
+  assert.equal(normalizeChatSettings({ hideSidebar: false }).hideSidebar, false)
+  // 手改文件写出非布尔值时回落到默认，不让界面拿到 "false" 这种字符串。
+  assert.equal(normalizeChatSettings({ hideSidebar: 'false' }).hideSidebar, true)
 })

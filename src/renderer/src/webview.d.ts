@@ -10,6 +10,7 @@ type WebviewElement = HTMLElement & {
   stop?: () => void
   executeJavaScript?: (code: string) => Promise<unknown>
   insertCSS?: (css: string) => Promise<string>
+  removeInsertedCSS?: (key: string) => Promise<void>
 }
 
 declare module 'react' {

@@ -6,14 +6,11 @@ interface TopBarProps {
   statusText: string
   isDev: boolean
   running: boolean
-  starting: boolean
   screenshotShortcut: string
   onScreenshot: () => void
   onOpenSettings: () => void
   onReload: () => void
   onOpenDshSettings: () => void
-  onOpenDevTools: () => void
-  onRestart: () => void
 }
 
 // 顶栏只接收展示所需的状态与动作，不直接碰引擎；
@@ -23,14 +20,11 @@ export function TopBar({
   statusText,
   isDev,
   running,
-  starting,
   screenshotShortcut,
   onScreenshot,
   onOpenSettings,
   onReload,
   onOpenDshSettings,
-  onOpenDevTools,
-  onRestart,
 }: TopBarProps): JSX.Element {
   return (
     <header className="topbar">
@@ -56,14 +50,8 @@ export function TopBar({
       <button type="button" onClick={onReload} disabled={!running} title="重新加载右侧 DSH 页面，不重启引擎">
         重载
       </button>
-      <button type="button" onClick={onOpenDshSettings} disabled={!running} title="打开 DSH 原生设置：账号、模型、插件">
+      <button type="button" onClick={onOpenDshSettings} disabled={!running} title="打开 DSH 原生设置：账号、模型、联网搜索、插件">
         DSH设置
-      </button>
-      <button type="button" onClick={onOpenDevTools} disabled={!running} title="打开右侧 DSH 页面的开发者工具">
-        DevTools
-      </button>
-      <button type="button" onClick={onRestart} disabled={starting} title="重启本地 DSH 引擎；登录状态和会话文件保留">
-        重启 DSH
       </button>
     </header>
   )

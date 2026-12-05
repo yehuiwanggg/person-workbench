@@ -23,11 +23,18 @@ export interface NotificationSettings {
   volume: number
 }
 
+/** 右侧 DSH 对话页的外观开关。改完立即对当前 webview 生效，不需要重启引擎。 */
+export interface ChatAppearanceSettings {
+  /** 隐藏 DSH 自带侧边栏、会话标题栏等导航 chrome，只留对话。默认开。 */
+  hideSidebar: boolean
+}
+
 export interface SettingsState {
   version: 1
   shortcuts: Record<ShortcutAction, string>
   status: Record<ShortcutAction, ShortcutStatus>
   notifications: NotificationSettings
+  chat: ChatAppearanceSettings
 }
 
 export const SHORTCUT_DEFINITIONS: ShortcutDefinition[] = [
@@ -54,7 +61,20 @@ export const DEFAULT_NOTIFICATION_SETTINGS: NotificationSettings = {
   volume: 0.8,
 }
 
+export const DEFAULT_CHAT_SETTINGS: ChatAppearanceSettings = {
+  hideSidebar: true,
+}
+
 const NOTIFICATION_PRESET_IDS = new Set<NotificationPreset>(NOTIFICATION_PRESETS.map((item) => item.id))
+
+/** 旧配置文件没有 chat 段，缺省按默认（隐藏）处理；值只接受布尔。 */
+export function normalizeChatSettings(input: unknown): ChatAppearanceSettings {
+  const raw = input && typeof input === 'object' ? (input as Record<string, unknown>) : {}
+  return {
+    hideSidebar:
+      typeof raw.hideSidebar === 'boolean' ? raw.hideSidebar : DEFAULT_CHAT_SETTINGS.hideSidebar,
+  }
+}
 
 /** 配置文件和 IPC 都可能来自旧版本/手改文件，统一在这里夹紧，主进程不再重复猜。 */
 export function normalizeNotificationSettings(input: unknown): NotificationSettings {
@@ -255,6 +275,7 @@ export function createDefaultSettings(): SettingsState {
       openSettings: { ok: true, error: null },
     },
     notifications: { ...DEFAULT_NOTIFICATION_SETTINGS },
+    chat: { ...DEFAULT_CHAT_SETTINGS },
   }
 }
 

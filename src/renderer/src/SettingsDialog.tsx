@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ReactElement } from 'react'
 import {
+  DEFAULT_CHAT_SETTINGS,
   DEFAULT_NOTIFICATION_SETTINGS,
   isModifierOnlyKey,
   keyEventToAccelerator,
   NOTIFICATION_PRESETS,
   SHORTCUT_DEFINITIONS,
+  type ChatAppearanceSettings,
   type NotificationPreset,
   type NotificationSettings,
   type SettingsState,
@@ -19,7 +21,7 @@ interface SettingsDialogProps {
   onClose: () => void
 }
 
-type SettingsTab = 'notice' | 'keys'
+type SettingsTab = 'notice' | 'view' | 'keys'
 
 function errorText(error: unknown): string {
   const text = error instanceof Error ? error.message : String(error)
@@ -46,6 +48,9 @@ export function SettingsDialog({ open, state, onState, onClose }: SettingsDialog
   const [notificationBusy, setNotificationBusy] = useState(false)
   const [notificationError, setNotificationError] = useState<string | null>(null)
   const [notificationNotice, setNotificationNotice] = useState<string | null>(null)
+  const [chat, setChat] = useState<ChatAppearanceSettings>(DEFAULT_CHAT_SETTINGS)
+  const [chatBusy, setChatBusy] = useState(false)
+  const [chatError, setChatError] = useState<string | null>(null)
   const panelRef = useRef<HTMLElement>(null)
 
   const close = (): void => {
@@ -66,6 +71,7 @@ export function SettingsDialog({ open, state, onState, onClose }: SettingsDialog
     if (!open || !state) return
     setNotifications(state.notifications)
     setNotificationVolume(Math.round(state.notifications.volume * 100))
+    setChat(state.chat)
   }, [open, state])
 
   useEffect(() => {
@@ -176,6 +182,22 @@ export function SettingsDialog({ open, state, onState, onClose }: SettingsDialog
     }
   }
 
+  const saveChat = async (next: ChatAppearanceSettings): Promise<void> => {
+    if (chatBusy) return
+    setChatBusy(true)
+    setChatError(null)
+    try {
+      // 保存后主进程会广播 settings:changed，壳按新值重注 CSS，右侧立即生效。
+      const saved = await window.personWorkbench.settings.setChat(next)
+      onState(saved)
+      setChat(saved.chat)
+    } catch (caught) {
+      setChatError(errorText(caught))
+    } finally {
+      setChatBusy(false)
+    }
+  }
+
   const testNotification = async (): Promise<void> => {
     if (notificationBusy) return
     setNotificationBusy(true)
@@ -234,6 +256,15 @@ export function SettingsDialog({ open, state, onState, onClose }: SettingsDialog
               onClick={() => setTab('notice')}
             >
               通知
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === 'view'}
+              className={`settings-nav-row ${tab === 'view' ? 'is-on' : ''}`}
+              onClick={() => setTab('view')}
+            >
+              界面
             </button>
             <button
               type="button"
@@ -331,6 +362,37 @@ export function SettingsDialog({ open, state, onState, onClose }: SettingsDialog
                 </div>
 
                 {notificationError ? <div className="settings-error">{notificationError}</div> : null}
+              </section>
+            ) : tab === 'view' ? (
+              <section role="tabpanel" aria-label="界面">
+                <div className="settings-row">
+                  <div className="settings-label">
+                    <span className="settings-label-title">显示 DSH 侧边栏</span>
+                    <span className="settings-label-desc">
+                      关闭时右侧只留对话；开着可以直接在 DSH 里切会话、进插件面板
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={!chat.hideSidebar}
+                    aria-label="显示 DSH 侧边栏"
+                    disabled={chatBusy}
+                    className={`settings-switch ${!chat.hideSidebar ? 'is-on' : ''}`}
+                    onClick={() => void saveChat({ ...chat, hideSidebar: !chat.hideSidebar })}
+                  />
+                </div>
+
+                <div className="settings-row">
+                  <div className="settings-label">
+                    <span className="settings-label-title">说明</span>
+                    <span className="settings-label-desc">
+                      改动立即作用于右侧对话，不需要重启引擎
+                    </span>
+                  </div>
+                </div>
+
+                {chatError ? <div className="settings-error">{chatError}</div> : null}
               </section>
             ) : (
               <section role="tabpanel" aria-label="快捷键">

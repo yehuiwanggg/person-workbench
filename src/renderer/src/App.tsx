@@ -132,6 +132,7 @@ type WebviewElement = HTMLElement & {
   openDevTools?: () => void
   executeJavaScript?: (code: string) => Promise<unknown>
   insertCSS?: (css: string) => Promise<string>
+  removeInsertedCSS?: (key: string) => Promise<void>
 }
 
 interface WebviewFailEvent extends Event {
@@ -280,6 +281,8 @@ export function App(): ReactElement {
   const pendingSessionRef = useRef<string | null>(null)
   const lastSessionRef = useRef<string | null>(null)
   const chatReadyRef = useRef(false)
+  /** 当前注入到 DSH webview 的 chrome CSS 句柄，改设置时先撤掉旧的再插新的。 */
+  const chromeCssKeyRef = useRef<string | null>(null)
 
   // 拖动时状态每帧都在变，写 localStorage 必须防抖；最后一次调整停手后
   // 160ms 落盘，用户马上关窗也不会白调。
@@ -908,27 +911,37 @@ export function App(): ReactElement {
   // 工作台入口已经在左侧原生栏，这些 DSH 导航在右栏是重复的；只通过
   // insertCSS 隐藏 DOM，不改官方 UI 代码。选择器优先用 data 属性和结构，
   // DSH 升级后失效时最多恢复显示，不影响聊天本身。
+  // 侧边栏是否隐藏由设置里的「显示 DSH 侧边栏」决定，改完立刻重注一次。
+  const hideSidebar = settings?.chat.hideSidebar ?? true
   const hideChatChrome = useCallback((): void => {
     const webview = chatRef.current
-    if (!webview?.insertCSS) return
+    if (!webview?.insertCSS || !webview.removeInsertedCSS) return
     const css = `
       [data-conversation-tabs] { display: none !important; }
       div:has(> [data-conversation-tabs]) { display: none !important; }
+      ${hideSidebar ? `
       [data-slot="sidebar"] { display: none !important; }
       div:has(> [data-slot="sidebar"]) { display: none !important; }
       [data-side="sidebar"], [data-width-handle="left"] { display: none !important; }
       [data-sidebar-opener="true"] { display: none !important; }
       header[data-window-drag="true"] { display: none !important; }
       [data-rightbar-collapsed] { grid-template-columns: 0 minmax(0, 1fr) 0 !important; }
+      ` : ''}
     `
     const insert = (): void => {
-      void webview.insertCSS?.(css).catch(() => {
+      void webview.insertCSS?.(css).then((key) => {
+        // insertCSS 返回的 key 用来撤掉上一次注入；否则改了开关也会叠加两份 CSS。
+        if (key === undefined) return
+        const previous = chromeCssKeyRef.current
+        chromeCssKeyRef.current = key
+        if (previous !== null) void webview.removeInsertedCSS?.(previous).catch(() => undefined)
+      }).catch(() => {
         // 页面正在重载时 insertCSS 会失败，下次 dom-ready 会再插。
       })
     }
     insert()
     window.setTimeout(insert, 300)
-  }, [])
+  }, [hideSidebar])
 
   const chatReady = useCallback((): void => {
     chatReadyRef.current = true
@@ -942,9 +955,16 @@ export function App(): ReactElement {
 
   const chatFail = useCallback((message: string): void => {
     chatReadyRef.current = false
+    // 页面重载后旧的 CSS 句柄已失效，别拿它去撤新页面的样式。
+    chromeCssKeyRef.current = null
     setChatPage('failed')
     setChatError(message)
   }, [])
+
+  // 设置里的「显示 DSH 侧边栏」改动后立刻对当前页面生效，不必重载或重启。
+  useEffect(() => {
+    if (chatReadyRef.current) hideChatChrome()
+  }, [hideChatChrome])
 
   // DSH 的 dom-ready 只代表页面壳加载完；插件状态接口能应答才算工作台真正可用。
   // 探针失败时重试几次，仍失败也放行，避免插件坏掉把启动层永久卡住。
@@ -994,36 +1014,40 @@ export function App(): ReactElement {
     setChatError(null)
   }
 
-  const openDevTools = (): void => {
-    chatRef.current?.openDevTools?.()
-  }
-
-  // 打开 DSH 原生设置。供应商/API Key/模型等配置都由 DSH 自己管理，壳只
-  // 负责把用户送到原生入口，不另存一份配置；菜单是 DSH DOM，升级后若
-  // 结构变化，按钮可能失效，但不影响聊天。
+  // 打开 DSH 原生设置。供应商/API Key/模型等配置都由 DSH 自己管理，壳只负责
+  // 把用户送到原生入口，不另存一份配置；菜单是 DSH DOM，升级后结构变化时
+  // 按钮可能失效，但不影响聊天。
+  // 右侧 DSH 栏默认隐藏了侧边栏，账号菜单按钮常常被一起藏起来，直接 click
+  // 没有反应；这里在点击瞬间临时恢复 chrome 树的布局（不影响最终状态），
+  // 拿到真实的「账号菜单」按钮后点「设置」，再还原样式。
   const openDshSettings = (): void => {
     const webview = chatRef.current
     if (!webview?.executeJavaScript) return
     const code = `(() => {
+      const chrome = [document.documentElement, document.body];
       const click = (el) => { if (el) el.click() };
+      const visible = (el) => el !== null && el.getBoundingClientRect().width > 0;
+      const accountButton = () => document.querySelector('button[aria-label="账号菜单"]');
       const dialog = [...document.querySelectorAll('[role="dialog"]')].find((el) => (el.innerText || '').includes('通用设置'));
       if (dialog) return 'focused';
       document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-      const account = () => document.querySelector('button[aria-label="账号菜单"]');
-      const openDrawer = () => {
-        const button = account();
-        if (button && button.getBoundingClientRect().width > 0) return;
-        click(document.querySelector('button[aria-label="打开侧边栏"]'));
+      const dropStyles = () => {
+        chrome.forEach((el) => { el.style.display = el.dataset.pwChromeDisplay || ''; delete el.dataset.pwChromeDisplay });
       };
+      const liftStyles = () => {
+        chrome.forEach((el) => { el.dataset.pwChromeDisplay = el.style.display; el.style.display = 'block' });
+      };
+      if (!visible(accountButton())) {
+        liftStyles();
+      }
       setTimeout(() => {
-        openDrawer();
+        click(accountButton());
         setTimeout(() => {
-          click(account());
-          setTimeout(() => {
-            const item = [...document.querySelectorAll('button, [role="menuitem"]')].find((el) => (el.innerText || '').trim().startsWith('设置'));
-            click(item);
-          }, 600);
-        }, 600);
+          const item = [...document.querySelectorAll('button, [role="menuitem"]')].find((el) => (el.innerText || '').trim().startsWith('设置'));
+          click(item);
+          // 等菜单卸载后再收起临时样式，避免菜单随侧边栏一起被隐藏。
+          setTimeout(dropStyles, 300);
+        }, 400);
       }, 100);
       return 'opening';
     })()`
@@ -1187,14 +1211,11 @@ export function App(): ReactElement {
         statusText={statusText}
         isDev={isDev}
         running={running}
-        starting={starting}
         screenshotShortcut={settings?.shortcuts.screenshot ?? ''}
         onScreenshot={() => void startScreenshot()}
         onOpenSettings={() => setSettingsOpen(true)}
         onReload={reload}
         onOpenDshSettings={openDshSettings}
-        onOpenDevTools={openDevTools}
-        onRestart={restart}
       />
 
       <nav className="workbench-tabs" role="tablist" aria-label="工作台">

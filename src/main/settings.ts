@@ -10,6 +10,7 @@ import {
   hasAnyModifier,
   hasStrongModifier,
   normalizeAccelerator,
+  normalizeChatSettings,
   normalizeNotificationSettings,
   SHORTCUT_DEFINITIONS,
   shortcutScope,
@@ -20,6 +21,7 @@ interface StoredSettings {
   version?: number
   shortcuts?: Partial<Record<ShortcutAction, string>>
   notifications?: unknown
+  chat?: unknown
 }
 
 function isShortcutAction(value: string): value is ShortcutAction {
@@ -69,7 +71,12 @@ export class SettingsService {
         if (used.has(value)) shortcuts[definition.action] = ''
         else used.add(value)
       }
-      return { ...defaults, shortcuts, notifications: normalizeNotificationSettings(raw.notifications) }
+      return {
+        ...defaults,
+        shortcuts,
+        notifications: normalizeNotificationSettings(raw.notifications),
+        chat: normalizeChatSettings(raw.chat),
+      }
     } catch (error) {
       logMainError('settings.load', error)
       return defaults
@@ -93,6 +100,7 @@ export class SettingsService {
         openSettings: { ...this.state.status.openSettings },
       },
       notifications: { ...this.state.notifications },
+      chat: { ...this.state.chat },
     }
   }
 
@@ -139,6 +147,17 @@ export class SettingsService {
     // 提示音只影响“任务完成后播不播、播哪个”，不涉及系统注册，
     // 因此不需要像快捷键那样回滚；统一在这里夹紧音量与预设。
     this.state.notifications = normalizeNotificationSettings(input)
+    this.persist()
+    this.broadcast()
+    return this.getState()
+  }
+
+  /**
+   * 对话页外观：只影响壳往 webview 里注入的 CSS，不重启引擎，
+   * 所以不需要像快捷键那样回滚，保存后直接广播给渲染进程。
+   */
+  setChat(input: unknown): SettingsState {
+    this.state.chat = normalizeChatSettings(input)
     this.persist()
     this.broadcast()
     return this.getState()
@@ -209,6 +228,7 @@ export class SettingsService {
       version: 1,
       shortcuts: this.state.shortcuts,
       notifications: this.state.notifications,
+      chat: this.state.chat,
     }
     const text = `${JSON.stringify(payload, null, 2)}\n`
     const temp = `${this.file}.${randomUUID()}.tmp`
@@ -245,6 +265,7 @@ export function registerSettingsIpc(service: SettingsService): void {
   ipcMain.handle('settings:set-notifications', (_event, input: unknown) =>
     service.setNotifications(input),
   )
+  ipcMain.handle('settings:set-chat', (_event, input: unknown) => service.setChat(input))
   ipcMain.handle('settings:set-capture-mode', (_event, active: unknown) =>
     service.setCaptureMode(active === true),
   )
