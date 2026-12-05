@@ -70,13 +70,11 @@ import {
   MAX_OPEN_TABS,
   parentPath,
   readSessionMap,
-  relativeLabel,
   ROOT_KEY,
   samePath,
   SESSION_KEY,
   serverLabel,
   sessionKey,
-  tabClosable,
 } from './lib/dev-workbench-ui'
 import type {
   FileMenuState,
@@ -135,7 +133,6 @@ export function DevWorkbenchPane({
     setOpenPaths,
     openPathsRef,
     addTab,
-    closeTab,
   } = useWorkbenchWorkspace()
   const handledRootRequestRef = useRef(0)
   const [workspaces, setWorkspaces] = useState<DevWorkspace[]>([])
@@ -148,30 +145,12 @@ export function DevWorkbenchPane({
   const [envOpen, setEnvOpen] = useState(false)
   const [gitPath, setGitPath] = useState<string | null>(null)
   const [qrOpen, setQrOpen] = useState(false)
-  // 项目选择菜单的位置：跟随触发按钮，用 portal 渲染，避免被 tab 区的横向滚动裁掉。
-  const [pickMenu, setPickMenu] = useState<{ x: number; y: number } | null>(null)
   const [qrUrl, setQrUrl] = useState('')
   const [qrImage, setQrImage] = useState('')
   const [qrError, setQrError] = useState('')
   const [qrBusy, setQrBusy] = useState(false)
   const [qrCopied, setQrCopied] = useState(false)
 
-  // 菜单是 fixed 定位的 portal：Esc、窗口尺寸变化或滚动都会让它错位，直接关掉。
-  useEffect(() => {
-    if (!pickMenu) return
-    const close = () => setPickMenu(null)
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') close()
-    }
-    window.addEventListener('keydown', onKey)
-    window.addEventListener('resize', close)
-    window.addEventListener('scroll', close, true)
-    return () => {
-      window.removeEventListener('keydown', onKey)
-      window.removeEventListener('resize', close)
-      window.removeEventListener('scroll', close, true)
-    }
-  }, [pickMenu])
   const {
     tree,
     setTree,
@@ -1579,175 +1558,19 @@ export function DevWorkbenchPane({
         />
 
         <section className="dev-main">
-          <div className="dev-run-tabs">
-            {/* 项目栏 = 已打开的项目/运行实例 tab。选择项目不再要求先启动： */}
-            {/* 点「＋选择项目」从探测结果 targetOptions 里加一条即可出现在这里。 */}
-            <span className="dev-projects-label">项目</span>
-            {/* tab 区单独滚动，选择项目的下拉固定在行尾，不被横向滚动裁掉。 */}
-            <div className="dev-run-tabs-scroll">
-            {taskJob ? (
-              <div className={`dev-run-tab${taskTabActive ? ' is-active' : ''}`} key={`task-${taskJob.id}`}>
-                <button
-                  type="button"
-                  className="dev-run-tab-main"
-                  title={taskJob.path ?? ''}
-                  onClick={() => {
-                    setTaskTabActive(true)
-                    taskLogsStickRef.current = true
-                    const taskPath = taskJob.path
-                    if (taskPath && (!activePath || !samePath(activePath, taskPath))) setActivePath(taskPath)
-                    autoPreviewPathRef.current = null
-                    setLogTab('task')
-                  }}
-                >
-                  <span
-                    className={`dev-dot ${
-                      taskJob.status === 'running'
-                        ? 'starting'
-                        : taskJob.status === 'success'
-                          ? 'running'
-                          : taskJob.status === 'failure'
-                            ? 'error'
-                            : 'stopped'
-                    }`}
-                  />
-                  <span className="dev-run-tab-name">{relativeLabel(taskJob.path ?? '', root)}</span>
-                  <span className="dev-muted">
-                    {taskJob.goal ? `Maven ${taskJob.goal}` : '构建'}
-                    {taskJob.status === 'running' ? ' · 运行中' : taskJob.status === 'failure' ? ' · 失败' : ''}
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  className="dev-run-tab-close"
-                  title="关闭任务日志"
-                  onClick={() => {
-                    setTaskJobId(null)
-                    setTaskTabActive(false)
-                  }}
-                >
-                  ×
-                </button>
-              </div>
-            ) : null}
-            {openPaths.map((path) => {
-              const tab = serverForPath(path)
-              const active = !taskTabActive && samePath(activePath, path)
-              const closable = tabClosable(tab?.status) && !busy
-              return (
-                <div className={`dev-run-tab${active ? ' is-active' : ''}`} key={path}>
-                  <button
-                    type="button"
-                    className="dev-run-tab-main"
-                    title={path}
-                    onClick={() => {
-                      setTaskTabActive(false)
-                      setOverview(false)
-                      setActivePath(path)
-                      autoPreviewPathRef.current = null
-                      setLogTab('run')
-                      setView(previewKnownFor(path) ? 'preview' : 'logs')
-                    }}
-                  >
-                    <span className={`dev-dot ${tab?.status ?? 'stopped'}`} />
-                    <span className="dev-run-tab-name">{relativeLabel(path, root)}</span>
-                    <span className="dev-muted">{serverLabel(tab?.status)}</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="dev-run-tab-close"
-                    title={closable ? '关闭标签' : '先停止应用再关闭'}
-                    disabled={!closable}
-                    onClick={() => closeTab(path)}
-                  >
-                    ×
-                  </button>
-                </div>
-              )
-            })}
-            </div>
-            <button
-              type="button"
-              className={`dev-overview-toggle${overview ? ' is-active' : ''}`}
-              title="项目总览：卡片查看和操作所有可运行项目"
-              aria-pressed={overview}
-              onClick={() => {
-                setOverview((current) => !current)
-                setPreviewTab('app')
-                setPickMenu(null)
-              }}
-            >
-              总览
-            </button>
-            <button
-              type="button"
-              className="dev-add-tab dev-add-select"
-              disabled={!targetOptions.length}
-              aria-haspopup="listbox"
-              aria-expanded={pickMenu ? 'true' : 'false'}
-              title="从识别到的可运行项目里选择，加入项目栏（不会自动启动）"
-              onClick={(event) => {
-                if (pickMenu) {
-                  setPickMenu(null)
-                  return
-                }
-                const rect = event.currentTarget.getBoundingClientRect()
-                const width = 460
-                setPickMenu({
-                  x: Math.max(8, Math.min(rect.left, window.innerWidth - width - 8)),
-                  y: rect.bottom + 6,
-                })
-              }}
-            >
-              ＋ 选择项目 ({targetOptions.length})
-            </button>
-            {pickMenu
-              ? createPortal(
-                  <div className="file-menu-backdrop" onMouseDown={() => setPickMenu(null)}>
-                    <div
-                      className="dev-pick-menu"
-                      style={{ left: pickMenu.x, top: pickMenu.y }}
-                      role="listbox"
-                      onMouseDown={(event) => event.stopPropagation()}
-                    >
-                      {targetOptions.map((item) => {
-                        const opened = openPaths.some((path) => samePath(path, item.path))
-                        const status = serverStatusForPath(item.path)
-                        const live =
-                          status === 'running' || status === 'starting' || status === 'installing'
-                        return (
-                          <button
-                            key={item.path}
-                            type="button"
-                            role="option"
-                            className="dev-pick-row"
-                            title={item.path}
-                            onClick={() => {
-                              setPickMenu(null)
-                              openProject(item.path)
-                            }}
-                          >
-                            <span className={`dev-dot ${status ?? 'stopped'}`} />
-                            <span className="dev-pick-name">{relativeLabel(item.path, root)}</span>
-                            <span className="dev-pick-cmd">
-                              {item.devCommand || item.buildCommand || '未探测到命令'}
-                            </span>
-                            <span className={`dev-pick-state${live ? ' is-live' : ''}`}>
-                              {serverLabel(status ?? undefined)}
-                            </span>
-                            {opened ? <span className="dev-pick-tag">已打开</span> : null}
-                          </button>
-                        )
-                      })}
-                    </div>
-                  </div>,
-                  document.body,
-                )
-              : null}
-          </div>
-
           {fileTabs.length && !overview ? (
             <div className="dev-open-tabs">
+              <button
+                type="button"
+                className="dev-back-projects"
+                title="返回项目总览"
+                onClick={() => {
+                  setOverview(true)
+                  setPreviewTab('app')
+                }}
+              >
+                ← 项目
+              </button>
               <button
                 type="button"
                 className={previewTab === 'app' ? 'is-active' : ''}
@@ -1876,6 +1699,17 @@ export function DevWorkbenchPane({
             ) : (
               <>
             <div className="dev-ops">
+              <button
+                type="button"
+                className="dev-back-projects"
+                title="返回项目总览"
+                onClick={() => {
+                  setOverview(true)
+                  setPreviewTab('app')
+                }}
+              >
+                ← 项目
+              </button>
               <span className="dev-ops-label">运行</span>
               {isMiniprogram ? (
                 <button

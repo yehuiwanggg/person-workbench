@@ -17,6 +17,23 @@
   color: #2f5d50;
 }
 
+.dev-back-projects {
+  flex: 0 0 auto;
+  height: 26px;
+  padding: 0 9px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text-2);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.dev-back-projects:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
 .dev-overview {
   display: flex;
   flex: 1;
