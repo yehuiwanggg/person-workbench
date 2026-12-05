@@ -324,3 +324,32 @@
   color: #7b8780;
   font-size: 12px;
 }
+/* 项目卡片是工作台主视图；编辑流浮层相对这一层定位，不压住底部日志抽屉。 */
+.dev-card-stage {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.dev-editflow-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  margin-left: auto;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text-2);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.dev-editflow-toggle:hover,
+.dev-editflow-toggle.is-active {
+  border-color: var(--accent);
+  color: var(--accent);
+}

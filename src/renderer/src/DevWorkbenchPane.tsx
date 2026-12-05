@@ -47,7 +47,7 @@ import { FileContextMenu, FileTabMenu } from './components/ContextMenu'
 import { LogView } from './components/WorkbenchPreviewBody'
 import { CodeStream } from './components/CodeStream'
 import { useCodeFlow } from './hooks/useCodeFlow'
-import { ServiceStatusPanel } from './components/ServiceStatusPanel'
+
 import { WorkbenchSidebar } from './components/WorkbenchSidebar'
 import { FilePreview } from './components/FilePreview'
 import { ProjectConfigDialog } from './components/ProjectConfigDialog'
@@ -90,10 +90,7 @@ import { useWorkbenchWorkspace } from './hooks/useWorkbenchWorkspace'
 import { useWorkbenchSearch } from './hooks/useWorkbenchSearch'
 
 
-// 运行类按钮的行内转圈：构建/启动/clean/install 执行期间给一个明确的进行中反馈。
-function BusySpin(): ReactElement {
-  return <span className="dev-btn-spin" aria-hidden="true" />
-}
+
 
 
 interface Props {
@@ -196,7 +193,7 @@ export function DevWorkbenchPane({
   } = useWorkbenchFiles({ root, setSelected, setPreviewTab, setNotice })
   const [view, setView] = useState<'preview' | 'logs'>('preview')
   // 项目总览：卡片网格替代中间的单项目运行区；日志抽屉继续留在下方。
-  const [overview, setOverview] = useState(true)
+  
   // 底部日志抽屉当前页：运行/构建/Maven/终端。默认跟运行日志。
   const [logTab, setLogTab] = useState<'run' | 'build' | 'task' | 'terminal'>('run')
   const [activeTerminalId, setActiveTerminalId] = useState<string | null>(null)
@@ -259,7 +256,7 @@ export function DevWorkbenchPane({
       return false
     }
   })
-  const [hotStatus, setHotStatus] = useState<HotReloadStatus | null>(null)
+  const [, setHotStatus] = useState<HotReloadStatus | null>(null)
   const [sideDragging, setSideDragging] = useState(false)
   const sideSplitRef = useRef<HTMLDivElement | null>(null)
   const sideDragRef = useRef<{
@@ -517,10 +514,8 @@ export function DevWorkbenchPane({
     serverStatusForPath,
     isMiniprogram,
     isMaven,
-    activeBuildCommand,
     targets,
     running,
-    starting,
   } = useWorkbenchProjects({ snapshot, scan, root, activePath })
   const {
     logs,
@@ -581,18 +576,7 @@ export function DevWorkbenchPane({
     }
   }, [activePath, running, hotEnabled, hotInfo?.supported, hotInfo?.devtools])
 
-  const activeHotStatus =
-    hotStatus && activePath && samePath(hotStatus.path, activePath) ? hotStatus : null
-  const hotPhase = hotEnabled ? activeHotStatus?.phase ?? 'off' : 'off'
-  const hotTitle = !hotInfo
-    ? '正在检查项目'
-    : !hotInfo.supported
-      ? hotInfo.reason ?? '项目不支持热更新'
-      : !hotInfo.devtools
-        ? '项目缺少 spring-boot-devtools，点击添加'
-        : !running
-          ? '启动应用后监听源码变更'
-          : activeHotStatus?.message ?? '运行中监听源码变更'
+  
   const previewUrl = isMiniprogram
     ? ''
     : server?.url ||
@@ -601,37 +585,6 @@ export function DevWorkbenchPane({
         : activeTarget?.port
           ? `http://127.0.0.1:${activeTarget.port}/`
           : '')
-  // 纯后端/接口服务（FastAPI、Flask、Django、Spring、Java/Go 等）没有网页可预览，
-  // 用服务状态卡代替空白/JSON 预览；接口清单不展示，只留运行状态与关键指标。
-  // server 未启动时也要认得类型：依次退回项目探测结果、可运行项目条目、启动命令关键字。
-  const runnable = targetOptions.find((item) => samePath(item.path, activePath ?? ''))
-  const runCommand = server?.command || runnable?.devCommand || activeProject?.detected?.devCommand || ''
-  const apiFramework = (
-    server?.framework ||
-    activeProject?.detected?.framework ||
-    runnable?.framework ||
-    ''
-  ).toLowerCase()
-  const apiKind = (
-    server?.kind ||
-    activeProject?.detected?.kind ||
-    runnable?.kind ||
-    ''
-  ).toLowerCase()
-  const isApiService =
-    ['fastapi', 'flask', 'django', 'spring', 'springboot', 'spring-boot'].includes(apiFramework) ||
-    ['python', 'java', 'go', 'dotnet'].includes(apiKind) ||
-    /spring-boot|springframework|uvicorn|gunicorn|flask\s+run|manage\.py|dotnet\s+run/.test(runCommand)
-  // 状态卡上的框架名按用户能看懂的说法显示（maven 工程跑 spring-boot:run 就写 Spring Boot）。
-  const apiFrameworkLabel = /spring-boot|springframework/.test(runCommand)
-    ? 'Spring Boot'
-    : apiFramework === 'fastapi'
-      ? 'FastAPI'
-      : apiFramework === 'flask'
-        ? 'Flask'
-        : apiFramework === 'django'
-          ? 'Django'
-          : apiFramework || apiKind || ''
   // 只认已探测到的端口/地址：没有预览能力的项目启动后不该被强行拽到预览页。
   const previewKnownFor = useCallback(
     (path: string): boolean => {
@@ -654,7 +607,6 @@ export function DevWorkbenchPane({
         current.some((item) => samePath(item, path)) ? current : [...current, path],
       )
       setTaskTabActive(false)
-      setOverview(false)
       setActivePath(path)
       autoPreviewPathRef.current = null
       setView(previewKnownFor(path) ? 'preview' : 'logs')
@@ -759,12 +711,7 @@ export function DevWorkbenchPane({
     autoPreviewPathRef.current = null
     if (view !== 'logs') setView('logs')
   }, [isMiniprogram, view])
-  const openPreviewExternal = useCallback((): void => {
-    if (!previewUrl) return
-    void window.personWorkbench.preview
-      .external(previewUrl)
-      .catch((error) => setNotice({ tone: 'error', text: errorText(error) }))
-  }, [previewUrl])
+  
 
   // 卡片/总览上的终端入口：项目已有终端就切过去，没有才新建。
   // 终端页签属于底部抽屉，打开时同时展开抽屉并保持当前项目。
@@ -799,14 +746,13 @@ export function DevWorkbenchPane({
   // 总览始终对应当前工作区：切目录后如果旧的活动项目不属于新目录，
   // 把选中项收回到新目录的默认目标，避免卡片没有选中项、日志却还停在旧项目。
   useEffect(() => {
-    if (!overview) return
     const current = root
       ? targetOptions.filter((item) => isPathUnder(item.path, root))
       : targetOptions
     if (!current.length) return
     if (activePath && current.some((item) => samePath(item.path, activePath))) return
     setActivePath(current[0].path)
-  }, [activePath, overview, root, setActivePath, targetOptions])
+  }, [activePath, root, setActivePath, targetOptions])
 
   useEffect(() => {
     if (logTab !== 'terminal') return
@@ -940,8 +886,6 @@ export function DevWorkbenchPane({
     startTarget,
     stopProject,
     buildProjectAt,
-    buildProject,
-    mavenGoal,
     mavenGoalAt,
     deployProject,
     openProjectConfig,
@@ -963,25 +907,7 @@ export function DevWorkbenchPane({
     refreshState,
     setScan,
   })
-  const buildBusy = Boolean(busy) || buildRunning
-  // 每个操作只在自己的 key 处于 busy（或对应 job 运行中）时转圈，避免一个按钮卡住全部高亮。
-  const startSpinning = Boolean(starting) || busy === 'start'
-  const buildSpinning = Boolean(buildRunning) || busy === 'build'
-  const cleanSpinning = busy === 'maven-clean' || (taskJob?.status === 'running' && taskJob.goal === 'clean')
-  const installSpinning = busy === 'maven-install' || (taskJob?.status === 'running' && taskJob.goal === 'install')
-  // 点运行时先切到对应日志 tab：启动看运行日志、构建看构建日志、Maven 看任务日志。
-  const runStart = (): void => {
-    setLogTab('run')
-    startServer()
-  }
-  const runBuild = (): void => {
-    setLogTab('build')
-    buildProject()
-  }
-  const runMavenGoal = (goal: 'clean' | 'install'): void => {
-    setLogTab('task')
-    mavenGoal(goal)
-  }
+  
   // 先处理未保存文件，再切 root。切完后的会话恢复交给上面的映射 effect。
   useEffect(() => {
     if (!rootRequest || rootRequest.seq === handledRootRequestRef.current) return
@@ -1036,18 +962,7 @@ export function DevWorkbenchPane({
       })
   }
 
-  const startServer = (): void => {
-    if (!activePath) return
-    startTarget(activePath)
-  }
-
-  const stopServer = (): void => {
-    autoPreviewPathRef.current = null
-    // 以真实的服务记录为准：重复项目记录会让 activeProject.id 指向另一条已停止的旧记录。
-    const id = server?.id || activeProject?.id
-    if (!id) return
-    void runAction('stop', () => api().request('/server', 'POST', { action: 'stop', id }), '已停止')
-  }
+  
 
   const toggleHotReload = (): void => {
     if (!activePath) return
@@ -1298,8 +1213,7 @@ export function DevWorkbenchPane({
         setFocusLine(null)
         // 总览是项目卡片，文件预览属于项目视图；打开文件时切出去，
         // 否则文件页签栏（含「← 项目」）会被总览隐藏，只能关文件才能回去。
-        setOverview(false)
-        void previewFile(path)
+          void previewFile(path)
       }}
       onMenu={(event, item) =>
         openFileMenu(event, { path: item.path, name: item.name, dir: item.dir })
@@ -1514,14 +1428,12 @@ export function DevWorkbenchPane({
             setFocusLine(null)
             setSelected(item.path)
             // 搜索/引用打开文件同样属于项目视图，先退出总览再加载文件。
-            setOverview(false)
-            void previewFile(item.path)
+                  void previewFile(item.path)
           }}
           onOpenHit={(item) => {
             const openTab = fileTabs.find((tab) => samePath(tab.path, item.path))
             setSelected(item.path)
-            setOverview(false)
-            setPreviewTab('file')
+                  setPreviewTab('file')
             setActiveFilePath(item.path)
             setFocusLine(item.line)
             // 同一文件已经打开时只切行号，不再重读文件，避免整块闪成「读取文件…」。
@@ -1571,27 +1483,16 @@ export function DevWorkbenchPane({
         />
 
         <section className="dev-main">
-          {fileTabs.length && !overview ? (
-            <div className="dev-open-tabs">
-              <button
-                type="button"
-                className="dev-back-projects"
-                title="返回项目总览"
-                onClick={() => {
-                  setOverview(true)
-                  setPreviewTab('app')
-                }}
-              >
-                ← 项目
-              </button>
-              <button
-                type="button"
-                className={previewTab === 'app' ? 'is-active' : ''}
-                onClick={() => setPreviewTab('app')}
-              >
-                应用预览
-              </button>
-              {fileTabs.map((tab) => {
+          <div className="dev-open-tabs">
+            <button
+              type="button"
+              className={previewTab !== 'file' ? 'is-active' : ''}
+              title="项目卡片"
+              onClick={() => setPreviewTab('app')}
+            >
+              项目
+            </button>
+            {fileTabs.map((tab) => {
                 const dirty =
                   tab.editing &&
                   tab.preview?.kind === 'text' &&
@@ -1651,11 +1552,20 @@ export function DevWorkbenchPane({
                   </div>
                 )
               })}
+              {codeFlowItems.length > 0 ? (
+                <button
+                  type="button"
+                  className={`dev-editflow-toggle${codeFlowVisible ? ' is-active' : ''}`}
+                  onClick={() => (codeFlowVisible ? dismissCodeFlow() : showCodeFlow())}
+                  title="AI 改文件时实时显示改了哪些行"
+                >
+                  编辑流<span className="dev-op-count">{codeFlowItems.length}</span>
+                </button>
+              ) : null}
             </div>
-          ) : null}
 
           <div className={`dev-app-view${previewTab === 'file' ? ' is-hidden' : ''}`}>
-            {overview ? (
+            <div className="dev-card-stage">
               <ProjectOverview
                 root={root}
                 items={targetOptions}
@@ -1685,7 +1595,7 @@ export function DevWorkbenchPane({
                 onHot={(path) => {
                   if (!samePath(path, activePath ?? '')) {
                     setActivePath(path)
-                    setNotice({ tone: 'ok', text: '已切换到该项目，热更新在运行区开启' })
+                    setNotice({ tone: 'ok', text: '已切换到该项目，再点一次热更新开启' })
                     return
                   }
                   toggleHotReload()
@@ -1700,144 +1610,10 @@ export function DevWorkbenchPane({
                     .catch((error) => setNotice({ tone: 'error', text: errorText(error) }))
                 }}
               />
-            ) : (
-              <>
-            <div className="dev-ops">
-              <button
-                type="button"
-                className="dev-back-projects"
-                title="返回项目总览"
-                onClick={() => {
-                  setOverview(true)
-                  setPreviewTab('app')
-                }}
-              >
-                ← 项目
-              </button>
-              <span className="dev-ops-label">运行</span>
-              {isMiniprogram ? (
-                <button
-                  type="button"
-                  className="primary"
-                  onClick={runBuild}
-                  disabled={Boolean(busy) || !activeBuildCommand}
-                  title={
-                    activeBuildCommand
-                      ? activeBuildCommand
-                      : '没有构建命令，先在配置里填写（例如 npm run build:mp-weixin）'
-                  }
-                >
-                  {buildSpinning ? <BusySpin /> : null}
-                  {buildSpinning ? '构建中' : '构建小程序'}
-                </button>
-              ) : running || starting || busy === 'start' ? (
-                // 启动/安装阶段也要能中断：端口没就绪时只给禁用的启动会让用户只能等超时。
-                <button
-                  type="button"
-                  className="primary"
-                  onClick={stopServer}
-                  disabled={Boolean(busy) && busy !== 'start'}
-                  title="停止"
-                >
-                  {startSpinning ? <BusySpin /> : null}
-                  停止
-                </button>
-              ) : (
-                <button type="button" className="primary" onClick={runStart} disabled={!activePath || Boolean(busy)}>
-                  启动
-                </button>
-              )}
-              {!isMiniprogram ? (
-                <button type="button" onClick={runBuild} disabled={buildBusy}>
-                  {buildSpinning ? <BusySpin /> : null}
-                  {buildSpinning ? '构建中' : '构建'}
-                </button>
-              ) : null}
-              {isMaven ? (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => runMavenGoal('clean')}
-                    disabled={!activePath || Boolean(busy) || buildBusy}
-                    title="mvn clean"
-                  >
-                    {cleanSpinning ? <BusySpin /> : null}
-                    {cleanSpinning ? 'Clean 中' : 'Maven Clean'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => runMavenGoal('install')}
-                    disabled={!activePath || Boolean(busy) || buildBusy}
-                    title="mvn -DskipTests install"
-                  >
-                    {installSpinning ? <BusySpin /> : null}
-                    {installSpinning ? 'Install 中' : 'Maven Install'}
-                  </button>
-                </>
-              ) : null}
-              {!isMiniprogram && hotInfo ? (
-                <button
-                  type="button"
-                  className={`dev-hot${hotEnabled ? ' is-on' : ''} is-${hotPhase}`}
-                  onClick={toggleHotReload}
-                  disabled={!activePath || !hotInfo.supported}
-                  title={hotTitle}
-                >
-                  <span className={`dev-hot-dot is-${hotPhase}`} />
-                  热更新
-                </button>
-              ) : null}
-              <span className="dev-spacer" />
-              {codeFlowItems.length > 0 ? (
-                <button
-                  type="button"
-                  className={codeFlowVisible ? 'primary' : ''}
-                  onClick={() => (codeFlowVisible ? dismissCodeFlow() : showCodeFlow())}
-                  title="AI 改文件时实时显示改了哪些行"
-                >
-                  编辑流<span className="dev-op-count">{codeFlowItems.length}</span>
-                </button>
-              ) : null}
-              {!isMiniprogram ? (
-                <button type="button" onClick={() => openPreviewAt(activePath ?? '')} disabled={!previewUrl}>
-                  预览
-                </button>
-              ) : null}
-              {!isMiniprogram ? (
-                <button type="button" onClick={openPreviewExternal} disabled={!previewUrl}>
-                  浏览器
-                </button>
-              ) : null}
-              {/* Git 操作全部在弹窗里完成，入口和启动/构建同一层 */}
-              <button
-                type="button"
-                onClick={() => setGitPath(activePath)}
-                disabled={!activePath}
-                title="打开源代码管理"
-              >
-                Git
-              </button>
-            </div>
-
-            <div className="dev-project-stage">
-              {isApiService ? (
-                <ServiceStatusPanel
-                  name={activeProject?.name || baseName(activePath ?? '') || '服务'}
-                  server={server}
-                  framework={apiFrameworkLabel}
-                  command={runCommand}
-                />
-              ) : (
-                <div className="dev-project-empty">
-                  <span>{server?.status === 'running' ? '用「预览」打开页面' : '项目未运行'}</span>
-                </div>
-              )}
               {codeFlowVisible ? (
                 <CodeStream items={codeFlowItems} onDismiss={dismissCodeFlow} onClear={clearCodeFlow} />
               ) : null}
             </div>
-              </>
-            )}
 
             <div
               ref={drawerRef}
