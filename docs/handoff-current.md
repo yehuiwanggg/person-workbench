@@ -848,6 +848,7 @@ Node 24.9+ 默认自动找 DSH Desktop 自带运行时；其他机器设置 `PER
 - 文件树不再提供启动功能：启动/运行入口统一收口到项目卡片，文件树只保留文件浏览、打开和管理动作。
 - 任务管理器显示 Electron 图标和名称：启动后任务管理器仍显示 electron.exe / Electron；排查 exe 版本信息、AppUserModelId、窗口图标和打包配置，目标改成 Person Workbench 的名称和图标。
 - 项目卡图标兼容不同文件内容：现在按路径和内容嗅探能处理部分 ico/png/jpg，但 SVG、WebP、多尺寸 ICO，以及后缀与实际内容不一致的情况还不完整；统一按文件内容识别并安全解码，失败回退首字母。
+- 产品更名（暂定）：候选 **Atelora** / **Atelis**，都是造词；保留 Atelier 的影子，但尚未确认外国人能否识别为 Atelier 变种，也尚未查商标、域名、GitHub 组织名和 npm scope。透明备用名：Atelier Works / Atelier House。当前产品名仍为 person-workbench，未执行重命名。
 
 ## 下一步
 
