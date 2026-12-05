@@ -4,6 +4,7 @@ import { isSafeHostRoute } from '../shared/dev-workbench-route'
 import { consumeSseChunk, sseFrameData } from '../shared/sse'
 import { requestWorkbench } from './dev-workbench-request'
 import { resolveFolderTarget, resolveOpenTarget } from './open-path'
+import { projectIcon } from './project-icon'
 import { WorkbenchTreeWatcher } from './tree-watch'
 
 const PREFIX = '/dsh-dev-workbench'
@@ -244,6 +245,12 @@ export function registerDevWorkbenchIpc(
     const error = await shell.openPath(path)
     if (error) throw new Error(error)
     return null
+  })
+
+  ipcMain.handle('devwb:projectIcon', async (_event, input: unknown) => {
+    const path = (input as { path?: unknown } | null)?.path
+    if (typeof path !== 'string' || !path) return null
+    return projectIcon(path)
   })
 
   ipcMain.handle('devwb:pickFolder', async () => {

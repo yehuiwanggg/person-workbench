@@ -18,6 +18,8 @@ import { PREVIEW_PARTITION, isLoopbackHttpUrl } from '../shared/preview'
 import { TaskNotificationWatcher } from './task-notifications'
 import { SshService } from './ssh'
 import { registerSshIpc } from './ssh-ipc'
+import { LocalTerminalService } from './local-terminal'
+import { registerLocalTerminalIpc } from './local-terminal-ipc'
 import { SystemService } from './system'
 import { registerSystemIpc } from './system-ipc'
 import { registerWorkbenchIpc, WorkbenchMemoryService } from './workbench'
@@ -36,6 +38,7 @@ let secondInstancePending = false
 let windowPromise: Promise<void> | null = null
 let notificationService: NotificationSoundService | null = null
 let taskWatcher: TaskNotificationWatcher | null = null
+let localTerminalService: LocalTerminalService | null = null
 
 /**
  * 便携版首次启动时准备一个干净 DSH profile。
@@ -176,6 +179,11 @@ if (!gotLock) {
       mainWindow.webContents.send(channel, payload)
     })
     registerSshIpc(sshService, () => mainWindow)
+    localTerminalService = new LocalTerminalService((event) => {
+      if (!mainWindow || mainWindow.isDestroyed()) return
+      mainWindow.webContents.send(event.channel, event.payload)
+    })
+    registerLocalTerminalIpc(localTerminalService, () => mainWindow)
     registerSystemIpc(new SystemService())
     registerNetworkIpc()
     registerFilesIpc()
@@ -285,6 +293,7 @@ if (!gotLock) {
     engine?.stop(true)
     hotReloadService?.dispose()
     sshService?.dispose()
+    localTerminalService?.dispose()
     taskWatcher?.stop()
     notificationService?.dispose()
     settingsService?.dispose()
@@ -299,6 +308,7 @@ if (!gotLock) {
     }
     engine?.stop(true)
     hotReloadService?.dispose()
+    localTerminalService?.dispose()
     taskWatcher?.stop()
     notificationService?.dispose()
     settingsService?.dispose()

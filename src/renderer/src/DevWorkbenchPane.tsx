@@ -33,6 +33,7 @@ import type {
   DevWorkspace,
   DevWorkspacesResponse,
   DevContextResponse,
+  MavenGoal,
 } from '../../shared/dev-workbench'
 
 
@@ -52,6 +53,9 @@ import { ServiceStatusPanel } from './components/ServiceStatusPanel'
 import { WorkbenchSidebar } from './components/WorkbenchSidebar'
 import { FilePreview } from './components/FilePreview'
 import { ProjectConfigDialog } from './components/ProjectConfigDialog'
+import { ProjectOverview } from './components/ProjectOverview'
+import { LocalTerminalPanel } from './components/LocalTerminalPanel'
+import { useLocalTerminals } from './hooks/useLocalTerminals'
 import {
   ACTIVE_KEY,
   api,
@@ -218,8 +222,18 @@ export function DevWorkbenchPane({
     saveFileEdits,
   } = useWorkbenchFiles({ root, setSelected, setPreviewTab, setNotice })
   const [view, setView] = useState<'preview' | 'logs'>('preview')
-  // 底部日志抽屉当前页：运行/构建/任务。默认跟运行日志。
-  const [logTab, setLogTab] = useState<'run' | 'build' | 'task'>('run')
+  // 项目总览：卡片网格替代中间的单项目运行区；日志抽屉继续留在下方。
+  const [overview, setOverview] = useState(true)
+  // 底部日志抽屉当前页：运行/构建/Maven/终端。默认跟运行日志。
+  const [logTab, setLogTab] = useState<'run' | 'build' | 'task' | 'terminal'>('run')
+  const [activeTerminalId, setActiveTerminalId] = useState<string | null>(null)
+  const {
+    sessions: terminalSessions,
+    create: createTerminal,
+    close: closeTerminal,
+    subscribe: subscribeTerminal,
+    subscribeExit: subscribeTerminalExit,
+  } = useLocalTerminals()
   // 底部日志抽屉高度可拖；记在 localStorage，重开应用保持上次高度。
   const [logHeight, setLogHeight] = useState<number>(() => {
     try {
@@ -668,6 +682,7 @@ export function DevWorkbenchPane({
         current.some((item) => samePath(item, path)) ? current : [...current, path],
       )
       setTaskTabActive(false)
+      setOverview(false)
       setActivePath(path)
       autoPreviewPathRef.current = null
       setView(previewKnownFor(path) ? 'preview' : 'logs')
@@ -717,6 +732,60 @@ export function DevWorkbenchPane({
       .external(previewUrl)
       .catch((error) => setNotice({ tone: 'error', text: errorText(error) }))
   }, [previewUrl])
+
+  // 卡片/总览上的终端入口：项目已有终端就切过去，没有才新建。
+  // 终端页签属于底部抽屉，打开时同时展开抽屉并保持当前项目。
+  const openTerminalAt = useCallback(
+    (path: string): void => {
+      openProject(path)
+      setLogCollapsed(false)
+      const existing = terminalSessions.find((session) => samePath(session.path, path))
+      if (existing) {
+        setActiveTerminalId(existing.id)
+        setLogTab('terminal')
+        return
+      }
+      void createTerminal(path)
+        .then((session) => {
+          setActiveTerminalId(session.id)
+          setLogTab('terminal')
+        })
+        .catch((error) => setNotice({ tone: 'error', text: errorText(error) }))
+    },
+    [createTerminal, openProject, terminalSessions],
+  )
+
+  const terminalSessionsForActive = useMemo(
+    () =>
+      activePath
+        ? terminalSessions.filter((session) => samePath(session.path, activePath))
+        : [],
+    [activePath, terminalSessions],
+  )
+
+  // 总览始终对应当前工作区：切目录后如果旧的活动项目不属于新目录，
+  // 把选中项收回到新目录的默认目标，避免卡片没有选中项、日志却还停在旧项目。
+  useEffect(() => {
+    if (!overview) return
+    const current = root
+      ? targetOptions.filter((item) => isPathUnder(item.path, root))
+      : targetOptions
+    if (!current.length) return
+    if (activePath && current.some((item) => samePath(item.path, activePath))) return
+    setActivePath(current[0].path)
+  }, [activePath, overview, root, setActivePath, targetOptions])
+
+  useEffect(() => {
+    if (logTab !== 'terminal') return
+    if (!terminalSessionsForActive.length) {
+      setLogTab('run')
+      setActiveTerminalId(null)
+      return
+    }
+    if (!terminalSessionsForActive.some((session) => session.id === activeTerminalId)) {
+      setActiveTerminalId(terminalSessionsForActive[0].id)
+    }
+  }, [activeTerminalId, logTab, terminalSessionsForActive])
 
   const qrLoopback = isLoopbackUrl(previewUrl)
   const openPhoneAccess = useCallback(async (): Promise<void> => {
@@ -769,7 +838,10 @@ export function DevWorkbenchPane({
     if (!activePath) return null
     return (
       snapshot?.jobs?.find(
-        (item) => item.kind === 'build' && samePath(item.path, activePath),
+        (item) =>
+          item.kind === 'build' &&
+          !item.goal &&
+          samePath(item.path, activePath),
       ) ?? null
     )
   }, [snapshot, activePath])
@@ -781,15 +853,25 @@ export function DevWorkbenchPane({
     if (!taskJobId) return null
     return snapshot?.jobs?.find((item) => item.id === taskJobId) ?? null
   }, [snapshot, taskJobId])
+  // Maven 单独一条日志线：taskJob 是当前打开的 Maven job，切项目后仍按路径查找最近一次。
+  const lastMavenJob = useMemo<DevJob | null>(() => {
+    if (!activePath) return null
+    return (
+      snapshot?.jobs?.find(
+        (item) => Boolean(item.goal) && samePath(item.path, activePath),
+      ) ?? null
+    )
+  }, [snapshot, activePath])
+  const mavenJob = taskJob?.goal ? taskJob : lastMavenJob
   const buildRunning = lastBuild?.status === 'running'
-  // 底部抽屉三个 tab 各自的日志源：运行=服务输出，构建=最近一次构建 job，任务=当前 Maven/任务 job。
+  // 底部抽屉三个 tab 各自的日志源：运行=服务输出，构建=最近一次普通构建，Maven=最近一次 Maven job。
   const buildLogs = useMemo(
     () => (lastBuild?.output ? lastBuild.output.split(/\r?\n/) : []),
     [lastBuild?.output],
   )
   const taskOutputLogs = useMemo(
-    () => (taskJob?.output ? taskJob.output.split(/\r?\n/) : []),
-    [taskJob?.output],
+    () => (mavenJob?.output ? mavenJob.output.split(/\r?\n/) : []),
+    [mavenJob?.output],
   )
 
   useEffect(() => {
@@ -803,10 +885,15 @@ export function DevWorkbenchPane({
     )
     if (!running || taskAutoOpenedRef.current === running.id) return
     taskAutoOpenedRef.current = running.id
-    setTaskJobId(running.id)
-    setTaskTabActive(true)
-    // Maven 产物看任务日志，普通构建看构建日志；两者共用 build job，但 tab 不同。
-    setLogTab(running.goal ? 'task' : 'build')
+    // Maven 产物看 Maven 日志，普通构建看构建日志；两者共用 build job，但页签不同。
+    if (running.goal) {
+      setTaskJobId(running.id)
+      setTaskTabActive(true)
+      setLogTab('task')
+    } else {
+      setTaskTabActive(false)
+      setLogTab('build')
+    }
     autoPreviewPathRef.current = null
   }, [snapshot, activePath])
 
@@ -869,6 +956,7 @@ export function DevWorkbenchPane({
     buildProjectAt,
     buildProject,
     mavenGoal,
+    mavenGoalAt,
     deployProject,
     openProjectConfig,
     launchProject,
@@ -1554,6 +1642,7 @@ export function DevWorkbenchPane({
                     title={path}
                     onClick={() => {
                       setTaskTabActive(false)
+                      setOverview(false)
                       setActivePath(path)
                       autoPreviewPathRef.current = null
                       setLogTab('run')
@@ -1577,6 +1666,19 @@ export function DevWorkbenchPane({
               )
             })}
             </div>
+            <button
+              type="button"
+              className={`dev-overview-toggle${overview ? ' is-active' : ''}`}
+              title="项目总览：卡片查看和操作所有可运行项目"
+              aria-pressed={overview}
+              onClick={() => {
+                setOverview((current) => !current)
+                setPreviewTab('app')
+                setPickMenu(null)
+              }}
+            >
+              总览
+            </button>
             <button
               type="button"
               className="dev-add-tab dev-add-select"
@@ -1644,7 +1746,7 @@ export function DevWorkbenchPane({
               : null}
           </div>
 
-          {fileTabs.length ? (
+          {fileTabs.length && !overview ? (
             <div className="dev-open-tabs">
               <button
                 type="button"
@@ -1717,6 +1819,62 @@ export function DevWorkbenchPane({
           ) : null}
 
           <div className={`dev-app-view${previewTab === 'file' ? ' is-hidden' : ''}`}>
+            {overview ? (
+              <ProjectOverview
+                root={root}
+                items={targetOptions}
+                activePath={activePath}
+                busy={busy}
+                hotPath={activePath}
+                hotEnabled={hotEnabled}
+                serverForPath={serverForPath}
+                onOpen={(path) => openProject(path)}
+                onStart={(path) => startTarget(path)}
+                onStop={(path) => stopProject(path)}
+                onBuild={(path) => {
+                  setActivePath(path)
+                  setLogTab('build')
+                  buildProjectAt(path)
+                }}
+                onMaven={(path, goal: MavenGoal) => {
+                  setActivePath(path)
+                  setLogTab('task')
+                  mavenGoalAt(path, goal)
+                }}
+                onBrowser={(path) => {
+                  const target = serverForPath(path)
+                  const url =
+                    target?.url ??
+                    (target?.port ? `http://127.0.0.1:${target.port}/` : '')
+                  if (!url) return
+                  void window.personWorkbench.preview
+                    .external(url)
+                    .catch((error) => setNotice({ tone: 'error', text: errorText(error) }))
+                }}
+                onGit={(path) => {
+                  setActivePath(path)
+                  setGitPath(path)
+                }}
+                onHot={(path) => {
+                  if (!samePath(path, activePath ?? '')) {
+                    setActivePath(path)
+                    setNotice({ tone: 'ok', text: '已切换到该项目，热更新在运行区开启' })
+                    return
+                  }
+                  toggleHotReload()
+                }}
+                onTerminal={openTerminalAt}
+                onPickFolder={pickFolder}
+                onRefresh={() => {
+                  if (!root) return
+                  void api()
+                    .request<DevScanResponse>(`/scan?path=${encodeURIComponent(root)}`)
+                    .then((result) => setScan(result))
+                    .catch((error) => setNotice({ tone: 'error', text: errorText(error) }))
+                }}
+              />
+            ) : (
+              <>
             <div className="dev-ops">
               <span className="dev-ops-label">运行</span>
               {isMiniprogram ? (
@@ -1931,6 +2089,8 @@ export function DevWorkbenchPane({
                 <CodeStream items={codeFlowItems} onDismiss={dismissCodeFlow} onClear={clearCodeFlow} />
               ) : null}
             </div>
+              </>
+            )}
 
             <div
               ref={drawerRef}
@@ -1962,13 +2122,30 @@ export function DevWorkbenchPane({
                 >
                   构建日志<span className="dev-ln">{buildLogs.length}</span>
                 </button>
-                <button
-                  type="button"
-                  className={`dev-ltab${logTab === 'task' ? ' is-on' : ''}`}
-                  onClick={() => setLogTab('task')}
-                >
-                  任务日志<span className="dev-ln">{taskOutputLogs.length}</span>
-                </button>
+                {isMaven || taskJob?.goal ? (
+                  <button
+                    type="button"
+                    className={`dev-ltab${logTab === 'task' ? ' is-on' : ''}`}
+                    onClick={() => {
+                      setTaskTabActive(true)
+                      setLogTab('task')
+                    }}
+                  >
+                    Maven<span className="dev-ln">{taskOutputLogs.length}</span>
+                  </button>
+                ) : null}
+                {terminalSessionsForActive.length ? (
+                  <button
+                    type="button"
+                    className={`dev-ltab${logTab === 'terminal' ? ' is-on' : ''}`}
+                    onClick={() => {
+                      setTaskTabActive(false)
+                      setLogTab('terminal')
+                    }}
+                  >
+                    终端<span className="dev-ln">{terminalSessionsForActive.length}</span>
+                  </button>
+                ) : null}
                 <span className="dev-spacer" />
                 <span className={`dev-log-state is-${server?.status ?? 'stopped'}`}>
                   {serverLabel(server?.status)}
@@ -2009,7 +2186,26 @@ export function DevWorkbenchPane({
                 </button>
               </div>
               <div className="dev-drawer-body">
-                {logTab === 'build' ? (
+                {logTab === 'terminal' ? (
+                  <LocalTerminalPanel
+                    path={activePath}
+                    sessions={terminalSessions}
+                    activeId={activeTerminalId}
+                    onSelect={setActiveTerminalId}
+                    onCreate={(path) => {
+                      void createTerminal(path)
+                        .then((session) => setActiveTerminalId(session.id))
+                        .catch((error) =>
+                          setNotice({ tone: 'error', text: errorText(error) }),
+                        )
+                    }}
+                    onClose={(id) => {
+                      closeTerminal(id)
+                    }}
+                    subscribe={subscribeTerminal}
+                    subscribeExit={subscribeTerminalExit}
+                  />
+                ) : logTab === 'build' ? (
                   <LogView logs={buildLogs} logsRef={logsRef} onLogsScroll={onLogsScroll} />
                 ) : logTab === 'task' ? (
                   <LogView logs={taskOutputLogs} logsRef={logsRef} onLogsScroll={onLogsScroll} />

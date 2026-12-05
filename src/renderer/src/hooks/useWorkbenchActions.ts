@@ -151,19 +151,27 @@ export function useWorkbenchActions({
     if (activePath) buildProjectAt(activePath)
   }, [activePath, buildProjectAt])
 
-  const mavenGoal = useCallback(
-    (goal: MavenGoal): void => {
-      if (!activePath) return
+  const mavenGoalAt = useCallback(
+    (path: string, goal: MavenGoal): void => {
+      if (!path) return
       void runAction(
         `maven-${goal}`,
         async () => {
-          const env = await envFor(activePath)
-          return api().request('/maven', 'POST', { path: activePath, goal, env })
+          const env = await envFor(path)
+          return api().request('/maven', 'POST', { path, goal, env })
         },
         goal === 'clean' ? 'Maven clean 已开始' : 'Maven install 已开始',
       )
     },
-    [activePath, envFor, runAction],
+    [envFor, runAction],
+  )
+
+  const mavenGoal = useCallback(
+    (goal: MavenGoal): void => {
+      if (!activePath) return
+      mavenGoalAt(activePath, goal)
+    },
+    [activePath, mavenGoalAt],
   )
 
   const deployProject = useCallback(
@@ -237,6 +245,7 @@ export function useWorkbenchActions({
     buildProjectAt,
     buildProject,
     mavenGoal,
+    mavenGoalAt,
     deployProject,
     openProjectConfig,
     launchProject,

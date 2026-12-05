@@ -227,6 +227,8 @@ export function collectRunnable(
   return list
 }
 
+export { isMavenTarget } from '../../../shared/dev-workbench'
+
 export function serverLabel(status?: string): string {
   switch (status) {
     case 'starting':

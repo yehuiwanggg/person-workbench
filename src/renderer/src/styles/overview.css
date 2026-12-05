@@ -1,0 +1,291 @@
+/* 项目总览：卡片平铺替代单项目的运行/预览区；文件树和底部日志抽屉保持原样。 */
+.dev-overview-toggle {
+  flex: 0 0 auto;
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid #dde3df;
+  border-radius: 5px;
+  background: #fff;
+  color: #56645d;
+  font-size: 10.5px;
+}
+
+.dev-overview-toggle:hover,
+.dev-overview-toggle.is-active {
+  border-color: #8faa96;
+  background: #eef5ef;
+  color: #2f5d50;
+}
+
+.dev-overview {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  overflow: auto;
+  padding: 14px 16px 18px;
+  background: #f7f9f8;
+}
+
+.dev-overview-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: 0 0 auto;
+  margin-bottom: 12px;
+}
+
+.dev-overview-title {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.dev-overview-title b {
+  color: #1f2321;
+  font-size: 13px;
+}
+
+.dev-overview-title span {
+  color: #7b8780;
+  font-size: 10px;
+}
+
+.dev-overview-actions {
+  display: flex;
+  gap: 5px;
+  margin-left: auto;
+}
+
+.dev-overview-actions button {
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid #dde3df;
+  border-radius: 5px;
+  background: #fff;
+  color: #56645d;
+  font-size: 10px;
+}
+
+.dev-project-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(215px, 1fr));
+  gap: 9px;
+  align-content: start;
+  flex: 1;
+  min-height: 0;
+}
+
+.dev-project-card {
+  display: flex;
+  flex-direction: column;
+  min-height: 186px;
+  padding: 10px;
+  border: 1px solid #dfe5e1;
+  border-radius: 9px;
+  background: #fff;
+  cursor: pointer;
+  outline: none;
+  transition: border-color 0.12s ease, box-shadow 0.12s ease;
+}
+
+.dev-project-card:hover {
+  border-color: #c1d2c6;
+}
+
+.dev-project-card:focus-visible {
+  border-color: #8faa96;
+  box-shadow: 0 0 0 2px #dfece3;
+}
+
+.dev-project-card.is-active {
+  border-color: #8faa96;
+  box-shadow: inset 0 2px 0 #2f5d50;
+}
+
+.dev-project-card-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  min-width: 0;
+}
+
+.dev-project-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 25px;
+  height: 25px;
+  border-radius: 6px;
+  background: #e9efeb;
+  color: #2f5d50;
+  font-size: 11px;
+  font-weight: 700;
+  overflow: hidden;
+}
+
+.dev-project-icon {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.dev-project-mark.is-running { background: #e3f1e8; color: #24714b; }
+.dev-project-mark.is-starting,
+.dev-project-mark.is-installing { background: #f8eedb; color: #9a6a1f; }
+.dev-project-mark.is-error,
+.dev-project-mark.is-exited { background: #f7e7e5; color: #a94135; }
+
+.dev-project-title {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.dev-project-title b {
+  overflow: hidden;
+  color: #1f2321;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dev-project-path {
+  overflow: hidden;
+  color: #7b8780;
+  font-size: 9px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dev-project-status {
+  flex: 0 0 auto;
+  margin-left: auto;
+  padding: 1px 5px;
+  border-radius: 9px;
+  background: #f0f3f1;
+  color: #66736c;
+  font-size: 9px;
+  line-height: 15px;
+}
+
+.dev-project-status.is-running { background: #e3f1e8; color: #24714b; }
+.dev-project-status.is-starting,
+.dev-project-status.is-installing { background: #f8eedb; color: #9a6a1f; }
+.dev-project-status.is-error,
+.dev-project-status.is-exited { background: #f7e7e5; color: #a94135; }
+
+.dev-project-meta {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+  margin: 9px 0 8px;
+  color: #66736c;
+  font-size: 9.5px;
+}
+
+.dev-project-meta code {
+  overflow: hidden;
+  max-width: 100%;
+  padding: 1px 4px;
+  border-radius: 3px;
+  background: #f3f6f4;
+  color: #56645d;
+  font-family: 'Cascadia Mono', Consolas, monospace;
+  font-size: 9px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dev-project-actions {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  flex-wrap: wrap;
+  margin-top: auto;
+  padding-top: 2px;
+}
+
+.dev-project-actions button {
+  height: 21px;
+  padding: 0 6px;
+  border: 1px solid #dde3df;
+  border-radius: 4px;
+  background: #fff;
+  color: #56645d;
+  font-size: 9.5px;
+  line-height: 1;
+}
+
+.dev-project-actions button:hover {
+  border-color: #b9cbbf;
+  background: #f4f8f5;
+}
+
+.dev-project-actions button.primary {
+  border-color: #2f5d50;
+  background: #2f5d50;
+  color: #fff;
+}
+
+.dev-project-actions button.primary:hover {
+  background: #274d42;
+}
+
+.dev-project-actions button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.dev-project-actions button.is-on {
+  border-color: #8faa96;
+  background: #eef5ef;
+  color: #2f5d50;
+}
+
+.dev-project-maven {
+  position: relative;
+}
+
+.dev-project-maven-menu {
+  position: absolute;
+  z-index: 20;
+  bottom: calc(100% + 4px);
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  min-width: 78px;
+  padding: 3px;
+  border: 1px solid #dde3df;
+  border-radius: 6px;
+  background: #fff;
+  box-shadow: 0 8px 20px rgba(31, 35, 33, 0.14);
+}
+
+.dev-project-maven-menu button {
+  justify-content: flex-start;
+  width: 100%;
+  border: 0;
+  text-align: left;
+}
+
+.dev-overview-empty {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  color: #7b8780;
+  font-size: 11px;
+}
+
+.dev-overview-empty strong {
+  color: #35423b;
+  font-size: 12px;
+}

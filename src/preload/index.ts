@@ -30,8 +30,9 @@ import type { SystemSnapshot } from '../shared/system'
 import type { NetworkApi } from '../shared/network'
 import type { EmbeddedPreviewDevice } from '../shared/preview'
 import type { DevWorkbenchEvent, TreeChangeEvent } from '../shared/dev-workbench'
+import type { LocalTerminalCreateInput, LocalTerminalSession } from '../shared/terminal'
 import type { DesignExportRequest, DesignExportResult, DesignSignal } from '../shared/design'
-import type { NotificationSettings, SettingsState } from '../shared/settings'
+import type { ChatAppearanceSettings, NotificationSettings, SettingsState } from '../shared/settings'
 import type { ShotActionReply, ShotOverlayPayload, ShotWindow } from '../shared/screenshot'
 import type { TaskTurnEndEvent } from '../shared/task'
 import type {
@@ -74,6 +75,8 @@ const api: PersonWorkbenchApi = {
     openFolder: (path: string, root: string) =>
       ipcRenderer.invoke('devwb:openFolder', { path, root }) as Promise<void>,
     pickFolder: () => ipcRenderer.invoke('devwb:pickFolder') as Promise<string | null>,
+    projectIcon: (path: string) =>
+      ipcRenderer.invoke('devwb:projectIcon', { path }) as Promise<string | null>,
     onEvent: (callback) => {
       const listener = (_event: Electron.IpcRendererEvent, payload: DevWorkbenchEvent): void => {
         callback(payload)
@@ -170,6 +173,8 @@ const api: PersonWorkbenchApi = {
     resetShortcuts: () => ipcRenderer.invoke('settings:reset-shortcuts') as Promise<SettingsState>,
     setNotifications: (settings: NotificationSettings) =>
       ipcRenderer.invoke('settings:set-notifications', settings) as Promise<SettingsState>,
+    setChat: (settings: ChatAppearanceSettings) =>
+      ipcRenderer.invoke('settings:set-chat', settings) as Promise<SettingsState>,
     testNotification: () => ipcRenderer.invoke('settings:test-notification') as Promise<boolean>,
     setCaptureMode: (active: boolean) =>
       ipcRenderer.invoke('settings:set-capture-mode', active) as Promise<SettingsState>,
@@ -330,6 +335,34 @@ const api: PersonWorkbenchApi = {
       }
       ipcRenderer.on('ssh:upload-progress', listener)
       return () => ipcRenderer.removeListener('ssh:upload-progress', listener)
+    },
+  },
+  localTerminal: {
+    create: (input: LocalTerminalCreateInput) =>
+      ipcRenderer.invoke('local-terminal:create', input) as Promise<LocalTerminalSession>,
+    write: (id: string, data: string) => ipcRenderer.send('local-terminal:write', { id, data }),
+    resize: (id: string, cols: number, rows: number) =>
+      ipcRenderer.send('local-terminal:resize', { id, cols, rows }),
+    close: (id: string) => ipcRenderer.send('local-terminal:close', { id }),
+    onData: (callback) => {
+      const listener = (
+        _event: Electron.IpcRendererEvent,
+        payload: { id: string; data: string },
+      ): void => {
+        callback(payload)
+      }
+      ipcRenderer.on('terminal:data', listener)
+      return () => ipcRenderer.removeListener('terminal:data', listener)
+    },
+    onExit: (callback) => {
+      const listener = (
+        _event: Electron.IpcRendererEvent,
+        payload: { id: string; exitCode: number; signal?: number },
+      ): void => {
+        callback(payload)
+      }
+      ipcRenderer.on('terminal:exit', listener)
+      return () => ipcRenderer.removeListener('terminal:exit', listener)
     },
   },
 }

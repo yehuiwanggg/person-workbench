@@ -737,6 +737,151 @@ body.dragging-log * {
   height: 100%;
 }
 
+/* 项目辅助终端：抽屉内按项目保留 xterm，终端页签只在当前项目有会话时出现。 */
+.dev-term {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  background: #f8faf8;
+}
+
+.dev-term-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+  min-height: 28px;
+  padding: 0 8px;
+  border-bottom: 1px solid #e3e7e4;
+  background: #fbfcfb;
+}
+
+.dev-term-path {
+  overflow: hidden;
+  max-width: 48%;
+  color: #66736c;
+  font-size: 9.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dev-term-tabs {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.dev-term-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.dev-term-tab {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+  height: 21px;
+  overflow: hidden;
+  border: 1px solid #dde3df;
+  border-radius: 4px;
+  background: #fff;
+}
+
+.dev-term-tab.is-active {
+  border-color: #8faa96;
+  background: #eef5ef;
+}
+
+.dev-term-tab-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 19px;
+  padding: 0 5px;
+  border: 0;
+  background: transparent;
+  color: #56645d;
+  font-size: 9.5px;
+}
+
+.dev-term-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #a8b3ac;
+}
+
+.dev-term-dot.is-running {
+  background: #2f8a5f;
+}
+
+.dev-term-tab-close {
+  width: 17px;
+  height: 19px;
+  padding: 0;
+  border: 0;
+  border-left: 1px solid #e6ebe8;
+  background: transparent;
+  color: #8a958e;
+  font-size: 12px;
+  line-height: 1;
+}
+
+.dev-term-tab-close:hover {
+  background: #f7e7e5;
+  color: #a94135;
+}
+
+.dev-term-add {
+  flex: 0 0 auto;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 1px solid #dde3df;
+  border-radius: 4px;
+  background: #fff;
+  color: #66736c;
+  font-size: 12px;
+  line-height: 1;
+}
+
+.dev-term-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  padding: 4px 0 4px 6px;
+}
+
+.dev-term-xterm {
+  position: absolute;
+  inset: 4px 0 4px 6px;
+}
+
+.dev-term-xterm.is-hidden {
+  display: none;
+}
+
+.dev-term-xterm .xterm {
+  height: 100%;
+}
+
+.dev-term-xterm .xterm-viewport {
+  background: transparent !important;
+}
+
+.dev-term-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  color: #8a958e;
+  font-size: 10px;
+}
+
 /* 纯后端/接口服务状态卡：没有网页可预览时替代空白 iframe。
    只显示运行状态与关键指标，不列接口清单。 */
 .dev-service {

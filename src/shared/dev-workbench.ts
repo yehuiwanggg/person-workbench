@@ -244,6 +244,15 @@ export interface DevRunnable {
   managerFallback?: boolean
 }
 
+// 卡片和启动栏共用同一个 Maven 判断，避免出现“卡片显示 Maven、启动栏没有”的分叉。
+export function isMavenTarget(item: DevRunnable | null | undefined): boolean {
+  if (!item) return false
+  return (
+    item.framework === 'maven' ||
+    /(^|[\\/\s])mvnw?(?:\.cmd)?\b/i.test(item.buildCommand ?? '')
+  )
+}
+
 export interface DevScanResponse {
   ok: boolean
   detected?: DevDetected
@@ -293,6 +302,8 @@ export interface DevWorkbenchApi {
   /** 在资源管理器里打开工作区内的目录。 */
   openFolder: (path: string, root: string) => Promise<void>
   pickFolder: () => Promise<string | null>
+  /** 项目自己的 favicon/品牌图，转成 64px data URL；没有就返回 null。 */
+  projectIcon: (path: string) => Promise<string | null>
   onEvent: (callback: (event: DevWorkbenchEvent) => void) => () => void
   /** 让壳开始监听某个根目录；传 null 停止监听。 */
   watchTree: (root: string | null) => void

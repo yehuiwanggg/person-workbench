@@ -7,10 +7,16 @@ import type { HotReloadApi } from './hot-reload'
 import type { NetworkApi } from './network'
 import type { PreviewApi } from './preview'
 import type { ScreenshotApi } from './screenshot'
-import type { NotificationSettings, SettingsState, ShortcutAction } from './settings'
+import type {
+  ChatAppearanceSettings,
+  NotificationSettings,
+  SettingsState,
+  ShortcutAction,
+} from './settings'
 import type { SshApi } from './ssh'
 import type { SystemApi } from './system'
 import type { TaskApi } from './task'
+import type { LocalTerminalApi } from './terminal'
 import type { MemoryApi, WorkbenchApi } from './workbench'
 
 export type DshStatus = 'starting' | 'running' | 'error' | 'stopped'
@@ -34,6 +40,7 @@ export interface SettingsApi {
   setShortcut: (action: ShortcutAction, accelerator: string) => Promise<SettingsState>
   resetShortcuts: () => Promise<SettingsState>
   setNotifications: (settings: NotificationSettings) => Promise<SettingsState>
+  setChat: (settings: ChatAppearanceSettings) => Promise<SettingsState>
   testNotification: () => Promise<boolean>
   setCaptureMode: (active: boolean) => Promise<SettingsState>
   onChanged: (callback: (state: SettingsState) => void) => () => void
@@ -60,4 +67,5 @@ export interface PersonWorkbenchApi {
   workbench: WorkbenchApi
   memory: MemoryApi
   ssh: SshApi
+  localTerminal: LocalTerminalApi
 }
