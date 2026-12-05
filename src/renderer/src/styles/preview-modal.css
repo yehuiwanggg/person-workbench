@@ -1,0 +1,214 @@
+.preview-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 240;
+  background: rgb(15 22 18 / 28%);
+  backdrop-filter: blur(2px);
+}
+
+.preview-modal {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  display: flex;
+  flex-direction: column;
+  min-width: 420px;
+  min-height: 320px;
+  overflow: hidden;
+  transform: translate(-50%, -50%);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: 0 24px 80px rgb(15 30 20 / 24%);
+}
+
+.preview-modal-head {
+  display: flex;
+  flex: 0 0 44px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 10px 0 14px;
+  border-bottom: 1px solid var(--border);
+  cursor: grab;
+  user-select: none;
+}
+
+.preview-modal-head:active {
+  cursor: grabbing;
+}
+
+.preview-modal-title {
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.preview-modal-title b {
+  flex: 0 0 auto;
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--text);
+}
+
+.preview-modal-title span {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.preview-modal-tools {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 4px;
+}
+
+.preview-modal-mode {
+  display: inline-flex;
+  height: 24px;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface-2);
+}
+
+.preview-modal-mode button {
+  min-width: 34px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 10px;
+  cursor: pointer;
+}
+
+.preview-modal-mode button.is-active {
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 1px 2px rgb(20 40 26 / 10%);
+}
+
+.preview-modal-device {
+  height: 24px;
+  max-width: 110px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 10px;
+}
+
+.preview-modal-icon,
+.preview-modal-close {
+  width: 24px;
+  height: 24px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.preview-modal-icon:hover,
+.preview-modal-close:hover {
+  border-color: var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.preview-modal-close {
+  margin-left: 2px;
+  font-size: 17px;
+}
+
+.preview-modal-stage {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--surface-3, #eef2ee);
+}
+
+.preview-modal-stage .dev-preview-webview {
+  display: block;
+  border: 0;
+}
+
+.preview-modal-phone {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  overflow: hidden;
+  border: 1px solid #2c3731;
+  border-radius: 18px;
+  background: #fff;
+  box-shadow: 0 10px 30px rgb(20 40 26 / 18%);
+}
+
+.preview-modal-phone-inner {
+  transform-origin: top left;
+}
+
+.preview-modal-loading,
+.preview-modal-empty,
+.preview-modal-error {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgb(250 252 249 / 86%);
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.preview-modal-error {
+  color: #a4392e;
+  background: rgb(255 248 246 / 94%);
+}
+
+.preview-modal-resize {
+  position: absolute;
+  z-index: 2;
+}
+
+.preview-modal-resize.is-n,
+.preview-modal-resize.is-s {
+  left: 8px;
+  right: 8px;
+  height: 6px;
+  cursor: ns-resize;
+}
+
+.preview-modal-resize.is-n { top: -3px; }
+.preview-modal-resize.is-s { bottom: -3px; }
+
+.preview-modal-resize.is-e,
+.preview-modal-resize.is-w {
+  top: 8px;
+  bottom: 8px;
+  width: 6px;
+  cursor: ew-resize;
+}
+
+.preview-modal-resize.is-e { right: -3px; }
+.preview-modal-resize.is-w { left: -3px; }
+
+.preview-modal-resize.is-ne,
+.preview-modal-resize.is-nw,
+.preview-modal-resize.is-se,
+.preview-modal-resize.is-sw {
+  width: 12px;
+  height: 12px;
+}
+
+.preview-modal-resize.is-ne { top: -4px; right: -4px; cursor: nesw-resize; }
+.preview-modal-resize.is-nw { top: -4px; left: -4px; cursor: nwse-resize; }
+.preview-modal-resize.is-se { right: -4px; bottom: -4px; cursor: nwse-resize; }
+.preview-modal-resize.is-sw { left: -4px; bottom: -4px; cursor: nesw-resize; }

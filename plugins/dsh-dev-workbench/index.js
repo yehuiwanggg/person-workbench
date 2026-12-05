@@ -5,6 +5,7 @@ import { designMethods } from './lib/workbench/design.js'
 import { codeFlowMethods } from './lib/workbench/editflow.js'
 import { registerDesignTool } from './lib/design/tool.js'
 import { registerRunTool } from './lib/workbench/tool-run.js'
+import { registerPreviewTool } from './lib/workbench/tool-preview.js'
 import {
   WORKBENCH_SECTION_NAME,
   WORKBENCH_SECTION_ORDER,
@@ -431,6 +432,8 @@ export function apply(ctx, config) {
     // 用户仍能在面板里手动启动/停止。
     const runDisposer = registerRunTool(inner, workbench)
     if (typeof runDisposer === 'function') inner.effect(() => runDisposer, 'dev-workbench: run tool')
+    const previewDisposer = registerPreviewTool(inner)
+    if (typeof previewDisposer === 'function') inner.effect(() => previewDisposer, 'dev-workbench: preview tool')
   })
 
   // 系统提示里的工作台能力清单：模型每一步都能看到有哪些面板、该用哪个工具。

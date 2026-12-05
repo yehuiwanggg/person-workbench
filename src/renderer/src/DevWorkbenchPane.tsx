@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import * as QRCode from 'qrcode'
 import hljs from 'highlight.js/lib/common'
 import powershell from 'highlight.js/lib/languages/powershell'
 import dos from 'highlight.js/lib/languages/dos'
@@ -14,7 +13,6 @@ import type {
 } from 'react'
 import { GitDialog } from './GitDialog'
 import { EnvironmentDialog } from './EnvironmentDialog'
-import { H5_DEVICES, h5DeviceLabel, isLoopbackUrl, toPhoneUrl } from '../../shared/h5-devices'
 import { DEFAULT_LAYOUT, MIN_DEV_SIDE_WIDTH } from '../../shared/layout'
 import type { RootSwitchRequest } from '../../shared/session-center'
 
@@ -46,7 +44,7 @@ hljs.registerLanguage('groovy', groovy)
 import { TreeRow } from './components/TreeRow'
 import { PublishPanel } from './components/PublishPanel'
 import { FileContextMenu, FileTabMenu } from './components/ContextMenu'
-import { LogView, WorkbenchPreviewBody } from './components/WorkbenchPreviewBody'
+import { LogView } from './components/WorkbenchPreviewBody'
 import { CodeStream } from './components/CodeStream'
 import { useCodeFlow } from './hooks/useCodeFlow'
 import { ServiceStatusPanel } from './components/ServiceStatusPanel'
@@ -81,7 +79,7 @@ import type {
   FilePromptState,
   FileTarget,
 } from './lib/dev-workbench-ui'
-import { useWorkbenchPreview } from './hooks/useWorkbenchPreview'
+import { PreviewModal } from './components/PreviewModal'
 import { useWorkbenchTree } from './hooks/useWorkbenchTree'
 import { useWorkbenchFiles } from './hooks/useWorkbenchFiles'
 import { useWorkbenchLogs } from './hooks/useWorkbenchLogs'
@@ -144,12 +142,8 @@ export function DevWorkbenchPane({
   const [environment, setEnvironment] = useState<EnvironmentState | null>(null)
   const [envOpen, setEnvOpen] = useState(false)
   const [gitPath, setGitPath] = useState<string | null>(null)
-  const [qrOpen, setQrOpen] = useState(false)
-  const [qrUrl, setQrUrl] = useState('')
-  const [qrImage, setQrImage] = useState('')
-  const [qrError, setQrError] = useState('')
-  const [qrBusy, setQrBusy] = useState(false)
-  const [qrCopied, setQrCopied] = useState(false)
+  const [previewOpen, setPreviewOpen] = useState<{ path: string; url: string; mode: 'web' | 'h5' } | null>(null)
+  const previewOpenRequestRef = useRef<string | null>(null)
 
   const {
     tree,
@@ -607,7 +601,6 @@ export function DevWorkbenchPane({
         : activeTarget?.port
           ? `http://127.0.0.1:${activeTarget.port}/`
           : '')
-  const hasPreview = !isMiniprogram && running && Boolean(previewUrl)
   // 纯后端/接口服务（FastAPI、Flask、Django、Spring、Java/Go 等）没有网页可预览，
   // 用服务状态卡代替空白/JSON 预览；接口清单不展示，只留运行状态与关键指标。
   // server 未启动时也要认得类型：依次退回项目探测结果、可运行项目条目、启动命令关键字。
@@ -668,6 +661,90 @@ export function DevWorkbenchPane({
     },
     [previewKnownFor, setOpenPaths, setActivePath, setView],
   )
+  const previewUrlFor = useCallback(
+    (path: string): string => {
+      const target = targetOptions.find((item) => samePath(item.path, path))
+      const server = serverForPath(path)
+      return server?.url || (target?.port ? `http://127.0.0.1:${target.port}/` : '')
+    },
+    [serverForPath, targetOptions],
+  )
+
+  const openPreviewAt = useCallback(
+    (path: string): void => {
+      const url = previewUrlFor(path)
+      if (!url) {
+        setNotice({ tone: 'error', text: '项目还没启动，先启动再预览' })
+        return
+      }
+      openProject(path)
+      setPreviewOpen({ path, url, mode: 'web' })
+      setView('preview')
+    },
+    [openProject, previewUrlFor],
+  )
+
+  const registerPreviewGuest = useCallback(
+    async (id: number | null): Promise<void> => {
+      if (!id || !previewOpen) return
+      try {
+        await window.personWorkbench.preview.registerGuest({
+          path: previewOpen.path,
+          url: previewOpen.url,
+          webContentsId: id,
+        })
+      } catch (error) {
+        setNotice({ tone: 'error', text: errorText(error) })
+        return
+      }
+      const requestId = previewOpenRequestRef.current
+      if (!requestId) return
+      previewOpenRequestRef.current = null
+      await window.personWorkbench.preview.openResult(requestId, {
+        ok: true,
+        path: previewOpen.path,
+        url: previewOpen.url,
+        webContentsId: id,
+        mode: previewOpen.mode,
+      })
+    },
+    [previewOpen],
+  )
+
+  useEffect(() => {
+    return window.personWorkbench.preview.onOpenRequest((request) => {
+      const path = request.path || activePath
+      if (!path) {
+        void window.personWorkbench.preview.openResult(request.requestId, {
+          ok: false,
+          error: '没有指定要预览的项目',
+        })
+        return
+      }
+      const url = request.url || previewUrlFor(path)
+      if (!url) {
+        void window.personWorkbench.preview.openResult(request.requestId, {
+          ok: false,
+          error: '项目还没启动，先启动再预览',
+        })
+        return
+      }
+      openProject(path)
+      previewOpenRequestRef.current = request.requestId
+      setPreviewOpen({ path, url, mode: request.mode ?? 'web' })
+      setView('preview')
+    })
+  }, [activePath, openProject, previewUrlFor, setView])
+
+  useEffect(() => {
+    return window.personWorkbench.preview.onCloseRequest((request) => {
+      if (!previewOpen) return
+      if (request.path && !samePath(request.path, previewOpen.path)) return
+      setPreviewOpen(null)
+      previewOpenRequestRef.current = null
+    })
+  }, [previewOpen])
+
   useEffect(() => {
     const pending = autoPreviewPathRef.current
     // 只切当前应用，避免上一个项目迟到的 URL 把新 tab 拽走。
@@ -682,29 +759,6 @@ export function DevWorkbenchPane({
     autoPreviewPathRef.current = null
     if (view !== 'logs') setView('logs')
   }, [isMiniprogram, view])
-  // 给 iframe 一个跟“这次运行”绑定的 key：切 tab / 重启服务时 React 会换掉
-  // 整个 iframe，旧页面立即消失；否则浏览器会一直显示上一个项目的画面，
-  // 直到新地址响应，用户会以为串台了。
-  const {
-    previewMode,
-    setPreviewMode,
-    h5Device,
-    setH5Device,
-    h5PreviewScale,
-    h5FrameWidth,
-    h5FrameHeight,
-    previewStage,
-    previewStageRef,
-    previewWebviewRef,
-    previewError,
-    previewLoading,
-    handlePreviewGuest,
-    handlePreviewError,
-    handlePreviewLoading,
-    refreshPreview,
-    openPreviewDevtools,
-  } = useWorkbenchPreview(activePath, hasPreview, view)
-
   const openPreviewExternal = useCallback((): void => {
     if (!previewUrl) return
     void window.personWorkbench.preview
@@ -765,53 +819,6 @@ export function DevWorkbenchPane({
       setActiveTerminalId(terminalSessionsForActive[0].id)
     }
   }, [activeTerminalId, logTab, terminalSessionsForActive])
-
-  const qrLoopback = isLoopbackUrl(previewUrl)
-  const openPhoneAccess = useCallback(async (): Promise<void> => {
-    if (!previewUrl) return
-    setQrOpen(true)
-    setQrBusy(true)
-    setQrImage('')
-    setQrError('')
-    setQrCopied(false)
-    setQrUrl('')
-    try {
-      const lanAddress = await window.personWorkbench.network.lanAddress()
-      const phoneUrl = toPhoneUrl(previewUrl, lanAddress)
-      setQrUrl(phoneUrl)
-      const image = await QRCode.toDataURL(phoneUrl, {
-        width: 240,
-        margin: 1,
-        color: { dark: '#1f2d26', light: '#ffffff' },
-      })
-      setQrImage(image)
-    } catch (error) {
-      setQrError(error instanceof Error ? error.message : String(error))
-    } finally {
-      setQrBusy(false)
-    }
-  }, [previewUrl])
-
-  const copyQrUrl = useCallback(async (): Promise<void> => {
-    if (!qrUrl) return
-    try {
-      await window.personWorkbench.clipboard.writeText(qrUrl)
-      setQrCopied(true)
-      setQrError('')
-      window.setTimeout(() => setQrCopied(false), 1500)
-    } catch {
-      setQrError('复制失败，请手动选中地址')
-    }
-  }, [qrUrl])
-
-  useEffect(() => {
-    if (!qrOpen) return
-    const onKey = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') setQrOpen(false)
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [qrOpen])
 
   const lastBuild = useMemo<DevJob | null>(() => {
     if (!activePath) return null
@@ -1664,16 +1671,7 @@ export function DevWorkbenchPane({
                   setLogTab('task')
                   mavenGoalAt(path, goal)
                 }}
-                onBrowser={(path) => {
-                  const target = serverForPath(path)
-                  const url =
-                    target?.url ??
-                    (target?.port ? `http://127.0.0.1:${target.port}/` : '')
-                  if (!url) return
-                  void window.personWorkbench.preview
-                    .external(url)
-                    .catch((error) => setNotice({ tone: 'error', text: errorText(error) }))
-                }}
+                onPreview={openPreviewAt}
                 onGit={(path) => {
                   setActivePath(path)
                   setGitPath(path)
@@ -1771,6 +1769,18 @@ export function DevWorkbenchPane({
                   </button>
                 </>
               ) : null}
+              {!isMiniprogram && hotInfo ? (
+                <button
+                  type="button"
+                  className={`dev-hot${hotEnabled ? ' is-on' : ''} is-${hotPhase}`}
+                  onClick={toggleHotReload}
+                  disabled={!activePath || !hotInfo.supported}
+                  title={hotTitle}
+                >
+                  <span className={`dev-hot-dot is-${hotPhase}`} />
+                  热更新
+                </button>
+              ) : null}
               <span className="dev-spacer" />
               {codeFlowItems.length > 0 ? (
                 <button
@@ -1780,6 +1790,11 @@ export function DevWorkbenchPane({
                   title="AI 改文件时实时显示改了哪些行"
                 >
                   编辑流<span className="dev-op-count">{codeFlowItems.length}</span>
+                </button>
+              ) : null}
+              {!isMiniprogram ? (
+                <button type="button" onClick={() => openPreviewAt(activePath ?? '')} disabled={!previewUrl}>
+                  预览
                 </button>
               ) : null}
               {!isMiniprogram ? (
@@ -1798,127 +1813,19 @@ export function DevWorkbenchPane({
               </button>
             </div>
 
-            <div className="dev-browser">
-              <div className="dev-browser-bar">
-                <span className="dev-browser-dots">
-                  <i />
-                  <i />
-                  <i />
-                </span>
-                <span className={`dev-dot ${server?.status ?? 'stopped'}`} />
-                <span
-                  className="dev-browser-url"
-                  title={isMiniprogram ? activeBuildCommand : previewUrl ?? ''}
-                >
-                  {isMiniprogram
-                    ? activeBuildCommand || '未配置构建命令'
-                    : previewUrl || '未运行'}
-                </span>
-                <span className="dev-spacer" />
-                {!isMiniprogram ? (
-                  <>
-                    <button type="button" onClick={refreshPreview} disabled={!hasPreview} title="刷新预览页面">
-                      刷新预览
-                    </button>
-                    <button type="button" onClick={openPreviewDevtools} disabled={!hasPreview} title="打开预览的 DevTools">
-                      DevTools
-                    </button>
-                  </>
-                ) : null}
-                {!isMiniprogram ? (
-                  <div className="dev-view-mode" title="预览宽度">
-                    <button
-                      type="button"
-                      className={previewMode === 'web' ? 'is-active' : ''}
-                      onClick={() => setPreviewMode('web')}
-                      disabled={!activePath}
-                    >
-                      Web
-                    </button>
-                    <button
-                      type="button"
-                      className={previewMode === 'h5' ? 'is-active' : ''}
-                      onClick={() => setPreviewMode('h5')}
-                      disabled={!activePath}
-                    >
-                      H5
-                    </button>
-                  </div>
-                ) : null}
-                {previewMode === 'h5' && !isMiniprogram ? (
-                  <>
-                    <select
-                      className="dev-device-select"
-                      value={h5Device.id}
-                      onChange={(event) => setH5Device(event.target.value)}
-                      title="H5 设备（真实逻辑视口与 DPR）"
-                      aria-label="H5 设备"
-                      disabled={!activePath}
-                    >
-                      {H5_DEVICES.map((device) => (
-                        <option key={device.id} value={device.id}>
-                          {h5DeviceLabel(device)}
-                        </option>
-                      ))}
-                    </select>
-                    <button
-                      type="button"
-                      className="dev-phone-access"
-                      onClick={() => void openPhoneAccess()}
-                      disabled={!running || !previewUrl}
-                      title="用手机扫码打开"
-                    >
-                      手机访问
-                    </button>
-                  </>
-                ) : null}
-                {!isMiniprogram ? (
-                  <button
-                    type="button"
-                    className={`dev-hot${hotEnabled ? ' is-on' : ''} is-${hotPhase}`}
-                    onClick={toggleHotReload}
-                    disabled={!activePath || !hotInfo || !hotInfo.supported}
-                    title={hotTitle}
-                  >
-                    <span className={`dev-hot-dot is-${hotPhase}`} />
-                    热更新
-                  </button>
-                ) : null}
-              </div>
-              <WorkbenchPreviewBody
-                isMiniprogram={isMiniprogram}
-                view="preview"
-                hasPreview={hasPreview}
-                previewMode={previewMode}
-                previewUrl={previewUrl}
-                previewError={previewError}
-                previewLoading={previewLoading}
-                previewStage={previewStage}
-                previewStageRef={previewStageRef}
-                previewWebviewRef={previewWebviewRef}
-                h5Device={h5Device}
-                h5PreviewScale={h5PreviewScale}
-                h5FrameWidth={h5FrameWidth}
-                h5FrameHeight={h5FrameHeight}
-                logs={logs}
-                logsRef={logsRef}
-                onLogsScroll={onLogsScroll}
-                onPreviewGuest={handlePreviewGuest}
-                onPreviewError={handlePreviewError}
-                onPreviewLoading={handlePreviewLoading}
-                onOpenExternal={openPreviewExternal}
-                activeBuildCommand={activeBuildCommand}
-                service={
-                  isApiService ? (
-                    <ServiceStatusPanel
-                      name={activeProject?.name || baseName(activePath ?? '') || '服务'}
-                      server={server}
-                      framework={apiFrameworkLabel}
-                      command={runCommand}
-                    />
-                  ) : undefined
-                }
-              />
+            <div className="dev-project-stage">
+              {isApiService ? (
+                <ServiceStatusPanel
+                  name={activeProject?.name || baseName(activePath ?? '') || '服务'}
+                  server={server}
+                  framework={apiFrameworkLabel}
+                  command={runCommand}
+                />
+              ) : (
+                <div className="dev-project-empty">
+                  <span>{server?.status === 'running' ? '用「预览」打开页面' : '项目未运行'}</span>
+                </div>
+              )}
               {codeFlowVisible ? (
                 <CodeStream items={codeFlowItems} onDismiss={dismissCodeFlow} onClear={clearCodeFlow} />
               ) : null}
@@ -2101,58 +2008,18 @@ export function DevWorkbenchPane({
         <GitDialog key={gitPath} path={gitPath} paths={openPaths} onPath={p => { setGitPath(p); setActivePath(p) }} onClose={() => setGitPath(null)} />
       ) : null}
 
-      {qrOpen
-        ? createPortal(
-            <div
-              className="env-overlay qr-overlay"
-              onMouseDown={(event) => {
-                if (event.target === event.currentTarget) setQrOpen(false)
-              }}
-            >
-              <section className="env-panel qr-panel" role="dialog" aria-modal="true" aria-label="手机访问">
-                <div className="env-head">
-                  <div>
-                    <b>手机访问</b>
-                    <span>{h5DeviceLabel(h5Device)}</span>
-                  </div>
-                  <button type="button" onClick={() => setQrOpen(false)}>
-                    关闭
-                  </button>
-                </div>
-                <div className="env-body qr-body">
-                  <div className="qr-stage">
-                    {qrBusy ? (
-                      <span className="spinner" />
-                    ) : qrImage ? (
-                      <img className="qr-image" src={qrImage} alt="手机访问二维码" />
-                    ) : (
-                      <div className="qr-error">{qrError || '二维码生成失败'}</div>
-                    )}
-                  </div>
-                  <input
-                    className="qr-url"
-                    readOnly
-                    value={qrUrl || previewUrl}
-                    onFocus={(event) => event.currentTarget.select()}
-                    aria-label="手机访问地址"
-                  />
-                  <div className="env-actions">
-                    <button type="button" onClick={() => void copyQrUrl()} disabled={!qrUrl}>
-                      {qrCopied ? '已复制' : '复制地址'}
-                    </button>
-                  </div>
-                  {qrError && qrImage ? <div className="env-muted qr-copy-error">{qrError}</div> : null}
-                  {qrLoopback ? (
-                    <div className="env-muted">
-                      手机打不开时，启动命令需要加 --host 0.0.0.0，让开发服务器监听局域网。
-                    </div>
-                  ) : null}
-                </div>
-              </section>
-            </div>,
-            document.body,
-          )
-        : null}
+      {previewOpen ? (
+        <PreviewModal
+          path={previewOpen.path}
+          url={previewOpen.url}
+          initialMode={previewOpen.mode}
+          onClose={() => {
+            setPreviewOpen(null)
+            previewOpenRequestRef.current = null
+          }}
+          onGuest={(id) => void registerPreviewGuest(id)}
+        />
+      ) : null}
 
       {tabMenu ? (
         <FileTabMenu

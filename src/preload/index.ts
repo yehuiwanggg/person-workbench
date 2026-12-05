@@ -28,7 +28,12 @@ import type {
 } from '../shared/file-preview'
 import type { SystemSnapshot } from '../shared/system'
 import type { NetworkApi } from '../shared/network'
-import type { EmbeddedPreviewDevice } from '../shared/preview'
+import type {
+  EmbeddedPreviewDevice,
+  PreviewGuestInput,
+  PreviewOpenRequest,
+  PreviewOpenResult,
+} from '../shared/preview'
 import type { DevWorkbenchEvent, TreeChangeEvent } from '../shared/dev-workbench'
 import type { LocalTerminalCreateInput, LocalTerminalSession } from '../shared/terminal'
 import type { DesignExportRequest, DesignExportResult, DesignSignal } from '../shared/design'
@@ -162,6 +167,26 @@ const api: PersonWorkbenchApi = {
     external: (url: string) => ipcRenderer.invoke('preview:external', url) as Promise<void>,
     setEmbeddedDevice: (webContentsId: number, device: EmbeddedPreviewDevice | null) =>
       ipcRenderer.invoke('preview:set-embedded-device', webContentsId, device) as Promise<void>,
+    registerGuest: (input: PreviewGuestInput) =>
+      ipcRenderer.invoke('preview:register-guest', input) as Promise<void>,
+    unregisterGuest: (webContentsId: number) =>
+      ipcRenderer.invoke('preview:unregister-guest', webContentsId) as Promise<void>,
+    openResult: (requestId: string, result: PreviewOpenResult) =>
+      ipcRenderer.invoke('preview:open-result', requestId, result) as Promise<void>,
+    onOpenRequest: (callback) => {
+      const listener = (_event: Electron.IpcRendererEvent, request: PreviewOpenRequest): void => {
+        callback(request)
+      }
+      ipcRenderer.on('preview:open-request', listener)
+      return () => ipcRenderer.removeListener('preview:open-request', listener)
+    },
+    onCloseRequest: (callback) => {
+      const listener = (_event: Electron.IpcRendererEvent, request: { path?: string }): void => {
+        callback(request)
+      }
+      ipcRenderer.on('preview:close-request', listener)
+      return () => ipcRenderer.removeListener('preview:close-request', listener)
+    },
   },
   clipboard: {
     writeText: (text: string) => ipcRenderer.invoke('clipboard:write', text) as Promise<void>,

@@ -306,3 +306,21 @@
   color: #35423b;
   font-size: 12px;
 }
+
+.dev-project-stage {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+  overflow: auto;
+  background: #f7f9f7;
+}
+
+.dev-project-empty {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  color: #7b8780;
+  font-size: 12px;
+}

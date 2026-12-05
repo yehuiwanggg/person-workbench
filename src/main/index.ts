@@ -14,6 +14,7 @@ import { ScreenshotService, registerScreenshotIpc } from './screenshot'
 import { SettingsService, registerSettingsIpc } from './settings'
 import { NotificationSoundService, registerNotificationIpc } from './notifications'
 import { registerPreviewIpc } from './preview-window'
+import { PreviewControlService } from './preview-control'
 import { PREVIEW_PARTITION, isLoopbackHttpUrl } from '../shared/preview'
 import { TaskNotificationWatcher } from './task-notifications'
 import { SshService } from './ssh'
@@ -39,6 +40,7 @@ let windowPromise: Promise<void> | null = null
 let notificationService: NotificationSoundService | null = null
 let taskWatcher: TaskNotificationWatcher | null = null
 let localTerminalService: LocalTerminalService | null = null
+let previewControlService: PreviewControlService | null = null
 
 /**
  * 便携版首次启动时准备一个干净 DSH profile。
@@ -266,6 +268,19 @@ if (!gotLock) {
     })
 
     await ensureMainWindow()
+    // 预览控制口要在 DSH 启动前写好，插件读取后面的控制文件；
+    // 监听随机端口，避免和用户本机其他服务冲突。
+    if (mainWindow && engine) {
+      previewControlService = new PreviewControlService(
+        mainWindow,
+        engine.state().dshHome,
+        join(app.getPath('userData'), 'preview-shots')
+      )
+      await previewControlService.start().catch((error: unknown) => {
+        console.error('[preview-control] start failed', error)
+        previewControlService = null
+      })
+    }
     if (secondInstancePending) {
       secondInstancePending = false
       focusMainWindow()
@@ -294,6 +309,7 @@ if (!gotLock) {
     hotReloadService?.dispose()
     sshService?.dispose()
     localTerminalService?.dispose()
+    previewControlService?.stop()
     taskWatcher?.stop()
     notificationService?.dispose()
     settingsService?.dispose()
@@ -309,6 +325,7 @@ if (!gotLock) {
     engine?.stop(true)
     hotReloadService?.dispose()
     localTerminalService?.dispose()
+    previewControlService?.stop()
     taskWatcher?.stop()
     notificationService?.dispose()
     settingsService?.dispose()

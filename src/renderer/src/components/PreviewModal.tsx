@@ -1,0 +1,327 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { PointerEvent as ReactPointerEvent } from 'react'
+import { createPortal } from 'react-dom'
+import { H5_DEVICES, h5DeviceLabel } from '../../../shared/h5-devices'
+import { useWorkbenchPreview } from '../hooks/useWorkbenchPreview'
+import { EmbeddedPreview } from './EmbeddedPreview'
+import '../styles/preview-modal.css'
+
+interface PreviewModalProps {
+  path: string
+  url: string
+  initialMode?: 'web' | 'h5'
+  onClose: () => void
+  onGuest: (id: number | null) => void
+}
+
+interface Box {
+  width: number
+  height: number
+}
+
+const SIZE_KEY = 'person-workbench.preview-modal-size'
+type ResizeDirection = 'n' | 's' | 'e' | 'w' | 'ne' | 'nw' | 'se' | 'sw'
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value))
+}
+
+function readSize(): Box {
+  try {
+    const raw = localStorage.getItem(SIZE_KEY)
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<Box>
+      if (typeof parsed.width === 'number' && typeof parsed.height === 'number') {
+        return { width: parsed.width, height: parsed.height }
+      }
+    }
+  } catch {
+    // 弹窗尺寸只是视图偏好，读失败用默认值。
+  }
+  return { width: 1040, height: 760 }
+}
+
+function initialBox(): Box {
+  const saved = readSize()
+  return {
+    width: clamp(saved.width, 420, Math.max(420, window.innerWidth - 40)),
+    height: clamp(saved.height, 320, Math.max(320, window.innerHeight - 40)),
+  }
+}
+
+// 预览不再嵌在项目视图里：卡片点开后是一个可拖动、可缩放的独立弹窗。
+// 弹窗里的 webview 同时被主进程注册给 DSH 工具，模型看到的就是用户眼前的页面。
+export function PreviewModal({ path, url, initialMode = 'web', onClose, onGuest }: PreviewModalProps) {
+  const preview = useWorkbenchPreview(path, true, 'modal')
+  const [size, setSize] = useState<Box>(initialBox)
+  const [mode, setMode] = useState<'web' | 'h5'>(initialMode)
+  const modalRef = useRef<HTMLDivElement | null>(null)
+  const pointerRef = useRef<{
+    direction: ResizeDirection | 'move'
+    startX: number
+    startY: number
+    width: number
+    height: number
+  } | null>(null)
+  const guestIdRef = useRef<number | null>(null)
+
+  useEffect(() => {
+    if (mode === 'h5') preview.setPreviewMode('h5')
+    else preview.setPreviewMode('web')
+  }, [mode, preview.setPreviewMode])
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(SIZE_KEY, JSON.stringify(size))
+    } catch {
+      // 尺寸偏好写失败不影响预览。
+    }
+  }, [size])
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') onClose()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [onClose])
+
+  useEffect(() => {
+    return () => {
+      if (guestIdRef.current !== null) {
+        void window.personWorkbench.preview.unregisterGuest(guestIdRef.current).catch(() => undefined)
+      }
+      onGuest(null)
+    }
+  }, [onGuest])
+
+  const handleGuest = useCallback(
+    (id: number | null): void => {
+      guestIdRef.current = id
+      preview.handlePreviewGuest(id)
+      onGuest(id)
+    },
+    [onGuest, preview.handlePreviewGuest],
+  )
+
+  const h5 = preview.h5Device
+  const h5Scale = preview.h5PreviewScale
+  const canPreview = Boolean(url)
+
+  const onResizeStart = (direction: ResizeDirection) => (event: ReactPointerEvent<HTMLElement>): void => {
+    event.preventDefault()
+    event.stopPropagation()
+    const modal = modalRef.current
+    if (modal) {
+      const rect = modal.getBoundingClientRect()
+      modal.style.left = `${rect.left}px`
+      modal.style.top = `${rect.top}px`
+      modal.style.transform = 'none'
+    }
+    pointerRef.current = {
+      direction,
+      startX: event.clientX,
+      startY: event.clientY,
+      width: size.width,
+      height: size.height,
+    }
+    event.currentTarget.setPointerCapture(event.pointerId)
+  }
+
+  const onHeaderPointerDown = (event: ReactPointerEvent<HTMLElement>): void => {
+    if (event.button !== 0) return
+    const target = event.target as HTMLElement
+    if (target.closest('button, select, input')) return
+    event.preventDefault()
+    const modal = modalRef.current
+    if (modal) {
+      const rect = modal.getBoundingClientRect()
+      modal.style.left = `${rect.left}px`
+      modal.style.top = `${rect.top}px`
+      modal.style.transform = 'none'
+    }
+    pointerRef.current = {
+      direction: 'move',
+      startX: event.clientX,
+      startY: event.clientY,
+      width: size.width,
+      height: size.height,
+    }
+    event.currentTarget.setPointerCapture(event.pointerId)
+  }
+
+  const onPointerMove = (event: ReactPointerEvent<HTMLElement>): void => {
+    const state = pointerRef.current
+    const modal = modalRef.current
+    if (!state || !modal) return
+    if (state.direction === 'move') {
+      const dx = event.clientX - state.startX
+      const dy = event.clientY - state.startY
+      const rect = modal.getBoundingClientRect()
+      const left = clamp(rect.left + dx, 8, Math.max(8, window.innerWidth - rect.width - 8))
+      const top = clamp(rect.top + dy, 8, Math.max(8, window.innerHeight - rect.height - 8))
+      modal.style.left = `${left}px`
+      modal.style.top = `${top}px`
+      modal.style.transform = 'none'
+      return
+    }
+    const dx = event.clientX - state.startX
+    const dy = event.clientY - state.startY
+    const direction = state.direction
+    let width = state.width
+    let height = state.height
+    let left = modal.offsetLeft
+    let top = modal.offsetTop
+    if (direction.includes('e')) width = clamp(state.width + dx, 420, window.innerWidth - 16)
+    if (direction.includes('s')) height = clamp(state.height + dy, 320, window.innerHeight - 16)
+    if (direction.includes('w')) {
+      width = clamp(state.width - dx, 420, window.innerWidth - 16)
+      left = modal.offsetLeft + (state.width - width)
+    }
+    if (direction.includes('n')) {
+      height = clamp(state.height - dy, 320, window.innerHeight - 16)
+      top = modal.offsetTop + (state.height - height)
+    }
+    modal.style.left = `${left}px`
+    modal.style.top = `${top}px`
+    modal.style.width = `${width}px`
+    modal.style.height = `${height}px`
+    setSize({ width, height })
+  }
+
+  const endPointer = (event: ReactPointerEvent<HTMLElement>): void => {
+    if (pointerRef.current) {
+      const state = pointerRef.current
+      if (state.direction !== 'move') {
+        const modal = modalRef.current
+        if (modal) setSize({ width: modal.offsetWidth, height: modal.offsetHeight })
+      }
+      pointerRef.current = null
+    }
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId)
+    }
+  }
+
+  const stageSize = useMemo(() => {
+    if (mode === 'h5') {
+      return {
+        width: Math.max(1, Math.round(h5.width * h5Scale)),
+        height: Math.max(1, Math.round(h5.height * h5Scale)),
+      }
+    }
+    return {
+      width: Math.max(1, preview.previewStage.width || size.width - 2),
+      height: Math.max(1, preview.previewStage.height || size.height - 84),
+    }
+  }, [h5.height, h5.width, h5Scale, mode, preview.previewStage.height, preview.previewStage.width, size.height, size.width])
+
+  return createPortal(
+    <div className="preview-modal-backdrop" role="dialog" aria-modal="true" aria-label="项目预览">
+      <div
+        ref={modalRef}
+        className="preview-modal"
+        style={{ width: size.width, height: size.height }}
+        onPointerMove={onPointerMove}
+        onPointerUp={endPointer}
+        onPointerCancel={endPointer}
+      >
+        <header className="preview-modal-head" onPointerDown={onHeaderPointerDown}>
+          <div className="preview-modal-title">
+            <b>{path.split(/[\\/]/).filter(Boolean).pop() || '项目预览'}</b>
+            <span title={url}>{url}</span>
+          </div>
+          <div className="preview-modal-tools">
+            <div className="preview-modal-mode" role="group" aria-label="预览模式">
+              <button type="button" className={mode === 'web' ? 'is-active' : ''} onClick={() => setMode('web')}>
+                Web
+              </button>
+              <button type="button" className={mode === 'h5' ? 'is-active' : ''} onClick={() => setMode('h5')}>
+                H5
+              </button>
+            </div>
+            {mode === 'h5' ? (
+              <select
+                className="preview-modal-device"
+                value={h5.id}
+                onChange={(event) => preview.setH5Device(event.target.value)}
+                title={h5DeviceLabel(h5)}
+              >
+                {H5_DEVICES.map((device) => (
+                  <option key={device.id} value={device.id}>
+                    {device.name}
+                  </option>
+                ))}
+              </select>
+            ) : null}
+            <button type="button" className="preview-modal-icon" onClick={() => preview.refreshPreview()} title="刷新预览">
+              ↻
+            </button>
+            <button type="button" className="preview-modal-icon" onClick={() => preview.openPreviewDevtools()} title="打开预览的 DevTools">
+              ⌘
+            </button>
+            <button
+              type="button"
+              className="preview-modal-icon"
+              onClick={() => void window.personWorkbench.preview.external(url)}
+              title="在系统浏览器打开"
+            >
+              ↗
+            </button>
+            <button type="button" className="preview-modal-close" onClick={onClose} title="关闭预览">
+              ×
+            </button>
+          </div>
+        </header>
+
+        <div className="preview-modal-stage" ref={preview.previewStageRef}>
+          {mode === 'h5' ? (
+            <div className="preview-modal-phone" style={{ width: stageSize.width, height: stageSize.height }}>
+              <div
+                className="preview-modal-phone-inner"
+                style={{
+                  width: h5.width,
+                  height: h5.height,
+                  transform: `scale(${h5Scale})`,
+                }}
+              >
+                <EmbeddedPreview
+                  url={url}
+                  width={h5.width}
+                  height={h5.height}
+                  webviewRef={preview.previewWebviewRef}
+                  onGuest={handleGuest}
+                  onError={preview.handlePreviewError}
+                  onLoading={preview.handlePreviewLoading}
+                />
+              </div>
+            </div>
+          ) : (
+            <EmbeddedPreview
+              url={url}
+              width={stageSize.width}
+              height={stageSize.height}
+              webviewRef={preview.previewWebviewRef}
+              onGuest={handleGuest}
+              onError={preview.handlePreviewError}
+              onLoading={preview.handlePreviewLoading}
+            />
+          )}
+          {preview.previewLoading ? <div className="preview-modal-loading">正在加载预览…</div> : null}
+          {!canPreview ? <div className="preview-modal-empty">服务未运行</div> : null}
+          {preview.previewError ? <div className="preview-modal-error">{preview.previewError}</div> : null}
+        </div>
+
+        {(['n', 's', 'e', 'w', 'ne', 'nw', 'se', 'sw'] as ResizeDirection[]).map((direction) => (
+          <span
+            key={direction}
+            className={`preview-modal-resize is-${direction}`}
+            onPointerDown={onResizeStart(direction)}
+            aria-hidden="true"
+          />
+        ))}
+      </div>
+    </div>,
+    document.body,
+  )
+}

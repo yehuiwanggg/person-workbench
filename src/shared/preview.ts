@@ -25,7 +25,36 @@ export function isLoopbackHttpUrl(raw: string): boolean {
   }
 }
 
+export type PreviewMode = 'web' | 'h5'
+
+export interface PreviewOpenRequest {
+  requestId: string
+  path?: string
+  url?: string
+  mode?: PreviewMode
+}
+
+export interface PreviewOpenResult {
+  ok: boolean
+  path?: string
+  url?: string
+  webContentsId?: number
+  mode?: PreviewMode
+  error?: string
+}
+
+export interface PreviewGuestInput {
+  path: string
+  url: string
+  webContentsId: number
+}
+
 export interface PreviewApi {
   external: (url: string) => Promise<void>
   setEmbeddedDevice: (webContentsId: number, device: EmbeddedPreviewDevice | null) => Promise<void>
+  registerGuest: (input: PreviewGuestInput) => Promise<void>
+  unregisterGuest: (webContentsId: number) => Promise<void>
+  openResult: (requestId: string, result: PreviewOpenResult) => Promise<void>
+  onOpenRequest: (callback: (request: PreviewOpenRequest) => void) => () => void
+  onCloseRequest: (callback: (request: { path?: string }) => void) => () => void
 }

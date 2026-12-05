@@ -15,7 +15,7 @@ interface ProjectOverviewProps {
   onStop: (path: string) => void
   onBuild: (path: string) => void
   onMaven: (path: string, goal: MavenGoal) => void
-  onBrowser: (path: string) => void
+  onPreview: (path: string) => void
   onGit: (path: string) => void
   onHot: (path: string) => void
   onTerminal: (path: string) => void
@@ -46,7 +46,7 @@ export function ProjectOverview({
   onStop,
   onBuild,
   onMaven,
-  onBrowser,
+  onPreview,
   onGit,
   onHot,
   onTerminal,
@@ -199,12 +199,12 @@ export function ProjectOverview({
                   </button>
                   <button
                     type="button"
-                    data-tool="browser"
-                    onClick={() => onBrowser(item.path)}
+                    data-tool="preview"
+                    onClick={() => onPreview(item.path)}
                     disabled={!url || status !== 'running'}
-                    title={url ? `在浏览器打开 ${url}` : '先启动项目'}
+                    title={url ? '在工作台预览中打开' : '先启动项目'}
                   >
-                    浏览器
+                    预览
                   </button>
                   <button type="button" data-tool="git" onClick={() => onGit(item.path)} title="打开源代码管理">
                     Git
