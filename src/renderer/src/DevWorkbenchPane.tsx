@@ -1296,6 +1296,9 @@ export function DevWorkbenchPane({
       onSelect={setSelected}
       onOpen={(path) => {
         setFocusLine(null)
+        // 总览是项目卡片，文件预览属于项目视图；打开文件时切出去，
+        // 否则文件页签栏（含「← 项目」）会被总览隐藏，只能关文件才能回去。
+        setOverview(false)
         void previewFile(path)
       }}
       onMenu={(event, item) =>
@@ -1510,11 +1513,14 @@ export function DevWorkbenchPane({
           onOpenResult={(item) => {
             setFocusLine(null)
             setSelected(item.path)
+            // 搜索/引用打开文件同样属于项目视图，先退出总览再加载文件。
+            setOverview(false)
             void previewFile(item.path)
           }}
           onOpenHit={(item) => {
             const openTab = fileTabs.find((tab) => samePath(tab.path, item.path))
             setSelected(item.path)
+            setOverview(false)
             setPreviewTab('file')
             setActiveFilePath(item.path)
             setFocusLine(item.line)
