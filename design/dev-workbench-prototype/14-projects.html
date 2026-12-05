@@ -1,0 +1,1562 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="dsh-design" content="web 1280x800">
+<title>14 项目启动台</title>
+<link rel="stylesheet" href="tokens.css">
+<style>
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    overflow: hidden;
+    background: #eef1ec;
+    color: var(--text);
+    font-family: var(--font);
+    font-size: var(--fs-13);
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+  }
+  button { font: inherit; color: inherit; cursor: pointer; }
+  button:focus-visible, .project:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 2px;
+  }
+
+  .shell {
+    height: 100%;
+    padding: 24px;
+    display: flex;
+    flex-direction: column;
+  }
+  .window {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--r-lg);
+    background: var(--surface);
+    box-shadow: 0 18px 50px rgba(24, 35, 29, 0.12);
+  }
+  .titlebar {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex: 0 0 36px;
+    height: 36px;
+    padding: 0 13px;
+    border-bottom: 1px solid var(--line);
+    background: var(--surface-2);
+  }
+  .dots { display: flex; gap: 5px; }
+  .dots i { width: 8px; height: 8px; border-radius: 50%; background: var(--surface-4); }
+  .dots i:first-child { background: #d8a19a; }
+  .dots i:nth-child(2) { background: #d9c28e; }
+  .dots i:last-child { background: #9dbba7; }
+  .win-title {
+    color: var(--muted);
+    font-size: var(--fs-11);
+    letter-spacing: 0.01em;
+  }
+  .win-title b { color: var(--text-2); font-weight: 500; }
+  .win-right { margin-left: auto; display: flex; align-items: center; gap: 7px; color: var(--muted); font-size: var(--fs-11); }
+  .local-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 3px var(--ok-weak); }
+
+  .panel { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+  .panel-head {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex: 0 0 76px;
+    padding: 0 22px;
+    border-bottom: 1px solid var(--line);
+    background: var(--surface);
+  }
+  .head-title { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+  .head-title h1 {
+    margin: 0;
+    font-size: var(--fs-20);
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    line-height: 1.1;
+  }
+  .head-count { color: var(--muted); font-size: var(--fs-12); }
+  .scan-time { color: var(--muted); font-size: var(--fs-11); font-variant-numeric: tabular-nums; }
+  .head-actions { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+  .hbtn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 28px;
+    padding: 0 10px;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--r-sm);
+    background: var(--surface);
+    color: var(--text-2);
+    font-size: var(--fs-12);
+  }
+  .hbtn:hover { background: var(--surface-3); }
+  .hbtn svg { width: 13px; height: 13px; }
+  .hbtn.ghost { border-color: transparent; background: transparent; color: var(--muted); }
+  .hbtn.ghost:hover { background: var(--surface-3); color: var(--text-2); }
+
+  .grid-wrap {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    padding: 20px 22px 22px;
+    background: var(--surface-2);
+  }
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 12px;
+    align-content: start;
+  }
+  .project {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    height: 196px;
+    padding: 13px 13px 11px;
+    border: 1px solid var(--line);
+    border-radius: var(--r-md);
+    background: var(--surface);
+    box-shadow: var(--sh-1);
+    cursor: pointer;
+    transition: border-color 0.16s cubic-bezier(0.2, 0.8, 0.2, 1),
+                background 0.16s cubic-bezier(0.2, 0.8, 0.2, 1),
+                box-shadow 0.16s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  .project:hover {
+    border-color: #b8c8bd;
+    box-shadow: 0 5px 16px rgba(28, 33, 30, 0.08);
+  }
+  .project.is-selected {
+    border-color: #7fa18e;
+    background: #f7fbf8;
+    box-shadow: 0 0 0 3px rgba(47, 93, 80, 0.09), var(--sh-1);
+  }
+  .project.is-selected::before {
+    content: "";
+    position: absolute;
+    left: -1px;
+    top: 10px;
+    bottom: 10px;
+    width: 2px;
+    border-radius: 2px;
+    background: var(--primary);
+  }
+  .card-top {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+  }
+  .status-dot {
+    flex: 0 0 auto;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--faint);
+  }
+  .status-dot.running { background: var(--ok); box-shadow: 0 0 0 3px var(--ok-weak); }
+  .status-dot.starting { background: var(--warn); box-shadow: 0 0 0 3px var(--warn-weak); animation: pulse 1.3s ease-in-out infinite; }
+  .status-dot.error { background: var(--err); box-shadow: 0 0 0 3px var(--err-weak); }
+  @keyframes pulse { 50% { opacity: 0.45; } }
+  @media (prefers-reduced-motion: reduce) { .status-dot.starting { animation: none; } }
+  .project-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--text);
+    font-size: var(--fs-13);
+    font-weight: 600;
+    letter-spacing: -0.01em;
+  }
+  .status-pill {
+    flex: 0 0 auto;
+    margin-left: auto;
+    height: 18px;
+    padding: 0 6px;
+    border-radius: var(--r-pill);
+    background: var(--surface-3);
+    color: var(--text-2);
+    font-size: 10px;
+    line-height: 18px;
+    white-space: nowrap;
+  }
+  .status-pill.running { background: var(--ok-weak); color: #245840; }
+  .status-pill.starting { background: var(--warn-weak); color: #865d12; }
+  .status-pill.error { background: var(--err-weak); color: #96382f; }
+
+  .path {
+    margin: 5px 0 0 14px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--muted);
+    font-family: var(--mono);
+    font-size: 10px;
+  }
+  .meta {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 7px;
+    min-width: 0;
+    color: var(--muted);
+    font-size: 10.5px;
+  }
+  .project-icon {
+    flex: 0 0 auto;
+    width: 16px;
+    height: 16px;
+    border-radius: 4px;
+    object-fit: contain;
+    background: var(--surface-3);
+  }
+  .stack { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .port {
+    flex: 0 0 auto;
+    margin-left: auto;
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: var(--surface-3);
+    color: var(--text-2);
+    font-family: var(--mono);
+    font-size: 10px;
+  }
+  .cmd {
+    margin-top: 7px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: #55625b;
+    font-family: var(--mono);
+    font-size: 10.5px;
+  }
+  .cmd.is-error { color: var(--err); }
+  .last-line {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: 7px;
+    min-width: 0;
+  }
+  .last { color: var(--muted); font-size: 10px; white-space: nowrap; }
+  .changes {
+    margin-left: auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    color: var(--muted);
+    font-size: 10px;
+    white-space: nowrap;
+  }
+  .changes svg { width: 10px; height: 10px; }
+
+  .card-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: auto;
+    padding-top: 7px;
+    border-top: 1px solid var(--line);
+  }
+  .run-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    height: 24px;
+    padding: 0 7px;
+    border: 1px solid var(--line-strong);
+    border-radius: 5px;
+    background: var(--surface);
+    color: var(--text-2);
+    font-size: 10.5px;
+    white-space: nowrap;
+  }
+  .run-btn svg { width: 10px; height: 10px; }
+  .run-btn:hover { background: var(--surface-3); }
+  .run-btn.start { border-color: #c9dbcf; background: var(--primary-weak); color: var(--primary); }
+  .run-btn.start:hover { background: #dcebe1; }
+  .run-btn.stop { color: var(--muted); }
+  .run-btn.stop:hover { border-color: #e3c4bf; background: var(--err-weak); color: var(--err); }
+  .run-btn.retry { border-color: #e3c4bf; background: var(--err-weak); color: var(--err); }
+  .run-btn[disabled] { opacity: 0.55; cursor: default; }
+
+  .tools { margin-left: auto; display: flex; align-items: center; gap: 3px; }
+  .icon-action {
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: 5px;
+    background: transparent;
+    color: var(--muted);
+  }
+  .icon-action svg { width: 14px; height: 14px; }
+  .icon-action[data-tool="build"],
+  .icon-action[data-tool="maven"] { width: auto; padding: 0 6px; font-size: 10px; }
+  .icon-action:hover { border-color: var(--line); background: var(--surface-3); color: var(--text); }
+  .icon-action.is-on { border-color: #cfe0d5; background: var(--primary-weak); color: var(--primary); }
+  .icon-action:disabled { opacity: 1; cursor: default; background: transparent; border-color: transparent; color: var(--muted); }
+  .icon-action.is-busy { opacity: 0.6; pointer-events: none; }
+  .icon-action.is-busy svg { animation: spin 0.9s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .icon-action.is-busy svg { animation: none; } }
+  .badge {
+    position: absolute;
+    top: -3px;
+    right: -3px;
+    min-width: 12px;
+    height: 12px;
+    padding: 0 3px;
+    border-radius: 999px;
+    background: #a85a28;
+    color: #fff;
+    font-family: var(--sans);
+    font-size: 8px;
+    line-height: 12px;
+    text-align: center;
+  }
+  .maven-wrap { position: relative; }
+  .maven-pop {
+    position: absolute;
+    right: 0;
+    bottom: 29px;
+    z-index: 8;
+    display: none;
+    width: 122px;
+    padding: 4px;
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    background: var(--surface);
+    box-shadow: 0 10px 28px rgba(28, 33, 30, 0.14);
+  }
+  .maven-pop.is-open { display: block; }
+  .maven-pop button {
+    display: block;
+    width: 100%;
+    height: 25px;
+    padding: 0 8px;
+    border: 0;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--text-2);
+    text-align: left;
+    font-size: 10.5px;
+  }
+  .maven-pop button:hover { background: var(--surface-3); color: var(--text); }
+
+  .logs { flex: 0 0 auto; border-top: 1px solid var(--line); background: var(--surface); }
+  .log-head {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    height: 34px;
+    padding: 0 12px;
+    background: var(--surface-2);
+  }
+  .log-tabs { display: flex; align-items: center; gap: 2px; }
+  .log-tab {
+    height: 25px;
+    padding: 0 8px;
+    border: 0;
+    border-radius: 5px;
+    background: transparent;
+    color: var(--muted);
+    font-size: 10.5px;
+  }
+  .log-tab.is-active { background: var(--surface); color: var(--text); box-shadow: var(--sh-1); font-weight: 500; }
+  .log-tab .n { margin-left: 4px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .log-right { margin-left: auto; display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .current-project {
+    max-width: 150px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--muted);
+    font-family: var(--mono);
+    font-size: 10px;
+  }
+  .run-state { color: var(--ok); font-size: 10.5px; white-space: nowrap; }
+  .run-state.is-off { color: var(--faint); }
+  .log-btn {
+    height: 24px;
+    padding: 0 7px;
+    border: 0;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--muted);
+    font-size: 10px;
+  }
+  .log-btn:hover { background: var(--surface-3); color: var(--text-2); }
+  .log-body {
+    height: 148px;
+    overflow: auto;
+    padding: 8px 12px 10px;
+    border-top: 1px solid var(--line);
+    background: #fbfcfa;
+    color: var(--text-2);
+    font-family: var(--mono);
+    font-size: 10.5px;
+    line-height: 1.9;
+  }
+  .log-line { display: flex; gap: 10px; white-space: pre; }
+  .log-line .ts { flex: none; color: var(--muted); }
+  .log-line .lv { flex: none; width: 30px; }
+  .lv.ok { color: var(--ok); }
+  .lv.warn { color: var(--warn); }
+  .lv.err { color: var(--err); }
+  .log-empty { padding-top: 14px; color: var(--faint); font-family: var(--font); font-size: 11px; }
+  .log-tab[hidden] { display: none; }
+  .tab-close {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    margin: -4px -6px -4px 2px;
+    border-radius: var(--r-sm);
+    color: var(--muted);
+    font-size: 12px;
+    line-height: 1;
+    vertical-align: middle;
+  }
+  .tab-close:hover { background: var(--surface-3); color: var(--text); }
+  .term-live {
+    display: inline-block;
+    width: 5px;
+    height: 5px;
+    margin-right: 5px;
+    border-radius: 50%;
+    background: var(--ok);
+    vertical-align: 1px;
+  }
+  .terminal-tabs { display: flex; align-items: center; gap: 2px; }
+  .terminal-tabs:empty { display: none; }
+  .tab-new {
+    width: 24px;
+    height: 25px;
+    padding: 0;
+    border: 0;
+    border-radius: 5px;
+    background: transparent;
+    color: var(--muted);
+    font-size: 13px;
+    line-height: 1;
+  }
+  .tab-new:hover { background: var(--surface-3); color: var(--text); }
+  .log-body.is-terminal { padding: 0; background: var(--surface-2); color: var(--text-2); }
+  .terminal { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+  .term-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex: 0 0 auto;
+    height: 25px;
+    padding: 0 12px;
+    border-bottom: 1px solid var(--line);
+    background: var(--surface-3);
+    color: var(--text-2);
+    font-family: var(--mono);
+    font-size: 9.5px;
+  }
+  .term-bar .term-path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .term-running {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    flex: 0 0 auto;
+    margin-left: auto;
+    color: var(--ok);
+    font-family: var(--font);
+    font-size: 9.5px;
+  }
+  .term-running::before {
+    content: "";
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: var(--ok);
+  }
+  .term-body { flex: 1; min-height: 0; overflow: auto; padding: 6px 12px 10px; }
+  .term-line { white-space: pre-wrap; word-break: break-word; line-height: 1.75; }
+  .term-line.is-cmd { color: var(--text); }
+  .term-line.is-muted { color: var(--muted); }
+  .term-prompt-row { display: flex; align-items: center; gap: 7px; min-width: 0; }
+  .term-prompt { flex: 0 0 auto; color: var(--primary); }
+  .term-input {
+    flex: 1;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    outline: 0;
+    background: transparent;
+    color: var(--text);
+    font: inherit;
+    caret-color: var(--primary);
+  }
+  .term-input::placeholder { color: var(--muted); }
+  .term-empty { padding: 14px 12px; color: var(--muted); font-family: var(--font); font-size: 11px; }
+  .logs.is-collapsed .log-body { display: none; }
+
+  .confirm-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 60;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+    background: rgba(24, 35, 29, 0.28);
+  }
+  .confirm-backdrop[hidden] { display: none; }
+  .confirm-card {
+    width: min(360px, calc(100vw - 48px));
+    padding: 20px;
+    border: 1px solid var(--line);
+    border-radius: var(--r-lg);
+    background: var(--surface);
+    box-shadow: var(--sh-2);
+  }
+  .confirm-card h3 {
+    margin: 0 0 8px;
+    color: var(--text);
+    font-size: var(--fs-14);
+    font-weight: 600;
+  }
+  .confirm-card p {
+    margin: 0 0 18px;
+    color: var(--muted);
+    font-size: var(--fs-12);
+    line-height: 1.65;
+  }
+  .confirm-actions { display: flex; justify-content: flex-end; gap: 8px; }
+  .confirm-btn {
+    height: 32px;
+    padding: 0 12px;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--r-sm);
+    background: var(--surface);
+    color: var(--text-2);
+    font-size: 12px;
+  }
+  .confirm-btn:hover { background: var(--surface-2); }
+  .confirm-btn.danger {
+    border-color: var(--err);
+    background: var(--err);
+    color: #ffffff;
+  }
+  .confirm-btn.danger:hover { background: #9d3b31; }
+
+  .toast {
+    position: fixed;
+    left: 50%;
+    bottom: 26px;
+    transform: translate(-50%, 8px);
+    padding: 7px 12px;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 7px;
+    background: rgba(28, 33, 30, 0.9);
+    color: #f7faf8;
+    font-size: 11px;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.18s, transform 0.18s;
+  }
+  .toast.is-on { opacity: 1; transform: translate(-50%, 0); }
+  .spin { animation: spin 0.7s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .spin { animation: none; } }
+
+  @media (max-width: 1080px) {
+    .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .grid-wrap { overflow: auto; }
+  }
+</style>
+</head>
+<body>
+<div class="shell">
+  <div class="window">
+    <div class="titlebar">
+      <span class="dots"><i></i><i></i><i></i></span>
+      <span class="win-title"><b>person-workbench</b> / 开发工作台</span>
+      <span class="win-right"><span class="local-dot"></span>本地 · 127.0.0.1</span>
+    </div>
+
+    <main class="panel">
+      <header class="panel-head">
+        <div class="head-title">
+          <h1>项目</h1>
+          <span class="head-count">8 个可运行目标</span>
+          <span class="scan-time">扫描于 19:38</span>
+        </div>
+        <div class="head-actions">
+          <button class="hbtn ghost" type="button" data-toast="选择要打开的项目目录…">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M3.5 6.5h6l1.8 2h9.2v9.5h-17z"/></svg>
+            打开目录
+          </button>
+          <button class="hbtn" type="button" id="rescan">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg>
+            重新扫描
+          </button>
+        </div>
+      </header>
+
+      <div class="grid-wrap">
+        <div class="grid" role="list" aria-label="识别到的可运行项目">
+          <article class="project is-selected" data-id="person-web" data-status="running" tabindex="0" aria-current="true" aria-label="person-web，运行中">
+            <div class="card-top">
+              <span class="status-dot running"></span>
+              <span class="project-name">person-web</span>
+              <span class="status-pill running">运行中</span>
+            </div>
+            <div class="path">person/web</div>
+            <div class="meta"><img class="project-icon" src="icons/person-web.png" alt="" /><span class="stack">React 19 · Vite</span><span class="port">:5173</span></div>
+            <div class="cmd">npm run dev</div>
+            <div class="last-line">
+              <span class="last">12 分钟前启动</span>
+              <span class="changes">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="5" r="2"/><circle cx="18" cy="7" r="2"/><circle cx="6" cy="19" r="2"/><path d="M6 7v10M8 5h6a4 4 0 0 1 4 4"/></svg>
+                2 处改动
+              </span>
+            </div>
+            <div class="card-actions">
+              <button class="run-btn stop" type="button" data-run="stop" title="停止 person-web">
+                <svg viewBox="0 0 24 24" fill="currentColor"><rect x="7" y="7" width="10" height="10" rx="1.5"/></svg>
+                停止
+              </button>
+              <div class="tools">
+                <button class="icon-action" type="button" data-tool="build" title="构建 person-web" aria-label="构建 person-web">
+                  构建
+                </button>
+                <button class="icon-action" type="button" data-tool="browser" title="在浏览器打开 :5173" aria-label="在浏览器打开 person-web">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6M20 4l-9 9"/><path d="M18 14v5H5V6h5"/></svg>
+                </button>
+                <button class="icon-action" type="button" data-tool="git" title="Git" aria-label="Git">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="5" r="2"/><circle cx="18" cy="7" r="2"/><circle cx="6" cy="19" r="2"/><path d="M6 7v10M8 5h6a4 4 0 0 1 4 4"/></svg>
+                  <span class="badge">2</span>
+                </button>
+              </div>
+            </div>
+          </article>
+
+          <article class="project" data-id="worker" data-status="error" tabindex="0" aria-label="worker，已退出">
+            <div class="card-top">
+              <span class="status-dot error"></span>
+              <span class="project-name">worker</span>
+              <span class="status-pill error">已退出</span>
+            </div>
+            <div class="path">worker</div>
+            <div class="meta"><span class="stack">Node 24 · TS</span><span class="port">:8787</span></div>
+            <div class="cmd is-error">EADDRINUSE · 端口被占用</div>
+            <div class="last-line">
+              <span class="last">退出码 1 · 2 分钟前</span>
+            </div>
+            <div class="card-actions">
+              <button class="run-btn retry" type="button" data-run="start" title="重新启动 worker">
+                <svg viewBox="0 0 24 24" fill="currentColor"><path d="m8 5 11 7-11 7z"/></svg>
+                重试
+              </button>
+              <div class="tools">
+                <button class="icon-action" type="button" data-tool="build" title="构建 worker" aria-label="构建 worker">
+                  构建
+                </button>
+                <button class="icon-action" type="button" data-tool="browser" title="先启动项目" aria-label="在浏览器打开 worker" disabled>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6M20 4l-9 9"/><path d="M18 14v5H5V6h5"/></svg>
+                </button>
+                <button class="icon-action" type="button" data-tool="git" title="Git" aria-label="Git">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="5" r="2"/><circle cx="18" cy="7" r="2"/><circle cx="6" cy="19" r="2"/><path d="M6 7v10M8 5h6a4 4 0 0 1 4 4"/></svg>
+                </button>
+              </div>
+            </div>
+          </article>
+
+          <article class="project" data-id="tradeBeacon-frontend" data-status="stopped" tabindex="0" aria-label="tradeBeacon/frontend，未运行">
+            <div class="card-top">
+              <span class="status-dot"></span>
+              <span class="project-name">frontend</span>
+              <span class="status-pill">未运行</span>
+            </div>
+            <div class="path">tradeBeacon/frontend</div>
+            <div class="meta"><img class="project-icon" src="icons/trade-beacon.svg" alt="" /><span class="stack">Vue 3 · Vite</span><span class="port">:5175</span></div>
+            <div class="cmd">npm run dev</div>
+            <div class="last-line">
+              <span class="last">昨天 18:42</span>
+            </div>
+            <div class="card-actions">
+              <button class="run-btn start" type="button" data-run="start" title="启动 tradeBeacon/frontend">
+                <svg viewBox="0 0 24 24" fill="currentColor"><path d="m8 5 11 7-11 7z"/></svg>
+                启动
+              </button>
+              <div class="tools">
+                <button class="icon-action" type="button" data-tool="build" title="构建 tradeBeacon/frontend" aria-label="构建 tradeBeacon/frontend">
+                  构建
+                </button>
+                <button class="icon-action" type="button" data-tool="browser" title="先启动项目" aria-label="在浏览器打开 tradeBeacon/frontend" disabled>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6M20 4l-9 9"/><path d="M18 14v5H5V6h5"/></svg>
+                </button>
+                <button class="icon-action" type="button" data-tool="git" title="Git" aria-label="Git">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="5" r="2"/><circle cx="18" cy="7" r="2"/><circle cx="6" cy="19" r="2"/><path d="M6 7v10M8 5h6a4 4 0 0 1 4 4"/></svg>
+                </button>
+              </div>
+            </div>
+          </article>
+
+          <article class="project" data-id="tradeBeacon-backend" data-status="stopped" tabindex="0" aria-label="tradeBeacon/backend，未运行">
+            <div class="card-top">
+              <span class="status-dot"></span>
+              <span class="project-name">backend</span>
+              <span class="status-pill">未运行</span>
+            </div>
+            <div class="path">tradeBeacon/backend</div>
+            <div class="meta"><span class="stack">Java 17 · Spring Boot</span><span class="port">:8000</span></div>
+            <div class="cmd">mvn spring-boot:run</div>
+            <div class="last-line">
+              <span class="last">昨天 18:40</span>
+              <span class="changes">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="5" r="2"/><circle cx="18" cy="7" r="2"/><circle cx="6" cy="19" r="2"/><path d="M6 7v10M8 5h6a4 4 0 0 1 4 4"/></svg>
+                1 处改动
+              </span>
+            </div>
+            <div class="card-actions">
+              <button class="run-btn start" type="button" data-run="start" title="启动 tradeBeacon/backend">
+                <svg viewBox="0 0 24 24" fill="currentColor"><path d="m8 5 11 7-11 7z"/></svg>
+                启动
+              </button>
+              <div class="tools">
+                <button class="icon-action" type="button" data-tool="build" title="构建 tradeBeacon/backend" aria-label="构建 tradeBeacon/backend">
+                  构建
+                </button>
+                <button class="icon-action" type="button" data-tool="browser" title="先启动项目" aria-label="在浏览器打开 tradeBeacon/backend" disabled>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6M20 4l-9 9"/><path d="M18 14v5H5V6h5"/></svg>
+                </button>
+                <button class="icon-action" type="button" data-tool="git" title="Git" aria-label="Git">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="5" r="2"/><circle cx="18" cy="7" r="2"/><circle cx="6" cy="19" r="2"/><path d="M6 7v10M8 5h6a4 4 0 0 1 4 4"/></svg>
+                  <span class="badge">1</span>
+                </button>
+                <button class="icon-action" type="button" data-tool="hot" title="热更新未开启" aria-label="切换热更新">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 4 14h6l-1 8 10-13h-6z"/></svg>
+                </button>
+                <div class="maven-wrap">
+                  <button class="icon-action" type="button" data-tool="maven" title="Maven 任务" aria-label="Maven 任务">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9z"/><path d="m4 7.5 8 4.5 8-4.5M12 12v9"/></svg>
+                  </button>
+                  <div class="maven-pop">
+                    <button type="button" data-maven="clean">Maven Clean</button>
+                    <button type="button" data-maven="install">Maven Install</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </article>
+
+          <article class="project" data-id="jipei-server" data-status="starting" tabindex="0" aria-label="jipei-server，启动中">
+            <div class="card-top">
+              <span class="status-dot starting"></span>
+              <span class="project-name">jipei-server</span>
+              <span class="status-pill starting">启动中</span>
+            </div>
+            <div class="path">jipei/jipei-server</div>
+            <div class="meta"><span class="stack">Java 17 · Spring Boot</span><span class="port">:8100</span></div>
+            <div class="cmd">mvn spring-boot:run</div>
+            <div class="last-line">
+              <span class="last">正在编译 12 个模块</span>
+            </div>
+            <div class="card-actions">
+              <button class="run-btn start" type="button" disabled title="正在启动">
+                <svg viewBox="0 0 24 24" fill="currentColor"><path d="m8 5 11 7-11 7z"/></svg>
+                启动中
+              </button>
+              <div class="tools">
+                <button class="icon-action" type="button" data-tool="build" title="启动中不可构建" aria-label="构建 jipei-server" disabled>
+                  构建
+                </button>
+                <button class="icon-action" type="button" data-tool="browser" title="先启动项目" aria-label="在浏览器打开 jipei-server" disabled>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6M20 4l-9 9"/><path d="M18 14v5H5V6h5"/></svg>
+                </button>
+                <button class="icon-action" type="button" data-tool="git" title="Git" aria-label="Git">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="5" r="2"/><circle cx="18" cy="7" r="2"/><circle cx="6" cy="19" r="2"/><path d="M6 7v10M8 5h6a4 4 0 0 1 4 4"/></svg>
+                </button>
+                <button class="icon-action is-on" type="button" data-tool="hot" title="热更新已开启" aria-label="切换热更新">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 4 14h6l-1 8 10-13h-6z"/></svg>
+                </button>
+                <div class="maven-wrap">
+                  <button class="icon-action" type="button" data-tool="maven" title="启动中不可执行 Maven 任务" aria-label="Maven 任务" disabled>
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9z"/><path d="m4 7.5 8 4.5 8-4.5M12 12v9"/></svg>
+                  </button>
+                  <div class="maven-pop">
+                    <button type="button" data-maven="clean">Maven Clean</button>
+                    <button type="button" data-maven="install">Maven Install</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </article>
+
+          <article class="project" data-id="jipei-web" data-status="stopped" tabindex="0" aria-label="jipei-web，未运行">
+            <div class="card-top">
+              <span class="status-dot"></span>
+              <span class="project-name">jipei-web</span>
+              <span class="status-pill">未运行</span>
+            </div>
+            <div class="path">jipei/jipei-web</div>
+            <div class="meta"><img class="project-icon" src="icons/jipei-web.png" alt="" /><span class="stack">Vue 3 · Vite</span><span class="port">:5174</span></div>
+            <div class="cmd">npm run dev</div>
+            <div class="last-line">
+              <span class="last">昨天 16:20</span>
+            </div>
+            <div class="card-actions">
+              <button class="run-btn start" type="button" data-run="start" title="启动 jipei-web">
+                <svg viewBox="0 0 24 24" fill="currentColor"><path d="m8 5 11 7-11 7z"/></svg>
+                启动
+              </button>
+              <div class="tools">
+                <button class="icon-action" type="button" data-tool="build" title="构建 jipei-web" aria-label="构建 jipei-web">
+                  构建
+                </button>
+                <button class="icon-action" type="button" data-tool="browser" title="先启动项目" aria-label="在浏览器打开 jipei-web" disabled>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6M20 4l-9 9"/><path d="M18 14v5H5V6h5"/></svg>
+                </button>
+                <button class="icon-action" type="button" data-tool="git" title="Git" aria-label="Git">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="5" r="2"/><circle cx="18" cy="7" r="2"/><circle cx="6" cy="19" r="2"/><path d="M6 7v10M8 5h6a4 4 0 0 1 4 4"/></svg>
+                </button>
+              </div>
+            </div>
+          </article>
+
+          <article class="project" data-id="ai-word-person" data-status="stopped" tabindex="0" aria-label="ai-word/person，未运行">
+            <div class="card-top">
+              <span class="status-dot"></span>
+              <span class="project-name">person</span>
+              <span class="status-pill">未运行</span>
+            </div>
+            <div class="path">ai-word/person</div>
+            <div class="meta"><img class="project-icon" src="icons/ai-word.png" alt="" /><span class="stack">Node 24 · TS</span><span class="port">:4370</span></div>
+            <div class="cmd">npm run dev</div>
+            <div class="last-line">
+              <span class="last">今天 09:12</span>
+            </div>
+            <div class="card-actions">
+              <button class="run-btn start" type="button" data-run="start" title="启动 ai-word/person">
+                <svg viewBox="0 0 24 24" fill="currentColor"><path d="m8 5 11 7-11 7z"/></svg>
+                启动
+              </button>
+              <div class="tools">
+                <button class="icon-action" type="button" data-tool="build" title="构建 ai-word/person" aria-label="构建 ai-word/person">
+                  构建
+                </button>
+                <button class="icon-action" type="button" data-tool="browser" title="先启动项目" aria-label="在浏览器打开 ai-word/person" disabled>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6M20 4l-9 9"/><path d="M18 14v5H5V6h5"/></svg>
+                </button>
+                <button class="icon-action" type="button" data-tool="git" title="Git" aria-label="Git">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="5" r="2"/><circle cx="18" cy="7" r="2"/><circle cx="6" cy="19" r="2"/><path d="M6 7v10M8 5h6a4 4 0 0 1 4 4"/></svg>
+                </button>
+              </div>
+            </div>
+          </article>
+
+          <article class="project" data-id="ai-model-kit-demo" data-status="stopped" tabindex="0" aria-label="ai-model-kit/demo，未运行">
+            <div class="card-top">
+              <span class="status-dot"></span>
+              <span class="project-name">demo</span>
+              <span class="status-pill">未运行</span>
+            </div>
+            <div class="path">ai-model-kit/demo</div>
+            <div class="meta"><span class="stack">Node 22 · TS</span><span class="port">:4310</span></div>
+            <div class="cmd">npm run demo</div>
+            <div class="last-line">
+              <span class="last">昨天 19:06</span>
+            </div>
+            <div class="card-actions">
+              <button class="run-btn start" type="button" data-run="start" title="启动 ai-model-kit/demo">
+                <svg viewBox="0 0 24 24" fill="currentColor"><path d="m8 5 11 7-11 7z"/></svg>
+                启动
+              </button>
+              <div class="tools">
+                <button class="icon-action" type="button" data-tool="build" title="构建 ai-model-kit/demo" aria-label="构建 ai-model-kit/demo">
+                  构建
+                </button>
+                <button class="icon-action" type="button" data-tool="browser" title="先启动项目" aria-label="在浏览器打开 ai-model-kit/demo" disabled>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6M20 4l-9 9"/><path d="M18 14v5H5V6h5"/></svg>
+                </button>
+                <button class="icon-action" type="button" data-tool="git" title="Git" aria-label="Git">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="5" r="2"/><circle cx="18" cy="7" r="2"/><circle cx="6" cy="19" r="2"/><path d="M6 7v10M8 5h6a4 4 0 0 1 4 4"/></svg>
+                </button>
+              </div>
+            </div>
+          </article>
+        </div>
+      </div>
+
+      <section class="logs" id="logs">
+        <div class="log-head">
+          <div class="log-tabs">
+            <button class="log-tab is-active" type="button" data-tab="run">运行日志<span class="n" data-count="run">4</span></button>
+            <button class="log-tab" type="button" data-tab="build">构建日志<span class="n" data-count="build">0</span></button>
+            <button class="log-tab" type="button" data-tab="maven" id="mavenTab" title="Maven Clean / Install 输出" hidden>Maven<span class="n" data-count="maven">0</span></button>
+            <span class="terminal-tabs" id="terminalTabs"></span>
+            <button class="tab-new" type="button" id="newTerminal" title="新建终端" aria-label="新建终端" hidden>+</button>
+          </div>
+          <div class="log-right">
+            <span class="current-project" id="currentProject">person-web</span>
+            <span class="run-state" id="runState">运行中 · 12m</span>
+            <button class="log-btn" type="button" id="clearLogs">清空</button>
+            <button class="log-btn" type="button" id="collapseLogs">收起</button>
+          </div>
+        </div>
+        <div class="log-body" id="logBody"></div>
+      </section>
+    </main>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+<div class="confirm-backdrop" id="terminalConfirm" hidden>
+  <div class="confirm-card" role="dialog" aria-modal="true" aria-labelledby="terminalConfirmTitle" aria-describedby="terminalConfirmText">
+    <h3 id="terminalConfirmTitle">终端仍在执行</h3>
+    <p id="terminalConfirmText"></p>
+    <div class="confirm-actions">
+      <button class="confirm-btn" type="button" id="cancelTerminalClose">取消</button>
+      <button class="confirm-btn danger" type="button" id="confirmTerminalClose">关闭终端</button>
+    </div>
+  </div>
+</div>
+
+<script>
+  const logData = {
+    'person-web': {
+      run: [
+        ['19:22:04', 'INFO', 'VITE v6.3.5 ready in 412 ms'],
+        ['19:22:04', 'INFO', 'Local: http://localhost:5173/'],
+        ['19:24:18', 'OK', 'hmr update /src/App.tsx'],
+        ['19:31:02', 'INFO', 'GET /api/session 200 · 18ms'],
+      ],
+      build: [
+        ['19:20:02', 'INFO', 'npm run build'],
+        ['19:20:05', 'OK', 'built in 2.6s'],
+      ],
+      maven: [],
+    },
+    worker: {
+      run: [
+        ['19:18:11', 'INFO', 'worker starting · pid 14928'],
+        ['19:18:12', 'ERR', 'EADDRINUSE: 127.0.0.1:8787 already in use'],
+        ['19:18:12', 'INFO', 'process exited with code 1'],
+      ],
+      build: [],
+      maven: [],
+    },
+    'tradeBeacon-frontend': {
+      run: [
+        ['昨天 18:42', 'INFO', 'VITE v6.0.3 ready in 298 ms'],
+        ['昨天 18:42', 'INFO', 'Local: http://localhost:5175/'],
+        ['昨天 18:47', 'OK', 'hmr update /src/views/Watchlist.vue'],
+      ],
+      build: [],
+      maven: [],
+    },
+    'tradeBeacon-backend': {
+      run: [
+        ['昨天 18:40', 'INFO', 'mvn spring-boot:run'],
+        ['昨天 18:41', 'OK', 'Started TradeBeaconApplication in 8.4s'],
+        ['昨天 18:41', 'INFO', 'Tomcat started on port 8000'],
+      ],
+      build: [],
+      maven: [],
+    },
+    'jipei-server': {
+      run: [
+        ['19:37:02', 'INFO', 'mvn spring-boot:run'],
+        ['19:37:18', 'INFO', 'Compiling 12 source files…'],
+      ],
+      build: [
+        ['19:36:40', 'INFO', 'mvn -q -DskipTests package'],
+        ['19:36:52', 'OK', 'BUILD SUCCESS · 12.4s'],
+      ],
+      maven: [
+        ['19:36:40', 'INFO', 'mvn -q clean'],
+        ['19:36:42', 'OK', 'clean finished'],
+        ['19:36:43', 'INFO', 'mvn -q -DskipTests install'],
+        ['19:36:52', 'OK', 'BUILD SUCCESS · 9.2s'],
+      ],
+    },
+    'jipei-web': {
+      run: [
+        ['昨天 16:20', 'INFO', 'VITE v6.0.3 ready in 361 ms'],
+        ['昨天 16:20', 'INFO', 'Local: http://localhost:5174/'],
+      ],
+      build: [],
+      maven: [],
+    },
+    'ai-word-person': {
+      run: [
+        ['今天 09:12', 'INFO', 'person dev starting'],
+        ['今天 09:12', 'INFO', 'listening on http://127.0.0.1:4370'],
+        ['今天 09:41', 'OK', 'session restored · 2 projects'],
+      ],
+      build: [],
+      maven: [],
+    },
+    'ai-model-kit-demo': {
+      run: [
+        ['昨天 19:06', 'INFO', 'demo server on http://127.0.0.1:4310'],
+        ['昨天 19:06', 'INFO', 'mock upstream on http://127.0.0.1:4311'],
+      ],
+      build: [],
+      maven: [],
+    },
+  };
+  const labels = {
+    'person-web': 'person-web',
+    worker: 'worker',
+    'tradeBeacon-frontend': 'tradeBeacon/frontend',
+    'tradeBeacon-backend': 'tradeBeacon/backend',
+    'jipei-server': 'jipei-server',
+    'jipei-web': 'jipei-web',
+    'ai-word-person': 'ai-word/person',
+    'ai-model-kit-demo': 'ai-model-kit/demo',
+  };
+  const statusText = { running: '运行中', stopped: '未运行', starting: '启动中', error: '已退出' };
+  const tabNames = { run: '运行', build: '构建', maven: 'Maven', terminal: '终端' };
+  const playIcon = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="m8 5 11 7-11 7z"/></svg>';
+  const stopIcon = '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="7" y="7" width="10" height="10" rx="1.5"/></svg>';
+  const terminalIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m4 7 5 5-5 5"/><path d="M12 17h8"/></svg>';
+  const terminalPaths = {
+    'person-web': 'D:\\project\\person-workbench\\person\\web',
+    worker: 'D:\\ai-word\\worker',
+    'tradeBeacon-frontend': 'D:\\project\\tradeBeacon\\frontend',
+    'tradeBeacon-backend': 'D:\\project\\tradeBeacon\\backend',
+    'jipei-server': 'D:\\jipei\\jipei-server',
+    'jipei-web': 'D:\\jipei\\jipei-web',
+    'ai-word-person': 'D:\\ai-word\\person',
+    'ai-model-kit-demo': 'D:\\project\\ai-model-kit\\demo',
+  };
+  const terminalGroups = new Map();
+  let terminalSeq = 0;
+  let focusTerminalInput = false;
+  let pendingTerminalClose = null;
+  const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (char) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+  }[char]));
+  function terminalGroup(projectId) {
+    if (!terminalGroups.has(projectId)) {
+      terminalGroups.set(projectId, { items: [], activeId: null, next: 1 });
+    }
+    return terminalGroups.get(projectId);
+  }
+  function createTerminal(projectId) {
+    const group = terminalGroup(projectId);
+    const term = {
+      id: `terminal-${++terminalSeq}`,
+      projectId,
+      name: `终端 ${group.next++}`,
+      cwd: terminalPaths[projectId] || 'D:\\project',
+      running: null,
+      lines: ['Windows PowerShell', '版权所有 (C) Microsoft Corporation。保留所有权利。'],
+    };
+    group.items.push(term);
+    group.activeId = term.id;
+    return term;
+  }
+  function activeTerminal(projectId) {
+    const group = terminalGroup(projectId);
+    const term = group.items.find((item) => item.id === group.activeId) || group.items[group.items.length - 1] || null;
+    if (term) group.activeId = term.id;
+    return term;
+  }
+  function syncTerminalButton(projectId) {
+    const button = document.querySelector(`.project[data-id="${projectId}"] [data-tool="terminal"]`);
+    if (!button) return;
+    const has = terminalGroup(projectId).items.length > 0;
+    button.classList.toggle('is-on', has);
+    button.title = has ? '终端已打开' : '打开终端';
+  }
+  function addTerminalButtons() {
+    document.querySelectorAll('.project').forEach((card) => {
+      const tools = card.querySelector('.tools');
+      if (!tools || tools.querySelector('[data-tool="terminal"]')) return;
+      const button = document.createElement('button');
+      button.className = 'icon-action';
+      button.type = 'button';
+      button.dataset.tool = 'terminal';
+      button.title = '打开终端';
+      button.setAttribute('aria-label', '打开终端');
+      button.innerHTML = terminalIcon;
+      tools.appendChild(button);
+    });
+  }
+  function openTerminal(projectId, terminalId) {
+    const group = terminalGroup(projectId);
+    const term = terminalId
+      ? group.items.find((item) => item.id === terminalId)
+      : activeTerminal(projectId);
+    if (term) group.activeId = term.id;
+    else createTerminal(projectId);
+    activeTab = 'terminal';
+    focusTerminalInput = true;
+    setSelected(projectId);
+    syncTerminalButton(projectId);
+  }
+  function addTerminal(projectId) {
+    createTerminal(projectId);
+    activeTab = 'terminal';
+    focusTerminalInput = true;
+    setSelected(projectId);
+    syncTerminalButton(projectId);
+  }
+  function closeTerminal(projectId, terminalId, force = false) {
+    const group = terminalGroup(projectId);
+    const term = group.items.find((item) => item.id === terminalId);
+    if (!term) return;
+    if (term.running && !force) {
+      showTerminalCloseConfirm(term);
+      return;
+    }
+    const index = group.items.findIndex((item) => item.id === terminalId);
+    if (index < 0) return;
+    const wasActive = group.activeId === terminalId;
+    group.items.splice(index, 1);
+    if (wasActive) {
+      const next = group.items[Math.min(index, group.items.length - 1)] || null;
+      group.activeId = next?.id || null;
+    }
+    if (!group.items.length) {
+      group.next = 1;
+      if (selectedId === projectId && activeTab === 'terminal') activeTab = 'run';
+      focusTerminalInput = false;
+    } else if (selectedId === projectId && activeTab === 'terminal') {
+      focusTerminalInput = true;
+    }
+    syncTerminalButton(projectId);
+    renderLogs(projectId);
+    showToast('终端已关闭');
+  }
+  function showTerminalCloseConfirm(term) {
+    pendingTerminalClose = { projectId: term.projectId, terminalId: term.id };
+    document.getElementById('terminalConfirmText').textContent =
+      `${term.name} 正在运行 ${term.running}，关闭终端会结束该进程。`;
+    const dialog = document.getElementById('terminalConfirm');
+    dialog.hidden = false;
+    document.getElementById('cancelTerminalClose').focus();
+  }
+  function hideTerminalCloseConfirm() {
+    document.getElementById('terminalConfirm').hidden = true;
+    pendingTerminalClose = null;
+  }
+  function renderTerminalTabs(projectId) {
+    const container = document.getElementById('terminalTabs');
+    const addButton = document.getElementById('newTerminal');
+    const group = terminalGroup(projectId);
+    container.innerHTML = group.items.map((term) => {
+      const active = activeTab === 'terminal' && group.activeId === term.id;
+      const title = term.running ? `${term.name} · ${term.running}` : term.name;
+      const live = term.running ? '<span class="term-live"></span>' : '';
+      return `<button class="log-tab terminal-tab${active ? ' is-active' : ''}" type="button" data-terminal="${term.id}" title="${escapeHtml(title)}">${live}<span>${escapeHtml(term.name)}</span><span class="tab-close" data-close-terminal="${term.id}" title="关闭终端" aria-label="关闭终端">×</span></button>`;
+    }).join('');
+    addButton.hidden = group.items.length === 0;
+  }
+  function renderTerminal(term) {
+    logBody.classList.add('is-terminal');
+    const lines = term.lines.map((line) => `<div class="term-line is-muted">${escapeHtml(line)}</div>`).join('');
+    logBody.innerHTML = `<div class="terminal">
+      <div class="term-bar"><span class="term-path">PowerShell · ${escapeHtml(term.cwd)}</span>${term.running ? `<span class="term-running">${escapeHtml(term.running)}</span>` : ''}</div>
+      <div class="term-body">
+        ${lines}
+        <div class="term-prompt-row"><span class="term-prompt">PS ${escapeHtml(term.cwd)}&gt;</span><input class="term-input" type="text" spellcheck="false" autocomplete="off" aria-label="终端输入" /></div>
+      </div>
+    </div>`;
+    const body = logBody.querySelector('.term-body');
+    const input = logBody.querySelector('.term-input');
+    input.addEventListener('keydown', (event) => {
+      if (event.ctrlKey && event.key.toLowerCase() === 'c') {
+        if (!term.running) return;
+        event.preventDefault();
+        term.lines.push('^C');
+        term.running = null;
+        focusTerminalInput = true;
+        renderLogs(term.projectId);
+        return;
+      }
+      if (event.key !== 'Enter') return;
+      const command = input.value.trim();
+      if (!command) return;
+      term.lines.push(`PS ${term.cwd}> ${command}`);
+      if (command === 'clear') {
+        term.lines = [];
+      } else if (command === 'pwd') {
+        term.lines.push(term.cwd);
+      } else if (command === 'ls' || command === 'dir') {
+        term.lines.push('src/  public/  package.json  vite.config.ts');
+      } else if (command === 'npm run dev') {
+        term.running = 'npm run dev';
+        term.lines.push('> vite', '  VITE ready in 412 ms', '  Local: http://localhost:5173/');
+      } else if (command === 'git status') {
+        term.lines.push('On branch main', 'nothing to commit, working tree clean');
+      } else {
+        term.lines.push(`'${command}' 不是内部或外部命令，也不是可运行的程序。`);
+      }
+      focusTerminalInput = true;
+      renderLogs(term.projectId);
+    });
+    if (focusTerminalInput) {
+      input.focus();
+      focusTerminalInput = false;
+    }
+    body.scrollTop = body.scrollHeight;
+  }
+
+  const grid = document.querySelector('.grid');
+  const logBody = document.getElementById('logBody');
+  const currentProject = document.getElementById('currentProject');
+  const runState = document.getElementById('runState');
+  const tabs = [...document.querySelectorAll('.log-tab')];
+  const toast = document.getElementById('toast');
+  let toastTimer;
+  let selectedId = 'person-web';
+  let activeTab = 'run';
+
+  function showToast(text) {
+    toast.textContent = text;
+    toast.classList.add('is-on');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toast.classList.remove('is-on'), 1800);
+  }
+
+  function clock() {
+    return new Date().toLocaleTimeString('zh-CN', { hour12: false });
+  }
+
+  function bucketFor(id) {
+    if (!logData[id]) logData[id] = { run: [], build: [], maven: [] };
+    return logData[id];
+  }
+
+  function setSelected(id) {
+    selectedId = id;
+    document.querySelectorAll('.project').forEach((card) => {
+      const on = card.dataset.id === id;
+      card.classList.toggle('is-selected', on);
+      card.setAttribute('aria-current', on ? 'true' : 'false');
+    });
+    const card = document.querySelector(`.project[data-id="${id}"]`);
+    const status = card?.dataset.status || 'stopped';
+    currentProject.textContent = labels[id] || id;
+    runState.textContent = status === 'running'
+      ? `运行中 · ${id === 'person-web' ? '12m' : '刚刚'}`
+      : statusText[status];
+    runState.classList.toggle('is-off', status !== 'running' && status !== 'starting');
+    renderLogs(id);
+  }
+
+  function renderLogs(id) {
+    const bucket = bucketFor(id);
+    const card = document.querySelector(`.project[data-id="${id}"]`);
+    const hasMaven = Boolean(card?.querySelector('[data-tool="maven"]'));
+    const mavenTab = document.getElementById('mavenTab');
+    mavenTab.hidden = !hasMaven;
+    const activeTerm = activeTerminal(id);
+    if (activeTab === 'maven' && !hasMaven) activeTab = 'run';
+    if (activeTab === 'terminal' && !activeTerm) activeTab = 'run';
+    renderTerminalTabs(id);
+    tabs.forEach((tab) => {
+      const key = tab.dataset.tab;
+      tab.classList.toggle('is-active', key === activeTab);
+      const count = tab.querySelector(`[data-count="${key}"]`);
+      if (count) count.textContent = String(bucket[key]?.length || 0);
+    });
+    if (activeTab === 'terminal' && activeTerm) {
+      renderTerminal(activeTerm);
+      return;
+    }
+    logBody.classList.remove('is-terminal');
+    const lines = bucket[activeTab] || [];
+    if (!lines.length) {
+      const label = activeTab === 'maven' ? 'Maven 任务' : `${tabNames[activeTab]}日志`;
+      logBody.innerHTML = `<div class="log-empty">当前项目还没有${label}。</div>`;
+      return;
+    }
+    logBody.innerHTML = lines.map(([ts, level, text]) => {
+      const cls = level === 'OK' ? 'ok' : level === 'WARN' ? 'warn' : level === 'ERR' ? 'err' : '';
+      return `<div class="log-line"><span class="ts">${ts}</span><span class="lv ${cls}">${level}</span><span>${text}</span></div>`;
+    }).join('');
+    logBody.scrollTop = logBody.scrollHeight;
+  }
+
+  function setTool(card, name, disabled, title) {
+    const tool = card.querySelector(`[data-tool="${name}"]`);
+    if (!tool) return;
+    tool.disabled = disabled;
+    if (title) tool.title = title;
+  }
+
+  function syncTools(card, status) {
+    const port = card.querySelector('.port')?.textContent || '';
+    setTool(card, 'browser', status !== 'running', status === 'running' ? `在浏览器打开 ${port}` : '先启动项目');
+    setTool(card, 'build', status === 'starting', status === 'starting' ? '启动中不可构建' : undefined);
+    setTool(card, 'maven', status === 'starting', status === 'starting' ? '启动中不可执行 Maven 任务' : 'Maven 任务');
+  }
+
+  function setStatus(card, status) {
+    const id = card.dataset.id;
+    card.dataset.status = status;
+    const dot = card.querySelector('.status-dot');
+    dot.className = `status-dot ${status === 'stopped' ? '' : status}`.trim();
+    const pill = card.querySelector('.status-pill');
+    pill.className = `status-pill ${status === 'stopped' ? '' : status}`.trim();
+    pill.textContent = statusText[status];
+    const run = card.querySelector('.run-btn');
+    if (run) {
+      if (status === 'running') {
+        run.className = 'run-btn stop';
+        run.disabled = false;
+        run.dataset.run = 'stop';
+        run.innerHTML = `${stopIcon}停止`;
+        card.querySelector('.last').textContent = `刚刚启动 · ${card.querySelector('.port')?.textContent || ''}`;
+      } else if (status === 'stopped') {
+        run.className = 'run-btn start';
+        run.disabled = false;
+        run.dataset.run = 'start';
+        run.innerHTML = `${playIcon}启动`;
+        card.querySelector('.last').textContent = '刚刚停止';
+        card.querySelector('.cmd')?.classList.remove('is-error');
+      } else if (status === 'starting') {
+        run.className = 'run-btn start';
+        run.disabled = true;
+        run.dataset.run = 'start';
+        run.innerHTML = `${playIcon}启动中`;
+        card.querySelector('.last').textContent = '正在启动…';
+      } else if (status === 'error') {
+        run.className = 'run-btn retry';
+        run.disabled = false;
+        run.dataset.run = 'start';
+        run.innerHTML = `${playIcon}重试`;
+        card.querySelector('.last').textContent = '退出码 1 · 刚刚';
+      }
+    }
+    syncTools(card, status);
+    if (selectedId === id) {
+      runState.textContent = status === 'running' ? '运行中 · 刚刚' : statusText[status];
+      runState.classList.toggle('is-off', status !== 'running' && status !== 'starting');
+    }
+  }
+
+  function startProject(card) {
+    const id = card.dataset.id;
+    setStatus(card, 'starting');
+    const bucket = bucketFor(id);
+    bucket.run.push([clock(), 'INFO', `${card.querySelector('.cmd')?.textContent || 'start'} · starting`]);
+    renderLogs(selectedId);
+    setTimeout(() => {
+      setStatus(card, 'running');
+      bucket.run.push([clock(), 'OK', `ready · ${card.querySelector('.port')?.textContent || 'local'}`]);
+      renderLogs(selectedId);
+      showToast(`${labels[id] || id} 已启动`);
+    }, 1200);
+  }
+
+  function stopProject(card) {
+    const id = card.dataset.id;
+    setStatus(card, 'stopped');
+    bucketFor(id).run.push([clock(), 'INFO', 'stopped by user']);
+    renderLogs(selectedId);
+    showToast(`${labels[id] || id} 已停止`);
+  }
+
+  function buildProject(card, kind = 'build') {
+    if (card.dataset.status === 'starting') return;
+    const isMaven = kind !== 'build';
+    const bucketKey = isMaven ? 'maven' : 'build';
+    const actionBtn = card.querySelector(`[data-tool="${isMaven ? 'maven' : 'build'}"]`);
+    if (actionBtn?.classList.contains('is-busy')) return;
+    const id = card.dataset.id;
+    activeTab = bucketKey;
+    setSelected(id);
+    const bucket = bucketFor(id);
+    const cmd = kind === 'clean'
+      ? 'mvn -q clean'
+      : kind === 'install'
+        ? 'mvn -q -DskipTests install'
+        : card.querySelector('.cmd')?.textContent?.includes('mvn')
+          ? 'mvn -q -DskipTests package'
+          : 'npm run build';
+    bucket[bucketKey].push([clock(), 'INFO', `${cmd} · starting`]);
+    actionBtn?.classList.add('is-busy');
+    renderLogs(id);
+    setTimeout(() => {
+      bucket[bucketKey].push([clock(), 'OK', kind === 'clean' ? 'clean finished' : kind === 'install' ? 'install finished' : 'build finished']);
+      actionBtn?.classList.remove('is-busy');
+      renderLogs(id);
+      showToast(`${labels[id] || id} · ${kind === 'clean' ? 'Maven Clean' : kind === 'install' ? 'Maven Install' : '构建'}完成`);
+    }, 1100);
+  }
+
+  function openBrowser(card) {
+    if (card.dataset.status !== 'running') return;
+    const port = card.querySelector('.port')?.textContent?.trim() || '';
+    const url = `http://localhost${port}`;
+    const opened = window.open(url, '_blank', 'noopener');
+    showToast(opened ? `已在浏览器打开 ${url}` : `请手动打开 ${url}`);
+  }
+
+  function closeMaven() {
+    document.querySelectorAll('.maven-pop.is-open').forEach((pop) => pop.classList.remove('is-open'));
+  }
+
+  grid.addEventListener('click', (event) => {
+    const card = event.target.closest('.project');
+    if (!card) return;
+
+    const maven = event.target.closest('[data-maven]');
+    if (maven) {
+      event.stopPropagation();
+      closeMaven();
+      buildProject(card, maven.dataset.maven);
+      return;
+    }
+
+    const tool = event.target.closest('[data-tool]');
+    if (tool) {
+      event.stopPropagation();
+      if (tool.disabled) return;
+      const name = tool.dataset.tool;
+      if (name === 'maven') {
+        const pop = tool.parentElement.querySelector('.maven-pop');
+        const open = pop?.classList.contains('is-open');
+        closeMaven();
+        if (pop && !open) pop.classList.add('is-open');
+        setSelected(card.dataset.id);
+        return;
+      }
+      if (name === 'build') {
+        buildProject(card);
+        return;
+      }
+      if (name === 'terminal') {
+        openTerminal(card.dataset.id);
+        return;
+      }
+      setSelected(card.dataset.id);
+      if (name === 'browser') openBrowser(card);
+      else if (name === 'git') {
+        const badge = tool.querySelector('.badge')?.textContent;
+        showToast(`${labels[card.dataset.id] || card.dataset.id} · Git${badge ? ` · ${badge} 处改动` : ''}`);
+      } else if (name === 'hot') {
+        const on = tool.classList.toggle('is-on');
+        tool.title = on ? '热更新已开启' : '热更新未开启';
+        showToast(`热更新已${on ? '开启' : '关闭'}`);
+      }
+      return;
+    }
+
+    const run = event.target.closest('[data-run]');
+    if (run) {
+      event.stopPropagation();
+      if (run.disabled) return;
+      if (card.dataset.status === 'running') stopProject(card);
+      else startProject(card);
+      setSelected(card.dataset.id);
+      return;
+    }
+
+    setSelected(card.dataset.id);
+  });
+
+  grid.addEventListener('keydown', (event) => {
+    const card = event.target.closest('.project');
+    if (!card || event.target.closest('button')) return;
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      setSelected(card.dataset.id);
+    }
+  });
+
+  tabs.forEach((tab) => {
+    tab.addEventListener('click', () => {
+      activeTab = tab.dataset.tab;
+      renderLogs(selectedId);
+    });
+  });
+
+  document.getElementById('terminalTabs').addEventListener('click', (event) => {
+    const close = event.target.closest('[data-close-terminal]');
+    if (close) {
+      event.stopPropagation();
+      closeTerminal(selectedId, close.dataset.closeTerminal);
+      return;
+    }
+    const tab = event.target.closest('[data-terminal]');
+    if (!tab) return;
+    openTerminal(selectedId, tab.dataset.terminal);
+  });
+
+  document.getElementById('newTerminal').addEventListener('click', () => {
+    addTerminal(selectedId);
+  });
+
+  document.getElementById('cancelTerminalClose').addEventListener('click', hideTerminalCloseConfirm);
+  document.getElementById('confirmTerminalClose').addEventListener('click', () => {
+    const pending = pendingTerminalClose;
+    if (!pending) return;
+    hideTerminalCloseConfirm();
+    closeTerminal(pending.projectId, pending.terminalId, true);
+  });
+  document.getElementById('terminalConfirm').addEventListener('click', (event) => {
+    if (event.target === event.currentTarget) hideTerminalCloseConfirm();
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && !document.getElementById('terminalConfirm').hidden) {
+      hideTerminalCloseConfirm();
+    }
+  });
+
+  document.addEventListener('click', (event) => {
+    if (!event.target.closest('.maven-wrap')) closeMaven();
+  });
+
+  document.getElementById('rescan').addEventListener('click', (event) => {
+    const icon = event.currentTarget.querySelector('svg');
+    icon.classList.add('spin');
+    setTimeout(() => {
+      icon.classList.remove('spin');
+      showToast('已重新扫描 · 识别到 8 个可运行目标');
+    }, 700);
+  });
+
+  document.getElementById('clearLogs').addEventListener('click', () => {
+    if (activeTab === 'terminal') {
+      const term = activeTerminal(selectedId);
+      if (!term) return;
+      term.lines = [];
+      renderLogs(selectedId);
+      showToast('终端已清空');
+      return;
+    }
+    bucketFor(selectedId)[activeTab] = [];
+    renderLogs(selectedId);
+    showToast(`${activeTab === 'maven' ? 'Maven ' : tabNames[activeTab]}日志已清空`);
+  });
+
+  document.getElementById('collapseLogs').addEventListener('click', (event) => {
+    const box = document.getElementById('logs');
+    const collapsed = box.classList.toggle('is-collapsed');
+    event.currentTarget.textContent = collapsed ? '展开' : '收起';
+  });
+
+  setSelected('person-web');
+  addTerminalButtons();
+</script>
+</body>
+</html>
