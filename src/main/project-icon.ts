@@ -1,10 +1,21 @@
-import { nativeImage } from 'electron'
+import { nativeImage, type NativeImage } from 'electron'
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
 
 const cache = new Map<string, string | null>()
 const IMAGE_EXT = /\.(png|jpe?g|ico)$/i
 const MAX_ICON_BYTES = 2 * 1024 * 1024
+
+/**
+ * 按文件内容解码，而不是按扩展名。
+ * 实际项目里有把 JPEG 直接命名成 favicon.ico 的（jipei-web），
+ * createFromPath 会按 .ico 解析失败；读成 buffer 再交给 Chromium 嗅探格式即可。
+ */
+function decodeIconBuffer(buffer: Buffer): NativeImage | null {
+  const image = nativeImage.createFromBuffer(buffer)
+  if (!image.isEmpty()) return image
+  return null
+}
 
 function inside(root: string, target: string): boolean {
   const rel = relative(root, target)
@@ -75,8 +86,8 @@ export function projectIcon(path: string): string | null {
     try {
       const stat = statSync(file)
       if (!stat.isFile() || stat.size > MAX_ICON_BYTES) continue
-      const image = nativeImage.createFromPath(file)
-      if (image.isEmpty()) continue
+      const image = decodeIconBuffer(readFileSync(file))
+      if (!image) continue
       const data = image.resize({ width: 64, height: 64, quality: 'best' }).toDataURL()
       if (data.startsWith('data:image/')) {
         cache.set(root, data)

@@ -29,8 +29,95 @@ function targetLabel(item: DevRunnable): string {
   return item.miniprogram ? '小程序' : '项目'
 }
 
-function isLive(status?: string): boolean {
-  return status === 'running' || status === 'starting' || status === 'installing'
+function isCardItem(item: DevRunnable): boolean {
+  return item.runnable !== false && Boolean(item.devCommand || item.buildCommand || item.testCommand || item.miniprogram)
+}
+
+function relativeTime(value?: number | null): string {
+  if (!value) return ''
+  const diff = Math.max(0, Date.now() - value)
+  const minute = 60_000
+  if (diff < minute) return '刚刚'
+  if (diff < 60 * minute) return `${Math.floor(diff / minute)} 分钟前`
+  if (diff < 24 * 60 * minute) return `${Math.floor(diff / (60 * minute))} 小时前`
+  return `${Math.floor(diff / (24 * 60 * minute))} 天前`
+}
+
+function lastLine(server: DevServer | null): string {
+  if (!server) return '尚未启动'
+  // 最近一行输出比“启动于 X / 退出码 N”更能说明当前卡在哪一步；
+  // 没有输出时仍用状态文案兜底。
+  const output = server.outputLast?.trim()
+  if (output) return output
+  if (server.status === 'starting' || server.status === 'installing') return '正在启动'
+  if (server.exit != null && (server.status === 'exited' || server.status === 'error')) {
+    return `退出码 ${server.exit}`
+  }
+  const at = relativeTime(server.startedAt)
+  if (at) return `${at}启动`
+  return server.status === 'running' ? '运行中' : '尚未启动'
+}
+
+function PlayIcon(): JSX.Element {
+  return (
+    <svg className="dev-tool-icon" viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M8 5l11 7-11 7z" fill="currentColor" />
+    </svg>
+  )
+}
+
+function StopIcon(): JSX.Element {
+  return (
+    <svg className="dev-tool-icon" viewBox="0 0 24 24" aria-hidden="true">
+      <rect x="7" y="7" width="10" height="10" rx="1.5" fill="currentColor" />
+    </svg>
+  )
+}
+
+function PreviewIcon(): JSX.Element {
+  return (
+    <svg className="dev-tool-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="3" y="4" width="18" height="13" rx="2" />
+      <path d="M8 21h8M12 17v4" />
+    </svg>
+  )
+}
+
+function GitIcon(): JSX.Element {
+  return (
+    <svg className="dev-tool-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <circle cx="6" cy="5" r="2" />
+      <circle cx="18" cy="7" r="2" />
+      <circle cx="6" cy="19" r="2" />
+      <path d="M6 7v10M8 5h6a4 4 0 0 1 4 4" />
+    </svg>
+  )
+}
+
+function BoltIcon(): JSX.Element {
+  return (
+    <svg className="dev-tool-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M13 2 4 14h7l-1 8 9-12h-7z" />
+    </svg>
+  )
+}
+
+function CubeIcon(): JSX.Element {
+  return (
+    <svg className="dev-tool-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="m21 8-9-5-9 5 9 5 9-5z" />
+      <path d="M3 8v8l9 5 9-5V8M12 13v8" />
+    </svg>
+  )
+}
+
+function TerminalIcon(): JSX.Element {
+  return (
+    <svg className="dev-tool-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="3" y="5" width="18" height="14" rx="2" />
+      <path d="m7 10 3 2-3 2M13 14h4" />
+    </svg>
+  )
 }
 
 export function ProjectOverview({
@@ -53,50 +140,53 @@ export function ProjectOverview({
   onPickFolder,
   onRefresh,
 }: ProjectOverviewProps) {
-  const [moreOpen, setMoreOpen] = useState<string | null>(null)
+  const [mavenOpen, setMavenOpen] = useState<string | null>(null)
   const [icons, setIcons] = useState<Record<string, string | null>>({})
   const requestedIcons = useRef(new Set<string>())
+  const mounted = useRef(true)
+  useEffect(
+    () => () => {
+      mounted.current = false
+    },
+    [],
+  )
   const workspaceItems = useMemo(
-    () => (root ? items.filter((item) => isPathUnder(item.path, root)) : items),
+    () => (root ? items.filter((item) => isPathUnder(item.path, root)) : items).filter(isCardItem),
     [items, root],
   )
 
   useEffect(() => {
-    if (!moreOpen) return
-    const close = (): void => setMoreOpen(null)
+    if (!mavenOpen) return
+    const close = (): void => setMavenOpen(null)
     document.addEventListener('mousedown', close)
     return () => document.removeEventListener('mousedown', close)
-  }, [moreOpen])
+  }, [mavenOpen])
 
   useEffect(() => {
-    let alive = true
-    const visible = root ? items.filter((item) => isPathUnder(item.path, root)) : items
-    for (const item of visible) {
+    // 图标请求可能比 items 的下一次更新慢；不能把 alive 挂在本次 effect 上，
+    // 否则扫描状态一刷新就会丢掉已经返回的图标，而 requestedIcons 又阻止重试。
+    for (const item of workspaceItems) {
       if (requestedIcons.current.has(item.path)) continue
       requestedIcons.current.add(item.path)
       void window.personWorkbench.devWorkbench
         .projectIcon(item.path)
         .then((data) => {
-          if (alive) setIcons((current) => ({ ...current, [item.path]: data }))
+          if (mounted.current) setIcons((current) => ({ ...current, [item.path]: data }))
         })
         .catch(() => {
-          if (alive) setIcons((current) => ({ ...current, [item.path]: null }))
+          if (mounted.current) setIcons((current) => ({ ...current, [item.path]: null }))
         })
     }
-    return () => {
-      alive = false
-    }
-  }, [items, root])
+  }, [workspaceItems])
 
   const cards = useMemo(
     () =>
       workspaceItems.map((item) => {
         const server = serverForPath(item.path)
         const status = server?.status ?? 'stopped'
-        const live = isLive(status)
         const maven = isMavenTarget(item)
         const started = status === 'running' || status === 'starting' || status === 'installing'
-        return { item, server, status, live, maven, started }
+        return { item, server, status, maven, started }
       }),
     [workspaceItems, serverForPath],
   )
@@ -132,6 +222,7 @@ export function ProjectOverview({
             const active = item.path === activePath
             const url = server?.url ?? (server?.port ? `http://127.0.0.1:${server.port}` : '')
             const hot = hotPath === item.path && hotEnabled
+            const command = item.devCommand || item.buildCommand || '没有启动命令'
             return (
               <article
                 key={item.path}
@@ -146,141 +237,153 @@ export function ProjectOverview({
                   }
                 }}
               >
-                <div className="dev-project-card-head">
-                  <span className={`dev-project-mark is-${status}`} aria-hidden="true">
-                    {icons[item.path] ? (
-                      <img className="dev-project-icon" src={icons[item.path] ?? undefined} alt="" />
-                    ) : (
-                      (item.name || relativeLabel(item.path, root)).slice(0, 1).toUpperCase()
-                    )}
+                <div className="dev-project-card-top">
+                  <span className={`dev-project-dot is-${status}`} aria-hidden="true" />
+                  <span className="dev-project-name" title={item.path}>
+                    {item.name || relativeLabel(item.path, root)}
                   </span>
-                  <div className="dev-project-title">
-                    <b title={item.path}>{item.name || relativeLabel(item.path, root)}</b>
-                    <span className="dev-project-path" title={item.path}>
-                      {relativeLabel(item.path, root)}
-                    </span>
-                  </div>
                   <span className={`dev-project-status is-${status}`}>{serverLabel(status)}</span>
                 </div>
 
+                <div className="dev-project-path" title={item.path}>
+                  {relativeLabel(item.path, root)}
+                </div>
+
                 <div className="dev-project-meta">
-                  <span>{targetLabel(item)}</span>
-                  {item.port ? <span>:{item.port}</span> : null}
-                  {item.devCommand ? (
-                    <code title={item.devCommand}>{item.devCommand}</code>
+                  {icons[item.path] ? (
+                    <img className="dev-project-icon" src={icons[item.path] ?? undefined} alt="" />
                   ) : (
-                    <code>{item.buildCommand || '没有启动命令'}</code>
+                    <span className="dev-project-icon-fallback" aria-hidden="true">
+                      {targetLabel(item).slice(0, 1).toUpperCase()}
+                    </span>
                   )}
+                  <span className="dev-project-stack">{targetLabel(item)}</span>
+                  {item.port ? <span className="dev-project-port">:{item.port}</span> : null}
+                </div>
+
+                <div className="dev-project-cmd" title={command}>
+                  {command}
+                </div>
+
+                <div className="dev-project-last" title={lastLine(server)}>
+                  <span>{lastLine(server)}</span>
                 </div>
 
                 <div className="dev-project-actions" onClick={(event) => event.stopPropagation()}>
                   <button
                     type="button"
-                    className="primary"
+                    className={`dev-run-btn ${started ? 'is-stop' : 'is-start'}${status === 'error' || status === 'exited' ? ' is-retry' : ''}`}
                     data-tool="start"
                     onClick={() => {
-                      if (started || status === 'starting' || status === 'installing') onStop(item.path)
+                      if (started) onStop(item.path)
                       else onStart(item.path)
                     }}
                     disabled={Boolean(busy)}
                   >
-                    {status === 'starting' || status === 'installing' || status === 'running'
-                      ? '停止'
-                      : '启动'}
+                    {started ? <StopIcon /> : <PlayIcon />}
+                    {status === 'starting' || status === 'installing'
+                      ? '启动中'
+                      : status === 'running'
+                        ? '停止'
+                        : status === 'error' || status === 'exited'
+                          ? '重试'
+                          : '启动'}
                   </button>
-                  <div className="dev-project-secondary">
+
+                  <div className="dev-project-tools">
                     <button
                       type="button"
+                      className="dev-icon-action dev-action-build"
+                      data-tool="build"
+                      onClick={() => onBuild(item.path)}
+                      disabled={Boolean(busy) || !item.buildCommand}
+                      title={item.buildCommand || '没有构建命令'}
+                    >
+                      构建
+                    </button>
+                    <button
+                      type="button"
+                      className="dev-icon-action"
                       data-tool="preview"
                       onClick={() => onPreview(item.path)}
                       disabled={!url || status !== 'running'}
                       title={url ? '在工作台预览中打开' : '先启动项目'}
+                      aria-label="预览"
                     >
-                      预览
+                      <PreviewIcon />
                     </button>
-                    <button type="button" data-tool="git" onClick={() => onGit(item.path)} title="打开源代码管理">
-                      Git
-                    </button>
-                    <div
-                      className="dev-project-more"
-                      onMouseDown={(event) => event.stopPropagation()}
+                    <button
+                      type="button"
+                      className="dev-icon-action"
+                      data-tool="git"
+                      onClick={() => onGit(item.path)}
+                      title="Git"
+                      aria-label="Git"
                     >
+                      <GitIcon />
+                    </button>
+                    {maven ? (
                       <button
                         type="button"
-                        className={moreOpen === item.path ? 'is-on' : ''}
-                        data-tool="more"
-                        aria-haspopup="menu"
-                        aria-expanded={moreOpen === item.path}
-                        onClick={() => setMoreOpen((current) => (current === item.path ? null : item.path))}
-                        title="更多操作"
+                        className={`dev-icon-action${hot ? ' is-on' : ''}`}
+                        data-tool="hot"
+                        onClick={() => onHot(item.path)}
+                        title={hot ? '关闭热更新' : '开启热更新（需运行中）'}
+                        aria-label="热更新"
                       >
-                        ···
+                        <BoltIcon />
                       </button>
-                      {moreOpen === item.path ? (
-                        <div className="dev-project-more-menu" role="menu">
-                          <button
-                            type="button"
-                            role="menuitem"
-                            disabled={Boolean(busy) || !item.buildCommand}
-                            title={item.buildCommand || '没有构建命令'}
-                            onClick={() => {
-                              setMoreOpen(null)
-                              onBuild(item.path)
-                            }}
-                          >
-                            构建
-                          </button>
-                          <button
-                            type="button"
-                            role="menuitem"
-                            onClick={() => {
-                              setMoreOpen(null)
-                              onTerminal(item.path)
-                            }}
-                          >
-                            终端
-                          </button>
-                          {maven ? (
-                            <>
-                              <div className="dev-project-more-sep" role="separator" />
-                              <button
-                                type="button"
-                                role="menuitem"
-                                disabled={Boolean(busy)}
-                                onClick={() => {
-                                  setMoreOpen(null)
-                                  onMaven(item.path, 'clean')
-                                }}
-                              >
-                                Maven Clean
-                              </button>
-                              <button
-                                type="button"
-                                role="menuitem"
-                                disabled={Boolean(busy)}
-                                onClick={() => {
-                                  setMoreOpen(null)
-                                  onMaven(item.path, 'install')
-                                }}
-                              >
-                                Maven Install
-                              </button>
-                              <button
-                                type="button"
-                                role="menuitem"
-                                className={hot ? 'is-on' : ''}
-                                onClick={() => {
-                                  setMoreOpen(null)
-                                  onHot(item.path)
-                                }}
-                              >
-                                {hot ? '关闭热更新' : '开启热更新'}
-                              </button>
-                            </>
-                          ) : null}
-                        </div>
-                      ) : null}
-                    </div>
+                    ) : null}
+                    {maven ? (
+                      <div className="dev-project-maven">
+                        <button
+                          type="button"
+                          className="dev-icon-action"
+                          data-tool="maven"
+                          onClick={(event) => {
+                            event.stopPropagation()
+                            setMavenOpen((current) => (current === item.path ? null : item.path))
+                          }}
+                          title="Maven 任务"
+                          aria-label="Maven 任务"
+                          disabled={Boolean(busy)}
+                        >
+                          <CubeIcon />
+                        </button>
+                        {mavenOpen === item.path ? (
+                          <div className="dev-project-maven-menu" onMouseDown={(event) => event.stopPropagation()}>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setMavenOpen(null)
+                                onMaven(item.path, 'clean')
+                              }}
+                            >
+                              Maven Clean
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setMavenOpen(null)
+                                onMaven(item.path, 'install')
+                              }}
+                            >
+                              Maven Install
+                            </button>
+                          </div>
+                        ) : null}
+                      </div>
+                    ) : null}
+                    <button
+                      type="button"
+                      className="dev-icon-action"
+                      data-tool="terminal"
+                      onClick={() => onTerminal(item.path)}
+                      title="在项目目录打开终端"
+                      aria-label="终端"
+                    >
+                      <TerminalIcon />
+                    </button>
                   </div>
                 </div>
               </article>

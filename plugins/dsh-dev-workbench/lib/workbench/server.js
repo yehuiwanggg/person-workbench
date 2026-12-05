@@ -10,12 +10,32 @@ import { normalizeRunPort, sanitizeRunCommand } from '../run-command.js'
 import { decodeText, probeAnyHost, probePort, previewUrlOf, urlForPort, splitCommand, shellArgv, LOG_RING, GRACE_MS, COMMAND_TIMEOUT_MS } from './common.js'
 import { listeningPorts } from '../listen-ports.js'
 
+// 卡片上只显示“最后一行业务输出”。工作台自己写的 [workbench] 提示紧跟进程退出后，
+// 如果直接取最后一条，会把真正的报错盖掉；Windows 的报错又经常拆成两行，
+// 只取最后一行会得到“operable program or batch file.”这种没用的尾巴。
+// 因此在最后几十行里优先找报错行，没有报错才回退到真正的最后一行。
+const OUTPUT_ERROR_RE = /error|failed|failure|exception|cannot|not recognized|command not found|no such file|unable to|无法|失败|错误|拒绝|不存在|不是内部或外部命令/i
+
+function lastOutputLine(entry) {
+  if (!entry || !Array.isArray(entry.logs)) return null
+  let fallback = null
+  let scanned = 0
+  for (let i = entry.logs.length - 1; i >= 0 && scanned < 30; i--) {
+    const text = stripAnsi(String(entry.logs[i]?.text || '')).replace(/\r/g, '').trim()
+    if (!text || text.startsWith('[workbench]')) continue
+    if (!fallback) fallback = text
+    if (OUTPUT_ERROR_RE.test(text)) return clip(text, 160)
+    scanned++
+  }
+  return fallback ? clip(fallback, 160) : null
+}
+
 export function serverState(id) {
     const entry = this.servers.get(id)
     const project = this.project(id)
     if (!entry) {
       const url = project ? previewUrlOf(project) : ''
-      return { id, status: 'stopped', url, port: project ? project.port : 0, startedAt: 0, pid: 0 }
+      return { id, status: 'stopped', url, port: project ? project.port : 0, startedAt: 0, pid: 0, outputLast: null }
     }
     return {
       id,
@@ -37,6 +57,8 @@ export function serverState(id) {
       // 端口在本次启动前就已被人监听、且一直没释放：服务其实是别人（多半是用户自己
       // 在 IDEA 或上一次会话里）跑起来的。面板据此标注，避免把「外部进程」说成本次启动。
       external: Boolean(entry.external),
+      // 卡片最后一行显示最近一条业务输出；完整日志仍走 /logs。
+      outputLast: lastOutputLine(entry),
     }
   }
 
