@@ -1,6 +1,8 @@
 # person-workbench handoff
 
-## 当前状态（2026-12-05）
+## 当前状态（2026-12-06）
+
+- 2026-12-06 文件树第一批收尾。隔离 Electron 实例验证目录初始加载 40 项、继续加载剩余项、同时搜索文件名与内容、外部创建／改名／删除后局部刷新，以及在两个临时工作区之间来回切换时右侧 DSH 重新选中并复用对应会话。文件编辑时重新点开仍保留原版本与草稿。拒绝覆盖或确认过程中再次发生外部修改时保留磁盘内容，确认覆盖当前版本后更新文件与草稿基线。`npm run check` 298/298，类型、原生截图冒烟和构建通过。插件语法及指定回归 40/40。`npm run doctor` 确认可运行，默认用户目录存在已退出的引擎记录，启动时会自动忽略。真机验收使用独立数据目录。
 
 - 2026-12-05 工作台预览改为卡片弹窗 + DSH 可操作预览：项目视图不再内嵌 Web/H5 预览（移除 `.dev-browser`、QR 手机访问、`useWorkbenchPreview` 在项目区的挂载），卡片操作只留「预览」——打开 `components/PreviewModal.tsx` 的 webview 弹窗，支持拖动/8 向缩放、Web/H5、H5 设备、刷新、DevTools、系统浏览器打开，尺寸持久化；项目停止时按钮禁用。主进程新增 `src/main/preview-control.ts`：`PreviewControlService` 只监听 `127.0.0.1` 随机端口，token 写在 `%APPDATA%\\Person Workbench\\dsh\\.person-workbench-preview.json`，渲染层通过 `preview:register-guest` 把弹窗 webview 的 `getWebContentsId()` 注册给主进程，主进程用 `debugger.attach('1.3')` + CDP 真实鼠标/键盘/`Runtime.evaluate` 操作该 guest；支持 open/close/snapshot/click/type/press/eval/screenshot/console/refresh，截图落在 `userData/preview-shots/`。插件新增 `workbench_preview`（`lib/workbench/tool-preview.js`），读同一个控制文件，模型可以在对话里直接快照/点击/输入/截图当前预览；`prompt.js` 与 `skills/workbench/SKILL.md` 已加说明。纯后端项目也不再单独渲染 ServiceStatusPanel；终端/文件树/日志/编辑流/右侧 DSH 不变。验证：`npm run typecheck` 0、`npm run check` 279/279、build 通过、`npm run doctor` 通过；插件 `node --check` 通过，`test/preview-tool.test.mjs` 4/4；真实 Electron 用本地 fixture（5199）打开弹窗，`workbench_preview open/snapshot/click/type/eval/screenshot` 均通过，`clear` 由 Ctrl+A 改为 DOM `select()` 后中文覆盖正常；真实 DSH 对话里调用 `workbench_preview snapshot` 返回「页面：Preview Fixture / 地址：http://127.0.0.1:5199/」。截图 `.shots/preview-modal-final.png`。
 - 2026-12-05 开发工作台项目卡片与真实终端：中间区域只有「项目卡片」和「文件预览」两种状态，顶部 tab 默认只有「项目」，打开文件追加文件 tab，关掉最后一个文件 tab 回项目卡片；没有应用预览、运行视图、ops 操作栏或返回按钮。卡片网格见 `components/ProjectOverview.tsx`，复用 `targetOptions`/`useWorkbenchActions` 的真实状态与动作，提供启动/停止、构建、预览、Git、Maven Clean/Install、热更新、终端；操作行按原型固定为左侧启动/停止，右侧依次「构建」文本、预览、Git、热更新、Maven Clean/Install、终端小图标，不再换行堆叠、不再有更多菜单；卡片最后一行优先显示最近一条业务输出（后端 `serverState` 的 `outputLast`，跳过 `[workbench]` 标记并截断 160 字），没有输出时回退到“尚未启动/正在启动/启动于 X/退出码 N”；卡片图标由主进程 `project-icon.ts` 从项目根内的 `index.html` rel=icon、`public/favicon.*`、`build/icon-*` 读取并转 64px data URL（只允许 png/jpg/ico，不读任意路径）；按文件内容解码而不是扩展名（兼容 jipei-web 把 JPEG 命名成 favicon.ico 的情况），图标请求用组件级 mounted 引用而不是每次 effect 的 alive 闭包，避免扫描状态刷新把已返回的图标丢掉。终端走 `main/local-terminal.ts` + `local-terminal-ipc.ts`（node-pty，PowerShell，cwd 校验、env 去掉 ELECTRON_RUN_AS_NODE），渲染层 `useLocalTerminals` + `components/LocalTerminalPanel.tsx`（xterm 6、按项目保留多终端、关闭运行中确认）。Maven 日志与构建日志拆开：构建日志过滤 `goal`，Maven 只进 Maven tab，Maven tab 只对 Maven 项目显示；日志抽屉保留在卡片下方，切工作区后会把选中项收回当前 root。验证：`npm run typecheck` 0、`npm run check` 284/284、`npm run doctor` 通过、插件 `node --check` 与 find/memory/reliability/session-status 通过；真机用 ai-word/jipei 两个工作区验证卡片渲染、启动/停止、Maven Clean 与构建日志分离（Maven 137 行、构建 45 行互不混）、浏览器/Git/终端；终端在项目目录执行 `pwd` 输出正确，多终端与切项目保留通过；截图 `.shots/workbench-projects-final.png`。
@@ -847,7 +849,13 @@ Node 24.9+ 默认自动找 DSH Desktop 自带运行时；其他机器设置 `PER
 
 - 文件树已移除启动、停止及项目命令入口。项目卡片统一提供运行、构建和命令配置。「配置项目」可为当前工作区里的目录手动配置命令。
 
+## 待优化
+
+[中间面板、项目卡片、文件预览、截图、设计页和项目记忆的审计待办](optimization-backlog.md)
+
 ## 待实现
+
+后续版本见[产品需求](product-requirements.md)与[版本交付计划](delivery-plan.md)。各模块和原型专项方案见[文档导航](README.md)。
 
 - 项目卡片内容实时化：目前只有运行状态和运行中实际端口是实时的；图标、扫描到的端口、启动命令仍是扫描快照，改配置后需点「重新扫描」，改 favicon 后需重启。目标：监听项目配置文件并防抖、只重扫受影响项目、图标缓存按文件 mtime 失效；不要全量扫描，避免卡片闪动和选中状态丢失。属于中等改动，后续再做。
 - 任务管理器显示 Electron 图标和名称：启动后任务管理器仍显示 electron.exe / Electron；排查 exe 版本信息、AppUserModelId、窗口图标和打包配置，目标改成 Person Workbench 的名称和图标。
