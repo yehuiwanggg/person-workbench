@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { buildLineIndex, readLineWindow } from '../src/main/text-index'
+import { buildLineIndex, readLineWindow } from '../src/main/files/text-index'
 
 test('LF 文本按行切分，末尾换行不额外造空行', () => {
   const bytes = Buffer.from('a\nb\nc\n')

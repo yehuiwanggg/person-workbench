@@ -3,7 +3,7 @@ import { createServer, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import type { Socket } from 'node:net'
 import { test } from 'node:test'
-import { isTransientNetworkError, requestWorkbench } from '../src/main/dev-workbench-request'
+import { isTransientNetworkError, requestWorkbench } from '../src/main/dev-workbench/dev-workbench-request'
 
 /** 记录收到的每个请求，方便断言重试次数与请求方法。 */
 interface Probe {

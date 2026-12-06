@@ -4,8 +4,8 @@ import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSyn
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { ProjectMemoryStore, projectMemoryKey } from '../src/main/project-memory'
-import { WorkbenchMemoryService } from '../src/main/workbench'
+import { ProjectMemoryStore, projectMemoryKey } from '../src/main/workbench/project-memory'
+import { WorkbenchMemoryService } from '../src/main/workbench/workbench'
 
 function sessionEvidence(quote: string): { type: 'session'; quote: string } {
   return { type: 'session', quote }

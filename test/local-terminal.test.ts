@@ -6,7 +6,7 @@ import test from 'node:test'
 import {
   LocalTerminalService,
   type SpawnPty,
-} from '../src/main/local-terminal'
+} from '../src/main/terminal/local-terminal'
 
 class FakePty {
   cols = 100

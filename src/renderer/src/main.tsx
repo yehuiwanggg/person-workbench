@@ -1,7 +1,7 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { App } from './App'
-import { ScreenshotOverlay } from './ScreenshotOverlay'
+import { ScreenshotOverlay } from './features/screenshot/ScreenshotOverlay'
 import './styles.css'
 
 const shotMode = new URLSearchParams(window.location.search).get('shot') === '1'

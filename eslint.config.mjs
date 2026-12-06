@@ -68,9 +68,9 @@ export default tseslint.config(
   {
     // 这些正则就是在匹配控制字符（ANSI、文件名里的非法字符），不是误用。
     files: [
-      'src/main/file-path.ts',
-      'src/main/hot-reload.ts',
-      'src/main/ssh.ts',
+      'src/main/files/file-path.ts',
+      'src/main/hot-reload/hot-reload.ts',
+      'src/main/ssh/ssh.ts',
       'src/shared/dsh-url.ts',
     ],
     rules: { 'no-control-regex': 'off' },

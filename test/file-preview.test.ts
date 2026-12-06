@@ -5,7 +5,7 @@ import {
   imageMimeFor,
   syntaxLanguageFor,
 } from '../src/shared/file-preview'
-import { decodeTextFile, encodeTextFile, textBufferVersion } from '../src/main/text-file'
+import { decodeTextFile, encodeTextFile, textBufferVersion } from '../src/main/files/text-file'
 
 test('扩展名只用于语法和 MIME，不再决定能否预览', () => {
   assert.equal(extensionOf('Dockerfile'), '')

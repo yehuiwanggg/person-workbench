@@ -1,130 +1,24 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import type { PointerEvent as ReactPointerEvent, ReactElement, RefObject } from 'react'
+import type { ReactElement, RefObject } from 'react'
 import type { BootProgress } from '../../shared/boot'
-import {
-  clampChatWidth,
-  clampLayout,
-  clampPublishRatio,
-  DEFAULT_LAYOUT,
-  LAYOUT_STORAGE_KEY,
-  LAYOUT_VERSION,
-  maxDevSideWidth,
-  parseLayout,
-} from '../../shared/layout'
-import type { LayoutPreferences } from '../../shared/layout'
 import { matchesAccelerator } from '../../shared/settings'
 import type { SettingsState } from '../../shared/settings'
 import type { DshState } from '../../shared/types'
-import type { DevSessionCreateResponse } from '../../shared/dev-workbench'
-import { designDirOf, projectRootOfDesign, sameDesignRoot } from '../../shared/design'
-import type {
-  RootSwitchRequest,
-  WorkbenchSessionSummary,
-} from '../../shared/session-center'
-import {
-  parseWorkbenchId,
-  WORKBENCHES,
-  type WorkbenchArea,
-  type WorkbenchId,
-} from '../../shared/workbench'
-import { DesignPane } from './DesignPane'
-import { DevWorkbenchPane } from './DevWorkbenchPane'
+import { WORKBENCHES } from '../../shared/workbench'
+import { DesignPane } from './features/design/DesignPane'
+import { DevWorkbenchPane } from './features/dev-workbench/DevWorkbenchPane'
 import { LaunchScreen } from './LaunchScreen'
-import { MemoryPane } from './MemoryPane'
-import { SessionCenter } from './SessionCenter'
-import { SettingsDialog } from './SettingsDialog'
+import { MemoryPane } from './features/memory/MemoryPane'
+import { SessionCenter } from './features/sessions/SessionCenter'
+import { SettingsDialog } from './features/settings/SettingsDialog'
 import { TopBar } from './components/TopBar'
+import { useShellLayout } from './shell/useShellLayout'
+import { useWorkbenchSessions } from './shell/useWorkbenchSessions'
 
 const isDev = import.meta.env.DEV
 const BOOT_MIN_MS = 1_800
 const BOOT_HOLD_MS = 600
 const BOOT_FADE_MS = 520
-
-/** 布局只属于当前安装/当前用户；localStorage 写失败时静默回默认值。 */
-function readStoredLayout(): LayoutPreferences {
-  try {
-    return parseLayout(localStorage.getItem(LAYOUT_STORAGE_KEY))
-  } catch {
-    return DEFAULT_LAYOUT
-  }
-}
-
-const WORKBENCH_STORAGE_KEY = 'person-workbench.workbench.v1'
-const WORKBENCH_SESSIONS_KEY = 'person-workbench.workbench-sessions.v1'
-const DEV_SESSIONS_KEY = 'person-workbench.dev-sessions.v2'
-
-interface WorkbenchSessions {
-  design?: string
-  memory?: string
-}
-
-function readActiveWorkbench(): WorkbenchId {
-  try {
-    return parseWorkbenchId(localStorage.getItem(WORKBENCH_STORAGE_KEY))
-  } catch {
-    return parseWorkbenchId(null)
-  }
-}
-
-function readWorkbenchSessions(): WorkbenchSessions {
-  try {
-    const raw = localStorage.getItem(WORKBENCH_SESSIONS_KEY)
-    const parsed: unknown = raw ? JSON.parse(raw) : null
-    if (!parsed || typeof parsed !== 'object') return {}
-    const value = parsed as Record<string, unknown>
-    return {
-      ...(typeof value.design === 'string' && value.design ? { design: value.design } : {}),
-      ...(typeof value.memory === 'string' && value.memory ? { memory: value.memory } : {}),
-    }
-  } catch {
-    return {}
-  }
-}
-
-function writeWorkbenchSessions(value: WorkbenchSessions): void {
-  try {
-    localStorage.setItem(WORKBENCH_SESSIONS_KEY, JSON.stringify(value))
-  } catch {
-    // 会话映射只是加速恢复；写失败下次重新建一个会话即可。
-  }
-}
-
-/** 与 DevWorkbenchPane 的 pathKey 保持同一规则，才能找回该项目上次的会话。 */
-function devSessionForRoot(root: string): string | null {
-  try {
-    const raw = localStorage.getItem(DEV_SESSIONS_KEY)
-    const parsed: unknown = raw ? JSON.parse(raw) : null
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null
-    const key = root.trim().replace(/[\\/]+/g, '\\').replace(/\\+$/, '').toLowerCase()
-    const sessionId = (parsed as Record<string, unknown>)[key]
-    return typeof sessionId === 'string' && sessionId ? sessionId : null
-  } catch {
-    return null
-  }
-}
-
-function devSessionKey(root: string): string {
-  return root.trim().replace(/[\\/]+/g, '\\').replace(/\\+$/, '').toLowerCase()
-}
-
-/** 会话中心跨项目打开时，先写映射；DevWorkbenchPane 切换 root 后会用它恢复会话。 */
-function setDevSessionForRoot(root: string, sessionId: string): void {
-  try {
-    const raw = localStorage.getItem(DEV_SESSIONS_KEY)
-    const parsed: unknown = raw ? JSON.parse(raw) : null
-    const map = parsed && typeof parsed === 'object' && !Array.isArray(parsed)
-      ? { ...(parsed as Record<string, unknown>) }
-      : {}
-    map[devSessionKey(root)] = sessionId
-    localStorage.setItem(DEV_SESSIONS_KEY, JSON.stringify(map))
-  } catch {
-    // 映射只是恢复加速；写失败时退化为重新建会话。
-  }
-}
-
-function errorText(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
-}
 
 type WebviewElement = HTMLElement & {
   src: string
@@ -197,16 +91,10 @@ export function App(): ReactElement {
   const [state, setState] = useState<DshState | null>(null)
   const [chatPage, setChatPage] = useState<'idle' | 'loading' | 'ready' | 'failed'>('idle')
   const [chatError, setChatError] = useState<string | null>(null)
-  // 布局偏好只在本机生效：每个安装/每个 Windows 用户各自一份。
-  // 读取时一次性收敛三项，避免分别 clamp 时三项互相挤压。
-  const [initialLayout] = useState<LayoutPreferences>(() => clampLayout(readStoredLayout(), window.innerWidth))
-  const [viewportWidth, setViewportWidth] = useState(() => window.innerWidth)
-  const [chatWidth, setChatWidth] = useState(initialLayout.chatWidth)
-  const [devSideWidth, setDevSideWidth] = useState(initialLayout.devSideWidth)
-  const [publishRatio, setPublishRatio] = useState(initialLayout.publishRatio)
-  const [publishHost, setPublishHost] = useState<HTMLDivElement | null>(null)
-  const [dragging, setDragging] = useState(false)
-  const [vDragging, setVDragging] = useState(false)
+  const {
+    chatWidth, devSideWidth, setDevSideWidth, maxSide, publishRatio, publishHost,
+    setPublishHost, chatPaneRef, dragging, vDragging, chatDivider, publishDivider,
+  } = useShellLayout()
   const [boot, setBoot] = useState<BootProgress>({
     phase: 'idle',
     progress: 4,
@@ -220,90 +108,17 @@ export function App(): ReactElement {
   const [settings, setSettings] = useState<SettingsState | null>(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [shellNotice, setShellNotice] = useState<string | null>(null)
-  const [activeWorkbench, setActiveWorkbench] = useState<WorkbenchId>(readActiveWorkbench)
-  // 开发页是常驻挂载的（保住预览与文件状态），切回来时靠重挂 class 让入场动画重播。
-  const [paneEntering, setPaneEntering] = useState(false)
-  const [devRoot, setDevRoot] = useState<string | null>(null)
-  const [devSessionId, setDevSessionId] = useState<string | null>(null)
-  // 设计稿固定落在项目根的 design/；根目录切换时一起复位。
-  const [designRoot, setDesignRoot] = useState<string | null>(null)
-  // 设计服务器文件变化只推进这个序号，由 DesignPane 重新拉状态并刷新 iframe。
-  const [designChangeSeq, setDesignChangeSeq] = useState(0)
-  // 每次打开会话递增；旧会话的延迟重试必须失效，否则快速切 tab 后会被旧事件抢回去。
+  // 打开新会话后，旧会话的延迟重试失效。
   const openSessionSeqRef = useRef(0)
-  const [workbenchSwitching, setWorkbenchSwitching] = useState(false)
-  const [sessionCenterOpen, setSessionCenterOpen] = useState(false)
-  // 顶栏直接新建会话：与弹窗内原按钮共用 createHistorySession，避免两套建会话逻辑。
-  const [creatingSession, setCreatingSession] = useState(false)
-  const [rootRequest, setRootRequest] = useState<RootSwitchRequest | null>(null)
-  const [taskDots, setTaskDots] = useState<Partial<Record<WorkbenchId, boolean>>>({})
-  const rootRequestSeqRef = useRef(0)
-  // 跨项目点开开发会话时，root 切换要等用户确认未保存文件；确认前不能先切 tab。
-  const pendingDevHistoryRef = useRef<{ path: string; sessionId: string } | null>(null)
-  useLayoutEffect(() => {
-    setPaneEntering(true)
-    const timer = window.setTimeout(() => setPaneEntering(false), 220)
-    return () => window.clearTimeout(timer)
-  }, [activeWorkbench])
-
-  const activeWorkbenchRef = useRef(activeWorkbench)
-  const devSessionIdRef = useRef<string | null>(null)
-  const devRootRef = useRef<string | null>(null)
-  // 设计信号若来自另一个项目，先请求切根；等 DevWorkbenchPane 切成功后再打开画布。
-  const pendingDesignOpenRef = useRef<string | null>(null)
-  const designSessionPromiseRef = useRef<Promise<string | null> | null>(null)
-  const designSessionPromiseRootRef = useRef<string | null>(null)
-  const workbenchSessionsRef = useRef<WorkbenchSessions>(readWorkbenchSessions())
-  const workbenchSeqRef = useRef(0)
-  const workbenchRestoredRef = useRef(false)
-  const lastWorkbenchRef = useRef<WorkbenchId>(activeWorkbench)
+  const [paneEntering, setPaneEntering] = useState(false)
   const bootStartRef = useRef(Date.now())
   const fadeTimerRef = useRef<number | null>(null)
   const chatRef = useRef<WebviewElement | null>(null)
-  const dividerRef = useRef<HTMLDivElement | null>(null)
-  const chatPaneRef = useRef<HTMLDivElement | null>(null)
-  const publishSplitRef = useRef<HTMLDivElement | null>(null)
-  const dragRef = useRef<{
-    pointerId: number
-    startX: number
-    startWidth: number
-    latest: number
-  } | null>(null)
-  const rafRef = useRef<number | null>(null)
-  const vDragRef = useRef<{
-    pointerId: number
-    startY: number
-    startRatio: number
-    height: number
-    latest: number
-  } | null>(null)
-  const vRafRef = useRef<number | null>(null)
   const pendingSessionRef = useRef<string | null>(null)
   const lastSessionRef = useRef<string | null>(null)
   const chatReadyRef = useRef(false)
   /** 当前注入到 DSH webview 的 chrome CSS 句柄，改设置时先撤掉旧的再插新的。 */
   const chromeCssKeyRef = useRef<string | null>(null)
-
-  // 拖动时状态每帧都在变，写 localStorage 必须防抖；最后一次调整停手后
-  // 160ms 落盘，用户马上关窗也不会白调。
-  useEffect(() => {
-    const timer = window.setTimeout(() => {
-      try {
-        localStorage.setItem(
-          LAYOUT_STORAGE_KEY,
-          JSON.stringify({
-            version: LAYOUT_VERSION,
-            chatWidth,
-            devSideWidth,
-            publishRatio,
-          }),
-        )
-      } catch {
-        // 布局只是个人偏好，写失败不影响本次使用。
-      }
-    }, 160)
-    return () => window.clearTimeout(timer)
-  }, [chatWidth, devSideWidth, publishRatio])
 
   useEffect(() => {
     let alive = true
@@ -364,148 +179,6 @@ export function App(): ReactElement {
     setUiProgress((value) => Math.max(value, 45))
   }, [url])
 
-  const finishDrag = useCallback((): void => {
-    const drag = dragRef.current
-    if (!drag) return
-    dragRef.current = null
-    if (rafRef.current !== null) {
-      cancelAnimationFrame(rafRef.current)
-      rafRef.current = null
-    }
-    setChatWidth(drag.latest)
-    setDragging(false)
-    document.body.classList.remove('dragging')
-    const divider = dividerRef.current
-    if (divider?.hasPointerCapture(drag.pointerId)) {
-      divider.releasePointerCapture(drag.pointerId)
-    }
-  }, [])
-
-  // 指针捕捉 + 全窗遮罩：鼠标移进 webview 时，指针事件仍归壳，不会中断拖动。
-  const startDrag = (event: ReactPointerEvent<HTMLDivElement>): void => {
-    if (event.button !== 0) return
-    const startWidth = chatPaneRef.current?.getBoundingClientRect().width ?? chatWidth
-    dragRef.current = { pointerId: event.pointerId, startX: event.clientX, startWidth, latest: startWidth }
-    event.preventDefault()
-    event.currentTarget.setPointerCapture(event.pointerId)
-    setDragging(true)
-    document.body.classList.add('dragging')
-  }
-
-  const moveDrag = (event: ReactPointerEvent<HTMLDivElement>): void => {
-    const drag = dragRef.current
-    if (!drag || drag.pointerId !== event.pointerId) return
-    if (event.buttons === 0) {
-      finishDrag()
-      return
-    }
-    drag.latest = clampChatWidth(drag.startWidth + drag.startX - event.clientX, devSideWidth, viewportWidth)
-    if (rafRef.current !== null) return
-    rafRef.current = requestAnimationFrame(() => {
-      rafRef.current = null
-      const current = dragRef.current
-      if (current) setChatWidth(current.latest)
-    })
-  }
-
-  const endDrag = (event: ReactPointerEvent<HTMLDivElement>): void => {
-    const drag = dragRef.current
-    if (!drag || drag.pointerId !== event.pointerId) return
-    event.preventDefault()
-    finishDrag()
-  }
-
-  const finishVDrag = useCallback((): void => {
-    const drag = vDragRef.current
-    if (!drag) return
-    vDragRef.current = null
-    if (vRafRef.current !== null) {
-      cancelAnimationFrame(vRafRef.current)
-      vRafRef.current = null
-    }
-    setPublishRatio(drag.latest)
-    setVDragging(false)
-    document.body.classList.remove('dragging-v')
-    const splitter = publishSplitRef.current
-    if (splitter?.hasPointerCapture(drag.pointerId)) {
-      splitter.releasePointerCapture(drag.pointerId)
-    }
-  }, [])
-
-  // 纵向分隔条同样用 pointer capture + 全窗遮罩；右侧是 webview，
-  // 没有遮罩时鼠标一进入 webview 就收不到 pointermove。
-  const startVDrag = (event: ReactPointerEvent<HTMLDivElement>): void => {
-    if (event.button !== 0) return
-    const rect = chatPaneRef.current?.getBoundingClientRect()
-    if (!rect || rect.height <= 0) return
-    event.preventDefault()
-    event.currentTarget.setPointerCapture(event.pointerId)
-    vDragRef.current = {
-      pointerId: event.pointerId,
-      startY: event.clientY,
-      startRatio: publishRatio,
-      height: rect.height,
-      latest: publishRatio,
-    }
-    setVDragging(true)
-    document.body.classList.add('dragging-v')
-  }
-
-  const moveVDrag = (event: ReactPointerEvent<HTMLDivElement>): void => {
-    const drag = vDragRef.current
-    if (!drag || drag.pointerId !== event.pointerId) return
-    if (event.buttons === 0) {
-      finishVDrag()
-      return
-    }
-    drag.latest = clampPublishRatio(drag.startRatio + (event.clientY - drag.startY) / drag.height)
-    if (vRafRef.current !== null) return
-    vRafRef.current = requestAnimationFrame(() => {
-      vRafRef.current = null
-      const current = vDragRef.current
-      if (current) setPublishRatio(current.latest)
-    })
-  }
-
-  const endVDrag = (event: ReactPointerEvent<HTMLDivElement>): void => {
-    const drag = vDragRef.current
-    if (!drag || drag.pointerId !== event.pointerId) return
-    event.preventDefault()
-    finishVDrag()
-  }
-
-  useEffect(() => {
-    const end = (): void => {
-      finishDrag()
-      finishVDrag()
-    }
-    window.addEventListener('pointerup', end)
-    window.addEventListener('pointercancel', end)
-    window.addEventListener('blur', end)
-    return () => {
-      window.removeEventListener('pointerup', end)
-      window.removeEventListener('pointercancel', end)
-      window.removeEventListener('blur', end)
-    }
-  }, [finishDrag, finishVDrag])
-
-  useEffect(() => {
-    const onResize = (): void => {
-      const width = window.innerWidth
-      const next = clampLayout({ version: LAYOUT_VERSION, chatWidth, devSideWidth, publishRatio }, width)
-      setViewportWidth(width)
-      setChatWidth(next.chatWidth)
-      setDevSideWidth(next.devSideWidth)
-    }
-    window.addEventListener('resize', onResize)
-    return () => {
-      window.removeEventListener('resize', onResize)
-      document.body.classList.remove('dragging')
-      document.body.classList.remove('dragging-v')
-      document.body.classList.remove('dragging-side')
-    }
-  }, [chatWidth, devSideWidth, publishRatio])
-
   // 左栏选中目录后，把对应 DSH 会话交给官方客户端打开。这里不 reload，
 // 而是给 dev-workbench 插件派发事件；插件在页面内调 uiWorkspace.openSession。
   // 同时写一份全局值，插件晚于事件加载时还能补开一次。
@@ -547,365 +220,19 @@ export function App(): ReactElement {
     chatRef.current = element
   }, [])
 
-  // 设计 tab 复用当前项目会话；项目还没有会话时才新建，避免每开一次设计就多一个空会话。
-  const ensureDesignSession = useCallback(async (root: string): Promise<string | null> => {
-    const projectRoot = projectRootOfDesign(root)
-    if (!projectRoot) return null
-    const current = devSessionIdRef.current
-    if (current && devRootRef.current && devSessionKey(devRootRef.current) === devSessionKey(projectRoot)) {
-      return current
-    }
-    const mapped = devSessionForRoot(projectRoot)
-    if (mapped) {
-      setDevSessionId(mapped)
-      return mapped
-    }
-    if (designSessionPromiseRef.current && designSessionPromiseRootRef.current === projectRoot) {
-      return designSessionPromiseRef.current
-    }
-    const promise = (async () => {
-      try {
-        const created = await window.personWorkbench.devWorkbench.request<DevSessionCreateResponse>(
-          '/session',
-          'POST',
-          { path: projectRoot },
-        )
-        if (!created?.sessionId) return null
-        setDevSessionForRoot(projectRoot, created.sessionId)
-        setDevSessionId(created.sessionId)
-        return created.sessionId
-      } catch {
-        return null
-      } finally {
-        designSessionPromiseRef.current = null
-        designSessionPromiseRootRef.current = null
-      }
-    })()
-    designSessionPromiseRef.current = promise
-    designSessionPromiseRootRef.current = projectRoot
-    return promise
-  }, [])
+  const {
+    activeWorkbench, workbenchSwitching, taskDots, devRoot, devSessionId,
+    designRoot, designChangeSeq, rootRequest, currentSessionId, sessionCenterOpen,
+    setSessionCenterOpen, creatingSession, switchWorkbench, handleDevRootChange,
+    handleDevSession, openHistorySession, createSessionFromBar,
+  } = useWorkbenchSessions({ url, port: state?.port ?? null, sendOpenSession, setShellNotice })
 
-  const recordActivity = useCallback((
-    workbenchId: WorkbenchArea,
-    title: string,
-    detail?: string,
-    capabilityId?: string,
-  ): void => {
-    void window.personWorkbench.memory.record({
-      workbenchId,
-      title,
-      ...(detail ? { detail } : {}),
-      ...(capabilityId ? { capabilityId } : {}),
-    }).catch(() => {
-      // 记忆是辅助能力，记录失败不能阻断工作台操作。
-    })
-  }, [])
-
-  const clearPendingDevHistory = useCallback((): void => {
-    pendingDevHistoryRef.current = null
-  }, [])
-
-  const switchWorkbench = useCallback((id: WorkbenchId): void => {
-    // 用户手动切 tab 就放弃等待中的跨项目会话激活，避免稍后又把界面抢回开发页。
-    clearPendingDevHistory()
-    setActiveWorkbench(id)
-    setShellNotice(null)
-    const seq = ++workbenchSeqRef.current
-    if (id === 'dev') {
-      // 会话仍由 DevWorkbenchPane 按 root 创建/维护；但切回来时壳要主动重新打开一次。
-      // 只依赖 active=false→true 的 effect，快速点 tab 时可能被 React 合并掉，右栏会停在 B。
-      setWorkbenchSwitching(false)
-      const sessionId = devRoot ? devSessionForRoot(devRoot) : devSessionId
-      if (sessionId) sendOpenSession(sessionId)
-      return
-    }
-    if (id === 'design') {
-      const root = designRoot ?? (devRoot ? designDirOf(devRoot) : null)
-      if (!root) {
-        setWorkbenchSwitching(false)
-        setShellNotice('请先在左侧打开一个项目')
-        return
-      }
-      setDesignRoot(root)
-      const projectRoot = projectRootOfDesign(root)
-      // 设计稿所在项目和开发页当前项目不一致时，先让 DevWorkbenchPane 切根；
-      // 直接在这里开另一个项目的会话会让左栏和右栏指向两个项目。
-      if (devRoot && devSessionKey(devRoot) !== devSessionKey(projectRoot)) {
-        pendingDesignOpenRef.current = root
-        setRootRequest({ path: projectRoot, seq: ++rootRequestSeqRef.current })
-        setWorkbenchSwitching(false)
-        return
-      }
-      const mapped = devSessionForRoot(projectRoot)
-      if (devSessionId && devRoot && devSessionKey(devRoot) === devSessionKey(projectRoot)) {
-        setWorkbenchSwitching(false)
-        sendOpenSession(devSessionId)
-        return
-      }
-      if (mapped) {
-        // 设计复用项目会话：映射里已有会话时也要写回 state/ref，
-        // 否则 currentSessionId 和 turn 归属还停留在旧值。
-        setDevSessionId(mapped)
-        devSessionIdRef.current = mapped
-        setWorkbenchSwitching(false)
-        sendOpenSession(mapped)
-        return
-      }
-      setWorkbenchSwitching(true)
-      void ensureDesignSession(root).then((sessionId) => {
-        if (seq !== workbenchSeqRef.current) return
-        setWorkbenchSwitching(false)
-        if (sessionId) sendOpenSession(sessionId)
-        else setShellNotice('打开项目会话失败')
-      })
-      return
-    }
-
-    setWorkbenchSwitching(true)
-    void (async () => {
-      try {
-        let sessionId = workbenchSessionsRef.current[id]
-        if (!sessionId) {
-          const path = await window.personWorkbench.workbench.ensureWorkspace(id)
-          const created = await window.personWorkbench.devWorkbench.request<DevSessionCreateResponse>(
-            '/session',
-            'POST',
-            { path },
-          )
-          if (!created?.sessionId) throw new Error('DSH 没有返回会话')
-          sessionId = created.sessionId
-          const next = { ...workbenchSessionsRef.current, [id]: sessionId }
-          workbenchSessionsRef.current = next
-          writeWorkbenchSessions(next)
-        }
-        // 用户可能已经快速切走；旧请求返回后不能再抢当前会话。
-        if (seq === workbenchSeqRef.current) sendOpenSession(sessionId)
-      } catch (error) {
-        if (seq === workbenchSeqRef.current) {
-          setShellNotice(`切换记忆工作台失败：${errorText(error)}`)
-        }
-      } finally {
-        if (seq === workbenchSeqRef.current) setWorkbenchSwitching(false)
-      }
-    })()
-  }, [clearPendingDevHistory, designRoot, devRoot, devSessionId, ensureDesignSession, sendOpenSession])
-
-  // 刷新后可能停在记忆/设计 tab：DSH 自己会恢复上次会话，但不保证就是该 tab 的会话，
-  // 所以页面可用后按当前 tab 再打开一次缓存的会话；开发 tab 交给 DevWorkbenchPane 处理。
-  useEffect(() => {
-    if (!url || workbenchRestoredRef.current) return
-    workbenchRestoredRef.current = true
-    if (activeWorkbench !== 'dev') switchWorkbench(activeWorkbench)
-  }, [activeWorkbench, switchWorkbench, url])
-
-  const handleDevRootChange = useCallback((root: string | null): void => {
-    // 记忆页按当前项目隔离；即使开发页隐藏，也要保留上次打开的根目录。
-    setDevRoot(root)
-    // 恢复该项目上次的开发会话；否则刷新停在记忆页时，提炼按钮会因为没有
-    // 打开开发 tab 而一直禁用（DevWorkbenchPane 的建会话 effect 只在开发 tab 跑）。
-    const mapped = root ? devSessionForRoot(root) : null
-    setDevSessionId(mapped)
-    if (!root) pendingDesignOpenRef.current = null
-    // 设计稿跟项目根走；根变了画布必须换，否则会继续展示上一个项目的 design/。
-    setDesignRoot(root ? designDirOf(root) : null)
-    // 启动时若停在设计页，根目录是异步恢复的，先前的“请先打开项目”提示要撤掉。
-    if (root) setShellNotice((current) => (current === '请先在左侧打开一个项目' ? null : current))
-    // ref 在 effect 之前就要更新：设计信号紧接着切根时不能读到旧项目会话。
-    devRootRef.current = root
-    devSessionIdRef.current = mapped
-    // 会话中心跨项目打开开发会话时，root 真正切成功后才激活开发 tab。
-    // 先切 tab 再切 root 会在用户取消未保存文件确认时留下“tab 已切、聊天没切”的状态。
-    const pending = pendingDevHistoryRef.current
-    const activateDev = Boolean(
-      pending && root && devSessionKey(root) === devSessionKey(pending.path),
-    )
-    if (activateDev && pending) {
-      clearPendingDevHistory()
-      // 作废还在路上的工作台切换，避免它稍后把右侧会话抢回去。
-      workbenchSeqRef.current += 1
-      setWorkbenchSwitching(false)
-      setActiveWorkbench('dev')
-      sendOpenSession(pending.sessionId)
-    } else if (pending) {
-      // root 先切到了别的项目，说明这次跨项目打开已被覆盖，不再等待。
-      clearPendingDevHistory()
-    }
-    // 设计信号来自另一个项目：根切成功后，再把设计 tab 和项目会话一起打开。
-    const pendingDesign = pendingDesignOpenRef.current
-    if (pendingDesign && root && sameDesignRoot(pendingDesign, designDirOf(root))) {
-      pendingDesignOpenRef.current = null
-      workbenchSeqRef.current += 1
-      setWorkbenchSwitching(false)
-      setActiveWorkbench('design')
-      void ensureDesignSession(pendingDesign).then((sessionId) => {
-        if (sessionId) sendOpenSession(sessionId)
-      })
-    }
-    if (!root || (activeWorkbench !== 'dev' && !activateDev)) return
-    const name = root.split(/[\\/]/).filter(Boolean).pop() ?? root
-    recordActivity('dev', `打开工作区 ${name}`, root, 'dev.workspace')
-  }, [activeWorkbench, clearPendingDevHistory, ensureDesignSession, recordActivity, sendOpenSession])
-
-  // 项目记忆注入由 DSH 插件的 agent/pre-step 完成；主进程需要先把当前项目的
-  // 只读快照推给插件。引擎可能比页面晚就绪，所以 port 变化时也补一次。
-  useEffect(() => {
-    if (!devRoot || !state?.port) return
-    void window.personWorkbench.memory.syncProject(devRoot).catch(() => undefined)
-  }, [devRoot, state?.port])
-
-  const handleDevSession = useCallback((sessionId: string): void => {
-    setDevSessionId(sessionId)
-    sendOpenSession(sessionId)
-  }, [sendOpenSession])
-
-  const openHistorySession = useCallback(async (session: WorkbenchSessionSummary): Promise<void> => {
-    setSessionCenterOpen(false)
-    clearPendingDevHistory()
-    // 用户明确选了会话，先前还没完成的工作台切换不应再回来抢右侧聊天。
-    workbenchSeqRef.current += 1
-    if (session.workbench === 'dev') {
-      // 先把目标项目的映射写好；DevWorkbenchPane 切 root 后按映射恢复，
-      // 避免右栏开了历史会话、左栏却仍停在旧项目。
-      setDevSessionForRoot(session.cwd, session.id)
-      if (devRoot && devSessionKey(devRoot) === devSessionKey(session.cwd)) {
-        setDevSessionId(session.id)
-        // 同一项目先切到开发 tab；再显式打开目标会话，避免本地映射写失败时退回旧会话。
-        if (activeWorkbench !== 'dev') switchWorkbench('dev')
-        sendOpenSession(session.id)
-        return
-      }
-      // 跨项目：先请求切 root，等 root 真正切成功后再由 handleDevRootChange 激活开发 tab。
-      // 这里不先切 tab：用户取消未保存文件确认时，界面应保持在原工作台。
-      pendingDevHistoryRef.current = { path: session.cwd, sessionId: session.id }
-      setRootRequest({ path: session.cwd, seq: ++rootRequestSeqRef.current })
-      return
-    }
-    // 设计/记忆：先写映射，再切到对应工作台；switchWorkbench 会打开映射里的会话。
-    const next = { ...workbenchSessionsRef.current, [session.workbench]: session.id }
-    workbenchSessionsRef.current = next
-    writeWorkbenchSessions(next)
-    if (activeWorkbench === session.workbench) sendOpenSession(session.id)
-    else switchWorkbench(session.workbench)
-  }, [activeWorkbench, clearPendingDevHistory, devRoot, sendOpenSession, switchWorkbench])
-
-  useEffect(() => {
-    activeWorkbenchRef.current = activeWorkbench
-    // 切到某个工作台就表示用户看到了它，完成绿点立即消失。
-    setTaskDots((current) => current[activeWorkbench] ? { ...current, [activeWorkbench]: false } : current)
+  // 开发页保持挂载，切回工作台时重新播放入场动画。
+  useLayoutEffect(() => {
+    setPaneEntering(true)
+    const timer = window.setTimeout(() => setPaneEntering(false), 220)
+    return () => window.clearTimeout(timer)
   }, [activeWorkbench])
-
-  useEffect(() => {
-    devSessionIdRef.current = devSessionId
-  }, [devSessionId])
-
-  useEffect(() => {
-    devRootRef.current = devRoot
-  }, [devRoot])
-
-  useEffect(() => {
-    return window.personWorkbench.task.onTurnEnd(({ sessionId }) => {
-      // 设计和开发共用项目会话；turn 结束时只能按当前可见 tab 归属，
-      // 否则停在设计页也会去点亮开发页的绿点。
-      const owner: WorkbenchId | null = sessionId === devSessionIdRef.current
-        ? activeWorkbenchRef.current === 'design' ? 'design' : 'dev'
-        : sessionId === workbenchSessionsRef.current.design
-          ? 'design'
-          : sessionId === workbenchSessionsRef.current.memory
-            ? 'memory'
-            : null
-      // 只点亮后台工作台；当前可见的工作台结束时不打扰。
-      if (!owner || owner === activeWorkbenchRef.current) return
-      setTaskDots((current) => current[owner] ? current : { ...current, [owner]: true })
-    })
-  }, [])
-
-  // 插件在用户提到设计 / 模型调 design_open / 设计文件变化时广播 type=design；
-  // 主进程转成 design:signal。这里只负责切 tab 和刷新画布，文件读写仍走设计 API。
-  useEffect(() => {
-    return window.personWorkbench.design.onSignal((signal) => {
-      if (!signal || signal.type !== 'design' || !signal.root) return
-      if (signal.action === 'open') {
-        const projectRoot = projectRootOfDesign(signal.root)
-        setDesignRoot(signal.root)
-        setDesignChangeSeq((value) => value + 1)
-        workbenchSeqRef.current += 1
-        clearPendingDevHistory()
-        setWorkbenchSwitching(false)
-        setActiveWorkbench('design')
-        if (devRootRef.current && devSessionKey(devRootRef.current) !== devSessionKey(projectRoot)) {
-          pendingDesignOpenRef.current = signal.root
-          setRootRequest({ path: projectRoot, seq: ++rootRequestSeqRef.current })
-          return
-        }
-        void ensureDesignSession(signal.root).then((sessionId) => {
-          if (sessionId) sendOpenSession(sessionId)
-        })
-        recordActivity('design', '打开设计工作台', signal.root, 'design.canvas')
-        return
-      }
-      if (signal.action === 'change') {
-        setDesignChangeSeq((value) => value + 1)
-      }
-    })
-  }, [clearPendingDevHistory, ensureDesignSession, recordActivity, sendOpenSession])
-
-  const createHistorySession = useCallback(async (): Promise<void> => {
-    if (!state?.port) throw new Error('DSH 还没有启动')
-    if ((activeWorkbench === 'dev' || activeWorkbench === 'design') && !devRoot) {
-      throw new Error('请先在左侧选择一个项目')
-    }
-    const path = activeWorkbench === 'memory'
-      ? await window.personWorkbench.workbench.ensureWorkspace('memory')
-      : devRoot
-    if (!path) throw new Error('没有可用的工作区')
-    const created = await window.personWorkbench.devWorkbench.request<DevSessionCreateResponse>(
-      '/session',
-      'POST',
-      { path },
-    )
-    if (!created?.sessionId) throw new Error('DSH 没有返回会话')
-    if (activeWorkbench === 'memory') {
-      const next = { ...workbenchSessionsRef.current, memory: created.sessionId }
-      workbenchSessionsRef.current = next
-      writeWorkbenchSessions(next)
-    } else {
-      // 设计 tab 和开发 tab 共用项目会话；新建设计会话实际是给当前项目换一个会话。
-      setDevSessionForRoot(path, created.sessionId)
-      setDevSessionId(created.sessionId)
-      devSessionIdRef.current = created.sessionId
-    }
-    sendOpenSession(created.sessionId)
-    setSessionCenterOpen(false)
-  }, [activeWorkbench, devRoot, sendOpenSession, state?.port])
-
-  const createSessionFromBar = useCallback(async (): Promise<void> => {
-    if (creatingSession) return
-    setCreatingSession(true)
-    try {
-      await createHistorySession()
-      setShellNotice('已新建会话')
-    } catch (failure) {
-      setShellNotice(failure instanceof Error ? failure.message : String(failure))
-    } finally {
-      setCreatingSession(false)
-    }
-  }, [createHistorySession, creatingSession])
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(WORKBENCH_STORAGE_KEY, activeWorkbench)
-    } catch {
-      // 只是恢复当前 tab 的偏好，写失败下次回到开发工作台。
-    }
-  }, [activeWorkbench])
-
-  useEffect(() => {
-    if (lastWorkbenchRef.current === activeWorkbench) return
-    lastWorkbenchRef.current = activeWorkbench
-    const definition = WORKBENCHES.find(item => item.id === activeWorkbench)
-    recordActivity(activeWorkbench, `切换到${definition?.label ?? ''}工作台`, undefined, 'shell.workbench-tabs')
-  }, [activeWorkbench, recordActivity])
 
   // 右栏只保留对话：隐藏 DSH 顶部 view tab 条、会话标题栏和左侧栏。
   // 工作台入口已经在左侧原生栏，这些 DSH 导航在右栏是重复的；只通过
@@ -996,7 +323,6 @@ export function App(): ReactElement {
     }
   }, [chatPage])
 
-  const maxSide = maxDevSideWidth(viewportWidth, chatWidth)
   const running = state?.status === 'running'
   const starting = state?.status === 'starting'
   const statusText = starting
@@ -1198,12 +524,6 @@ export function App(): ReactElement {
     return false
   }, [])
 
-  const currentSessionId = activeWorkbench === 'memory'
-    ? workbenchSessionsRef.current.memory ?? null
-    : activeWorkbench === 'design'
-      ? devSessionId ?? workbenchSessionsRef.current.design ?? null
-      : devSessionId
-
   return (
     <div className="app">
       <TopBar
@@ -1285,32 +605,14 @@ export function App(): ReactElement {
                 onHandoff={handoffToChat}
               />
             ) : null}
-            <div
-              ref={dividerRef}
-              className="divider"
-              onPointerDown={startDrag}
-              onPointerMove={moveDrag}
-              onPointerUp={endDrag}
-              onPointerCancel={endDrag}
-              onLostPointerCapture={finishDrag}
-              onDoubleClick={() => setChatWidth(clampChatWidth(DEFAULT_LAYOUT.chatWidth, devSideWidth, viewportWidth))}
-            />
+            <div className="divider" {...chatDivider} />
             <div ref={chatPaneRef} className={`pane-right${activeWorkbench === 'dev' ? '' : ' is-chat-only'}`} style={{ width: chatWidth }}>
               <div
                 className="publish-slot"
                 ref={setPublishHost}
                 style={{ flexBasis: `${publishRatio * 100}%` }}
               />
-              <div
-                ref={publishSplitRef}
-                className="publish-splitter"
-                onPointerDown={startVDrag}
-                onPointerMove={moveVDrag}
-                onPointerUp={endVDrag}
-                onPointerCancel={endVDrag}
-                onLostPointerCapture={finishVDrag}
-                onDoubleClick={() => setPublishRatio(DEFAULT_LAYOUT.publishRatio)}
-              />
+              <div className="publish-splitter" {...publishDivider} />
               <dialog open className="chat-slot" aria-label="DSH 对话">
                 <Pane
                   label="DSH"
@@ -1363,17 +665,17 @@ export function App(): ReactElement {
       {dragging ? (
         <div
           className="drag-shield"
-          onPointerMove={moveDrag}
-          onPointerUp={endDrag}
-          onPointerCancel={endDrag}
+          onPointerMove={chatDivider.onPointerMove}
+          onPointerUp={chatDivider.onPointerUp}
+          onPointerCancel={chatDivider.onPointerCancel}
         />
       ) : null}
       {vDragging ? (
         <div
           className="drag-shield vertical"
-          onPointerMove={moveVDrag}
-          onPointerUp={endVDrag}
-          onPointerCancel={endVDrag}
+          onPointerMove={publishDivider.onPointerMove}
+          onPointerUp={publishDivider.onPointerUp}
+          onPointerCancel={publishDivider.onPointerCancel}
         />
       ) : null}
       {splashVisible ? (

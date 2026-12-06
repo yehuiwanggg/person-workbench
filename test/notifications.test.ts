@@ -6,7 +6,7 @@ import {
   normalizeNotificationSettings,
 } from '../src/shared/settings'
 import { consumeSseChunk, sseFrameData } from '../src/shared/sse'
-import { TurnEndGate } from '../src/main/task-notifications'
+import { TurnEndGate } from '../src/main/notifications/task-notifications'
 
 test('提示音配置缺省值完整', () => {
   assert.equal(DEFAULT_NOTIFICATION_SETTINGS.enabled, true)

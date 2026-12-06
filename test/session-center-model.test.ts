@@ -8,7 +8,7 @@ import {
   filterSessions,
   groupSessionsByProject,
   selectionSessions,
-} from '../src/renderer/src/lib/session-center-model'
+} from '../src/renderer/src/features/sessions/session-center-model'
 
 function session(
   id: string,

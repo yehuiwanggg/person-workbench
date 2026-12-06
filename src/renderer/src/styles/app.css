@@ -1,10 +1,10 @@
 /* 按功能拆分的样式；片段顺序就是级联顺序。 */
-@import './preview.css';
-@import './env.css';
-@import './ssh.css';
-@import './settings.css';
-@import './session.css';
-@import './memory.css';
-@import './preview-launcher.css';
-@import './design.css';
-@import './codestream.css';
+@import '../features/preview/preview.css';
+@import '../features/environment/env.css';
+@import '../features/ssh/ssh.css';
+@import '../features/settings/settings.css';
+@import '../features/sessions/session.css';
+@import '../features/memory/memory.css';
+@import '../features/preview/preview-launcher.css';
+@import '../features/design/design.css';
+@import '../features/dev-workbench/codestream.css';

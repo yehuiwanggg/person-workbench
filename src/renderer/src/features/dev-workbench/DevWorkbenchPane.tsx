@@ -1,0 +1,1470 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useLogDrawer } from './useLogDrawer'
+import { useBuildLogs } from './useBuildLogs'
+import { useLogFollow } from './useLogFollow'
+import { createPortal } from 'react-dom'
+import hljs from 'highlight.js/lib/common'
+import powershell from 'highlight.js/lib/languages/powershell'
+import dos from 'highlight.js/lib/languages/dos'
+import dockerfile from 'highlight.js/lib/languages/dockerfile'
+import groovy from 'highlight.js/lib/languages/groovy'
+import type {
+  MouseEvent as ReactMouseEvent,
+  PointerEvent as ReactPointerEvent,
+  ReactElement,
+  ReactNode,
+} from 'react'
+import { GitDialog } from '../git/GitDialog'
+import { EnvironmentDialog } from '../environment/EnvironmentDialog'
+import { DEFAULT_LAYOUT, MIN_DEV_SIDE_WIDTH } from '../../../../shared/layout'
+import type { RootSwitchRequest } from '../../../../shared/session-center'
+
+import type { EnvironmentState } from '../../../../shared/environment'
+import type { HotReloadInspection, HotReloadStatus } from '../../../../shared/hot-reload'
+import { syntaxLanguageFor } from '../../../../shared/file-preview'
+import type {
+  DevTreeEntry,
+  MavenGoal,
+} from '../../../../shared/dev-workbench'
+
+
+// common 包已包含大部分前端/后端语言，这里补常见但不在 common 里的几种。
+hljs.registerLanguage('powershell', powershell)
+hljs.registerLanguage('dos', dos)
+hljs.registerLanguage('dockerfile', dockerfile)
+hljs.registerLanguage('groovy', groovy)
+
+import { TreeRow } from './files/TreeRow'
+import { PublishPanel } from './PublishPanel'
+import { FileContextMenu, FileTabMenu } from './files/ContextMenu'
+import { LogView } from '../preview/WorkbenchPreviewBody'
+import { CodeStream } from './CodeStream'
+import { useCodeFlow } from './useCodeFlow'
+
+import { WorkbenchSidebar } from './WorkbenchSidebar'
+import { FilePreview } from './files/FilePreview'
+import { ProjectConfigDialog } from './ProjectConfigDialog'
+import { ProjectOverview } from './ProjectOverview'
+import { LocalTerminalPanel } from '../terminal/LocalTerminalPanel'
+import { useLocalTerminals } from '../terminal/useLocalTerminals'
+import {
+  api,
+  baseName,
+  errorText,
+  escapeCodeHtml,
+
+  HOT_KEY,
+  isPathUnder,
+  MAX_OPEN_TABS,
+  parentPath,
+  samePath,
+  serverLabel,
+} from './dev-workbench-ui'
+import type {
+  FileMenuState,
+  FilePromptState,
+  FileTarget,
+} from './dev-workbench-ui'
+import { PreviewModal } from '../preview/PreviewModal'
+import { useWorkbenchTree } from './files/useWorkbenchTree'
+import { useWorkbenchFiles } from './files/useWorkbenchFiles'
+import { useWorkbenchLogs } from './useWorkbenchLogs'
+import { useWorkbenchState } from './useWorkbenchState'
+import { useWorkbenchProjects } from './useWorkbenchProjects'
+import { useProjectRunActions } from './useProjectRunActions'
+import { useWorkbenchActionRunner } from './useWorkbenchActionRunner'
+import { useBuildActions } from './useBuildActions'
+import { useProjectDeployment } from './useProjectDeployment'
+import { useWorkbenchWorkspace } from './useWorkbenchWorkspace'
+import { useWorkspaceSession } from './useWorkspaceSession'
+import { useWorkspaceSelection } from './useWorkspaceSelection'
+import { useWorkspaceLoading } from './useWorkspaceLoading'
+import { useWorkbenchSearch } from './files/useWorkbenchSearch'
+
+
+
+
+
+interface Props {
+  port: number | null
+  publishHost: HTMLElement | null
+  active: boolean
+  onOpenSession: (sessionId: string) => void
+  onRootChange: (root: string | null) => void
+  rootRequest: RootSwitchRequest | null
+  devSideWidth: number
+  maxDevSideWidth: number
+  onDevSideWidthChange: (width: number) => void
+}
+
+
+export function DevWorkbenchPane({
+  port,
+  publishHost,
+  active,
+  onOpenSession,
+  onRootChange,
+  rootRequest,
+  devSideWidth,
+  maxDevSideWidth,
+  onDevSideWidthChange,
+}: Props): ReactElement {
+  const {
+    root,
+    setRoot,
+    recentRoots,
+    rememberRoot,
+    activePath,
+    setActivePath,
+    openPaths,
+    setOpenPaths,
+    openPathsRef,
+    addTab,
+  } = useWorkbenchWorkspace()
+  // SSE 事件只做“该刷新了”的提醒，真正的状态仍以 /state、/logs 的返回为准。
+  const serverIdRef = useRef<string | null>(null)
+  const refreshLogsRef = useRef<() => void>(() => {})
+  const { snapshot, setSnapshot, scan, setScan, refreshState } =
+    useWorkbenchState(port, serverIdRef, refreshLogsRef)
+  const [environment, setEnvironment] = useState<EnvironmentState | null>(null)
+  const [envOpen, setEnvOpen] = useState(false)
+  const [gitPath, setGitPath] = useState<string | null>(null)
+  const [previewOpen, setPreviewOpen] = useState<{ path: string; url: string; mode: 'web' | 'h5' } | null>(null)
+  const previewOpenRequestRef = useRef<string | null>(null)
+
+  const {
+    tree,
+    setTree,
+    treeError,
+    setTreeError,
+    expanded,
+    setExpanded,
+    selected,
+    setSelected,
+    refreshTree,
+    loadDir,
+    resetTree,
+  } = useWorkbenchTree(root, port)
+  const [previewTab, setPreviewTab] = useState<'app' | 'file'>('app')
+  // 从搜索命中打开文件时记下行号，编辑器滚到那一行并在标题栏提示。
+  const [focusLine, setFocusLine] = useState<number | null>(null)
+  const [fileMenu, setFileMenu] = useState<FileMenuState | null>(null)
+  const [filePrompt, setFilePrompt] = useState<FilePromptState | null>(null)
+  const [fileBusy, setFileBusy] = useState(false)
+  const { query, setQuery, results, setResults, hits, searching, matchCase, setMatchCase, wholeWord, setWholeWord, regex, setRegex } = useWorkbenchSearch(root, port)
+  const [notice, setNotice] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null)
+  const {
+    fileTabs,
+    setFileTabs,
+    activeFilePath,
+    setActiveFilePath,
+    tabMenu,
+    setTabMenu,
+    filePreviewPath,
+    filePreview,
+    filePreviewLoading,
+    filePreviewError,
+    fileEditing,
+    fileDraft,
+    fileSaving,
+    fileSaveError,
+    fileDirty,
+    fileView,
+    setFileView,
+    discardFileEdit,
+    previewFile,
+    closeFileTab,
+    closeFileTabs,
+    openExternalFile,
+    startFileEditing,
+    cancelFileEditing,
+    saveFileEdits,
+  } = useWorkbenchFiles({ root, setSelected, setPreviewTab, setNotice })
+  const [view, setView] = useState<'preview' | 'logs'>('preview')
+  // 项目总览：卡片网格替代中间的单项目运行区；日志抽屉继续留在下方。
+  
+  // 底部日志抽屉当前页：运行/构建/Maven/终端。默认跟运行日志。
+  const [requestedLogTab, setLogTab] = useState<'run' | 'build' | 'task' | 'terminal'>('run')
+  const [activeTerminalId, setActiveTerminalId] = useState<string | null>(null)
+  const {
+    sessions: terminalSessions,
+    create: createTerminal,
+    close: closeTerminal,
+    subscribe: subscribeTerminal,
+    subscribeExit: subscribeTerminalExit,
+  } = useLocalTerminals()
+  const {
+    drawerRef, logHeight, logCollapsed, logDragging, toggleLogCollapsed,
+    expandLogDrawer, startLogDrag, moveLogDrag, finishLogDrag,
+  } = useLogDrawer()
+  const autoPreviewPathRef = useRef<string | null>(null)
+  const [hotInfo, setHotInfo] = useState<HotReloadInspection | null>(null)
+  const [hotEnabled, setHotEnabled] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(HOT_KEY) === '1'
+    } catch {
+      return false
+    }
+  })
+  const [, setHotStatus] = useState<HotReloadStatus | null>(null)
+  const [sideDragging, setSideDragging] = useState(false)
+  const sideSplitRef = useRef<HTMLDivElement | null>(null)
+  const sideDragRef = useRef<{
+    pointerId: number
+    startX: number
+    startWidth: number
+    latest: number
+  } | null>(null)
+  const sideRafRef = useRef<number | null>(null)
+
+  const reportWorkspaceError = useCallback((text: string): void => {
+    setNotice({ tone: 'error', text })
+  }, [])
+  useWorkspaceSession({ root, port, active, onRootChange, onOpenSession, onError: reportWorkspaceError })
+
+  // 别的入口（例如插件面板）启动的服务也要出现在 tab 里，否则用户
+  // 只能看到当前 activePath 的应用，跑着的服务会被藏起来。
+  useEffect(() => {
+    const running = (snapshot?.servers ?? [])
+      .filter((item) => item.status === 'running' || item.status === 'starting' || item.status === 'installing')
+      .flatMap((item) => (item.path ? [item.path] : []))
+    if (!running.length) return
+    setOpenPaths((current) => {
+      let next = current
+      for (const path of running) {
+        if (!next.some((item) => samePath(item, path))) next = [...next, path].slice(-MAX_OPEN_TABS)
+      }
+      return next
+    })
+  }, [snapshot, setOpenPaths])
+
+  const resetWorkspaceView = useCallback((): void => {
+    setResults(null)
+    setQuery('')
+    setGitPath(null)
+    setNotice(null)
+  }, [setQuery, setResults])
+  const { workspaces, reloadWorkspace, rescanWorkspace, inspectDirectory } = useWorkspaceLoading({
+    port, root, setRoot, rememberRoot, activePath, setActivePath, openPathsRef,
+    setTree, setTreeError, resetTree, setSnapshot, setScan,
+    resetWorkspaceView, onError: reportWorkspaceError,
+  })
+
+  const loadEnvironment = useCallback(
+    async (path: string | null, force = false): Promise<EnvironmentState | null> => {
+      if (!path) {
+        setEnvironment(null)
+        return null
+      }
+      try {
+        const next = await window.personWorkbench.environment.getState(path, force)
+        setEnvironment(next)
+        return next
+      } catch {
+        // 环境服务不可用时仍允许运行（回退到系统环境），不阻塞工作台。
+        setEnvironment(null)
+        return null
+      }
+    },
+    [],
+  )
+
+  useEffect(() => {
+    void loadEnvironment(activePath ?? root)
+  }, [activePath, root, loadEnvironment])
+
+  const {
+    activeProject,
+    targetOptions,
+    activeTarget,
+    server,
+    serverForPath,
+    projectForPath,
+    serverStatusForPath,
+    isMiniprogram,
+    isMaven,
+    targets,
+    running,
+  } = useWorkbenchProjects({ snapshot, scan, root, activePath })
+  const { logs, clearLogs: clearLogsCache, refreshLogs } = useWorkbenchLogs(activePath, server, port)
+  const openBuildLog = useCallback((tab: 'build' | 'task') => {
+    autoPreviewPathRef.current = null
+    setLogTab(tab)
+  }, [])
+  const { buildRunning, mavenJob, buildLogs, taskOutputLogs } =
+    useBuildLogs(snapshot?.jobs, activePath, openBuildLog)
+  const showMavenLog = isMaven || Boolean(mavenJob)
+  const logTab = requestedLogTab === 'task' && !showMavenLog ? 'run' : requestedLogTab
+  const visibleLogs = logTab === 'build' ? buildLogs : logTab === 'task' ? taskOutputLogs : logs
+  const { logsRef, onLogsScroll } = useLogFollow(
+    activePath, logTab, view, !logCollapsed && logTab !== 'terminal' && previewTab === 'app', visibleLogs,
+  )
+  refreshLogsRef.current = refreshLogs
+
+  // AI 每写/改一个文件就推一条：面板浮在预览上，实时显示改了哪几行。
+  const {
+    items: codeFlowItems,
+    visible: codeFlowVisible,
+    dismiss: dismissCodeFlow,
+    clear: clearCodeFlow,
+    show: showCodeFlow,
+  } = useCodeFlow(port, activePath || root || '')
+
+  useEffect(() => {
+    if (!activePath) {
+      setHotInfo(null)
+      setHotStatus(null)
+      return
+    }
+    let alive = true
+    void window.personWorkbench.hotReload
+      .inspect(activePath)
+      .then((info) => {
+        if (alive) setHotInfo(info)
+      })
+      .catch(() => {
+        if (alive) setHotInfo(null)
+      })
+    return () => {
+      alive = false
+    }
+  }, [activePath])
+
+  useEffect(() => {
+    return window.personWorkbench.hotReload.onStatus((status) => {
+      setHotStatus(status)
+    })
+  }, [])
+
+  // 热更新是“运行中才有意义”的旁路：服务起来后自动开监听，停止/切项目时关掉。
+  // 清理函数必须 stop，否则旧项目的 watcher 会在后台继续编译。
+  useEffect(() => {
+    if (!activePath || !running || !hotEnabled || !hotInfo?.supported || !hotInfo.devtools) return
+    let alive = true
+    void window.personWorkbench.hotReload.start(activePath).then((status) => {
+      if (alive) setHotStatus(status)
+    })
+    return () => {
+      alive = false
+      void window.personWorkbench.hotReload.stop(activePath)
+    }
+  }, [activePath, running, hotEnabled, hotInfo?.supported, hotInfo?.devtools])
+
+  
+  const previewUrl = isMiniprogram
+    ? ''
+    : server?.url ||
+      (activeProject?.detected?.port
+        ? `http://127.0.0.1:${activeProject.detected.port}/`
+        : activeTarget?.port
+          ? `http://127.0.0.1:${activeTarget.port}/`
+          : '')
+  // 只认已探测到的端口/地址：没有预览能力的项目启动后不该被强行拽到预览页。
+  const previewKnownFor = useCallback(
+    (path: string): boolean => {
+      const item = snapshot?.servers?.find(
+        (entry) => typeof entry.path === 'string' && samePath(entry.path, path),
+      )
+      if (item?.url) return true
+      const project = snapshot?.projects?.find((entry) => samePath(entry.path, path))
+      if (project?.detected?.port) return true
+      const target = targetOptions.find((entry) => samePath(entry.path, path))
+      return Boolean(target?.port)
+    },
+    [snapshot, targetOptions],
+  )
+  // 从项目栏选择一个探测到的可运行项目：登记成运行实例 tab、切为当前项。
+  // 只是选中不启动，真正启动仍要用户点「启动」，避免点一下就拉服务。
+  const openProject = useCallback(
+    (path: string): void => {
+      setOpenPaths((current) =>
+        current.some((item) => samePath(item, path)) ? current : [...current, path],
+      )
+      setActivePath(path)
+      autoPreviewPathRef.current = null
+      setView(previewKnownFor(path) ? 'preview' : 'logs')
+    },
+    [previewKnownFor, setOpenPaths, setActivePath, setView],
+  )
+  const previewUrlFor = useCallback(
+    (path: string): string => {
+      const target = targetOptions.find((item) => samePath(item.path, path))
+      const server = serverForPath(path)
+      return server?.url || (target?.port ? `http://127.0.0.1:${target.port}/` : '')
+    },
+    [serverForPath, targetOptions],
+  )
+
+  const openPreviewAt = useCallback(
+    (path: string): void => {
+      const url = previewUrlFor(path)
+      if (!url) {
+        setNotice({ tone: 'error', text: '项目还没启动，先启动再预览' })
+        return
+      }
+      openProject(path)
+      setPreviewOpen({ path, url, mode: 'web' })
+      setView('preview')
+    },
+    [openProject, previewUrlFor],
+  )
+
+  const registerPreviewGuest = useCallback(
+    async (id: number | null): Promise<void> => {
+      if (!id || !previewOpen) return
+      try {
+        await window.personWorkbench.preview.registerGuest({
+          path: previewOpen.path,
+          url: previewOpen.url,
+          webContentsId: id,
+        })
+      } catch (error) {
+        setNotice({ tone: 'error', text: errorText(error) })
+        return
+      }
+      const requestId = previewOpenRequestRef.current
+      if (!requestId) return
+      previewOpenRequestRef.current = null
+      await window.personWorkbench.preview.openResult(requestId, {
+        ok: true,
+        path: previewOpen.path,
+        url: previewOpen.url,
+        webContentsId: id,
+        mode: previewOpen.mode,
+      })
+    },
+    [previewOpen],
+  )
+
+  useEffect(() => {
+    return window.personWorkbench.preview.onOpenRequest((request) => {
+      const path = request.path || activePath
+      if (!path) {
+        void window.personWorkbench.preview.openResult(request.requestId, {
+          ok: false,
+          error: '没有指定要预览的项目',
+        })
+        return
+      }
+      const url = request.url || previewUrlFor(path)
+      if (!url) {
+        void window.personWorkbench.preview.openResult(request.requestId, {
+          ok: false,
+          error: '项目还没启动，先启动再预览',
+        })
+        return
+      }
+      openProject(path)
+      previewOpenRequestRef.current = request.requestId
+      setPreviewOpen({ path, url, mode: request.mode ?? 'web' })
+      setView('preview')
+    })
+  }, [activePath, openProject, previewUrlFor, setView])
+
+  useEffect(() => {
+    return window.personWorkbench.preview.onCloseRequest((request) => {
+      if (!previewOpen) return
+      if (request.path && !samePath(request.path, previewOpen.path)) return
+      setPreviewOpen(null)
+      previewOpenRequestRef.current = null
+    })
+  }, [previewOpen])
+
+  useEffect(() => {
+    const pending = autoPreviewPathRef.current
+    // 只切当前应用，避免上一个项目迟到的 URL 把新 tab 拽走。
+    if (!pending || !previewUrl || !activePath || !samePath(pending, activePath)) return
+    autoPreviewPathRef.current = null
+    setView('preview')
+  }, [previewUrl, activePath])
+  // 小程序没有网页可预览，切过去时直接落到日志，避免停在空预览页。
+  useEffect(() => {
+    if (!isMiniprogram) return
+    autoPreviewPathRef.current = null
+    if (view !== 'logs') setView('logs')
+  }, [isMiniprogram, view])
+  
+
+  // 卡片/总览上的终端入口：项目已有终端就切过去，没有才新建。
+  // 终端页签属于底部抽屉，打开时同时展开抽屉并保持当前项目。
+  const openTerminalAt = useCallback(
+    (path: string): void => {
+      openProject(path)
+      expandLogDrawer()
+      const existing = terminalSessions.find((session) => samePath(session.path, path))
+      if (existing) {
+        setActiveTerminalId(existing.id)
+        setLogTab('terminal')
+        return
+      }
+      void createTerminal(path)
+        .then((session) => {
+          setActiveTerminalId(session.id)
+          setLogTab('terminal')
+        })
+        .catch((error) => setNotice({ tone: 'error', text: errorText(error) }))
+    },
+    [createTerminal, expandLogDrawer, openProject, terminalSessions],
+  )
+
+  const terminalSessionsForActive = useMemo(
+    () =>
+      activePath
+        ? terminalSessions.filter((session) => samePath(session.path, activePath))
+        : [],
+    [activePath, terminalSessions],
+  )
+
+  // 总览始终对应当前工作区：切目录后如果旧的活动项目不属于新目录，
+  // 把选中项收回到新目录的默认目标，避免卡片没有选中项、日志却还停在旧项目。
+  useEffect(() => {
+    const current = root
+      ? targetOptions.filter((item) => isPathUnder(item.path, root))
+      : targetOptions
+    if (!current.length) return
+    if (activePath && current.some((item) => samePath(item.path, activePath))) return
+    setActivePath(current[0].path)
+  }, [activePath, root, setActivePath, targetOptions])
+
+  useEffect(() => {
+    if (logTab !== 'terminal') return
+    if (!terminalSessionsForActive.length) {
+      setLogTab('run')
+      setActiveTerminalId(null)
+      return
+    }
+    if (!terminalSessionsForActive.some((session) => session.id === activeTerminalId)) {
+      setActiveTerminalId(terminalSessionsForActive[0].id)
+    }
+  }, [activeTerminalId, logTab, terminalSessionsForActive])
+
+  useEffect(() => {
+    if (!notice) return
+    const timer = window.setTimeout(() => setNotice(null), 6000)
+    return () => window.clearTimeout(timer)
+  }, [notice])
+
+  useEffect(() => {
+    serverIdRef.current = server?.id ?? null
+  }, [server?.id])
+
+
+  const envFor = useCallback(
+    async (path: string): Promise<Record<string, string>> => {
+      // 每次启动都重新解析，避免用户刚改完环境还拿旧变量。
+      const next = await loadEnvironment(path, true)
+      if (next?.resolved?.blocking) {
+        setEnvOpen(true)
+        throw new Error(next.resolved.blocking)
+      }
+      return next?.resolved?.vars ?? {}
+    },
+    [loadEnvironment],
+  )
+
+  const { busy, runAction } = useWorkbenchActionRunner(setNotice, refreshState)
+  const { buildProjectAt, mavenGoalAt } = useBuildActions(envFor, runAction)
+  const { lastDeploy, skipBuild, setSkipBuild, deployProject } =
+    useProjectDeployment(activePath, snapshot?.deploys, envFor, runAction)
+
+  const {
+    projectConfig,
+    setProjectConfig,
+    projectSaving,
+    startTarget,
+    stopProject,
+    openProjectConfig,
+    launchProject,
+    saveProjectConfig,
+  } = useProjectRunActions({
+    root,
+    setActivePath,
+    addTab,
+    closeMenus: () => setFileMenu(null),
+    envFor,
+    runAction,
+    buildProjectAt,
+    previewKnownFor,
+    setView,
+    autoPreviewPathRef,
+    setNotice,
+    refreshState,
+    setScan,
+  })
+  
+  const { changeRoot, pickFolder, workspaceOptions } = useWorkspaceSelection({
+    root, setRoot, rootRequest, recentRoots, workspaces, discardFileEdit, onError: reportWorkspaceError,
+  })
+
+  useEffect(() => {
+    if (!fileEditing || previewTab !== 'file') return
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
+        event.preventDefault()
+        void saveFileEdits()
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [fileEditing, previewTab, saveFileEdits])
+
+  const toggleDir = (entry: DevTreeEntry): void => {
+    const opening = !expanded[entry.path]
+    setExpanded((current) => ({ ...current, [entry.path]: opening }))
+    // 初始树到第 3 层为止，更深的目录没有 children。展开时补读这一层；
+    // 否则点击只会翻转箭头，看起来“点了也不展开”。
+    if (!opening || !root || !entry.dir || entry.children !== undefined) return
+    void loadDir(entry).catch((error) => setNotice({ tone: 'error', text: errorText(error) }))
+    // 初始扫描只看两层；展开更深的目录时顺手探测一次，识别到项目就在行尾补启动图标。
+    inspectDirectory(entry)
+  }
+
+  
+
+  const toggleHotReload = (): void => {
+    if (!activePath) return
+    if (!hotInfo || !hotInfo.supported) {
+      setNotice({ tone: 'error', text: hotInfo?.reason ?? '项目不支持热更新' })
+      return
+    }
+    if (hotEnabled) {
+      setHotEnabled(false)
+      localStorage.setItem(HOT_KEY, '0')
+      void window.personWorkbench.hotReload.stop(activePath)
+      setHotStatus(null)
+      return
+    }
+    if (!hotInfo.devtools) {
+      if (!window.confirm('项目还没有 spring-boot-devtools。现在添加到 pom.xml？添加后需要重启应用。')) return
+      void (async () => {
+        try {
+          const result = await window.personWorkbench.hotReload.addDevtools(activePath)
+          setHotInfo(result.inspection)
+          setNotice({ tone: 'ok', text: result.message })
+        } catch (error) {
+          setNotice({ tone: 'error', text: errorText(error) })
+        }
+      })()
+      return
+    }
+    setHotEnabled(true)
+    localStorage.setItem(HOT_KEY, '1')
+  }
+
+  const clearLogs = (): void => {
+    const id = server?.id || activeProject?.id
+    if (!id || !activePath) return
+    void runAction('clear', () => api().request('/server', 'POST', { action: 'clear', id }), '日志已清空').then(
+      (ok) => {
+        if (ok) clearLogsCache(activePath)
+      },
+    )
+  }
+
+
+  const openFileMenuAt = (x: number, y: number, target: FileTarget | null): void => {
+    if (!root) return
+    setFileMenu({
+      // 菜单是 fixed 定位；贴边右键时往回收，避免跑出窗口。
+      x: Math.max(8, Math.min(x, window.innerWidth - 198)),
+      y: Math.max(8, Math.min(y, window.innerHeight - 248)),
+      target,
+    })
+  }
+
+  const openFileMenu = (
+    event: ReactMouseEvent<HTMLElement>,
+    target: FileTarget | null,
+  ): void => {
+    openFileMenuAt(event.clientX, event.clientY, target)
+  }
+
+  const menuParent = (): string | null => {
+    if (!root) return null
+    if (!fileMenu?.target) return root
+    return fileMenu.target.dir ? fileMenu.target.path : parentPath(fileMenu.target.path)
+  }
+
+  const beginCreate = (mode: 'file' | 'folder'): void => {
+    const parent = menuParent()
+    if (!parent) return
+    setFileMenu(null)
+    setFilePrompt({ mode, parent, value: '' })
+  }
+
+  const beginRename = (): void => {
+    const target = fileMenu?.target
+    if (!target) return
+    setFileMenu(null)
+    setFilePrompt({
+      mode: 'rename',
+      parent: parentPath(target.path),
+      path: target.path,
+      value: target.name,
+    })
+  }
+
+  const copyFilePath = (path: string): void => {
+    setFileMenu(null)
+    void window.personWorkbench.clipboard
+      .writeText(path)
+      .then(() => setNotice({ tone: 'ok', text: '路径已复制' }))
+      .catch((error) => setNotice({ tone: 'error', text: errorText(error) }))
+  }
+
+  const revealFile = (path: string): void => {
+    setFileMenu(null)
+    if (!root) return
+    void window.personWorkbench.files
+      .reveal(root, path)
+      .catch((error) => setNotice({ tone: 'error', text: errorText(error) }))
+  }
+
+  const trashFile = (): void => {
+    const target = fileMenu?.target
+    if (!root || !target) return
+    setFileMenu(null)
+    // 正在运行或已在 tab 里的目录先不动：改名/删除会让运行目标瞬间失效。
+    if (
+      target.dir &&
+      ((activePath && isPathUnder(activePath, target.path)) ||
+        openPaths.some((path) => isPathUnder(path, target.path)))
+    ) {
+      setNotice({ tone: 'error', text: '这个目录正在运行或已打开，先停止并关闭后再删除' })
+      return
+    }
+    if (!window.confirm(`移到回收站？\n${target.path}`)) return
+    void window.personWorkbench.files
+      .trash(root, target.path)
+      .then(async () => {
+        if (selected && isPathUnder(selected, target.path)) setSelected(null)
+        await refreshTree()
+        setNotice({ tone: 'ok', text: '已移到回收站' })
+      })
+      .catch((error) => setNotice({ tone: 'error', text: errorText(error) }))
+  }
+
+  const submitFilePrompt = (event?: { preventDefault: () => void }): void => {
+    event?.preventDefault()
+    if (!root || !filePrompt || fileBusy) return
+    const name = filePrompt.value.trim()
+    if (!name) return
+    setFileBusy(true)
+    void (async () => {
+      try {
+        let nextPath: string
+        if (filePrompt.mode === 'file') {
+          nextPath = await window.personWorkbench.files.createFile(root, filePrompt.parent, name)
+        } else if (filePrompt.mode === 'folder') {
+          nextPath = await window.personWorkbench.files.createFolder(root, filePrompt.parent, name)
+        } else {
+          nextPath = await window.personWorkbench.files.rename(
+            root,
+            filePrompt.path ?? '',
+            name,
+          )
+        }
+        const source = filePrompt.path
+        setFilePrompt(null)
+        if (filePrompt.mode === 'folder') {
+          setExpanded((current) => ({ ...current, [filePrompt.parent]: true }))
+        }
+        if (source && filePrompt.mode === 'rename') {
+          setExpanded((current) => {
+            const next: Record<string, boolean> = {}
+            for (const [key, value] of Object.entries(current)) {
+              next[isPathUnder(key, source) ? nextPath + key.slice(source.length) : key] = value
+            }
+            return next
+          })
+          setSelected((current) =>
+            current && isPathUnder(current, source)
+              ? nextPath + current.slice(source.length)
+              : current,
+          )
+        } else {
+          setSelected(nextPath)
+        }
+        await refreshTree()
+        setNotice({
+          tone: 'ok',
+          text:
+            filePrompt.mode === 'rename'
+              ? '已重命名'
+              : filePrompt.mode === 'folder'
+                ? '文件夹已创建'
+                : '文件已创建',
+        })
+      } catch (error) {
+        setNotice({ tone: 'error', text: errorText(error) })
+      } finally {
+        setFileBusy(false)
+      }
+    })()
+  }
+
+  useEffect(() => {
+    if (!fileMenu) return
+    const close = (): void => setFileMenu(null)
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') close()
+    }
+    window.addEventListener('resize', close)
+    window.addEventListener('scroll', close, true)
+    window.addEventListener('keydown', onKey)
+    return () => {
+      window.removeEventListener('resize', close)
+      window.removeEventListener('scroll', close, true)
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [fileMenu])
+
+  const renderTree = (entry: DevTreeEntry): ReactNode => (
+    <TreeRow
+      key={entry.path}
+      entry={entry}
+      depth={0}
+      expanded={expanded}
+      selected={selected}
+      onToggle={toggleDir}
+      onSelect={setSelected}
+      onOpen={(path) => {
+        setFocusLine(null)
+        // 总览是项目卡片，文件预览属于项目视图；打开文件时切出去，
+        // 否则文件页签栏（含「← 项目」）会被总览隐藏，只能关文件才能回去。
+          void previewFile(path)
+      }}
+      onMenu={(event, item) =>
+        openFileMenu(event, { path: item.path, name: item.name, dir: item.dir })
+      }
+      project={projectForPath(entry.path)}
+      serverStatus={serverStatusForPath(entry.path)}
+      projectFor={projectForPath}
+      serverStatusFor={serverStatusForPath}
+      onLaunch={launchProject}
+      onStop={stopProject}
+      onConfig={openProjectConfig}
+    />
+  )
+
+  // 一次高亮整份文件，再和左侧行号一起渲染；按行高亮会打断跨行的注释/字符串。
+  const fileCode = useMemo(() => {
+    // 大文件只走虚拟列表，不能把全文交给 highlight.js。
+    if (filePreview?.kind !== 'text' || filePreview.large) return null
+    const source = (filePreview.text ?? '').split('\n').slice(0, 4000).join('\n')
+    const language = syntaxLanguageFor(filePreview.name)
+    let html: string
+    try {
+      html = language
+        ? hljs.highlight(source, { language, ignoreIllegals: true }).value
+        : escapeCodeHtml(source)
+    } catch {
+      html = escapeCodeHtml(source)
+    }
+    return { html, lines: source.split('\n').length }
+  }, [filePreview])
+
+  const finishSideDrag = useCallback((): void => {
+    const drag = sideDragRef.current
+    if (!drag) return
+    sideDragRef.current = null
+    if (sideRafRef.current !== null) {
+      cancelAnimationFrame(sideRafRef.current)
+      sideRafRef.current = null
+    }
+    onDevSideWidthChange(drag.latest)
+    setSideDragging(false)
+    document.body.classList.remove('dragging-side')
+    const splitter = sideSplitRef.current
+    if (splitter?.hasPointerCapture(drag.pointerId)) {
+      splitter.releasePointerCapture(drag.pointerId)
+    }
+  }, [onDevSideWidthChange])
+
+  useEffect(() => {
+    const end = (): void => finishSideDrag()
+    window.addEventListener('pointerup', end)
+    window.addEventListener('pointercancel', end)
+    window.addEventListener('blur', end)
+    return () => {
+      window.removeEventListener('pointerup', end)
+      window.removeEventListener('pointercancel', end)
+      window.removeEventListener('blur', end)
+      document.body.classList.remove('dragging-side')
+    }
+  }, [finishSideDrag])
+
+  // 文件树宽度也允许拖；和左/右分栏一样用 pointer capture，避免鼠标
+  // 移动到预览 iframe 后事件被网页吃掉。
+  const startSideDrag = (event: ReactPointerEvent<HTMLDivElement>): void => {
+    if (event.button !== 0) return
+    event.preventDefault()
+    event.currentTarget.setPointerCapture(event.pointerId)
+    sideDragRef.current = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startWidth: devSideWidth,
+      latest: devSideWidth,
+    }
+    setSideDragging(true)
+    document.body.classList.add('dragging-side')
+  }
+
+  const moveSideDrag = (event: ReactPointerEvent<HTMLDivElement>): void => {
+    const drag = sideDragRef.current
+    if (!drag || drag.pointerId !== event.pointerId) return
+    if (event.buttons === 0) {
+      finishSideDrag()
+      return
+    }
+    drag.latest = Math.max(
+      MIN_DEV_SIDE_WIDTH,
+      Math.min(maxDevSideWidth, drag.startWidth + event.clientX - drag.startX),
+    )
+    if (sideRafRef.current !== null) return
+    sideRafRef.current = requestAnimationFrame(() => {
+      sideRafRef.current = null
+      const current = sideDragRef.current
+      if (current) onDevSideWidthChange(current.latest)
+    })
+  }
+
+  // 日志抽屉高度拖动：向上拖变高、向下拖变矮；夹在 96 与「主区高度 - 180」之间，
+  // 避免把预览压没。松手后把最终高度存本地，下次打开沿用。
+  return (
+    <div className="dev-pane">
+      <div className="dev-head">
+        <span className="dev-title">开发工作台</span>
+        <select
+          className="dev-select"
+          value={root ?? ''}
+          onChange={(event) => changeRoot(event.target.value || null)}
+          disabled={!workspaceOptions.length}
+        >
+          <option value="">选择工作区</option>
+          {workspaceOptions.map((item) => (
+            <option key={`${item.id}:${item.path}`} value={item.path}>
+              {item.title || baseName(item.path)}
+            </option>
+          ))}
+        </select>
+        <button type="button" onClick={pickFolder} disabled={!port} title="选择一个本地文件夹作为工作区">
+          打开文件夹
+        </button>
+        <button
+          type="button"
+          onClick={reloadWorkspace}
+          disabled={!root}
+          title="重新读取目录树、Git 信息和运行状态"
+        >
+          刷新
+        </button>
+        <button
+          type="button"
+          className={`dev-env${environment?.resolved?.blocking || environment?.resolved?.warnings.length ? ' is-warn' : ''}`}
+          onClick={() => setEnvOpen(true)}
+          title="环境设置：检测/配置 JDK、Maven、本地仓库和 Git"
+        >
+          环境{environment?.resolved?.blocking ? ' !' : ''}
+        </button>
+      </div>
+
+      <div className="dev-body">
+        <WorkbenchSidebar
+          width={devSideWidth}
+          root={root}
+          tree={tree}
+          treeError={treeError}
+          query={query}
+          onQuery={setQuery}
+          searching={searching}
+          results={results}
+          hits={hits}
+          selected={selected}
+          activeHitLine={focusLine}
+          matchCase={matchCase}
+          wholeWord={wholeWord}
+          regex={regex}
+          onToggleMatchCase={() => setMatchCase((v) => !v)}
+          onToggleWholeWord={() => setWholeWord((v) => !v)}
+          onToggleRegex={() => setRegex((v) => !v)}
+          onOpenResult={(item) => {
+            setFocusLine(null)
+            setSelected(item.path)
+            // 搜索/引用打开文件同样属于项目视图，先退出总览再加载文件。
+                  void previewFile(item.path)
+          }}
+          onOpenHit={(item) => {
+            const openTab = fileTabs.find((tab) => samePath(tab.path, item.path))
+            setSelected(item.path)
+                  setPreviewTab('file')
+            setActiveFilePath(item.path)
+            setFocusLine(item.line)
+            // 同一文件已经打开时只切行号，不再重读文件，避免整块闪成「读取文件…」。
+            if (!openTab || !openTab.preview) void previewFile(item.path)
+          }}
+          onResultMenu={(event, item) => {
+            event.preventDefault()
+            event.stopPropagation()
+            openFileMenu(event, {
+              path: item.path,
+              name: item.rel || item.name || baseName(item.path),
+              dir: false,
+            })
+          }}
+          onTreeMenu={(event) => {
+            event.preventDefault()
+            openFileMenu(event, null)
+          }}
+          onMenuAt={(x, y) => openFileMenuAt(x, y, null)}
+          renderTree={renderTree}
+          publishSlot={
+            publishHost ? (
+              <PublishPanel
+                host={publishHost}
+                activePath={activePath}
+                targets={targets}
+                busy={busy}
+                building={buildRunning}
+                lastDeploy={lastDeploy}
+                skipBuild={skipBuild}
+                onSkipBuild={setSkipBuild}
+                onDeploy={deployProject}
+              />
+            ) : null
+          }
+        />
+
+        <div
+          ref={sideSplitRef}
+          className="dev-side-splitter"
+          onPointerDown={startSideDrag}
+          onPointerMove={moveSideDrag}
+          onPointerUp={finishSideDrag}
+          onPointerCancel={finishSideDrag}
+          onLostPointerCapture={finishSideDrag}
+          onDoubleClick={() => onDevSideWidthChange(Math.min(maxDevSideWidth, DEFAULT_LAYOUT.devSideWidth))}
+        />
+
+        <section className="dev-main">
+          <div className="dev-open-tabs">
+            <button
+              type="button"
+              className={previewTab !== 'file' ? 'is-active' : ''}
+              title="项目卡片"
+              onClick={() => setPreviewTab('app')}
+            >
+              项目
+            </button>
+            {fileTabs.map((tab) => {
+                const dirty =
+                  tab.editing &&
+                  tab.preview?.kind === 'text' &&
+                  tab.draft !== (tab.preview.text ?? '')
+                const active = previewTab === 'file' && samePath(tab.path, activeFilePath)
+                return (
+                  <div
+                    key={tab.path}
+                    className={`dev-open-file-tab${active ? ' is-active' : ''}`}
+                    onContextMenu={(event) => {
+                      event.preventDefault()
+                      setTabMenu({
+                        x: Math.max(8, Math.min(event.clientX, window.innerWidth - 180)),
+                        y: Math.max(8, Math.min(event.clientY, window.innerHeight - 150)),
+                        path: tab.path,
+                      })
+                    }}
+                  >
+                    <button
+                      type="button"
+                      className="dev-open-file-name"
+                      title={tab.path}
+                      onClick={() => {
+                        setFocusLine(null)
+                        setActiveFilePath(tab.path)
+                        setPreviewTab('file')
+                      }}
+                    >
+                      <svg
+                        className="dev-open-file-icon"
+                        width="11"
+                        height="11"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth={2}
+                        aria-hidden="true"
+                      >
+                        <path d="M7 3h7l5 5v13H7z" />
+                      </svg>
+                      {tab.preview?.name ?? baseName(tab.path)}
+                      {dirty ? (
+                        <span className="dev-file-dirty" title="有未保存的修改">
+                          {' '}
+                          ●
+                        </span>
+                      ) : null}
+                    </button>
+                    <button
+                      type="button"
+                      className="dev-open-file-close"
+                      title="关闭文件预览"
+                      onClick={() => closeFileTab(tab.path)}
+                    >
+                      ×
+                    </button>
+                  </div>
+                )
+              })}
+              {codeFlowItems.length > 0 ? (
+                <button
+                  type="button"
+                  className={`dev-editflow-toggle${codeFlowVisible ? ' is-active' : ''}`}
+                  onClick={() => (codeFlowVisible ? dismissCodeFlow() : showCodeFlow())}
+                  title="AI 改文件时实时显示改了哪些行"
+                >
+                  编辑流<span className="dev-op-count">{codeFlowItems.length}</span>
+                </button>
+              ) : null}
+            </div>
+
+          <div className={`dev-app-view${previewTab === 'file' ? ' is-hidden' : ''}`}>
+            <div className="dev-card-stage">
+              <ProjectOverview
+                root={root}
+                items={targetOptions}
+                activePath={activePath}
+                busy={busy}
+                hotPath={activePath}
+                hotEnabled={hotEnabled}
+                serverForPath={serverForPath}
+                onOpen={(path) => openProject(path)}
+                onStart={(path) => startTarget(path)}
+                onStop={(path) => stopProject(path)}
+                onBuild={(path) => {
+                  setActivePath(path)
+                  setLogTab('build')
+                  buildProjectAt(path)
+                }}
+                onMaven={(path, goal: MavenGoal) => {
+                  setActivePath(path)
+                  setLogTab('task')
+                  mavenGoalAt(path, goal)
+                }}
+                onPreview={openPreviewAt}
+                onGit={(path) => {
+                  setActivePath(path)
+                  setGitPath(path)
+                }}
+                onHot={(path) => {
+                  if (!samePath(path, activePath ?? '')) {
+                    setActivePath(path)
+                    setNotice({ tone: 'ok', text: '已切换到该项目，再点一次热更新开启' })
+                    return
+                  }
+                  toggleHotReload()
+                }}
+                onTerminal={openTerminalAt}
+                onPickFolder={pickFolder}
+                onRefresh={rescanWorkspace}
+              />
+              {codeFlowVisible ? (
+                <CodeStream items={codeFlowItems} onDismiss={dismissCodeFlow} onClear={clearCodeFlow} />
+              ) : null}
+            </div>
+
+            <div
+              ref={drawerRef}
+              className={`dev-drawer${logDragging ? ' is-resizing' : ''}${logCollapsed ? ' is-collapsed' : ''}`}
+              style={logCollapsed ? undefined : { flexBasis: logHeight }}
+            >
+              {/* 抽屉顶部拖动条：上下拖改日志高度，预览区随之伸缩。 */}
+              <div
+                className="dev-drawer-resize"
+                title="拖动调整日志高度"
+                onPointerDown={startLogDrag}
+                onPointerMove={moveLogDrag}
+                onPointerUp={finishLogDrag}
+                onPointerCancel={finishLogDrag}
+                onLostPointerCapture={finishLogDrag}
+              />
+              <div className="dev-logtabs">
+                <button
+                  type="button"
+                  className={`dev-ltab${logTab === 'run' ? ' is-on' : ''}`}
+                  onClick={() => setLogTab('run')}
+                >
+                  运行日志<span className="dev-ln">{logs.length}</span>
+                </button>
+                <button
+                  type="button"
+                  className={`dev-ltab${logTab === 'build' ? ' is-on' : ''}`}
+                  onClick={() => setLogTab('build')}
+                >
+                  构建日志<span className="dev-ln">{buildLogs.length}</span>
+                </button>
+                {showMavenLog ? (
+                  <button
+                    type="button"
+                    className={`dev-ltab${logTab === 'task' ? ' is-on' : ''}`}
+                    onClick={() => setLogTab('task')}
+                  >
+                    Maven<span className="dev-ln">{taskOutputLogs.length}</span>
+                  </button>
+                ) : null}
+                {terminalSessionsForActive.length ? (
+                  <button
+                    type="button"
+                    className={`dev-ltab${logTab === 'terminal' ? ' is-on' : ''}`}
+                    onClick={() => setLogTab('terminal')}
+                  >
+                    终端<span className="dev-ln">{terminalSessionsForActive.length}</span>
+                  </button>
+                ) : null}
+                <span className="dev-spacer" />
+                <span className={`dev-log-state is-${server?.status ?? 'stopped'}`}>
+                  {serverLabel(server?.status)}
+                </span>
+                <button
+                  type="button"
+                  className="dev-log-clear"
+                  onClick={clearLogs}
+                  disabled={logTab !== 'run' || !server || Boolean(busy)}
+                >
+                  清空
+                </button>
+                <button
+                  type="button"
+                  className="dev-log-toggle"
+                  onClick={toggleLogCollapsed}
+                  title={logCollapsed ? '展开日志' : '收起日志'}
+                  aria-label={logCollapsed ? '展开日志' : '收起日志'}
+                  aria-expanded={!logCollapsed}
+                >
+                  <svg
+                    className={`dev-log-toggle-icon${logCollapsed ? ' is-collapsed' : ''}`}
+                    viewBox="0 0 16 16"
+                    width="12"
+                    height="12"
+                    aria-hidden="true"
+                  >
+                    <path
+                      d="M4 6l4 4 4-4"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.6"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  </svg>
+                  <span>{logCollapsed ? '展开' : '收起'}</span>
+                </button>
+              </div>
+              <div className="dev-drawer-body">
+                {logTab === 'terminal' ? (
+                  <LocalTerminalPanel
+                    path={activePath}
+                    sessions={terminalSessions}
+                    activeId={activeTerminalId}
+                    onSelect={setActiveTerminalId}
+                    onCreate={(path) => {
+                      void createTerminal(path)
+                        .then((session) => setActiveTerminalId(session.id))
+                        .catch((error) =>
+                          setNotice({ tone: 'error', text: errorText(error) }),
+                        )
+                    }}
+                    onClose={(id) => {
+                      closeTerminal(id)
+                    }}
+                    subscribe={subscribeTerminal}
+                    subscribeExit={subscribeTerminalExit}
+                  />
+                ) : (
+                  <LogView logs={visibleLogs} logsRef={logsRef} onLogsScroll={onLogsScroll} />
+                )}
+              </div>
+            </div>
+          </div>
+          {previewTab === 'file' ? (
+            <FilePreview
+              path={filePreviewPath}
+              preview={filePreview}
+              root={root}
+              loading={filePreviewLoading}
+              error={filePreviewError}
+              editing={fileEditing}
+              draft={fileDraft}
+              saving={fileSaving}
+              saveError={fileSaveError}
+              dirty={fileDirty}
+              view={fileView}
+              code={fileCode}
+              focusLine={focusLine}
+              onViewChange={setFileView}
+              onEdit={startFileEditing}
+              onCancelEdit={cancelFileEditing}
+              onSave={() => void saveFileEdits()}
+              onDraftChange={(value) => {
+                setFileTabs((current) =>
+                  current.map((tab) =>
+                    samePath(tab.path, activeFilePath)
+                      ? { ...tab, draft: value, saveError: null }
+                      : tab,
+                  ),
+                )
+              }}
+              onReload={() => {
+                if (filePreviewPath) void previewFile(filePreviewPath)
+              }}
+              onExternal={() => {
+                if (filePreviewPath) void openExternalFile(filePreviewPath)
+              }}
+            />
+          ) : null}
+        </section>
+      </div>
+
+      {sideDragging ? (
+        <div
+          className="drag-shield"
+          onPointerMove={moveSideDrag}
+          onPointerUp={finishSideDrag}
+          onPointerCancel={finishSideDrag}
+        />
+      ) : null}
+
+      {gitPath && gitPath === activePath ? (
+        <GitDialog key={gitPath} path={gitPath} paths={openPaths} onPath={p => { setGitPath(p); setActivePath(p) }} onClose={() => setGitPath(null)} />
+      ) : null}
+
+      {previewOpen ? (
+        <PreviewModal
+          path={previewOpen.path}
+          url={previewOpen.url}
+          initialMode={previewOpen.mode}
+          onClose={() => {
+            setPreviewOpen(null)
+            previewOpenRequestRef.current = null
+          }}
+          onGuest={(id) => void registerPreviewGuest(id)}
+        />
+      ) : null}
+
+      {tabMenu ? (
+        <FileTabMenu
+          menu={tabMenu}
+          tabs={fileTabs}
+          onClose={closeFileTabs}
+          onDismiss={() => setTabMenu(null)}
+        />
+      ) : null}
+
+      {fileMenu ? (
+        <FileContextMenu
+          menu={fileMenu}
+          root={root}
+          projectFor={projectForPath}
+          statusFor={serverStatusForPath}
+          onDismiss={() => setFileMenu(null)}
+          actions={{
+            createFile: () => beginCreate('file'),
+            createFolder: () => beginCreate('folder'),
+            launch: (path) => {
+              const item = projectForPath(path)
+              if (item) launchProject(item)
+            },
+            stop: stopProject,
+            build: (path) => void buildProjectAt(path),
+            config: (path) => {
+              const item = projectForPath(path) ?? {
+                path,
+                name: baseName(path),
+                devCommand: '',
+                runnable: false,
+              }
+              openProjectConfig(item)
+            },
+            openExternal: (path) => void openExternalFile(path),
+            rename: beginRename,
+            trash: trashFile,
+            reveal: revealFile,
+            copyPath: copyFilePath,
+            refresh: () => void refreshTree(),
+          }}
+        />
+      ) : null}
+
+      {projectConfig ? (
+        <ProjectConfigDialog
+          config={projectConfig}
+          saving={projectSaving}
+          onChange={setProjectConfig}
+          onClose={() => setProjectConfig(null)}
+          onSave={() => void saveProjectConfig()}
+        />
+      ) : null}
+
+      {filePrompt ? createPortal(
+        <div
+          className="file-dialog-backdrop"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) setFilePrompt(null)
+          }}
+        >
+          <form
+            className="file-dialog"
+            onSubmit={submitFilePrompt}
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') setFilePrompt(null)
+            }}
+          >
+            <div className="file-dialog-title">
+              {filePrompt.mode === 'file'
+                ? '新建文件'
+                : filePrompt.mode === 'folder'
+                  ? '新建文件夹'
+                  : '重命名'}
+            </div>
+            <input
+              autoFocus
+              value={filePrompt.value}
+              onChange={(event) => setFilePrompt({ ...filePrompt, value: event.target.value })}
+              placeholder="名称"
+              aria-label="名称"
+              spellCheck={false}
+              onFocus={(event) => event.currentTarget.select()}
+            />
+            <div className="file-dialog-actions">
+              <button type="button" onClick={() => setFilePrompt(null)}>
+                取消
+              </button>
+              <button type="submit" className="primary" disabled={!filePrompt.value.trim() || fileBusy}>
+                {fileBusy ? '处理中…' : '确定'}
+              </button>
+            </div>
+          </form>
+        </div>,
+        document.body,
+      ) : null}
+
+      {envOpen ? (
+        <EnvironmentDialog
+          projectPath={activePath ?? root}
+          onClose={() => setEnvOpen(false)}
+          onChanged={() => {
+            void loadEnvironment(activePath ?? root, true)
+          }}
+        />
+      ) : null}
+
+      {notice ? (
+        <div className={`dev-toast ${notice.tone}`} onDoubleClick={() => setNotice(null)}>
+          {notice.text}
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
+

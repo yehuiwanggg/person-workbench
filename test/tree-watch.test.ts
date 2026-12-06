@@ -3,7 +3,7 @@ import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import { WorkbenchTreeWatcher, type TreeChange } from '../src/main/tree-watch'
+import { WorkbenchTreeWatcher, type TreeChange } from '../src/main/files/tree-watch'
 
 /** 假的 WebContents：只实现监听器需要的那几个方法。 */
 function fakeSender() {

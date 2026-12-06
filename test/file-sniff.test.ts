@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { sniffFile } from '../src/main/file-sniff'
+import { sniffFile } from '../src/main/files/file-sniff'
 
 test('图片按 magic 识别，不依赖扩展名', () => {
   const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00])

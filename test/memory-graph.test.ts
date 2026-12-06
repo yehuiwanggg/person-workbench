@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { buildMemoryGraph } from '../src/renderer/src/memory-graph'
+import { buildMemoryGraph } from '../src/renderer/src/features/memory/memory-graph'
 import type {
   ProjectMemoryCandidate,
   ProjectMemoryItem,

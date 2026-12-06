@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { resolveOpenTarget } from '../src/main/open-path'
+import { resolveOpenTarget } from '../src/main/dev-workbench/open-path'
 
 async function withRoots(run: (_root: string, _outside: string) => Promise<void>): Promise<void> {
   const base = await mkdtemp(join(tmpdir(), 'pw-open-path-'))

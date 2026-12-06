@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { resolve } from 'node:path'
-import { isPathInside, parentDirectory, validateEntryName } from '../src/main/file-path'
+import { isPathInside, parentDirectory, validateEntryName } from '../src/main/files/file-path'
 
 test('validates ordinary file and folder names', () => {
   assert.equal(validateEntryName('App.tsx'), 'App.tsx')

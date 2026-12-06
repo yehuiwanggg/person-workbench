@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { parse, stringify } from 'yaml'
-import { syncDshModels } from '../src/main/dsh-model-sync'
+import { syncDshModels } from '../src/main/dsh/dsh-model-sync'
 
 test('desktop model sync keeps unrelated patches and credentials, rotates keys and removes managed routes', async () => {
   const root = await mkdtemp(join(tmpdir(), 'pw-model-sync-'))
