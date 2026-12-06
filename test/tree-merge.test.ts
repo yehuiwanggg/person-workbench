@@ -41,6 +41,13 @@ test('根目录变化替换最外层的兄弟节点', () => {
   assert.equal(next[1].name, '测试.txt')
 })
 
+test('根目录内容无变化时保留列表引用并报告无变化', () => {
+  const tree = [file('D:\\p\\README.md')]
+  const [next, changed] = replaceTreeDir(tree, 'D:\\p', 'D:\\p', [reread('D:\\p\\README.md')])
+  assert.equal(next, tree)
+  assert.equal(changed, false)
+})
+
 test('路径比较忽略分隔符、大小写和尾斜杠', () => {
   assert.equal(sameTreePath('D:\\P\\dy\\', 'd:/p/DY'), true)
   assert.equal(sameTreePath('D:\\p\\dy', 'D:\\p\\dy2'), false)

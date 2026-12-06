@@ -71,18 +71,19 @@ export function useWorkbenchFiles({ root, setSelected, setPreviewTab, setNotice 
   }, [fileTabs])
 
   const previewFile = useCallback(
-    async (path: string, reload = false): Promise<void> => {
+    async (path: string): Promise<void> => {
       setSelected(path)
       setPreviewTab('file')
       setActiveFilePath(path)
       const seq = ++fileSeqRef.current
       setFileTabs((current) => {
         const existing = current.find((tab) => samePath(tab.path, path))
+        if (existing?.saving) return current
         const next: FileTab = {
           path,
           // 重新读取时先保留旧内容，避免整块闪成空白；首次打开才从 loading 开始。
-          preview: reload ? existing?.preview ?? null : existing?.preview ?? null,
-          loading: true,
+          preview: existing?.preview ?? null,
+          loading: !existing?.editing,
           error: null,
           editing: existing?.editing ?? false,
           draft: existing?.draft ?? '',
@@ -108,24 +109,32 @@ export function useWorkbenchFiles({ root, setSelected, setPreviewTab, setNotice 
       try {
         const result: FilePreviewResult = await window.personWorkbench.files.readFile(root, path)
         // 同一个文件重复点开时只让最后一次请求落地；其他 tab 不受影响。
-        setFileTabs((current) =>
-          current.map((tab) =>
-            samePath(tab.path, path) && tab.seq === seq
-              ? {
-                  ...tab,
-                  preview: result,
-                  loading: false,
-                  error: null,
-                  view: viewAvailable(tab.view, result) ? tab.view : defaultViewFor(result),
-                }
-              : tab,
-          ),
-        )
+        setFileTabs((current) => current.map((tab) => {
+          if (!samePath(tab.path, path) || tab.seq !== seq) return tab
+          // 编辑期间的预览是草稿的基线。重读只检查磁盘变化，保存后才更新基线。
+          if (tab.editing) {
+            return {
+              ...tab,
+              saveError: result.version === tab.preview?.version && result.editable
+                ? null
+                : '文件已在磁盘上修改，已保留草稿',
+            }
+          }
+          return {
+            ...tab,
+            preview: result,
+            loading: false,
+            error: null,
+            view: viewAvailable(tab.view, result) ? tab.view : defaultViewFor(result),
+          }
+        }))
       } catch (error) {
         setFileTabs((current) =>
           current.map((tab) =>
             samePath(tab.path, path) && tab.seq === seq
-              ? { ...tab, loading: false, error: errorText(error) }
+              ? tab.editing
+                ? { ...tab, loading: false, saveError: `读取磁盘版本失败，已保留草稿。${errorText(error)}` }
+                : { ...tab, loading: false, error: errorText(error) }
               : tab,
           ),
         )
@@ -194,7 +203,7 @@ export function useWorkbenchFiles({ root, setSelected, setPreviewTab, setNotice 
     if (!filePreviewPath || !filePreview || filePreview.kind !== 'text' || !filePreview.editable) return
     setFileTabs((current) =>
       current.map((tab) =>
-        samePath(tab.path, filePreviewPath)
+        samePath(tab.path, filePreviewPath) && !tab.editing && !tab.loading
           ? { ...tab, draft: tab.preview?.text ?? '', editing: true, saveError: null }
           : tab,
       ),
@@ -211,7 +220,8 @@ export function useWorkbenchFiles({ root, setSelected, setPreviewTab, setNotice 
           : tab,
       ),
     )
-  }, [discardFileEdit, filePreviewPath, fileSaving])
+    void previewFile(filePreviewPath)
+  }, [discardFileEdit, filePreviewPath, fileSaving, previewFile])
 
   const saveFileEdits = useCallback(async (): Promise<void> => {
     if (!activeFileTab || !root) return
@@ -233,9 +243,10 @@ export function useWorkbenchFiles({ root, setSelected, setPreviewTab, setNotice 
     // 保存期间把 textarea 设为只读，确保下面提交的就是用户按下保存时的内容。
     const draft = tab.draft
     const path = tab.path
+    const seq = ++fileSeqRef.current
     setFileTabs((current) =>
       current.map((item) =>
-        samePath(item.path, path) ? { ...item, saving: true, saveError: null } : item,
+        samePath(item.path, path) ? { ...item, seq, saving: true, saveError: null } : item,
       ),
     )
     try {
@@ -252,25 +263,22 @@ export function useWorkbenchFiles({ root, setSelected, setPreviewTab, setNotice 
         if (!overwrite) {
           setFileTabs((current) =>
             current.map((item) =>
-              samePath(item.path, path)
+              samePath(item.path, path) && item.seq === seq
                 ? { ...item, saving: false, saveError: '文件已在磁盘上修改，未保存' }
                 : item,
             ),
           )
           return
         }
-        result = await window.personWorkbench.files.writeFile(
-          root,
-          path,
-          draft,
-          result.currentVersion ?? expectedVersion,
-          true,
-        )
+        // 用户确认覆盖的是这次检测到的版本。确认期间若再次变化，仍需保留新内容。
+        if (result.currentVersion) {
+          result = await window.personWorkbench.files.writeFile(root, path, draft, result.currentVersion, false)
+        }
       }
       if (!result.ok || !result.version) {
         setFileTabs((current) =>
           current.map((item) =>
-            samePath(item.path, path)
+            samePath(item.path, path) && item.seq === seq
               ? { ...item, saving: false, saveError: result.conflict ? '文件仍在被修改，未保存' : '保存失败' }
               : item,
           ),
@@ -279,7 +287,7 @@ export function useWorkbenchFiles({ root, setSelected, setPreviewTab, setNotice 
       }
       setFileTabs((current) =>
         current.map((item) =>
-          samePath(item.path, path) && item.preview
+          samePath(item.path, path) && item.seq === seq && item.preview
             ? {
                 ...item,
                 preview: {
@@ -287,6 +295,8 @@ export function useWorkbenchFiles({ root, setSelected, setPreviewTab, setNotice 
                   text: draft,
                   size: result.size ?? item.preview.size,
                   version: result.version,
+                  lineEnding: result.lineEnding ?? item.preview.lineEnding,
+                  bom: result.bom ?? item.preview.bom,
                 },
                 draft,
                 saving: false,
@@ -297,7 +307,9 @@ export function useWorkbenchFiles({ root, setSelected, setPreviewTab, setNotice 
     } catch (error) {
       setFileTabs((current) =>
         current.map((item) =>
-          samePath(item.path, path) ? { ...item, saving: false, saveError: errorText(error) } : item,
+          samePath(item.path, path) && item.seq === seq
+            ? { ...item, saving: false, saveError: errorText(error) }
+            : item,
         ),
       )
     }

@@ -65,7 +65,7 @@ function sendOnce(url: string, init: RequestInit, signal: AbortSignal): Promise<
       },
     )
     const onAbort = (): void => {
-      request.destroy(new Error('请求超时'))
+      request.destroy(signal.reason instanceof Error ? signal.reason : new Error('请求已取消'))
     }
     signal.addEventListener('abort', onAbort, { once: true })
     request.on('error', (error: Error) => {
@@ -88,6 +88,7 @@ export async function requestWorkbench(
   const signal = init.signal ?? new AbortController().signal
   let attempt = 0
   for (;;) {
+    signal.throwIfAborted()
     try {
       return await sendOnce(url, init, signal)
     } catch (error) {

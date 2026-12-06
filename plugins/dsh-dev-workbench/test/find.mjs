@@ -6,7 +6,7 @@ import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { findFiles } from '../index.js';
-import { searchText } from '../lib/tree.js';
+import { readTreePage, searchText, searchWorkspace } from '../lib/tree.js';
 
 const root = await mkdtemp(join(tmpdir(), 'wb-find-'));
 
@@ -67,6 +67,30 @@ try {
 	const gbkHits = await searchText(root, '精选价', 5);
 	assert.equal(gbkHits.items.length, 1, JSON.stringify(gbkHits.items));
 	assert.ok(gbkHits.items[0].text.includes('精选价'), gbkHits.items[0].text);
+	assert.equal(limited.truncated, true);
+
+	// 先遇到大量前缀命中时，较深的完整文件名仍应排在第一位。
+	const wide = join(root, 'wide');
+	await mkdir(join(wide, 'deep'), { recursive: true });
+	await Promise.all(Array.from({ length: 205 }, (_, i) =>
+		writeFile(join(wide, `needle-${String(i).padStart(3, '0')}.txt`), i === 0 ? 'needle content' : '')));
+	await writeFile(join(wide, 'deep', 'needle'), '');
+	await mkdir(join(wide, '.github'));
+	await writeFile(join(wide, '.gitignore'), 'build');
+	const result = await searchWorkspace(wide, 'needle', { fileLimit: 40, contentLimit: 60 });
+	assert.equal(result.files.items[0].rel, 'deep/needle');
+	assert.equal(result.files.truncated, true);
+	assert.equal(result.content.items[0].name, 'needle-000.txt');
+	const first = await readTreePage(wide, 40);
+	const all = await readTreePage(wide, 240);
+	assert.deepEqual(all.entries.slice(0, 40), first.entries);
+	assert.equal(first.hasMore, true);
+	assert.equal(all.hasMore, false);
+	assert.ok(all.entries.some(({ name }) => name === 'needle-204.txt'));
+	assert.ok(first.entries.some(({ name }) => name === '.gitignore'));
+	assert.ok(first.entries.some(({ name }) => name === '.github'));
+	const cancelled = await searchWorkspace(wide, 'needle', { fileLimit: 40, signal: AbortSignal.abort() });
+	assert.equal(cancelled.files.dirs, 0);
 
 	console.log('find 测试通过：匹配、排序、跳过目录、上限、空结果');
 } finally {

@@ -4,7 +4,7 @@ import { readFile, stat } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, relative, resolve } from 'node:path'
 import { homedir } from 'node:os'
 import { collectProjects, detectAt, detectWorkspace } from '../detect.js'
-import { FILE_PREVIEW_BYTES, findFiles, readTree, searchText } from '../tree.js'
+import { FILE_PREVIEW_BYTES, findFiles, readTree, readTreePage, searchText, searchWorkspace } from '../tree.js'
 import { sendError, sendJson } from '../http.js'
 
 export async function handleFilesReadRoute({ route, method, url, res, wb, deps }) {
@@ -39,43 +39,53 @@ export async function handleFilesReadRoute({ route, method, url, res, wb, deps }
       const requested = url.searchParams.get('path') || ''
       if (!requested) return sendError(res, 400, '缺少 path')
       const target = resolve(requested)
+      const limit = Number(url.searchParams.get('limit'))
+      if (url.searchParams.has('limit')) {
+        if (!Number.isSafeInteger(limit) || limit < 1) return sendError(res, 400, '目录条目数量无效')
+        try {
+          return sendJson(res, 200, { ok: true, tree: await readTreePage(target, limit) })
+        } catch (error) {
+          const missing = error?.code === 'ENOENT' || error?.code === 'ENOTDIR'
+          return sendError(res, missing ? 404 : 500, missing ? '目录不存在' : '无法读取目录')
+        }
+      }
       const info = await stat(target).catch(() => null)
       if (!info || !info.isDirectory()) return sendError(res, 400, '目录不存在')
       const rawDepth = Number(url.searchParams.get('depth') || 2)
       const depth = Number.isFinite(rawDepth) ? Math.min(Math.max(Math.trunc(rawDepth), 1), 4) : 2
       return sendJson(res, 200, { ok: true, tree: await readTree(target, depth) })
     }
-    case '/find': {
-      // 文件名快速搜索：文件框顶部那格搜索框用它。
-      // 和 /tree 一样只读、只答本机；目录校验放在这里是为了目录不存在时给 400，
-      // 而不是让 findFiles 内部当成空结果，用户会以为「没有这个文件」。
+    case '/find':
+    case '/grep':
+    case '/search': {
       const requested = url.searchParams.get('path') || ''
       if (!requested) return sendError(res, 400, '缺少 path')
       const target = resolve(requested)
       const info = await stat(target).catch(() => null)
       if (!info || !info.isDirectory()) return sendError(res, 400, '目录不存在')
       const query = (url.searchParams.get('q') || '').slice(0, 200)
-      const rawLimit = Number(url.searchParams.get('limit') || 40)
-      return sendJson(res, 200, await findFiles(target, query, rawLimit))
-    }
-    case '/grep': {
-      // 文件内容搜索：搜索框里输入关键词时，列出命中的文件和行片段。
-      // 和 /find 同为只读接口；目录校验放这里，保证目录不存在时报 400。
-      const requested = url.searchParams.get('path') || ''
-      if (!requested) return sendError(res, 400, '缺少 path')
-      const target = resolve(requested)
-      const info = await stat(target).catch(() => null)
-      if (!info || !info.isDirectory()) return sendError(res, 400, '目录不存在')
-      const query = (url.searchParams.get('q') || '').slice(0, 200)
-      const rawLimit = Number(url.searchParams.get('limit') || 60)
-      // 三个匹配开关由界面传入，缺省全关：大小写不敏感、按字面量、非整词。
-      const result = await searchText(target, query, rawLimit, {
-        caseSensitive: url.searchParams.get('case') === '1',
-        wholeWord: url.searchParams.get('word') === '1',
-        regex: url.searchParams.get('regex') === '1',
-      })
-      if (!result.ok) return sendError(res, 400, result.error || '搜索失败')
-      return sendJson(res, 200, result)
+      const controller = new AbortController()
+      const abort = () => controller.abort()
+      res.once('close', abort)
+      try {
+        if (res.destroyed) return true
+        const options = {
+          caseSensitive: url.searchParams.get('case') === '1',
+          wholeWord: url.searchParams.get('word') === '1',
+          regex: url.searchParams.get('regex') === '1',
+          signal: controller.signal,
+        }
+        const result = route === '/find'
+          ? await findFiles(target, query, Number(url.searchParams.get('limit') || 40), controller.signal)
+          : route === '/grep'
+            ? await searchText(target, query, Number(url.searchParams.get('limit') || 60), options)
+            : { ok: true, ...(await searchWorkspace(target, query, { ...options, fileLimit: 40, contentLimit: 60 })) }
+        if (controller.signal.aborted || res.destroyed) return true
+        if (!result.ok) return sendError(res, 400, result.error || '搜索失败')
+        return sendJson(res, 200, result)
+      } finally {
+        res.removeListener('close', abort)
+      }
     }
     case '/file': {
       // 只读预览：文件树点一下看内容，不写盘、不执行。

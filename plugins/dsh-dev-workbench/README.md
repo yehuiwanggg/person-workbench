@@ -46,7 +46,9 @@ plugin_manager install_bundle .\plugins\dsh-dev-workbench
 | GET | `/events` | SSE：hello / activity / mode / logs / state / server / session |
 | GET | `/logs?id=&from=` | 增量日志 |
 | GET | `/activity?after=` | 增量活动流 |
-| GET | `/tree?path=&depth=` | 目录树 |
+| GET | `/tree?path=&depth=` | 按深度读取目录树 |
+| GET | `/tree?path=&limit=` | 读取单层目录按名称排序后的前 N 项，含 `hasMore` |
+| GET | `/search?path=&q=` | 一次遍历查找文件名和内容，支持 `case`、`word`、`regex` |
 | GET | `/find?path=&q=&limit=` | 文件名搜索 |
 | GET | `/file?path=` | 只读文件预览 |
 | GET | `/context?sessionId=` | 会话 → 文件夹 |

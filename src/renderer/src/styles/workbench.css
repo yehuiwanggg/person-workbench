@@ -254,9 +254,13 @@
   color: #2a332e;
 }
 
-.tree-more {
-  margin-left: auto;
-  color: #8a9690;
+.tree-load-more {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: #426c5f;
+  font: inherit;
+  text-align: left;
 }
 
 .tree-path {

@@ -137,6 +137,7 @@ interface RequestInput {
   root?: unknown
   method?: unknown
   body?: unknown
+  searchId?: unknown
 }
 
 function hostError(data: unknown, status: number): string {
@@ -197,7 +198,12 @@ export function registerDevWorkbenchIpc(
     return null
   })
 
-  ipcMain.handle('devwb:request', async (_event, input: unknown) => {
+  const searches = new Map<string, AbortController>()
+  ipcMain.on('devwb:cancel-search', (event, searchId: unknown) => {
+    if (typeof searchId === 'string') searches.get(`${event.sender.id}:${searchId}`)?.abort()
+  })
+
+  ipcMain.handle('devwb:request', async (event, input: unknown) => {
     const request = (input ?? {}) as RequestInput
     const route = typeof request.path === 'string' ? request.path : ''
     // 路由校验集中在纯函数里，测试覆盖误杀与双重编码穿越。
@@ -208,14 +214,29 @@ export function registerDevWorkbenchIpc(
     if (!port) throw new Error('DSH 还没启动')
 
     const method = request.method === 'POST' ? 'POST' : 'GET'
-    const init: RequestInit = { method, signal: AbortSignal.timeout(120000) }
+    const searchKey = method === 'GET' && route.startsWith('/search?') &&
+      typeof request.searchId === 'string' && request.searchId.length <= 64
+      ? `${event.sender.id}:${request.searchId}` : null
+    const controller = searchKey ? new AbortController() : null
+    const timeout = AbortSignal.timeout(120000)
+    const init: RequestInit = { method, signal: controller ? AbortSignal.any([timeout, controller.signal]) : timeout }
     if (method === 'POST') {
       init.headers = { 'content-type': 'application/json' }
       init.body = JSON.stringify(request.body ?? {})
     }
 
     const url = `http://127.0.0.1:${port}${PREFIX}${route}`
-    const response = await requestWorkbench(url, init, method === 'GET')
+    const closeSearch = (): void => controller?.abort()
+    if (searchKey && controller) {
+      searches.get(searchKey)?.abort()
+      searches.set(searchKey, controller)
+      event.sender.once('destroyed', closeSearch)
+    }
+    const response = await requestWorkbench(url, init, method === 'GET' && !controller).finally(() => {
+      if (!searchKey || !controller) return
+      if (searches.get(searchKey) === controller) searches.delete(searchKey)
+      event.sender.removeListener('destroyed', closeSearch)
+    })
     const text = response.text
     let data: unknown = null
     try {

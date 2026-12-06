@@ -1,15 +1,19 @@
 import type { MouseEvent as ReactMouseEvent, ReactNode } from 'react'
 import type { DevFindItem, DevGrepItem, DevTreeEntry } from '../../../../shared/dev-workbench'
 import { baseName } from './dev-workbench-ui'
+import { TreeMore, type TreePage } from './files/TreeRow'
 
 interface Props {
   width: number
   root: string | null
-  tree: DevTreeEntry[] | null
+  treePage: TreePage | undefined
+  onLoadMore: (path: string) => void
   treeError: string | null
   query: string
   onQuery: (value: string) => void
   searching: boolean
+  searchError: string | null
+  searchTruncated: boolean
   results: DevFindItem[] | null
   hits: DevGrepItem[] | null
   selected: string | null
@@ -65,11 +69,14 @@ function highlightLine(
 export function WorkbenchSidebar({
   width,
   root,
-  tree,
+  treePage,
+  onLoadMore,
   treeError,
   query,
   onQuery,
   searching,
+  searchError,
+  searchTruncated,
   results,
   hits,
   selected,
@@ -163,7 +170,7 @@ export function WorkbenchSidebar({
           </div>
           {trimmed ? (
             <span className="dev-search-count">
-              {searching ? '搜索中…' : hitList.length ? `${hitList.length} 处` : resultList.length ? `${resultList.length} 个文件` : '0'}
+              {searching ? '搜索中…' : [hitList.length ? `${hitList.length} 处` : '', resultList.length ? `${resultList.length} 个文件名` : ''].filter(Boolean).join(' / ') || '0'}
             </span>
           ) : null}
           {!trimmed ? (
@@ -188,54 +195,62 @@ export function WorkbenchSidebar({
             onTreeMenu(event)
           }}
         >
-          {treeError ? <div className="dev-note error">{treeError}</div> : null}
-          {!tree && !treeError ? <div className="dev-note">读取目录…</div> : null}
           {trimmed ? (
             searching ? (
               <div className="dev-note">搜索中…</div>
-            ) : hitList.length ? (
-              hitGroups.map((group) => (
-                <div className="dev-hit-group" key={group.path}>
-                  <div className={`dev-hit-file${selected === group.path ? ' is-selected' : ''}`} title={group.path}>
-                    {group.rel}
-                  </div>
-                  {group.items.map((item) => (
-                    <button
-                      key={`${item.path}:${item.line}`}
-                      type="button"
-                      className={`dev-hit${selected === item.path && activeHitLine === item.line ? ' is-selected' : ''}`}
-                      title={`${item.path}:${item.line}`}
-                      onClick={() => onOpenHit(item)}
-                    >
-                      <span className="dev-hit-line">
-                        <b>{item.line}</b>
-                        <span className="dev-hit-text">
-                          {highlightLine(item.text, trimmed, { matchCase, wholeWord, regex })}
-                        </span>
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              ))
-            ) : resultList.length ? (
-              resultList.map((item) => (
-                <button
-                  key={item.path}
-                  type="button"
-                  className={`tree-row tree-result${selected === item.path ? ' is-selected' : ''}`}
-                  title={item.path}
-                  onClick={() => onOpenResult(item)}
-                  onContextMenu={(event) => onResultMenu(event, item)}
-                >
-                  <span className="tree-name">{item.rel || item.name || baseName(item.path)}</span>
-                  <span className="tree-path">{item.path}</span>
-                </button>
-              ))
             ) : (
-              <div className="dev-note">没有匹配的内容或文件名</div>
+              <>
+                {searchError ? <div className="dev-note error">{searchError}</div> : null}
+                {searchTruncated ? <div className="dev-note">仅显示部分结果，可缩小搜索范围。</div> : null}
+                {hitGroups.map((group) => (
+                  <div className="dev-hit-group" key={group.path}>
+                    <div className={`dev-hit-file${selected === group.path ? ' is-selected' : ''}`} title={group.path}>
+                      {group.rel}
+                    </div>
+                    {group.items.map((item) => (
+                      <button
+                        key={`${item.path}:${item.line}`}
+                        type="button"
+                        className={`dev-hit${selected === item.path && activeHitLine === item.line ? ' is-selected' : ''}`}
+                        title={`${item.path}:${item.line}`}
+                        onClick={() => onOpenHit(item)}
+                      >
+                        <span className="dev-hit-line">
+                          <b>{item.line}</b>
+                          <span className="dev-hit-text">
+                            {highlightLine(item.text, trimmed, { matchCase, wholeWord, regex })}
+                          </span>
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                ))}
+                {hitList.length && resultList.length ? <div className="dev-note">文件名</div> : null}
+                {resultList.map((item) => (
+                  <button
+                    key={item.path}
+                    type="button"
+                    className={`tree-row tree-result${selected === item.path ? ' is-selected' : ''}`}
+                    title={item.path}
+                    onClick={() => onOpenResult(item)}
+                    onContextMenu={(event) => onResultMenu(event, item)}
+                  >
+                    <span className="tree-name">{item.rel || item.name || baseName(item.path)}</span>
+                    <span className="tree-path">{item.path}</span>
+                  </button>
+                ))}
+                {!searchError && !hitList.length && !resultList.length ? (
+                  <div className="dev-note">没有匹配的内容或文件名</div>
+                ) : null}
+              </>
             )
           ) : (
-            tree?.map(renderTree)
+            <>
+              {treeError ? <div className="dev-note error">{treeError}</div> : null}
+              {root && !treePage && !treeError ? <div className="dev-note">读取目录…</div> : null}
+              {treePage?.entries.map(renderTree)}
+              {root && treePage?.hasMore ? <TreeMore depth={0} onClick={() => onLoadMore(root)} /> : null}
+            </>
           )}
         </div>
       </section>

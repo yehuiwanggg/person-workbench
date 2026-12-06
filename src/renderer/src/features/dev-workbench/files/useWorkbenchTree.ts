@@ -1,115 +1,165 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useLayoutEffect, useRef, useState } from 'react'
 import type { DevTreeEntry, DevTreeResponse } from '../../../../../shared/dev-workbench'
-import { mergeTreeEntries, replaceTreeDir } from '../../../../../shared/tree-merge'
-import { api, errorText, pathKey, samePath } from '../dev-workbench-ui'
+import { mergeTreeEntries } from '../../../../../shared/tree-merge'
+import { api, errorText, isPathUnder, pathKey, samePath } from '../dev-workbench-ui'
 
-// 目录树只负责“读盘 + 跟随变化 + 展开状态”：
-// 根目录切换后的项目/服务编排仍留在面板，这里只接收 root/port。
+const PAGE_SIZE = 40
+
+interface DirectoryPage {
+  path: string
+  entries: DevTreeEntry[]
+  hasMore: boolean
+  limit: number
+}
+
+interface DirectoryRead {
+  limit: number
+  dirty: boolean
+  visibleError: boolean
+  promise: Promise<void>
+}
+
+interface TreeScope {
+  root: string
+  pages: Map<string, DirectoryPage>
+  reads: Map<string, DirectoryRead>
+  started: Map<string, number>
+}
+
 export function useWorkbenchTree(root: string | null, port: number | null) {
-  const [tree, setTree] = useState<DevTreeEntry[] | null>(null)
+  const [pages, setPages] = useState<ReadonlyMap<string, DirectoryPage>>(new Map())
   const [treeError, setTreeError] = useState<string | null>(null)
   const [expanded, setExpanded] = useState<Record<string, boolean>>({})
-  // 初始树只读 3 层；更深的目录在第一次展开时单独补读，避免一次请求扫全仓库。
-  const loadingDirsRef = useRef<Set<string>>(new Set())
   const [selected, setSelected] = useState<string | null>(null)
-  const refreshTreeDirsRef = useRef<(dirs: string[]) => Promise<void>>(async () => {})
+  const scopeRef = useRef<TreeScope | null>(null)
 
-  // 文件树跟随磁盘：让壳监听当前根目录，变化时只重读受影响的目录。
-  // 通过 ref 调最新实现，避免把刷新函数写进依赖导致反复重订阅。
-  useEffect(() => {
-    if (!root) return
-    window.personWorkbench.devWorkbench.watchTree(root)
-    const off = window.personWorkbench.devWorkbench.onTreeChange((event) => {
-      if (!samePath(event.root, root)) return
-      void refreshTreeDirsRef.current(event.dirs)
-    })
-    return () => {
-      off()
-      window.personWorkbench.devWorkbench.watchTree(null)
+  const readDirectory = useCallback((
+    scope: TreeScope,
+    path: string,
+    limit: number,
+    visibleError: boolean,
+    changedAt?: number,
+  ): Promise<void> => {
+    const key = pathKey(path)
+    if (changedAt !== undefined && (scope.started.get(key) ?? 0) > changedAt) return Promise.resolve()
+    const pending = scope.reads.get(key)
+    if (pending) {
+      pending.dirty ||= changedAt !== undefined || visibleError
+      pending.limit = Math.max(pending.limit, limit)
+      pending.visibleError ||= visibleError
+      return pending.promise
     }
-  }, [root])
-
-  const refreshTree = useCallback(async (): Promise<void> => {
-    if (!root || !port) return
-    try {
-      const result = await api().request<DevTreeResponse>(
-        `/tree?path=${encodeURIComponent(root)}&depth=3`,
-      )
-      // 整体刷新也走合并：节点引用稳定，界面不会整棵重建。
-      setTree((current) => mergeTreeEntries(current ?? [], result.tree.entries))
-      setTreeError(null)
-    } catch (error) {
-      setTreeError(errorText(error))
-    }
-  }, [root, port])
-
-  /**
-   * 磁盘变化（外部编辑器保存、DSH 写文件）后只重读受影响的目录。
-   * 没变化就什么都不做——不 setTree、不切 loading，界面完全无感。
-   */
-  const refreshTreeDirs = useCallback(
-    async (dirs: string[]): Promise<void> => {
-      if (!root || !port) return
-      const unique = [...new Set(dirs.map(pathKey))]
-      // 串行读取：一次保存通常只涉及一两个目录，串行不会慢，还能避免
-      // 父目录与子目录同时读时后到的旧结果覆盖新结果。
-      for (const key of unique) {
+    const job: DirectoryRead = { limit, dirty: false, visibleError, promise: Promise.resolve() }
+    scope.reads.set(key, job)
+    job.promise = (async () => {
+      do {
+        const requestedLimit = job.limit
+        job.dirty = false
+        scope.started.set(key, Date.now())
         try {
-          const result = await api().request<DevTreeResponse>(
-            `/tree?path=${encodeURIComponent(key)}&depth=1`,
+          const { tree } = await api().request<DevTreeResponse>(
+            `/tree?path=${encodeURIComponent(path)}&limit=${requestedLimit}`,
           )
-          setTree((current) =>
-            current ? replaceTreeDir(current, root, key, result.tree.entries)[0] : current,
-          )
-        } catch {
-          // 目录在两次读之间被删掉是正常竞态，下一次事件会带回新状态。
+          if (scopeRef.current !== scope || scope.reads.get(key) !== job) return
+          if (job.dirty || requestedLimit !== job.limit) continue
+          const previous = scope.pages.get(key)
+          const entries = mergeTreeEntries(previous?.entries ?? [], tree.entries)
+          const hasMore = Boolean(tree.hasMore)
+          if (!previous || previous.entries !== entries || previous.hasMore !== hasMore || previous.limit !== requestedLimit) {
+            const nextDirs = new Set(entries.filter((entry) => entry.dir).map((entry) => pathKey(entry.path)))
+            const removed = previous?.entries.filter((entry) => entry.dir && !nextDirs.has(pathKey(entry.path))) ?? []
+            for (const entry of removed) {
+              for (const childKey of new Set([...scope.pages.keys(), ...scope.reads.keys()])) {
+                if (!isPathUnder(childKey, entry.path)) continue
+                scope.pages.delete(childKey)
+                scope.reads.delete(childKey)
+                scope.started.delete(childKey)
+              }
+              setExpanded((current) => Object.fromEntries(
+                Object.entries(current).filter(([openPath]) => !isPathUnder(openPath, entry.path)),
+              ))
+            }
+            scope.pages.set(key, { path, entries, hasMore, limit: requestedLimit })
+            setPages(new Map(scope.pages))
+          }
+          if (job.visibleError || samePath(path, scope.root)) setTreeError(null)
+        } catch (error) {
+          if (scopeRef.current !== scope || scope.reads.get(key) !== job) return
+          if (job.visibleError && !job.dirty) setTreeError(errorText(error))
         }
-      }
-    },
-    [root, port],
-  )
-  refreshTreeDirsRef.current = refreshTreeDirs
+      } while (job.dirty)
+    })().finally(() => {
+      if (scope.reads.get(key) === job) scope.reads.delete(key)
+    })
+    return job.promise
+  }, [])
 
-  // 只负责按需读一层；是否展开、展开后要不要顺势探测项目由面板编排。
-  const loadDir = useCallback(
-    async (entry: DevTreeEntry): Promise<void> => {
-      if (!root || !entry.dir || entry.children !== undefined) return
-      if (loadingDirsRef.current.has(entry.path)) return
-      loadingDirsRef.current.add(entry.path)
-      try {
-        const result = await api().request<DevTreeResponse>(
-          `/tree?path=${encodeURIComponent(entry.path)}&depth=1`,
-        )
-        setTree((current) =>
-          current ? replaceTreeDir(current, root, entry.path, result.tree.entries)[0] : current,
-        )
-      } finally {
-        loadingDirsRef.current.delete(entry.path)
-      }
-    },
-    [root],
-  )
-
-  const resetTree = useCallback((): void => {
-    setTree(null)
+  useLayoutEffect(() => {
+    setPages(new Map())
     setTreeError(null)
     setExpanded({})
     setSelected(null)
-  }, [])
+    if (!root || !port) return
+    const scope: TreeScope = { root, pages: new Map(), reads: new Map(), started: new Map() }
+    scopeRef.current = scope
+    const bench = api()
+    const off = bench.onTreeChange((event) => {
+      if (!samePath(event.root, scope.root)) return
+      for (const path of event.dirs) {
+        const key = pathKey(path)
+        const page = scope.pages.get(key)
+        const limit = page?.limit ?? scope.reads.get(key)?.limit
+        if (limit) void readDirectory(scope, page?.path ?? path, limit, false, event.at)
+      }
+    })
+    bench.watchTree(root)
+    void readDirectory(scope, root, PAGE_SIZE, true)
+    return () => {
+      scopeRef.current = null
+      off()
+      bench.watchTree(null)
+    }
+  }, [root, port, readDirectory])
+
+  const loadDir = useCallback((path: string): void => {
+    const scope = scopeRef.current
+    if (!scope) return
+    const key = pathKey(path)
+    if (!scope.pages.has(key) && !scope.reads.has(key)) void readDirectory(scope, path, PAGE_SIZE, true)
+  }, [readDirectory])
+
+  const loadMore = useCallback((path: string): void => {
+    const scope = scopeRef.current
+    if (!scope) return
+    const key = pathKey(path)
+    const page = scope.pages.get(key)
+    if (page?.hasMore && (scope.reads.get(key)?.limit ?? 0) <= page.limit) {
+      void readDirectory(scope, path, page.limit + PAGE_SIZE, true)
+    }
+  }, [readDirectory])
+
+  const refreshDirectory = useCallback(async (path: string): Promise<void> => {
+    const scope = scopeRef.current
+    if (!scope || !isPathUnder(path, scope.root)) return
+    const key = pathKey(path)
+    await readDirectory(scope, path, scope.pages.get(key)?.limit ?? PAGE_SIZE, true)
+  }, [readDirectory])
+
+  const refreshTree = useCallback(async (): Promise<void> => {
+    const scope = scopeRef.current
+    if (!scope) return
+    await readDirectory(scope, scope.root, scope.pages.get(pathKey(scope.root))?.limit ?? PAGE_SIZE, true)
+    for (const page of [...scope.pages.values()]) {
+      if (scopeRef.current !== scope) return
+      const current = scope.pages.get(pathKey(page.path))
+      if (current && !samePath(page.path, scope.root)) {
+        await readDirectory(scope, current.path, current.limit, true)
+      }
+    }
+  }, [readDirectory])
 
   return {
-    tree,
-    setTree,
-    treeError,
-    setTreeError,
-    expanded,
-    setExpanded,
-    selected,
-    setSelected,
-    loadingDirsRef,
-    refreshTree,
-    refreshTreeDirs,
-    loadDir,
-    resetTree,
+    pages, treeError, expanded, setExpanded, selected, setSelected,
+    loadDir, loadMore, refreshDirectory, refreshTree,
   }
 }

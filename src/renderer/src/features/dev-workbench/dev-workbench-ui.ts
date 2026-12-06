@@ -94,7 +94,9 @@ export function fileSizeLabel(size: number): string {
 
 export function parentPath(path: string): string {
   const index = Math.max(path.lastIndexOf('\\'), path.lastIndexOf('/'))
-  return index > 0 ? path.slice(0, index) : path
+  if (index < 0) return path
+  if (index === 0 || (index === 2 && path[1] === ':')) return path.slice(0, index + 1)
+  return path.slice(0, index)
 }
 
 export function isPathUnder(path: string, base: string): boolean {
@@ -120,6 +122,7 @@ export type FilePromptMode = 'file' | 'folder' | 'rename'
 export interface FilePromptState {
   mode: FilePromptMode
   parent: string
+  directory?: boolean
   path?: string
   value: string
 }

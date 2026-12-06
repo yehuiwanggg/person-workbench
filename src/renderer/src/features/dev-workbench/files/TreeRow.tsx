@@ -1,10 +1,26 @@
 import type { MouseEvent as ReactMouseEvent, ReactElement } from 'react'
 import type { DevTreeEntry } from '../../../../../shared/dev-workbench'
+import { pathKey } from '../project-path'
+
+export interface TreePage {
+  entries: DevTreeEntry[]
+  hasMore: boolean
+}
+
+export function TreeMore({ depth, onClick }: { depth: number; onClick: () => void }): ReactElement {
+  return (
+    <button type="button" className="tree-row tree-load-more" style={{ paddingLeft: 26 + depth * 13 }} onClick={onClick}>
+      加载更多
+    </button>
+  )
+}
 
 export interface TreeRowProps {
   entry: DevTreeEntry
   depth: number
   expanded: Record<string, boolean>
+  pages: ReadonlyMap<string, TreePage>
+  onLoadMore: (path: string) => void
   selected: string | null
   onToggle: (entry: DevTreeEntry) => void
   onSelect: (path: string) => void
@@ -17,13 +33,16 @@ export function TreeRow(props: TreeRowProps): ReactElement {
     entry,
     depth,
     expanded,
+    pages,
+    onLoadMore,
     selected,
     onToggle,
     onSelect,
     onOpen,
     onMenu,
   } = props
-  const open = Boolean(expanded[entry.path])
+  const open = Boolean(expanded[pathKey(entry.path)])
+  const page = entry.dir && open ? pages.get(pathKey(entry.path)) : undefined
   const activate = (): void => {
     if (entry.dir) onToggle(entry)
     else {
@@ -38,6 +57,7 @@ export function TreeRow(props: TreeRowProps): ReactElement {
         style={{ paddingLeft: 7 + depth * 13 }}
         title={entry.path}
         role="button"
+        aria-expanded={entry.dir ? open : undefined}
         tabIndex={0}
         onClick={activate}
         onKeyDown={(event) => {
@@ -67,23 +87,23 @@ export function TreeRow(props: TreeRowProps): ReactElement {
           </svg>
         ) : null}
         <span className={`tree-name${entry.dir ? ' is-dir' : ''}`}>{entry.name}</span>
-        {entry.more ? <span className="tree-more">…</span> : null}
       </div>
-      {entry.dir && open && entry.children
-        ? entry.children.map((child) => (
-            <TreeRow
-              key={child.path}
-              entry={child}
-              depth={depth + 1}
-              expanded={expanded}
-              selected={selected}
-              onToggle={onToggle}
-              onSelect={onSelect}
-              onOpen={onOpen}
-              onMenu={onMenu}
-            />
-          ))
-        : null}
+      {page?.entries.map((child) => (
+        <TreeRow
+          key={child.path}
+          entry={child}
+          depth={depth + 1}
+          expanded={expanded}
+          pages={pages}
+          onLoadMore={onLoadMore}
+          selected={selected}
+          onToggle={onToggle}
+          onSelect={onSelect}
+          onOpen={onOpen}
+          onMenu={onMenu}
+        />
+      ))}
+      {page?.hasMore ? <TreeMore depth={depth + 1} onClick={() => onLoadMore(entry.path)} /> : null}
     </div>
   )
 }

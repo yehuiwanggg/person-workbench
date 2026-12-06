@@ -73,8 +73,9 @@ const api: PersonWorkbenchApi = {
     }
   },
   devWorkbench: {
-    request: <T = unknown>(path: string, method?: 'GET' | 'POST', body?: unknown) =>
-      ipcRenderer.invoke('devwb:request', { path, method, body }) as Promise<T>,
+    request: <T = unknown>(path: string, method?: 'GET' | 'POST', body?: unknown, searchId?: string) =>
+      ipcRenderer.invoke('devwb:request', { path, method, body, searchId }) as Promise<T>,
+    cancelSearch: (searchId: string) => ipcRenderer.send('devwb:cancel-search', searchId),
     openPath: (path: string, root: string) =>
       ipcRenderer.invoke('devwb:openPath', { path, root }) as Promise<void>,
     openFolder: (path: string, root: string) =>

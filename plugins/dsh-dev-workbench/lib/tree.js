@@ -6,17 +6,40 @@ const TREE_MAX_CHILDREN = 20
 const TREE_MAX_NODES = 400
 /** 只读预览的最大字节数：再大就不往面板里塞，只报大小。 */
 export const FILE_PREVIEW_BYTES = 512 * 1024
+function orderedTreeEntries(entries) {
+  return entries
+    .filter((entry) => !isHiddenEntry(entry.name, TREE_SKIP_DIRS))
+    .sort((left, right) => {
+      const dirDelta = Number(right.isDirectory()) - Number(left.isDirectory())
+      return dirDelta || left.name.localeCompare(right.name) || (left.name < right.name ? -1 : Number(left.name > right.name))
+    })
+}
+
+function isHiddenEntry(name, names) {
+  const lower = name.toLowerCase()
+  return lower === '.git' || names.has(lower) || /(?:\.tmp|\.swp|\.swx|\.crswap|~)$/.test(lower)
+}
+
+/** Return a fresh sorted prefix so a change between clicks cannot shift entries across page boundaries. */
+export async function readTreePage(target, limit) {
+  const entries = orderedTreeEntries(await readdir(target, { withFileTypes: true }))
+  return {
+    path: target,
+    name: basename(target) || target,
+    entries: entries.slice(0, limit).map((entry) => ({
+      name: entry.name,
+      path: join(target, entry.name),
+      dir: entry.isDirectory(),
+    })),
+    hasMore: entries.length > limit,
+  }
+}
+
 export async function readTree(target, depth) {
   const info = await stat(target).catch(() => null)
   if (!info || !info.isDirectory()) return { path: target, name: basename(target) || target, entries: [] }
   const entries = await readdir(target, { withFileTypes: true }).catch(() => [])
-  const sorted = entries
-    // 树用 TREE_SKIP_DIRS：产物目录（target/dist…）要显示，用户打完包得能看到 jar。
-    .filter((entry) => !TREE_SKIP_DIRS.has(entry.name) && !entry.name.startsWith('.git'))
-    .sort((left, right) => {
-      const dirDelta = Number(right.isDirectory()) - Number(left.isDirectory())
-      return dirDelta !== 0 ? dirDelta : left.name.localeCompare(right.name)
-    })
+  const sorted = orderedTreeEntries(entries)
 
   // 顶层必须先完整截出来，不能一边展开子目录一边消耗预算：
   // 之前 400 个节点是全局共享的，前面的大目录把预算吃光后，后面的顶层目录会整块消失，
@@ -31,12 +54,7 @@ export async function readTree(target, depth) {
     const children = await readdir(dir, { withFileTypes: true }).catch(() => [])
     const rows = []
     const pending = []
-    const ordered = children
-      .filter((entry) => !TREE_SKIP_DIRS.has(entry.name) && !entry.name.startsWith('.git'))
-      .sort((a, b) => {
-        const dirDelta = Number(b.isDirectory()) - Number(a.isDirectory())
-        return dirDelta !== 0 ? dirDelta : a.name.localeCompare(b.name)
-      })
+    const ordered = orderedTreeEntries(children)
     // 先把本层所有直接子项列出来，再展开目录。
     // 以前是一边展开子目录一边扣预算，前面的两个大目录就能把后面的
     // scripts、测试.txt 等兄弟挤掉，看起来像文件丢了。
@@ -106,84 +124,12 @@ export async function readTree(target, depth) {
  */
 const FIND_MAX_DIRS = 6000
 const FIND_MAX_SCAN = 40000
-const FIND_MAX_HITS = 200
 const FIND_MAX_MS = 1500
 const FIND_MAX_DEPTH = 12
 const FIND_DEFAULT_LIMIT = 40
 
-export async function findFiles(target, query, limit = FIND_DEFAULT_LIMIT) {
-  const text = String(query || '').trim().toLowerCase()
-  const cap = Math.min(Math.max(Math.trunc(Number(limit) || FIND_DEFAULT_LIMIT), 1), 80)
-  if (!text) return { ok: true, items: [], scanned: 0, dirs: 0, truncated: false }
-  const root = resolve(target || '')
-  const info = await stat(root).catch(() => null)
-  if (!info || !info.isDirectory()) return { ok: true, items: [], scanned: 0, dirs: 0, truncated: false }
-
-  const started = Date.now()
-  /** @type {{path:string,name:string,rel:string,score:number}[]} */
-  const hits = []
-  let dirs = 0
-  let scanned = 0
-  let truncated = false
-  // 用显式队列做广度优先而不是递归：目录再深也不会堆爆调用栈；
-  // 而且预算有限时先扫浅层，先找到的通常是用户要的（源码都在前几层，深目录多是产物/临时文件）。
-  const queue = [{ dir: root, depth: 0 }]
-  let head = 0
-
-  while (head < queue.length) {
-    if (dirs >= FIND_MAX_DIRS || Date.now() - started > FIND_MAX_MS) {
-      truncated = true
-      break
-    }
-    const current = queue[head++]
-    dirs += 1
-    const entries = await readdir(current.dir, { withFileTypes: true }).catch(() => [])
-    for (const entry of entries) {
-      if (entry.isDirectory()) {
-        if (SKIP_DIRS.has(entry.name) || entry.name === '.git') continue
-        if (current.depth >= FIND_MAX_DEPTH) continue
-        queue.push({ dir: join(current.dir, entry.name), depth: current.depth + 1 })
-        continue
-      }
-      if (!entry.isFile()) continue
-      scanned += 1
-      if (scanned > FIND_MAX_SCAN) {
-        truncated = true
-        break
-      }
-      const name = entry.name
-      const lower = name.toLowerCase()
-      // 打分：整个名字就是查询词 > 前缀 > 文件名里包含。只匹配文件名，
-      // 不把「路径里恰好有这段」也收进来，否则 src/api 一类的目录会让结果翻倍。
-      const score = lower === text ? 100 : lower.startsWith(text) ? 80 : lower.includes(text) ? 60 : 0
-      if (!score) continue
-      const full = join(current.dir, name)
-      const rel = relative(root, full).split(/[\\/]/).join('/')
-      hits.push({ path: full, name, rel, score })
-      if (hits.length >= FIND_MAX_HITS) {
-        truncated = true
-        break
-      }
-    }
-    if (truncated) break
-  }
-
-  // 同名不同目录时，先给层级浅的、路径短的：更可能是用户想找的那个。
-  hits.sort(
-    (left, right) =>
-      right.score - left.score ||
-      left.name.length - right.name.length ||
-      left.rel.length - right.rel.length ||
-      left.rel.localeCompare(right.rel),
-  )
-  return {
-    ok: true,
-    items: hits.slice(0, cap).map(({ path, name, rel }) => ({ path, name, rel })),
-    scanned,
-    dirs,
-    truncated,
-    ms: Date.now() - started,
-  }
+export async function findFiles(target, query, limit = FIND_DEFAULT_LIMIT, signal) {
+  return (await searchWorkspace(target, query, { fileLimit: limit, signal })).files
 }
 
 // ---------------------------------------------------------------- 文件内容搜索
@@ -259,86 +205,136 @@ function createMatcher(query, options = {}) {
 }
 
 export async function searchText(target, query, limit = 60, options = {}) {
-  const keyword = String(query || '').trim()
-  const cap = Math.min(Math.max(Math.trunc(Number(limit) || 60), 1), GREP_MAX_HITS)
-  if (!keyword) return { ok: true, items: [], scanned: 0, dirs: 0, truncated: false }
-  const matcher = createMatcher(keyword, options)
-  // 正则写错时直接告诉调用方，不要退化成“搜不到”让人以为真的没有。
-  if (!matcher) return { ok: false, error: '正则表达式无效', items: [], scanned: 0, dirs: 0, truncated: false }
-  const root = resolve(target || '')
-  const info = await stat(root).catch(() => null)
-  if (!info || !info.isDirectory()) return { ok: true, items: [], scanned: 0, dirs: 0, truncated: false }
+  return (await searchWorkspace(target, query, { ...options, contentLimit: limit })).content
+}
 
-  const started = Date.now()
+function compareFileHits(left, right) {
+  return right.score - left.score ||
+    left.name.length - right.name.length ||
+    left.rel.length - right.rel.length ||
+    left.rel.localeCompare(right.rel)
+}
+
+function scoreFilename(name, keyword) {
+  const lower = name.toLowerCase()
+  if (lower === keyword) return 100
+  if (lower.startsWith(keyword)) return 80
+  return lower.includes(keyword) ? 60 : 0
+}
+
+/** One bounded walk serves both filename and content search. Results are ranked across all visited entries. */
+export async function searchWorkspace(target, query, options = {}) {
+  const keyword = String(query || '').trim()
+  const lowerKeyword = keyword.toLowerCase()
+  const fileLimit = options.fileLimit === undefined ? 0 :
+    Math.min(Math.max(Math.trunc(Number(options.fileLimit) || FIND_DEFAULT_LIMIT), 1), 80)
+  const contentLimit = options.contentLimit === undefined ? 0 :
+    Math.min(Math.max(Math.trunc(Number(options.contentLimit) || 60), 1), GREP_MAX_HITS)
+  const matcher = keyword && contentLimit ? createMatcher(keyword, options) : null
+  const signal = options.signal
+  const ranked = []
   const items = []
   let dirs = 0
   let scanned = 0
-  let truncated = false
-  const queue = [{ dir: root, depth: 0 }]
-  let head = 0
+  let visited = 0
+  let fileOverflow = false
+  let contentOverflow = false
+  let omittedLines = false
+  let depthLimit = false
+  let cutoff = false
+  const started = Date.now()
+  const root = resolve(target || '')
+  const info = keyword && !signal?.aborted ? await stat(root).catch(() => null) : null
+  const queue = info?.isDirectory() ? [{ dir: root, depth: 0 }] : []
+  const expired = () => signal?.aborted || Date.now() - started >= FIND_MAX_MS
 
-  while (head < queue.length) {
-    if (dirs >= FIND_MAX_DIRS || Date.now() - started > FIND_MAX_MS) {
-      truncated = true
+  for (let head = 0; head < queue.length; head += 1) {
+    if (dirs >= FIND_MAX_DIRS || expired()) {
+      cutoff = true
       break
     }
-    const current = queue[head++]
+    const current = queue[head]
     dirs += 1
     const entries = await readdir(current.dir, { withFileTypes: true }).catch(() => [])
     for (const entry of entries) {
+      if (expired() || visited >= FIND_MAX_SCAN) {
+        cutoff = true
+        break
+      }
+      visited += 1
+      if (isHiddenEntry(entry.name, SKIP_DIRS)) continue
       if (entry.isDirectory()) {
-        if (SKIP_DIRS.has(entry.name) || entry.name === '.git') continue
-        if (current.depth >= FIND_MAX_DEPTH) continue
-        queue.push({ dir: join(current.dir, entry.name), depth: current.depth + 1 })
+        if (current.depth < FIND_MAX_DEPTH) {
+          queue.push({ dir: join(current.dir, entry.name), depth: current.depth + 1 })
+        } else depthLimit = true
         continue
       }
-      if (!entry.isFile() || !isTextCandidate(entry.name)) continue
-      // 内容搜索在单目录里可能堆很多文件，必须在文件循环里也查时间，
-      // 否则一个大目录里逐个 readFile 会把「1.5 秒预算」拖到好几秒。
-      if (Date.now() - started > FIND_MAX_MS) {
-        truncated = true
-        break
-      }
+      if (!entry.isFile()) continue
       scanned += 1
-      if (scanned > FIND_MAX_SCAN) {
-        truncated = true
-        break
+      const name = entry.name
+      const score = fileLimit ? scoreFilename(name, lowerKeyword) : 0
+      const searchContent = matcher && !contentOverflow && isTextCandidate(name)
+      if (!score && !searchContent) continue
+      const full = join(current.dir, name)
+      const rel = relative(root, full).replace(/\\/g, '/')
+      if (score) {
+        const hit = { path: full, name, rel, score }
+        if (ranked.length === fileLimit) fileOverflow = true
+        if (ranked.length < fileLimit || compareFileHits(hit, ranked.at(-1)) < 0) {
+          const index = ranked.findIndex((item) => compareFileHits(hit, item) < 0)
+          ranked.splice(index === -1 ? ranked.length : index, 0, hit)
+          if (ranked.length > fileLimit) ranked.pop()
+        }
       }
-      const full = join(current.dir, entry.name)
+      if (!searchContent) continue
       const fileInfo = await stat(full).catch(() => null)
-      if (!fileInfo || fileInfo.size > GREP_MAX_FILE_BYTES) continue
-      const buffer = await readFile(full).catch(() => null)
-      if (!buffer) continue
-      // 前 2KB 有 NUL 视为二进制，直接跳过，避免把乱码当命中。
-      if (buffer.subarray(0, 2048).includes(0)) continue
-      // 中文 Windows 下 HTML/日志很多是 GBK；按 BOM/UTF-8/GBK 顺序解码，
-      // 否则命中预览会显示成乱码。
+      if (!fileInfo || fileInfo.size > GREP_MAX_FILE_BYTES || expired()) continue
+      const buffer = await readFile(full, { signal }).catch(() => null)
+      if (!buffer || buffer.subarray(0, 2048).includes(0)) continue
       const content = decodeSearchText(buffer)
       if (!matcher.test(content)) continue
-      const rel = relative(root, full).split(/[\\/]/).join('/')
       const lines = content.split(/\r?\n/)
       let found = 0
-      for (let index = 0; index < lines.length && found < GREP_MAX_PER_FILE; index += 1) {
+      for (let index = 0; index < lines.length; index += 1) {
+        if (expired()) {
+          cutoff = true
+          break
+        }
         if (!matcher.test(lines[index])) continue
+        if (found === GREP_MAX_PER_FILE) {
+          omittedLines = true
+          break
+        }
+        if (items.length === contentLimit) {
+          contentOverflow = true
+          break
+        }
         found += 1
         items.push({
           path: full,
-          name: entry.name,
+          name,
           rel,
           line: index + 1,
-          // 单行命中预览：把制表符/多空白折成一个空格，避免把整段内容塞进一行把布局撑乱。
           text: lines[index].replace(/\s+/g, ' ').trim().slice(0, 200),
         })
-        if (items.length >= cap) {
-          truncated = true
-          break
-        }
       }
-      if (items.length >= cap) break
+      if (cutoff) break
     }
-    if (items.length >= cap) break
+    if (cutoff || (contentOverflow && !fileLimit)) break
   }
 
-  return { ok: true, items, scanned, dirs, truncated, ms: Date.now() - started }
+  const ms = Date.now() - started
+  const invalidRegex = Boolean(keyword && contentLimit && !matcher)
+  return {
+    files: {
+      ok: true,
+      items: ranked.map(({ path, name, rel }) => ({ path, name, rel })),
+      scanned, dirs, truncated: cutoff || depthLimit || fileOverflow, ms,
+    },
+    content: {
+      ok: !invalidRegex,
+      ...(invalidRegex ? { error: '正则表达式无效' } : {}),
+      items, scanned, dirs, truncated: cutoff || depthLimit || contentOverflow || omittedLines, ms,
+    },
+  }
 }
-

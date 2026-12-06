@@ -55,6 +55,8 @@ import {
 
   HOT_KEY,
   isPathUnder,
+  pathKey,
+  tabClosable,
   MAX_OPEN_TABS,
   parentPath,
   samePath,
@@ -132,17 +134,16 @@ export function DevWorkbenchPane({
   const previewOpenRequestRef = useRef<string | null>(null)
 
   const {
-    tree,
-    setTree,
+    pages,
     treeError,
-    setTreeError,
     expanded,
     setExpanded,
     selected,
     setSelected,
     refreshTree,
     loadDir,
-    resetTree,
+    loadMore,
+    refreshDirectory,
   } = useWorkbenchTree(root, port)
   const [previewTab, setPreviewTab] = useState<'app' | 'file'>('app')
   // 从搜索命中打开文件时记下行号，编辑器滚到那一行并在标题栏提示。
@@ -150,7 +151,7 @@ export function DevWorkbenchPane({
   const [fileMenu, setFileMenu] = useState<FileMenuState | null>(null)
   const [filePrompt, setFilePrompt] = useState<FilePromptState | null>(null)
   const [fileBusy, setFileBusy] = useState(false)
-  const { query, setQuery, results, setResults, hits, searching, matchCase, setMatchCase, wholeWord, setWholeWord, regex, setRegex } = useWorkbenchSearch(root, port)
+  const { query, setQuery, results, setResults, hits, searching, searchError, searchTruncated, matchCase, setMatchCase, wholeWord, setWholeWord, regex, setRegex } = useWorkbenchSearch(root, port)
   const [notice, setNotice] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null)
   const {
     fileTabs,
@@ -245,7 +246,7 @@ export function DevWorkbenchPane({
   }, [setQuery, setResults])
   const { workspaces, reloadWorkspace, rescanWorkspace, inspectDirectory, pickProject } = useWorkspaceLoading({
     port, root, setRoot, rememberRoot, activePath, setActivePath, openPathsRef,
-    setTree, setTreeError, resetTree, setSnapshot, setScan,
+    setSnapshot, setScan,
     resetWorkspaceView, onError: reportWorkspaceError,
   })
 
@@ -601,14 +602,13 @@ export function DevWorkbenchPane({
   }, [fileEditing, previewTab, saveFileEdits])
 
   const toggleDir = (entry: DevTreeEntry): void => {
-    const opening = !expanded[entry.path]
-    setExpanded((current) => ({ ...current, [entry.path]: opening }))
-    // 初始树到第 3 层为止，更深的目录没有 children。展开时补读这一层；
-    // 否则点击只会翻转箭头，看起来“点了也不展开”。
-    if (!opening || !root || !entry.dir || entry.children !== undefined) return
-    void loadDir(entry).catch((error) => setNotice({ tone: 'error', text: errorText(error) }))
-    // 初始扫描只看两层，展开更深的目录时按需为项目总览补充探测结果。
-    inspectDirectory(entry)
+    const key = pathKey(entry.path)
+    const opening = !expanded[key]
+    setExpanded((current) => ({ ...current, [key]: opening }))
+    if (!opening || pages.has(key)) return
+    loadDir(entry.path)
+    // 展开目录时顺便发现初始项目扫描范围以外的项目。
+    if (!projectForPath(entry.path)) inspectDirectory(entry)
   }
 
   
@@ -684,14 +684,26 @@ export function DevWorkbenchPane({
     setFilePrompt({ mode, parent, value: '' })
   }
 
+  const protectsRunTarget = (path: string): boolean =>
+    (activePath !== null && isPathUnder(activePath, path)) ||
+    openPaths.some((item) => isPathUnder(item, path)) ||
+    (snapshot?.servers ?? []).some((item) =>
+      item.path && !tabClosable(item.status) && isPathUnder(item.path, path),
+    )
+
   const beginRename = (): void => {
     const target = fileMenu?.target
     if (!target) return
+    if (target.dir && protectsRunTarget(target.path)) {
+      setNotice({ tone: 'error', text: '这个目录正在运行或已打开，先停止并关闭后再重命名' })
+      return
+    }
     setFileMenu(null)
     setFilePrompt({
       mode: 'rename',
       parent: parentPath(target.path),
       path: target.path,
+      directory: target.dir,
       value: target.name,
     })
   }
@@ -716,12 +728,7 @@ export function DevWorkbenchPane({
     const target = fileMenu?.target
     if (!root || !target) return
     setFileMenu(null)
-    // 正在运行或已在 tab 里的目录先不动：改名/删除会让运行目标瞬间失效。
-    if (
-      target.dir &&
-      ((activePath && isPathUnder(activePath, target.path)) ||
-        openPaths.some((path) => isPathUnder(path, target.path)))
-    ) {
+    if (target.dir && protectsRunTarget(target.path)) {
       setNotice({ tone: 'error', text: '这个目录正在运行或已打开，先停止并关闭后再删除' })
       return
     }
@@ -730,7 +737,7 @@ export function DevWorkbenchPane({
       .trash(root, target.path)
       .then(async () => {
         if (selected && isPathUnder(selected, target.path)) setSelected(null)
-        await refreshTree()
+        await refreshDirectory(parentPath(target.path))
         setNotice({ tone: 'ok', text: '已移到回收站' })
       })
       .catch((error) => setNotice({ tone: 'error', text: errorText(error) }))
@@ -739,6 +746,10 @@ export function DevWorkbenchPane({
   const submitFilePrompt = (event?: { preventDefault: () => void }): void => {
     event?.preventDefault()
     if (!root || !filePrompt || fileBusy) return
+    if (filePrompt.mode === 'rename' && filePrompt.directory && filePrompt.path && protectsRunTarget(filePrompt.path)) {
+      setNotice({ tone: 'error', text: '这个目录正在运行或已打开，先停止并关闭后再重命名' })
+      return
+    }
     const name = filePrompt.value.trim()
     if (!name) return
     setFileBusy(true)
@@ -758,17 +769,10 @@ export function DevWorkbenchPane({
         }
         const source = filePrompt.path
         setFilePrompt(null)
-        if (filePrompt.mode === 'folder') {
-          setExpanded((current) => ({ ...current, [filePrompt.parent]: true }))
+        if (filePrompt.mode !== 'rename') {
+          setExpanded((current) => ({ ...current, [pathKey(filePrompt.parent)]: true }))
         }
         if (source && filePrompt.mode === 'rename') {
-          setExpanded((current) => {
-            const next: Record<string, boolean> = {}
-            for (const [key, value] of Object.entries(current)) {
-              next[isPathUnder(key, source) ? nextPath + key.slice(source.length) : key] = value
-            }
-            return next
-          })
           setSelected((current) =>
             current && isPathUnder(current, source)
               ? nextPath + current.slice(source.length)
@@ -777,7 +781,7 @@ export function DevWorkbenchPane({
         } else {
           setSelected(nextPath)
         }
-        await refreshTree()
+        await refreshDirectory(filePrompt.parent)
         setNotice({
           tone: 'ok',
           text:
@@ -817,6 +821,8 @@ export function DevWorkbenchPane({
       entry={entry}
       depth={0}
       expanded={expanded}
+      pages={pages}
+      onLoadMore={loadMore}
       selected={selected}
       onToggle={toggleDir}
       onSelect={setSelected}
@@ -938,7 +944,10 @@ export function DevWorkbenchPane({
         </button>
         <button
           type="button"
-          onClick={reloadWorkspace}
+          onClick={() => {
+            void refreshTree()
+            reloadWorkspace()
+          }}
           disabled={!root}
           title="重新读取目录树、Git 信息和运行状态"
         >
@@ -958,11 +967,14 @@ export function DevWorkbenchPane({
         <WorkbenchSidebar
           width={devSideWidth}
           root={root}
-          tree={tree}
+          treePage={root ? pages.get(pathKey(root)) : undefined}
+          onLoadMore={loadMore}
           treeError={treeError}
           query={query}
           onQuery={setQuery}
           searching={searching}
+          searchError={searchError}
+          searchTruncated={searchTruncated}
           results={results}
           hits={hits}
           selected={selected}

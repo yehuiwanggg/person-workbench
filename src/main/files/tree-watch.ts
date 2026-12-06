@@ -1,4 +1,5 @@
 import { watch, type FSWatcher } from 'node:fs'
+import { lstat } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, relative, resolve } from 'node:path'
 
 export interface TreeChange {
@@ -35,6 +36,9 @@ const IGNORED_DIRS = new Set([
   '.nuxt',
   '.turbo',
   '.cache',
+  '.output',
+  '.svelte-kit',
+  '__pycache__',
   '.git',
 ])
 
@@ -48,21 +52,15 @@ const ARTIFACT_DIRS = new Set(['target', 'dist', 'build', 'out', 'obj', 'bin', '
 const IGNORED_SUFFIXES = ['.tmp', '.swp', '.swx', '.crswap', '~']
 const DEBOUNCE_MS = 180
 
-export interface TreeChange {
-  root: string
-  /** 受影响的目录（规范化绝对路径），渲染层据此只重读这些目录。 */
-  dirs: string[]
-  at: number
-}
-
 function isIgnoredName(name: string): boolean {
-  return name.startsWith('.git') || IGNORED_SUFFIXES.some((suffix) => name.endsWith(suffix))
+  const lower = name.toLowerCase()
+  return lower === '.git' || IGNORED_SUFFIXES.some((suffix) => lower.endsWith(suffix))
 }
 
 /** 相对根目录的任意一段命中忽略名单，整条事件都不要。 */
 function isIgnoredPath(root: string, changed: string): boolean {
-  const parts = relative(root, changed).split(/[\\/]/).filter(Boolean)
-  if (parts.some((part) => IGNORED_DIRS.has(part) || part.startsWith('.git'))) return true
+  const parts = relative(root, changed).toLowerCase().split(/[\\/]/).filter(Boolean)
+  if (parts.some((part) => IGNORED_DIRS.has(part))) return true
   // 产物目录（target/dist…）在树里可见：目录自身和它的直接子项（jar、dist 包）
   // 都要刷新，否则打完包看不到 jar、删掉后树里还留着。更深层的 class/静态文件
   // 变动忽略，避免构建时整棵树跟着刷。
@@ -70,20 +68,12 @@ function isIgnoredPath(root: string, changed: string): boolean {
   return artifact !== -1 && artifact < parts.length - 2
 }
 
-/** 事件里的目录要么是直接父目录，要么是目录本身被改（rename）。 */
-function affectedDirs(root: string, changed: string): string[] {
-  const parent = dirname(changed)
-  const dirs = [parent]
-  // rename 事件的 filename 可能是目录本身，目录 mtime 变化同样意味着子项变化。
-  if (changed !== root && changed !== parent) dirs.push(changed)
-  return dirs.filter((dir) => dir.toLowerCase().startsWith(root.toLowerCase()))
-}
-
 export class WorkbenchTreeWatcher {
   private watcher: FSWatcher | null = null
   private root: string | null = null
   private timer: NodeJS.Timeout | null = null
   private pending = new Set<string>()
+  private pendingAt = 0
   private readonly senders = new Set<TreeSender>()
   private readonly onDestroyed = new Map<TreeSender, () => void>()
 
@@ -113,17 +103,25 @@ export class WorkbenchTreeWatcher {
     this.root = next
     if (!next) return
     try {
-      // Windows 上 recursive 原生可用；其他平台 Node 需要不同后端，失败就退回只监听根目录。
-      const watcher = watch(next, { recursive: true, persistent: false }, (_event, filename) => {
+      const watcher = watch(next, { recursive: true, persistent: false }, (event, filename) => {
+        if (watcher !== this.watcher) return
+        const at = Date.now()
         if (!filename) {
-          this.queue([next])
+          this.queue(next, at)
           return
         }
         const changed = resolve(next, filename)
-        // Windows 的 recursive 监听会单独回报目录本身的 mtime（例如新建 node_modules），
-        // 所以不能只看文件名，路径上任何一层命中忽略名单都直接丢弃。
+        const relation = relative(next, changed)
+        if (isAbsolute(relation) || relation.split(/[\\/]/)[0] === '..') return
         if (isIgnoredName(basename(filename)) || isIgnoredPath(next, changed)) return
-        this.queue(affectedDirs(next, changed))
+        if (event === 'rename') {
+          this.queue(relation ? dirname(changed) : next, at)
+          return
+        }
+        // 文件内容变动不会改变目录列表。Windows 也会报告目录自身变化。
+        void lstat(changed).then((info) => {
+          if (info.isDirectory() && this.watcher === watcher) this.queue(changed, at)
+        }).catch(() => undefined)
       })
       watcher.on('error', (error) => {
         if (watcher !== this.watcher) return
@@ -135,17 +133,20 @@ export class WorkbenchTreeWatcher {
     }
   }
 
-  private queue(dirs: string[]): void {
-    for (const dir of dirs) this.pending.add(dir)
+  private queue(dir: string, at: number): void {
+    this.pending.add(dir)
+    this.pendingAt = Math.max(this.pendingAt, at)
     if (this.timer) return
     // 防抖：一次保存会连续触发多张事件，合并成一批只通知一次。
     this.timer = setTimeout(() => {
       this.timer = null
       const root = this.root
       const dirs = [...this.pending]
+      const at = this.pendingAt
       this.pending.clear()
+      this.pendingAt = 0
       if (!root || !dirs.length) return
-      const payload: TreeChange = { root, dirs, at: Date.now() }
+      const payload: TreeChange = { root, dirs, at }
       for (const sender of this.senders) {
         if (sender.isDestroyed()) this.remove(sender)
         else sender.send('devwb:tree-changed', payload)
@@ -158,6 +159,7 @@ export class WorkbenchTreeWatcher {
     if (this.timer) clearTimeout(this.timer)
     this.timer = null
     this.pending.clear()
+    this.pendingAt = 0
     this.watcher?.close()
     this.watcher = null
     this.root = null

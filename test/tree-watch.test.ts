@@ -35,6 +35,12 @@ test('文件变化只通知受影响的目录，且忽略噪音目录', async ()
     assert.ok(seen.length >= 1, '写入文件后应收到树变化通知')
     const dirs = seen.flatMap((event) => event.payload.dirs.map((dir) => dir.toLowerCase()))
     assert.ok(dirs.some((dir) => dir.endsWith('\\src')), `应包含 src 目录，实际 ${dirs.join(',')}`)
+    assert.ok(!dirs.includes(join(root, 'src', 'a.txt').toLowerCase()), '文件路径不能作为目录刷新')
+
+    sender.sent.length = 0
+    await writeFile(join(root, '.gitignore'), 'target')
+    await new Promise((resolve) => setTimeout(resolve, 500))
+    assert.ok(sender.sent.some(({ payload }) => payload.dirs.includes(root)), '.gitignore 新建应刷新根目录')
   } finally {
     watcher.dispose()
     await rm(root, { recursive: true, force: true })

@@ -146,6 +146,7 @@ export interface DevTreeResponse {
     path: string
     name: string
     entries: DevTreeEntry[]
+    hasMore?: boolean
   }
 }
 
@@ -177,6 +178,12 @@ export interface DevGrepResponse {
   dirs?: number
   truncated?: boolean
   ms?: number
+  error?: string
+}
+
+export interface DevSearchResponse {
+  files: DevFindResponse
+  content: DevGrepResponse
 }
 
 export interface DevWorkspace {
@@ -272,7 +279,8 @@ export interface TreeChangeEvent {
 }
 
 export interface DevWorkbenchApi {
-  request: <T = unknown>(path: string, method?: 'GET' | 'POST', body?: unknown) => Promise<T>
+  request: <T = unknown>(path: string, method?: 'GET' | 'POST', body?: unknown, searchId?: string) => Promise<T>
+  cancelSearch: (searchId: string) => void
   openPath: (path: string, root: string) => Promise<void>
   /** 在资源管理器里打开工作区内的目录。 */
   openFolder: (path: string, root: string) => Promise<void>

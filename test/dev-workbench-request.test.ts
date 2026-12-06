@@ -159,3 +159,23 @@ test('瞬时网络错误识别', () => {
   assert.equal(isTransientNetworkError(Object.assign(new Error('aborted'), { name: 'AbortError' })), false)
   assert.equal(isTransientNetworkError({ name: 'AbortError', cause: { code: 'ECONNRESET' } }), false)
 })
+
+test('取消搜索会关闭已经发到 Host 的请求，而且不重试', { timeout: 5000 }, async () => {
+  const controller = new AbortController()
+  let markClosed: () => void = () => undefined
+  const closed = new Promise<void>((resolve) => { markClosed = resolve })
+  const probe = await startProbe((_request, response) => {
+    response.once('close', markClosed)
+    controller.abort()
+  })
+  try {
+    await assert.rejects(
+      requestWorkbench(`${probe.url}/search?q=fixture`, { method: 'GET', signal: controller.signal }, true),
+      { name: 'AbortError' },
+    )
+    await closed
+    assert.deepEqual(probe.methods, ['GET'])
+  } finally {
+    await probe.close()
+  }
+})

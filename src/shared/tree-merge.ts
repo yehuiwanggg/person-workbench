@@ -29,7 +29,7 @@ function sameChildren(left: DevTreeEntry[] | undefined, right: DevTreeEntry[] | 
 /** 按顺序合并同目录的兄弟节点；返回旧数组中未变化的对象本身。 */
 export function mergeTreeEntries(current: DevTreeEntry[], next: DevTreeEntry[]): DevTreeEntry[] {
   const byPath = new Map(current.map((entry) => [entry.path, entry]))
-  return next.map((entry) => {
+  const merged = next.map((entry) => {
     const previous = byPath.get(entry.path)
     if (!previous || previous.dir !== entry.dir) return entry
     // depth=1 的单目录刷新不会带孙辈 children。这里的“没有 children”
@@ -45,6 +45,7 @@ export function mergeTreeEntries(current: DevTreeEntry[], next: DevTreeEntry[]):
     if (sameEntry(previous, entry) && sameChildren(previous.children, children)) return previous
     return { ...entry, children }
   })
+  return sameChildren(current, merged) ? current : merged
 }
 
 /**

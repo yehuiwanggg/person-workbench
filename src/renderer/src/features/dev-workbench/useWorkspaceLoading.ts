@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Dispatch, RefObject, SetStateAction } from 'react'
 import type {
   DevContextResponse, DevRunnable, DevScanResponse, DevStateSnapshot,
-  DevTreeEntry, DevTreeResponse, DevWorkspace, DevWorkspacesResponse,
+  DevTreeEntry, DevWorkspace, DevWorkspacesResponse,
 } from '../../../../shared/dev-workbench'
 import { ACTIVE_KEY, api, baseName, collectRunnable, errorText, isPathUnder, ROOT_KEY } from './dev-workbench-ui'
 import { samePath } from './project-path'
@@ -16,9 +16,6 @@ interface Options {
   activePath: string | null
   setActivePath: Dispatch<SetStateAction<string | null>>
   openPathsRef: RefObject<string[]>
-  setTree: (tree: DevTreeEntry[] | null) => void
-  setTreeError: (message: string | null) => void
-  resetTree: () => void
   setSnapshot: (snapshot: DevStateSnapshot | null) => void
   setScan: Dispatch<SetStateAction<DevScanResponse | null>>
   resetWorkspaceView: () => void
@@ -44,7 +41,7 @@ async function inspectProject(path: string): Promise<DevRunnable> {
 
 export function useWorkspaceLoading({
   port, root, setRoot, rememberRoot, activePath, setActivePath, openPathsRef,
-  setTree, setTreeError, resetTree, setSnapshot, setScan, resetWorkspaceView, onError,
+  setSnapshot, setScan, resetWorkspaceView, onError,
 }: Options) {
   const [workspaces, setWorkspaces] = useState<DevWorkspace[]>([])
   const [reloadKey, setReloadKey] = useState(0)
@@ -56,8 +53,6 @@ export function useWorkspaceLoading({
       setWorkspaces([])
       setRoot(null)
       setSnapshot(null)
-      setTree(null)
-      setTreeError(null)
       return
     }
     let alive = true
@@ -77,14 +72,13 @@ export function useWorkspaceLoading({
       )
     })()
     return () => { alive = false }
-  }, [port, setRoot, setSnapshot, setTree, setTreeError])
+  }, [port, setRoot, setSnapshot])
 
   useEffect(() => {
     if (!root || !port) return
     const scope = { root, port }
     scopeRef.current = scope
     rememberRoot(root)
-    resetTree()
     resetWorkspaceView()
     setScan(null)
 
@@ -93,13 +87,11 @@ export function useWorkspaceLoading({
         // 目录登记完成后，Host 才能按路径提供项目状态和扫描结果。
         await api().request('/workspace', 'POST', { action: 'add', path: root })
         if (scopeRef.current !== scope) return
-        const [treeResult, stateResult, scanResult] = await Promise.all([
-          api().request<DevTreeResponse>(`/tree?path=${encodeURIComponent(root)}&depth=3`),
+        const [stateResult, scanResult] = await Promise.all([
           api().request<DevStateSnapshot>('/state'),
           scanRoot(root).catch(() => null),
         ])
         if (scopeRef.current !== scope) return
-        setTree(treeResult.tree.entries)
         setSnapshot(stateResult)
         setScan(scanResult)
         const rootProject = stateResult.projects?.find((project) => samePath(project.path, root))
@@ -112,13 +104,13 @@ export function useWorkspaceLoading({
           restoreWorkspaceTarget(root, current, preferred?.path, readPath(ACTIVE_KEY), openPathsRef.current ?? []),
         )
       } catch (error) {
-        if (scopeRef.current === scope) setTreeError(errorText(error))
+        if (scopeRef.current === scope) onError(errorText(error))
       }
     })()
     return () => { scopeRef.current = null }
   }, [
-    root, port, reloadKey, rememberRoot, resetTree, resetWorkspaceView,
-    setTree, setTreeError, setSnapshot, setScan, setActivePath, openPathsRef,
+    root, port, reloadKey, rememberRoot, resetWorkspaceView,
+    setSnapshot, setScan, setActivePath, openPathsRef, onError,
   ])
 
   useEffect(() => {
