@@ -5,7 +5,7 @@ import type {
   DevScanResponse,
   DevStateSnapshot,
 } from '../../../../shared/dev-workbench'
-import { baseName, collectRunnable, pathKey, samePath } from './dev-workbench-ui'
+import { baseName, isPathUnder, pathKey, samePath, tabClosable } from './dev-workbench-ui'
 
 interface Options {
   snapshot: DevStateSnapshot | null
@@ -14,7 +14,7 @@ interface Options {
   activePath: string | null
 }
 
-// 项目/服务的派生视图：树行、运行 tab、预览和动作都从这里取，
+// 项目/服务的派生视图：项目卡片、运行 tab、预览和动作都从这里取，
 // 避免面板里重复 find 出不同的“当前项目”。
 export function useWorkbenchProjects({ snapshot, scan, root, activePath }: Options) {
   const rootProject = useMemo<DevProject | null>(
@@ -24,25 +24,6 @@ export function useWorkbenchProjects({ snapshot, scan, root, activePath }: Optio
   const activeProject = useMemo<DevProject | null>(
     () => snapshot?.projects?.find((item) => samePath(item.path, activePath)) ?? null,
     [snapshot, activePath],
-  )
-  // 根目录可能只是一个容器（例如 D:\project），真正能启动的是它的子目录。
-  // 这里把根项目和 scan 找到的可运行子项目并成一组，避免“启动”只认根命令。
-  const targetOptions = useMemo<DevRunnable[]>(() => {
-    if (!root) return []
-    const list = collectRunnable(root, rootProject ?? undefined, scan)
-    if (activePath && !list.some((item) => samePath(item.path, activePath))) {
-      list.push({
-        path: activePath,
-        name: baseName(activePath),
-        devCommand: activeProject?.detected?.devCommand,
-        port: activeProject?.detected?.port,
-      })
-    }
-    return list
-  }, [root, rootProject, scan, activePath, activeProject])
-  const activeTarget = useMemo(
-    () => targetOptions.find((item) => samePath(item.path, activePath)) ?? null,
-    [targetOptions, activePath],
   )
   // 同一物理目录可能留下多条项目/服务记录（旧版扫描把 D:/x 与 D:\x 当成两个项目），
   // 先按路径找“活着的”服务，避免命中同 id 的已停止记录而误判成未运行。
@@ -55,12 +36,11 @@ export function useWorkbenchProjects({ snapshot, scan, root, activePath }: Optio
     const byId = activeProject ? list.find((item) => item.id === activeProject.id) : null
     return byId ?? byPath[0] ?? null
   }, [snapshot, activeProject, activePath])
-  const serverForPath = useCallback(
-    (path: string) => snapshot?.servers?.find((item) => samePath(item.path, path)) ?? null,
-    [snapshot],
-  )
-  // 树行图标只认“已识别的项目”：项目记录（含用户覆盖的启动命令）+ /scan 的两层结果。
-  // 更深目录在展开时再按需 /inspect，不在这里对每个文件夹跑完整探测。
+  const serverForPath = useCallback((path: string) => {
+    const servers = snapshot?.servers?.filter((item) => samePath(item.path, path)) ?? []
+    return servers.find((item) => !tabClosable(item.status)) ?? servers[0] ?? null
+  }, [snapshot])
+  // 项目记录包含用户覆盖的命令和端口，优先于扫描结果。
   const projectByPath = useMemo(() => {
     const map = new Map<string, DevRunnable>()
     const add = (item: DevRunnable | null | undefined): void => {
@@ -69,13 +49,14 @@ export function useWorkbenchProjects({ snapshot, scan, root, activePath }: Optio
     for (const project of snapshot?.projects ?? []) {
       const detected = project.detected
       const devCommand = project.devCommand || detected?.devCommand || ''
-      if (!devCommand && !detected?.hbuilderx && !detected?.miniprogram) continue
+      const buildCommand = project.buildCommand || detected?.buildCommand
+      if (!devCommand && !buildCommand && !detected?.testCommand && !detected?.hbuilderx && !detected?.miniprogram) continue
       add({
         path: project.path,
         name: project.name || baseName(project.path),
         kind: detected?.kind ?? undefined,
         devCommand,
-        buildCommand: project.buildCommand || detected?.buildCommand,
+        buildCommand,
         testCommand: detected?.testCommand,
         port: project.port ?? detected?.port ?? 0,
         framework: detected?.framework,
@@ -86,8 +67,13 @@ export function useWorkbenchProjects({ snapshot, scan, root, activePath }: Optio
         managerFallback: detected?.managerFallback,
       })
     }
-    for (const item of scan?.projects ?? []) {
+    for (const item of scan?.projects ?? scan?.runnable ?? []) {
       if (!map.has(pathKey(item.path))) add(item)
+    }
+    for (const server of snapshot?.servers ?? []) {
+      if (server.path && !tabClosable(server.status) && !map.has(pathKey(server.path))) {
+        add({ path: server.path, name: baseName(server.path) })
+      }
     }
     return map
   }, [snapshot, scan])
@@ -95,11 +81,17 @@ export function useWorkbenchProjects({ snapshot, scan, root, activePath }: Optio
     (path: string): DevRunnable | null => projectByPath.get(pathKey(path)) ?? null,
     [projectByPath],
   )
-  const serverStatusForPath = useCallback(
-    (path: string): string | null => serverForPath(path)?.status ?? null,
-    [serverForPath],
-  )
-  // 小程序没有可访问的开发服务器；从树行/扫描结果取标记，避免只依赖项目记录。
+  const targetOptions = useMemo<DevRunnable[]>(() => {
+    if (!root) return []
+    const items = [...projectByPath.values()].filter((item) => isPathUnder(item.path, root))
+    if (!items.length) items.push({ path: root, name: baseName(root) })
+    if (activePath && isPathUnder(activePath, root) && !items.some((item) => samePath(item.path, activePath))) {
+      items.push({ path: activePath, name: baseName(activePath) })
+    }
+    return items
+  }, [root, activePath, projectByPath])
+  const activeTarget = targetOptions.find((item) => samePath(item.path, activePath)) ?? null
+  // 小程序没有可访问的开发服务器。
   const activeEntry = activePath ? projectForPath(activePath) : null
   const isMiniprogram = Boolean(activeEntry?.miniprogram)
   const activeBuildCommand = activeEntry?.buildCommand || activeProject?.buildCommand || ''
@@ -109,7 +101,6 @@ export function useWorkbenchProjects({ snapshot, scan, root, activePath }: Optio
     activeEntry?.framework === 'maven' ||
     activeProject?.detected?.framework === 'maven' ||
     /(^|[\\/\s])mvnw?(?:\.cmd)?\b/i.test(activeBuildCommand)
-  const targets = activeProject?.targets ?? []
   const running = server?.status === 'running'
   const starting = server?.status === 'starting' || server?.status === 'installing'
 
@@ -120,14 +111,11 @@ export function useWorkbenchProjects({ snapshot, scan, root, activePath }: Optio
     activeTarget,
     server,
     serverForPath,
-    projectByPath,
     projectForPath,
-    serverStatusForPath,
     activeEntry,
     isMiniprogram,
     isMaven,
     activeBuildCommand,
-    targets,
     running,
     starting,
   }

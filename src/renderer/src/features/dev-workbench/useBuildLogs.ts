@@ -47,5 +47,5 @@ export function useBuildLogs(
   const buildLogs = useMemo(() => outputLines(buildJob?.output), [buildJob?.output])
   const taskOutputLogs = useMemo(() => outputLines(mavenJob?.output), [mavenJob?.output])
 
-  return { buildRunning: buildJob?.status === 'running', mavenJob, buildLogs, taskOutputLogs }
+  return { mavenJob, buildLogs, taskOutputLogs }
 }

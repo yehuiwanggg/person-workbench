@@ -93,7 +93,7 @@ class WorkbenchEventStream {
     try {
       const payload = JSON.parse(data) as { type?: unknown }
       if (!payload || typeof payload.type !== 'string') return
-      if (['server', 'state', 'logs', 'builds', 'jobs', 'deploys', 'edit'].includes(payload.type)) {
+      if (['server', 'state', 'logs', 'jobs', 'edit'].includes(payload.type)) {
         this.send(payload)
       }
     } catch {

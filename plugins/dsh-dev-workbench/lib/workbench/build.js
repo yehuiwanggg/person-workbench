@@ -1,9 +1,8 @@
 // Workbench build methods: split from index.js, installed onto Workbench.prototype.
 import { stat } from 'node:fs/promises'
 import { resolve } from 'node:path'
-import { publishHints } from '../detect.js'
 import { baseName, clip, gitInfo, str } from '../shared.js'
-import { artifactSummary, newProjectId, num, delay, httpJson, jenkinsAuth, jenkinsCrumb, absoluteUrl, mergeTarget, saveArtifactSnapshot, listArtifactSnapshots, restoreArtifactSnapshot, publishLabel, hostOf, lastLines, JENKINS_QUEUE_TRIES, JENKINS_BUILD_TRIES, BUILD_RING, JOB_RING, DEPLOY_RING } from './common.js'
+import { artifactSummary, saveArtifactSnapshot, hostOf, lastLines, JOB_RING } from './common.js'
 
 // 构建日志可能很长，界面只保留最后一段；保留开头会看不到真正的失败点。
 function tailOutput(text, limit = 8000) {
@@ -50,7 +49,7 @@ export async function performBuild(project, resolved, extraEnv = {}, options = {
       onOutput: options.onOutput,
     })
     const artifacts = await artifactSummary(project.path).catch(() => [])
-    // 只有成功的构建才有值得回滚的产物；存快照失败不影响构建本身
+    // 为成功的构建保存本地产物快照，存快照失败不影响构建结果
     let snapshot = null
     if (result.ok && artifacts.length) {
       snapshot = await saveArtifactSnapshot(project.path, artifacts).catch(() => null)
@@ -127,7 +126,7 @@ export async function build(id, extraEnv = {}, options = {}) {
         job.exitCode = result.code
         job.duration = result.duration
         job.artifacts = result.artifacts
-        // 快照 id 也记进构建记录：界面靠它显示「这份产物能回滚」
+        // 构建记录关联本地产物快照
         job.snapshot = result.snapshot || null
         job.output = tailOutput(liveOutput || result.output)
         job.status = result.ok ? 'success' : 'failure'
@@ -182,152 +181,6 @@ export async function maven(id, goal, extraEnv = {}) {
       throw new Error('这个目录不是 Maven 项目：没有找到 pom.xml')
     }
     return this.build(id, extraEnv, { goal })
-  }
-
-  /** 解析部署目标：spec 命中目标 id 就用目标参数，否则按旧的四通道名走。 */
-export function resolveTarget(project, spec) {
-    const key = str(spec)
-    const targets = Array.isArray(project.targets) ? project.targets : []
-    const target = targets.find((item) => item.id === key)
-    if (!target) return { target: { id: '', name: '', env: '', type: key }, project }
-    return { target, project: mergeTarget(project, target) }
-  }
-
-  /**
-   * 一键部署：先构建（可跳过），构建成功才执行发布目标。
-   *
-   * 这里必须串行——部署的输入就是构建产物，构建失败还去部署只会把半成品推出去，
-   * 出问题更难查。所以失败时立即停下，并把构建日志留在记录里。
-   */
-export async function deploy(id, target, options, extraEnv = {}) {
-    const project = this.project(id)
-    if (!project) throw new Error('项目不存在')
-    const resolved = await this.resolveProject(project)
-    // target 可以是目标 id，也可以是旧的四通道名（老数据没有 targets）
-    const chosen = this.resolveTarget(project, target)
-    const record = {
-      id: `dep-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
-      projectId: id,
-      path: project.path,
-      name: project.name || baseName(project.path),
-      target: chosen.target.type,
-      targetId: chosen.target.id,
-      targetName: chosen.target.name,
-      env: chosen.target.env,
-      status: 'running',
-      phase: 'build',
-      startedAt: Date.now(),
-      finishedAt: 0,
-      duration: 0,
-      detail: '准备中',
-      output: '',
-    }
-    this.deploys.unshift(record)
-    if (this.deploys.length > DEPLOY_RING) this.deploys.length = DEPLOY_RING
-    this.broadcast({ type: 'deploys', deploys: this.deploys })
-    this.pushActivity({ kind: 'publish', projectId: id, title: `开始部署：${record.name}`, detail: publishLabel(chosen.target.type) })
-
-    void (async () => {
-      try {
-        const steps = options && options.skipBuild ? [] : await this.buildPlan(project, resolved)
-        if (steps.length) {
-          record.phase = 'build'
-          this.broadcast({ type: 'deploys', deploys: this.deploys })
-          const built = await this.performBuild(project, resolved, extraEnv)
-          record.output = clip(built.output, 6000)
-          if (!built.ok) {
-            record.status = 'failure'
-            record.detail = `构建失败（退出码 ${built.code === null ? '?' : built.code}）`
-            return
-          }
-        }
-        record.phase = 'deploy'
-        this.broadcast({ type: 'deploys', deploys: this.deploys })
-        const result = await this.runPublish(chosen.project, chosen.target.type)
-        record.status = result.ok ? 'success' : 'failure'
-        record.detail = result.detail || lastLines(result.output || '', 4) || ''
-        record.output = clip(`${record.output}\n${result.output || ''}`, 8000)
-      } catch (error) {
-        record.status = 'failure'
-        record.detail = String(error && error.message ? error.message : error)
-      } finally {
-        record.finishedAt = Date.now()
-        record.duration = record.finishedAt - record.startedAt
-        record.phase = 'done'
-        this.broadcast({ type: 'deploys', deploys: this.deploys })
-        const seconds = Math.max(1, Math.round(record.duration / 1000))
-        this.pushActivity({
-          kind: record.status === 'success' ? 'publish' : 'error',
-          projectId: id,
-          title: `${record.status === 'success' ? '部署完成' : '部署失败'}：${publishLabel(chosen.target.type)}（${seconds}s）`,
-          detail: record.detail,
-        })
-        await this.notifyIfEnabled(
-          `**${record.name}** ${record.status === 'success' ? '部署完成' : '部署失败'}（${publishLabel(chosen.target.type)}，${seconds}s）\n> ${record.detail || '无输出'}`,
-        ).catch(() => {})
-      }
-    })()
-
-    return record
-  }
-
-  /**
-   * 回滚 = 把上一份产物快照盖回项目，再跳过构建直接部署。
-   * 不做源码版本回退：源码要不要退是人的决定，插件只保证「已经推出去的东西」能退回来。
-   */
-export async function rollback(id, options) {
-    const project = this.project(id)
-    if (!project) throw new Error('项目不存在')
-    const list = await listArtifactSnapshots(project.path)
-    if (!list.length) throw new Error('还没有产物快照：先跑一次构建再回滚')
-    const wanted = str(options && options.snapshotId)
-    const snapshot = wanted ? list.find((item) => item.id === wanted) : list[1] || list[0]
-    if (!snapshot) throw new Error('这个快照已经不在了')
-    await restoreArtifactSnapshot(project.path, snapshot)
-    this.pushActivity({
-      kind: 'publish',
-      projectId: id,
-      title: '回滚产物：' + snapshot.id,
-      detail: snapshot.files + ' 个文件，' + Math.max(1, Math.round(snapshot.bytes / 1024)) + ' KB',
-    })
-    const fallback = Array.isArray(project.targets) && project.targets.length ? project.targets[0].id : 'wsl-deploy'
-    const record = await this.deploy(id, str(options && options.target) || fallback, { skipBuild: true })
-    record.rollbackOf = snapshot.id
-    record.detail = '已回滚到 ' + snapshot.id + ' · ' + (record.detail || '')
-    return record
-  }
-
-export async function publish(id, target) {
-    const project = this.project(id)
-    if (!project) throw new Error('项目不存在')
-    if (!project.path) throw new Error('这个项目还没有填项目目录')
-
-    const startedAt = Date.now()
-    this.pushActivity({ kind: 'publish', projectId: id, title: `开始发布：${publishLabel(target)}`, detail: project.name })
-
-    let result
-    try {
-      result = await this.runPublish(project, target)
-    } catch (error) {
-      const message = error && error.message ? error.message : String(error)
-      this.pushActivity({ kind: 'error', projectId: id, title: `发布失败：${publishLabel(target)}`, detail: message })
-      await this.notifyIfEnabled(`**${project.name}** 发布失败（${publishLabel(target)}）\n> ${message}`).catch(() => {})
-      throw error
-    }
-
-    const seconds = Math.max(1, Math.round((Date.now() - startedAt) / 1000))
-    this.pushActivity({
-      kind: 'publish',
-      projectId: id,
-      title: `${result.ok ? '发布完成' : '发布失败'}：${publishLabel(target)}`,
-      detail: result.detail || result.output || '',
-    })
-    await this.notifyIfEnabled(
-      `**${project.name}** ${result.ok ? '发布完成' : '发布失败'}（${publishLabel(target)}，${seconds}s）\n> ${
-        result.detail || '无输出'
-      }`,
-    ).catch(() => {})
-    return result
   }
 
   /**
@@ -412,193 +265,6 @@ export async function gitAction(id, action) {
     return { ok: true, action, detail, branch, remote: info.remote }
   }
 
-export async function runPublish(project, target) {
-    if (target === 'git-push') {
-      // 远端和分支直接来自仓库本身：用户自己 clone 的目录本来就带着这些，
-      // 再让他在界面上填一遍既是重复劳动，也容易和仓库真实状态不一致。
-      const git = await gitInfo(project.path)
-      if (!git.isRepo) throw new Error('这个文件夹不是 git 仓库，没有可推送的远端')
-      const remoteName = git.remoteName || 'origin'
-      const branch = git.branch || 'main'
-      const argv = ['git', 'push', remoteName, branch]
-      const run = await this.runCommand(argv, project.path, 'git push')
-      const where = git.remote ? `${remoteName}（${git.remote}）` : remoteName
-      return { ...run, detail: run.ok ? `已推送到 ${where}/${branch}` : lastLines(run.output, 6) }
-    }
-
-    if (target === 'jenkins') {
-      // 任务名常常能从 Jenkinsfile 推出来，地址也可能来自 JENKINS_URL；手填的值优先。
-      const hints = await publishHints(project.path)
-      const jenkinsUrl = project.jenkinsUrl || hints.jenkinsUrl
-      const jenkinsJob = project.jenkinsJob || hints.jenkinsJob
-      if (!jenkinsUrl || !jenkinsJob) throw new Error('还没有配置 Jenkins 地址或任务名')
-      const base = jenkinsUrl.replace(/\/+$/, '')
-      const jobPath = jenkinsJob
-        .split('/')
-        .filter(Boolean)
-        .map((segment) => `job/${encodeURIComponent(segment)}`)
-        .join('/')
-      // 自签证书是内网 Jenkins 的常态，只对这一类请求关校验，不动进程级 TLS 设置。
-      const insecure = project.jenkinsInsecure === true
-      const crumb = await jenkinsCrumb(base, project, insecure)
-      const response = await httpJson(`${base}/${jobPath}/build?delay=0sec`, {
-        method: 'POST',
-        headers: { accept: 'application/json', ...jenkinsAuth(project), ...crumb },
-        insecure,
-      })
-      if (response.status === 403 && !Object.keys(crumb).length) {
-        throw new Error('Jenkins 返回 403：CSRF 校验没通过，或者用户名 / API Token 不对')
-      }
-      if (![200, 201, 302].includes(response.status)) {
-        throw new Error(`Jenkins 拒绝了构建请求（HTTP ${response.status}）`)
-      }
-      // Location 指向队列项，后续靠它换到构建号；拿不到就只说明「已接受」。
-      const queueUrl =
-        absoluteUrl(response.headers.location, base) || absoluteUrl(response.json && response.json.queueUrl, base)
-      const entry = this.trackJenkins(project, base, jobPath, insecure, queueUrl)
-      return {
-        ok: true,
-        accepted: true,
-        buildId: entry.id,
-        code: response.status,
-        detail: queueUrl
-          ? `Jenkins 已接受构建请求（HTTP ${response.status}），正在跟构建结果`
-          : `Jenkins 已接受构建请求（HTTP ${response.status}），没拿到队列地址，看不到结果`,
-      }
-    }
-
-    if (target === 'wsl-deploy') {
-      const deployCommand = project.deployCommand || (await publishHints(project.path)).deployCommand
-      if (!deployCommand) throw new Error('还没有配置部署命令')
-      const spec = await this.argvOf(deployCommand, 'wsl', project.path)
-      const run = await this.runCommand(spec.argv, project.path, 'wsl deploy', spec.input)
-      return { ...run, detail: run.ok ? 'WSL 部署脚本执行完成' : lastLines(run.output, 6) }
-    }
-
-    if (target === 'ssh-deploy') {
-      if (!project.sshHost) throw new Error('还没有配置远程服务器地址')
-      const command = project.sshCommand || (await publishHints(project.path)).deployCommand
-      if (!command) throw new Error('还没有配置远端要执行的命令')
-      const port = project.sshPort || 22
-      const remote = project.sshUser ? `${project.sshUser}@${project.sshHost}` : project.sshHost
-      // BatchMode：没有可用密钥就立刻失败，而不是在插件里等一个永远打不出来的密码提示。
-      const argv = ['ssh', '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=accept-new', '-p', String(port)]
-      if (project.sshKeyPath) argv.push('-i', project.sshKeyPath)
-      argv.push(remote, command)
-      const run = await this.runCommand(argv, project.path, 'ssh deploy')
-      const tail = lastLines(run.output, 6)
-      return {
-        ...run,
-        detail: run.ok
-          ? `远程命令执行完成（退出码 ${run.code}）${tail ? `：${tail}` : ''}`
-          : tail || `远程命令失败（退出码 ${run.code}）`,
-      }
-    }
-
-    if (target === 'hbuilder') {
-      const hbuilderCommand = project.hbuilderCommand || (await publishHints(project.path)).hbuilderCommand
-      if (!hbuilderCommand) throw new Error('还没有配置 HBuilderX 打包命令')
-      const spec = await this.argvOf(hbuilderCommand, project.shell === 'wsl' ? 'wsl' : 'cmd', project.path)
-      const run = await this.runCommand(spec.argv, project.path, 'hbuilder pack', spec.input)
-      return { ...run, detail: run.ok ? 'HBuilderX 打包命令执行完成' : lastLines(run.output, 6) }
-    }
-
-    throw new Error(`不认识的发布目标：${target}`)
-  }
-
-  /**
-   * 跟一次 Jenkins 构建：队列项 → 构建号 → 结果。
-   *
-   * 为什么放后台跑：CI 常常要几分钟，HTTP 请求不能一直挂着（前端会以为卡死）。
-   * 这里立刻返回条目，结果通过 builds 广播出去，发布行会自己更新。
-   */
-export function trackJenkins(project, base, jobPath, insecure, queueUrl) {
-    const entry = {
-      id: newProjectId(),
-      projectId: project.id,
-      path: project.path,
-      name: project.name || baseName(project.path),
-      status: 'queued',
-      startedAt: Date.now(),
-      queueUrl,
-      detail: '排队中',
-    }
-    this.builds.unshift(entry)
-    if (this.builds.length > BUILD_RING) this.builds.length = BUILD_RING
-    this.broadcast({ type: 'builds', builds: this.builds })
-    void (async () => {
-      try {
-        let build = null
-        if (queueUrl) {
-          for (let i = 0; i < JENKINS_QUEUE_TRIES && !build; i += 1) {
-            const response = await httpJson(`${queueUrl}/api/json?tree=executable[number,url],cancelled,why`, {
-              headers: { accept: 'application/json', ...jenkinsAuth(project) },
-              insecure,
-            })
-            const item = response.json || {}
-            if (item.cancelled) {
-              entry.status = 'cancelled'
-              entry.detail = item.why || '排队被取消'
-              break
-            }
-            if (item.executable && item.executable.number) {
-              build = item.executable
-              break
-            }
-            await delay(1500)
-          }
-        }
-        if (entry.status === 'cancelled') {
-          // 队列里就被取消了，不用再等构建
-        } else if (!build) {
-          entry.status = 'unknown'
-          entry.detail = queueUrl ? '等了两分钟还没轮上构建，先不等了' : '没有队列信息，看不到构建结果'
-        } else {
-          entry.status = 'building'
-          entry.buildNumber = build.number
-          entry.url = build.url || `${base}/${jobPath}/${build.number}/`
-          entry.detail = `构建中 #${build.number}`
-          this.broadcast({ type: 'builds', builds: this.builds })
-          for (let i = 0; i < JENKINS_BUILD_TRIES; i += 1) {
-            const response = await httpJson(
-              `${base}/${jobPath}/${build.number}/api/json?tree=result,building,duration`,
-              { headers: { accept: 'application/json', ...jenkinsAuth(project) }, insecure },
-            )
-            const info = response.json || {}
-            if (info.building === false) {
-              const result = String(info.result || 'UNKNOWN')
-              entry.result = result
-              // 只有 SUCCESS 算成功；UNSTABLE 是有失败用例但产物可用，也按失败提示但不误导成「没跑完」。
-              entry.status = result === 'SUCCESS' ? 'success' : 'failure'
-              entry.duration = num(info.duration, 0)
-              entry.detail = `${result}${entry.duration ? ` · ${Math.round(entry.duration / 1000)}s` : ''}`
-              break
-            }
-            await delay(3000)
-          }
-          if (entry.status === 'building') {
-            entry.status = 'unknown'
-            entry.detail = '构建还没结束，不再等了'
-          }
-        }
-      } catch (error) {
-        entry.status = 'unknown'
-        entry.detail = error && error.message ? error.message : String(error)
-      }
-      entry.finishedAt = Date.now()
-      this.broadcast({ type: 'builds', builds: this.builds })
-      this.pushActivity({
-        kind: entry.status === 'success' ? 'result' : 'error',
-        projectId: project.id,
-        title: `Jenkins ${entry.name}：${entry.detail}`,
-        detail: entry.url || '',
-      })
-      const summary = `**${entry.name}** Jenkins ${entry.status === 'success' ? '构建成功' : '构建结束'}（${entry.detail}）`
-      await this.notifyIfEnabled(summary).catch(() => {})
-    })()
-    return entry
-  }
-
 export async function notifyIfEnabled(text) {
     if (!this.state.notify.enabled) return { skipped: true }
     const webhook = this.state.notify.webhook
@@ -632,4 +298,4 @@ export async function sendWecom(webhook, text) {
   // ------------------------------------------------------------ 生命周期
 
 
-export const buildMethods = { buildPlan, mavenPlan, performBuild, build, maven, resolveTarget, deploy, rollback, publish, configureGitRemote, gitAction, runPublish, trackJenkins, notifyIfEnabled, sendWecom }
+export const buildMethods = { buildPlan, mavenPlan, performBuild, build, maven, configureGitRemote, gitAction, notifyIfEnabled, sendWecom }

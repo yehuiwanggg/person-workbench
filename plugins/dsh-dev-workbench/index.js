@@ -20,19 +20,18 @@ import {
  *   1. 持久化模式（正常 / 开发）与项目注册表；
  *   2. 托管每个项目的本地开发服务（启动 / 停止 / 日志 / 端口识别）；
  *   3. 采集 AI 的活动流：思考、工具调用、文件改动、子 agent 编排、工作台进程；
- *   4. 发布通道：Gitee 推送、Jenkins 构建、WSL 部署脚本、HBuilderX 打包；
+ *   4. 本地项目构建、Maven 生命周期和 Git 操作；
  *   5. 把进度推到微信机器人（企业微信群机器人 webhook）。
  *
  * 安全与边界：
  *   · 只读写自己目录下的 state.json（不碰会话数据、不碰别人的插件配置）；
  *   · 子进程一律走宿主 `subprocess` 服务，插件卸载时由它统一回收，不留孤儿；
  *   · HTTP 路由自带请求策略：只接受 JSON、限制体积、禁止缓存（webServer 不代劳）；
- *   · 发布属于不可逆外部副作用，必须由用户在界面上逐个点击触发，不做任何自动发布。
  */
 import { mkdir, readFile, rename, stat, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import { baseName, mapLimit, samePath, str } from './lib/shared.js'
-import { choosePackageManager, collectProjects, detectAt, detectWorkspace, portHint, publishHints, resolvePackageManager } from './lib/detect.js'
+import { choosePackageManager, collectProjects, detectAt, detectWorkspace, portHint, resolvePackageManager } from './lib/detect.js'
 import { FILE_PREVIEW_BYTES, findFiles, readTree } from './lib/tree.js'
 import { handleRequest } from './lib/router.js'
 
@@ -44,12 +43,11 @@ export {
   FILE_PREVIEW_BYTES,
   findFiles,
   portHint,
-  publishHints,
   readTree,
   resolvePackageManager,
 }
 
-import { probeAnyHost, stateFile, sanitizeEnv, blankState, listArtifactSnapshots, normalizeProject, normalizeState, userMessageText, eventText, cleanSummary, listDirectories, listRoots, crumbsOf, PREFIX, BUILD_RING, JOB_RING, DEPLOY_RING, MODES } from './lib/workbench/common.js'
+import { probeAnyHost, stateFile, sanitizeEnv, blankState, listArtifactSnapshots, normalizeProject, normalizeState, userMessageText, eventText, cleanSummary, listDirectories, listRoots, crumbsOf, PREFIX, JOB_RING, MODES } from './lib/workbench/common.js'
 export class Workbench {
   constructor(ctx, config) {
     this.ctx = ctx
@@ -75,15 +73,8 @@ export class Workbench {
     this.activitySeq = 0
     /** 代码编辑流：每次写/改文件一条，最新的在尾部，供面板实时展示。 */
     this.codeFlow = []
-    /**
-     * 最近的 Jenkins 构建结果（最新的在头部）。
-     * 发布请求必须立刻返回，构建结果只能靠后台跟出来再广播，所以单独存一份给 /state。
-     */
-    this.builds = []
     /** 本机构建记录（最近 JOB_RING 条）。 */
     this.jobs = []
-    /** 部署记录（最近 DEPLOY_RING 条）。 */
-    this.deploys = []
     /**
      * 最近有动静的会话 id。客户端拿不到 sessionId 时（视图槽不保证透传），
      * /transcript 用它兜底——总比空着好，而且“最近在动的那个”就是用户正在看的会话。
@@ -323,9 +314,7 @@ export class Workbench {
       activeProjectId: this.state.activeProjectId,
       notify: this.state.notify,
       servers: this.listServers(),
-      builds: this.builds.slice(0, BUILD_RING),
       jobs: this.jobs.slice(0, JOB_RING),
-      deploys: this.deploys.slice(0, DEPLOY_RING),
       activity: this.readActivity(0),
       activitySeq: this.activitySeq,
       // 让界面能如实说明「这些能力现在能不能用」，而不是给个点了没反应的按钮。

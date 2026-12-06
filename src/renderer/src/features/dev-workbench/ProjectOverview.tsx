@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { DevRunnable, DevServer, MavenGoal } from '../../../../shared/dev-workbench'
-import { isMavenTarget, isPathUnder, relativeLabel, serverLabel } from './dev-workbench-ui'
+import { isMavenTarget, isPathUnder, relativeLabel, serverLabel, tabClosable } from './dev-workbench-ui'
 
 interface ProjectOverviewProps {
   root: string | null
@@ -20,6 +20,8 @@ interface ProjectOverviewProps {
   onHot: (path: string) => void
   onTerminal: (path: string) => void
   onPickFolder: () => void
+  onPickProject: () => void
+  onConfig: (item: DevRunnable) => void
   onRefresh: () => void
 }
 
@@ -30,7 +32,7 @@ function targetLabel(item: DevRunnable): string {
 }
 
 function isCardItem(item: DevRunnable): boolean {
-  return item.runnable !== false && Boolean(item.devCommand || item.buildCommand || item.testCommand || item.miniprogram)
+  return Boolean(item.devCommand || item.buildCommand || item.testCommand || item.miniprogram || item.hbuilderx)
 }
 
 function relativeTime(value?: number | null): string {
@@ -138,6 +140,8 @@ export function ProjectOverview({
   onHot,
   onTerminal,
   onPickFolder,
+  onPickProject,
+  onConfig,
   onRefresh,
 }: ProjectOverviewProps) {
   const [mavenOpen, setMavenOpen] = useState<string | null>(null)
@@ -151,8 +155,11 @@ export function ProjectOverview({
     [],
   )
   const workspaceItems = useMemo(
-    () => (root ? items.filter((item) => isPathUnder(item.path, root)) : items).filter(isCardItem),
-    [items, root],
+    () => items.filter((item) =>
+      (!root || isPathUnder(item.path, root)) &&
+      (isCardItem(item) || !tabClosable(serverForPath(item.path)?.status)),
+    ),
+    [items, root, serverForPath],
   )
 
   useEffect(() => {
@@ -185,7 +192,7 @@ export function ProjectOverview({
         const server = serverForPath(item.path)
         const status = server?.status ?? 'stopped'
         const maven = isMavenTarget(item)
-        const started = status === 'running' || status === 'starting' || status === 'installing'
+        const started = !tabClosable(status)
         return { item, server, status, maven, started }
       }),
     [workspaceItems, serverForPath],
@@ -197,13 +204,16 @@ export function ProjectOverview({
         <div className="dev-overview-title">
           <b>项目</b>
           <span>
-            {workspaceItems.length} 个可运行目标
+            {workspaceItems.length} 个项目
             {root ? ` · ${relativeLabel(root, root)}` : ''}
           </span>
         </div>
         <div className="dev-overview-actions">
           <button type="button" onClick={onPickFolder} title="选择其他工作区">
             打开目录
+          </button>
+          <button type="button" onClick={onPickProject} disabled={!root} title="选择目录并配置项目命令">
+            配置项目
           </button>
           <button type="button" onClick={onRefresh} title="重新扫描可运行项目">
             重新扫描
@@ -213,8 +223,8 @@ export function ProjectOverview({
 
       {!cards.length ? (
         <div className="dev-overview-empty">
-          <strong>还没有可运行项目</strong>
-          <span>打开一个目录，或点“重新扫描”。</span>
+          <strong>还没有项目</strong>
+          <span>打开目录、配置项目或重新扫描。</span>
         </div>
       ) : (
         <div className="dev-project-grid">
@@ -222,7 +232,8 @@ export function ProjectOverview({
             const active = item.path === activePath
             const url = server?.url ?? (server?.port ? `http://127.0.0.1:${server.port}` : '')
             const hot = hotPath === item.path && hotEnabled
-            const command = item.devCommand || item.buildCommand || '没有启动命令'
+            const canStart = Boolean(item.devCommand) && !item.miniprogram
+            const command = item.devCommand || item.buildCommand || (item.miniprogram ? '没有构建命令' : '没有启动命令')
             return (
               <article
                 key={item.path}
@@ -231,7 +242,7 @@ export function ProjectOverview({
                 onClick={() => onOpen(item.path)}
                 tabIndex={0}
                 onKeyDown={(event) => {
-                  if (event.key === 'Enter' || event.key === ' ') {
+                  if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) {
                     event.preventDefault()
                     onOpen(item.path)
                   }
@@ -270,25 +281,27 @@ export function ProjectOverview({
                 </div>
 
                 <div className="dev-project-actions" onClick={(event) => event.stopPropagation()}>
-                  <button
-                    type="button"
-                    className={`dev-run-btn ${started ? 'is-stop' : 'is-start'}${status === 'error' || status === 'exited' ? ' is-retry' : ''}`}
-                    data-tool="start"
-                    onClick={() => {
-                      if (started) onStop(item.path)
-                      else onStart(item.path)
-                    }}
-                    disabled={Boolean(busy)}
-                  >
-                    {started ? <StopIcon /> : <PlayIcon />}
-                    {status === 'starting' || status === 'installing'
-                      ? '启动中'
-                      : status === 'running'
-                        ? '停止'
-                        : status === 'error' || status === 'exited'
-                          ? '重试'
-                          : '启动'}
-                  </button>
+                  {started || canStart ? (
+                    <button
+                      type="button"
+                      className={`dev-run-btn ${started ? 'is-stop' : 'is-start'}${status === 'error' || status === 'exited' ? ' is-retry' : ''}`}
+                      data-tool="start"
+                      onClick={() => {
+                        if (started) onStop(item.path)
+                        else onStart(item.path)
+                      }}
+                      disabled={Boolean(busy)}
+                    >
+                      {started ? <StopIcon /> : <PlayIcon />}
+                      {status === 'starting' || status === 'installing'
+                        ? '启动中'
+                        : status === 'running'
+                          ? '停止'
+                          : status === 'error' || status === 'exited'
+                            ? '重试'
+                            : '启动'}
+                    </button>
+                  ) : null}
 
                   <div className="dev-project-tools">
                     <button
@@ -300,6 +313,17 @@ export function ProjectOverview({
                       title={item.buildCommand || '没有构建命令'}
                     >
                       构建
+                    </button>
+                    <button
+                      type="button"
+                      className="dev-icon-action"
+                      onClick={() => onConfig(item)}
+                      title={item.miniprogram ? '配置构建命令' : '配置启动命令'}
+                      aria-label={item.miniprogram ? '配置构建命令' : '配置启动命令'}
+                    >
+                      <svg className="dev-tool-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.35" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        <path d="m3 10 7.8-7.8a1 1 0 0 1 1.4 0l1.6 1.6a1 1 0 0 1 0 1.4L6 13l-3.5.5L3 10ZM9.5 3.5l3 3" />
+                      </svg>
                     </button>
                     <button
                       type="button"

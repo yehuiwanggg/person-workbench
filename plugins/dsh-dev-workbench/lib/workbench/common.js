@@ -3,9 +3,7 @@ import { mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, dirname, join, relative, resolve } from 'node:path'
 import { connect } from 'node:net'
-import { request as httpRequest } from 'node:http'
-import { request as httpsRequest } from 'node:https'
-import { copyArtifact, restoreArtifacts } from './../artifacts.js'
+import { copyArtifact } from './../artifacts.js'
 import {  } from './../port-claim.js'
 import { clip, SKIP_DIRS, str } from './../shared.js'
 import {  } from './../detect.js'
@@ -19,20 +17,10 @@ const ACTIVITY_RING = 400
 /** 单条活动文本的展示上限。 */
 /** 子进程终止时的宽限期。 */
 const GRACE_MS = 3000
-/** 一次性发布命令的最长等待时间。 */
+/** 一次性工作台命令的最长等待时间。 */
 const COMMAND_TIMEOUT_MS = 5 * 60 * 1000
-/** Jenkins 单次 HTTP 请求的超时：内网慢，但也不能无限等。 */
-const JENKINS_TIMEOUT_MS = 15000
-/** 排队最多等多久：80 x 1.5s = 2 分钟。 */
-const JENKINS_QUEUE_TRIES = 80
-/** 构建最多等多久：200 x 3s = 10 分钟。 */
-const JENKINS_BUILD_TRIES = 200
-/** 保留最近多少次构建结果。 */
-const BUILD_RING = 20
-/** 本地构建记录保留几条（和 Jenkins 的分开：一个是本机跑，一个是远端排队）。 */
+/** 本地构建记录保留几条。 */
 const JOB_RING = 20
-/** 部署记录保留几条。 */
-const DEPLOY_RING = 20
 
 const MODES = new Set(['normal', 'dev'])
 /**
@@ -233,151 +221,7 @@ function blankState() {
  * 从磁盘上现读。用户手动填的字段一律当作「覆盖值」，留空就走自动探测——
  * 这样「选了文件夹就能用」，而不是先填一张表。
  */
-/** 等一小会儿。轮询 Jenkins 用，避免把几十个请求瞬间打出去。 */
-function delay(ms) {
-  return new Promise((done) => setTimeout(done, ms))
-}
-
-/**
- * 发一个很小的 HTTP 请求，专门用来跟 Jenkins 说话。
- *
- * 不用全局 fetch 的原因有两条：
- *   1. 内网 Jenkins 常用自签证书，需要「只对这一类请求」关掉证书校验，而不是动进程级开关；
- *   2. fetch 不能可靠地设置超时，VPN 掉线时请求会一直挂着。
- */
-function httpJson(target, options = {}) {
-  const settings = options || {}
-  return new Promise((resolvePromise, rejectPromise) => {
-    let parsed
-    try {
-      parsed = new URL(String(target))
-    } catch {
-      rejectPromise(new Error(`地址不合法：${target}`))
-      return
-    }
-    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-      rejectPromise(new Error(`只支持 http/https：${target}`))
-      return
-    }
-    const send = parsed.protocol === 'https:' ? httpsRequest : httpRequest
-    const request = send(
-      {
-        method: settings.method || 'GET',
-        hostname: parsed.hostname,
-        port: parsed.port || (parsed.protocol === 'https:' ? 443 : 80),
-        path: `${parsed.pathname}${parsed.search}`,
-        headers: settings.headers || {},
-        // 只对这一个请求生效：关掉证书校验是用户对内网 Jenkins 的显式选择。
-        rejectUnauthorized: settings.insecure !== true,
-        timeout: settings.timeoutMs || JENKINS_TIMEOUT_MS,
-      },
-      (response) => {
-        const chunks = []
-        let size = 0
-        response.on('data', (chunk) => {
-          size += chunk.length
-          if (size > 2 * 1024 * 1024) {
-            response.destroy()
-            return
-          }
-          chunks.push(chunk)
-        })
-        response.on('end', () => {
-          const body = Buffer.concat(chunks).toString('utf8')
-          let json = null
-          if (body) {
-            try {
-              json = JSON.parse(body)
-            } catch {
-              json = null
-            }
-          }
-          resolvePromise({ status: response.statusCode || 0, headers: response.headers, body, json })
-        })
-      },
-    )
-    const seconds = Math.round((settings.timeoutMs || JENKINS_TIMEOUT_MS) / 1000)
-    request.on('timeout', () => request.destroy(new Error(`Jenkins 没有在 ${seconds} 秒内响应`)))
-    request.on('error', (error) => rejectPromise(error))
-    request.end(settings.body || undefined)
-  })
-}
-
-function jenkinsAuth(project) {
-  if (!project.jenkinsUser || !project.jenkinsToken) return {}
-  return {
-    authorization: 'Basic ' + Buffer.from(`${project.jenkinsUser}:${project.jenkinsToken}`, 'utf8').toString('base64'),
-  }
-}
-
-/** Jenkins 开了 CSRF 防护时要带 crumb；拿不到就照常发，让服务端自己报 403。 */
-async function jenkinsCrumb(base, project, insecure) {
-  try {
-    const response = await httpJson(`${base}/crumbIssuer/api/json`, {
-      headers: { accept: 'application/json', ...jenkinsAuth(project) },
-      insecure,
-    })
-    const field = response.json && response.json.crumbRequestField
-    const value = response.json && response.json.crumb
-    if (response.status === 200 && field && value) return { [field]: value }
-  } catch {
-    // 没有 crumb 端点是正常的（很多实例直接放行 API Token）
-  }
-  return {}
-}
-
-function absoluteUrl(value, base) {
-  const text = String(value || '').trim()
-  if (!text) return ''
-  try {
-    return new URL(text, base).toString().replace(/\/+$/, '')
-  } catch {
-    return ''
-  }
-}
-
-/** 发布目标的类型白名单：与 /publish 的 target 取值一致。 */
-const TARGET_TYPES = new Set(['jenkins', 'ssh-deploy', 'wsl-deploy', 'hbuilder'])
-
-/**
- * 一个部署目标：同一项目可以有多套（dev/staging/prod），各自带自己的参数。
- * 字段留空就回落到项目级配置，所以旧项目不配目标也照常能部署。
- */
-function normalizeTarget(raw) {
-  const source = raw && typeof raw === 'object' ? raw : {}
-  return {
-    id: str(source.id) || 'tg-' + Math.random().toString(36).slice(2, 8),
-    name: str(source.name).trim(),
-    env: str(source.env).trim() || 'dev',
-    type: TARGET_TYPES.has(str(source.type)) ? str(source.type) : 'wsl-deploy',
-    jenkinsUrl: str(source.jenkinsUrl).trim(),
-    jenkinsJob: str(source.jenkinsJob).trim(),
-    insecure: source.insecure === true,
-    sshHost: str(source.sshHost).trim(),
-    sshUser: str(source.sshUser).trim(),
-    sshPort: num(source.sshPort, 0),
-    sshKeyPath: str(source.sshKeyPath).trim(),
-    command: str(source.command).trim(),
-  }
-}
-
-/** 目标的参数优先，留空的回落到项目级字段；返回一份可以直接交给 runPublish 的 project。 */
-function mergeTarget(project, target) {
-  const merged = { ...project }
-  for (const key of ['jenkinsUrl', 'jenkinsJob', 'sshHost', 'sshUser', 'sshKeyPath']) {
-    if (target[key]) merged[key] = target[key]
-  }
-  if (target.sshPort) merged.sshPort = target.sshPort
-  if (target.insecure === true) merged.jenkinsInsecure = true
-  if (target.command) {
-    if (target.type === 'hbuilder') merged.hbuilderCommand = target.command
-    else if (target.type === 'ssh-deploy') merged.sshCommand = target.command
-    else merged.deployCommand = target.command
-  }
-  return merged
-}
-
-// ---------------------------------------------------------------- 产物快照（回滚用）
+// ---------------------------------------------------------------- 构建产物快照
 
 /** 每个项目最多留几份产物快照：多了会把磁盘吃满。 */
 const ARTIFACT_RING = 3
@@ -456,12 +300,6 @@ async function listArtifactSnapshots(projectPath) {
   return list.sort((left, right) => right.at - left.at)
 }
 
-/** 把快照里的产物目录盖回项目；回滚时先做这一步，再用产物去部署。 */
-async function restoreArtifactSnapshot(projectPath, manifest) {
-  const dir = join(artifactRoot(), artifactKey(projectPath), manifest.id)
-  await restoreArtifacts(projectPath, dir, manifest.dirs, ARTIFACT_DIRS)
-}
-
 function normalizeProject(raw) {
   const source = raw && typeof raw === 'object' ? raw : {}
   return {
@@ -479,21 +317,6 @@ function normalizeProject(raw) {
     envText: str(source.envText),
     port: num(source.port, 0),
     previewUrl: str(source.previewUrl).trim(),
-    jenkinsUrl: str(source.jenkinsUrl).trim(),
-    jenkinsJob: str(source.jenkinsJob).trim(),
-    jenkinsUser: str(source.jenkinsUser).trim(),
-    jenkinsToken: str(source.jenkinsToken).trim(),
-    deployCommand: str(source.deployCommand).trim(),
-    hbuilderCommand: str(source.hbuilderCommand).trim(),
-    // 远程 Jenkins：自签证书常见，允许按项目忽略校验（只影响这一条请求）
-    jenkinsInsecure: source.jenkinsInsecure === true,
-    // 远程部署（SSH）：密钥路径留空就用 ssh-agent / 默认密钥
-    sshHost: str(source.sshHost).trim(),
-    sshUser: str(source.sshUser).trim(),
-    sshPort: num(source.sshPort, 0),
-    sshKeyPath: str(source.sshKeyPath).trim(),
-    sshCommand: str(source.sshCommand).trim(),
-    targets: Array.isArray(source.targets) ? source.targets.map(normalizeTarget) : [],
     createdAt: num(source.createdAt, Date.now()),
     updatedAt: num(source.updatedAt, Date.now()),
   }
@@ -523,23 +346,6 @@ function previewUrlOf(project) {
   if (project.previewUrl) return project.previewUrl
   if (project.port) return `http://127.0.0.1:${project.port}/`
   return ''
-}
-
-function publishLabel(target) {
-  switch (target) {
-    case 'git-push':
-      return 'Gitee 推送'
-    case 'jenkins':
-      return 'Jenkins 构建'
-    case 'wsl-deploy':
-      return 'WSL 部署'
-    case 'ssh-deploy':
-      return '远程部署（SSH）'
-    case 'hbuilder':
-      return 'HBuilderX 打包'
-    default:
-      return String(target)
-  }
 }
 
 /**
@@ -759,4 +565,4 @@ function crumbsOf(target) {
  */
 
 // 纯函数导出给插件测试用；运行时不依赖这些名字。
-export { decodeText, artifactSummary, probeAnyHost, probePort, dshHome, stateFile, newProjectId, sanitizeEnv, num, describePayload, blankState, delay, httpJson, jenkinsAuth, jenkinsCrumb, absoluteUrl, normalizeTarget, mergeTarget, artifactRoot, artifactKey, saveArtifactSnapshot, listArtifactSnapshots, restoreArtifactSnapshot, normalizeProject, normalizeState, previewUrlOf, publishLabel, urlForPort, splitCommand, shellArgv, hostOf, eventTime, userMessageText, eventText, cleanSummary, previewArgs, lastLines, safeJson, listDirectories, listRoots, crumbsOf, PREFIX, LOG_RING, ACTIVITY_RING, GRACE_MS, COMMAND_TIMEOUT_MS, JENKINS_TIMEOUT_MS, JENKINS_QUEUE_TRIES, JENKINS_BUILD_TRIES, BUILD_RING, JOB_RING, DEPLOY_RING, MODES, ARTIFACT_DIRS, INJECTABLE_ENV, TARGET_TYPES, ARTIFACT_RING }
+export { decodeText, artifactSummary, probeAnyHost, probePort, dshHome, stateFile, newProjectId, sanitizeEnv, num, describePayload, blankState, artifactRoot, artifactKey, saveArtifactSnapshot, listArtifactSnapshots, normalizeProject, normalizeState, previewUrlOf, urlForPort, splitCommand, shellArgv, hostOf, eventTime, userMessageText, eventText, cleanSummary, previewArgs, lastLines, safeJson, listDirectories, listRoots, crumbsOf, PREFIX, LOG_RING, ACTIVITY_RING, GRACE_MS, COMMAND_TIMEOUT_MS, JOB_RING, MODES, ARTIFACT_DIRS, INJECTABLE_ENV, ARTIFACT_RING }

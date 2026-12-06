@@ -26,7 +26,7 @@ interface Props {
   onTreeMenu: (event: ReactMouseEvent<HTMLElement>) => void
   onMenuAt: (x: number, y: number) => void
   renderTree: (entry: DevTreeEntry) => ReactNode
-  publishSlot?: ReactNode
+  serverSlot?: ReactNode
 }
 
 // 把命中行里的关键词包成 <mark>：服务端只给整行文本，这里按与搜索相同的规则切分，
@@ -86,7 +86,7 @@ export function WorkbenchSidebar({
   onTreeMenu,
   onMenuAt,
   renderTree,
-  publishSlot,
+  serverSlot,
 }: Props) {
   const trimmed = query.trim()
   const hitList = hits ?? []
@@ -239,7 +239,7 @@ export function WorkbenchSidebar({
           )}
         </div>
       </section>
-      {publishSlot}
+      {serverSlot}
     </aside>
   )
 }

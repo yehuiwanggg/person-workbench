@@ -35,7 +35,7 @@ hljs.registerLanguage('dockerfile', dockerfile)
 hljs.registerLanguage('groovy', groovy)
 
 import { TreeRow } from './files/TreeRow'
-import { PublishPanel } from './PublishPanel'
+import { ServerPanel } from './ServerPanel'
 import { FileContextMenu, FileTabMenu } from './files/ContextMenu'
 import { LogView } from '../preview/WorkbenchPreviewBody'
 import { CodeStream } from './CodeStream'
@@ -74,7 +74,6 @@ import { useWorkbenchProjects } from './useWorkbenchProjects'
 import { useProjectRunActions } from './useProjectRunActions'
 import { useWorkbenchActionRunner } from './useWorkbenchActionRunner'
 import { useBuildActions } from './useBuildActions'
-import { useProjectDeployment } from './useProjectDeployment'
 import { useWorkbenchWorkspace } from './useWorkbenchWorkspace'
 import { useWorkspaceSession } from './useWorkspaceSession'
 import { useWorkspaceSelection } from './useWorkspaceSelection'
@@ -244,7 +243,7 @@ export function DevWorkbenchPane({
     setGitPath(null)
     setNotice(null)
   }, [setQuery, setResults])
-  const { workspaces, reloadWorkspace, rescanWorkspace, inspectDirectory } = useWorkspaceLoading({
+  const { workspaces, reloadWorkspace, rescanWorkspace, inspectDirectory, pickProject } = useWorkspaceLoading({
     port, root, setRoot, rememberRoot, activePath, setActivePath, openPathsRef,
     setTree, setTreeError, resetTree, setSnapshot, setScan,
     resetWorkspaceView, onError: reportWorkspaceError,
@@ -280,10 +279,8 @@ export function DevWorkbenchPane({
     server,
     serverForPath,
     projectForPath,
-    serverStatusForPath,
     isMiniprogram,
     isMaven,
-    targets,
     running,
   } = useWorkbenchProjects({ snapshot, scan, root, activePath })
   const { logs, clearLogs: clearLogsCache, refreshLogs } = useWorkbenchLogs(activePath, server, port)
@@ -291,7 +288,7 @@ export function DevWorkbenchPane({
     autoPreviewPathRef.current = null
     setLogTab(tab)
   }, [])
-  const { buildRunning, mavenJob, buildLogs, taskOutputLogs } =
+  const { mavenJob, buildLogs, taskOutputLogs } =
     useBuildLogs(snapshot?.jobs, activePath, openBuildLog)
   const showMavenLog = isMaven || Boolean(mavenJob)
   const logTab = requestedLogTab === 'task' && !showMavenLog ? 'run' : requestedLogTab
@@ -564,9 +561,6 @@ export function DevWorkbenchPane({
 
   const { busy, runAction } = useWorkbenchActionRunner(setNotice, refreshState)
   const { buildProjectAt, mavenGoalAt } = useBuildActions(envFor, runAction)
-  const { lastDeploy, skipBuild, setSkipBuild, deployProject } =
-    useProjectDeployment(activePath, snapshot?.deploys, envFor, runAction)
-
   const {
     projectConfig,
     setProjectConfig,
@@ -574,7 +568,6 @@ export function DevWorkbenchPane({
     startTarget,
     stopProject,
     openProjectConfig,
-    launchProject,
     saveProjectConfig,
   } = useProjectRunActions({
     root,
@@ -583,7 +576,6 @@ export function DevWorkbenchPane({
     closeMenus: () => setFileMenu(null),
     envFor,
     runAction,
-    buildProjectAt,
     previewKnownFor,
     setView,
     autoPreviewPathRef,
@@ -615,7 +607,7 @@ export function DevWorkbenchPane({
     // 否则点击只会翻转箭头，看起来“点了也不展开”。
     if (!opening || !root || !entry.dir || entry.children !== undefined) return
     void loadDir(entry).catch((error) => setNotice({ tone: 'error', text: errorText(error) }))
-    // 初始扫描只看两层；展开更深的目录时顺手探测一次，识别到项目就在行尾补启动图标。
+    // 初始扫描只看两层，展开更深的目录时按需为项目总览补充探测结果。
     inspectDirectory(entry)
   }
 
@@ -837,13 +829,6 @@ export function DevWorkbenchPane({
       onMenu={(event, item) =>
         openFileMenu(event, { path: item.path, name: item.name, dir: item.dir })
       }
-      project={projectForPath(entry.path)}
-      serverStatus={serverStatusForPath(entry.path)}
-      projectFor={projectForPath}
-      serverStatusFor={serverStatusForPath}
-      onLaunch={launchProject}
-      onStop={stopProject}
-      onConfig={openProjectConfig}
     />
   )
 
@@ -1018,21 +1003,7 @@ export function DevWorkbenchPane({
           }}
           onMenuAt={(x, y) => openFileMenuAt(x, y, null)}
           renderTree={renderTree}
-          publishSlot={
-            publishHost ? (
-              <PublishPanel
-                host={publishHost}
-                activePath={activePath}
-                targets={targets}
-                busy={busy}
-                building={buildRunning}
-                lastDeploy={lastDeploy}
-                skipBuild={skipBuild}
-                onSkipBuild={setSkipBuild}
-                onDeploy={deployProject}
-              />
-            ) : null
-          }
+          serverSlot={publishHost ? <ServerPanel host={publishHost} activePath={activePath} /> : null}
         />
 
         <div
@@ -1166,6 +1137,12 @@ export function DevWorkbenchPane({
                 }}
                 onTerminal={openTerminalAt}
                 onPickFolder={pickFolder}
+                onPickProject={() => {
+                  void pickProject().then((item) => {
+                    if (item) openProjectConfig(projectForPath(item.path) ?? item)
+                  })
+                }}
+                onConfig={openProjectConfig}
                 onRefresh={rescanWorkspace}
               />
               {codeFlowVisible ? (
@@ -1364,27 +1341,10 @@ export function DevWorkbenchPane({
         <FileContextMenu
           menu={fileMenu}
           root={root}
-          projectFor={projectForPath}
-          statusFor={serverStatusForPath}
           onDismiss={() => setFileMenu(null)}
           actions={{
             createFile: () => beginCreate('file'),
             createFolder: () => beginCreate('folder'),
-            launch: (path) => {
-              const item = projectForPath(path)
-              if (item) launchProject(item)
-            },
-            stop: stopProject,
-            build: (path) => void buildProjectAt(path),
-            config: (path) => {
-              const item = projectForPath(path) ?? {
-                path,
-                name: baseName(path),
-                devCommand: '',
-                runnable: false,
-              }
-              openProjectConfig(item)
-            },
             openExternal: (path) => void openExternalFile(path),
             rename: beginRename,
             trash: trashFile,

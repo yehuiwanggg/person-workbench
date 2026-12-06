@@ -30,13 +30,6 @@ export interface DevDetected {
   children?: unknown[]
 }
 
-export interface DevTarget {
-  id: string
-  name?: string
-  env?: string
-  type?: string
-}
-
 export interface DevProject {
   id: string
   path: string
@@ -50,7 +43,6 @@ export interface DevProject {
   // 小程序项目即使没有记录 id 也需要在树行上识别出来。
   miniprogram?: boolean
   detected?: DevDetected
-  targets?: DevTarget[]
 }
 
 export type DevServerStatus =
@@ -102,23 +94,6 @@ export interface DevJob {
   snapshot?: unknown
 }
 
-export interface DevDeploy {
-  id: string
-  projectId?: string
-  path?: string
-  name?: string
-  target?: string
-  targetId?: string
-  targetName?: string
-  env?: string
-  status?: string
-  phase?: string
-  detail?: string
-  startedAt?: number
-  finishedAt?: number
-  duration?: number
-}
-
 /** 代码编辑流里的一行：新增 / 删除 / 上下文。 */
 export interface CodeFlowRow {
   t: 'add' | 'del' | 'ctx'
@@ -153,9 +128,7 @@ export interface DevStateSnapshot {
   projects?: DevProject[]
   activeProjectId?: string | null
   servers?: DevServer[]
-  builds?: DevJob[]
   jobs?: DevJob[]
-  deploys?: DevDeploy[]
   capabilities?: Record<string, unknown>
 }
 

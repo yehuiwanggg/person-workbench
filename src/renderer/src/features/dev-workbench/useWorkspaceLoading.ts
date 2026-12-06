@@ -4,7 +4,7 @@ import type {
   DevContextResponse, DevRunnable, DevScanResponse, DevStateSnapshot,
   DevTreeEntry, DevTreeResponse, DevWorkspace, DevWorkspacesResponse,
 } from '../../../../shared/dev-workbench'
-import { ACTIVE_KEY, api, collectRunnable, errorText, ROOT_KEY } from './dev-workbench-ui'
+import { ACTIVE_KEY, api, baseName, collectRunnable, errorText, isPathUnder, ROOT_KEY } from './dev-workbench-ui'
 import { samePath } from './project-path'
 import { restoreWorkspaceTarget } from './workspace-target'
 
@@ -35,6 +35,11 @@ function readPath(key: string): string | null {
 
 function scanRoot(root: string): Promise<DevScanResponse> {
   return api().request<DevScanResponse>(`/scan?path=${encodeURIComponent(root)}`)
+}
+
+async function inspectProject(path: string): Promise<DevRunnable> {
+  const { detected } = await api().request<{ detected?: DevRunnable }>(`/inspect?path=${encodeURIComponent(path)}`)
+  return { ...detected, path, name: detected?.name || baseName(path) }
 }
 
 export function useWorkspaceLoading({
@@ -143,22 +148,37 @@ export function useWorkspaceLoading({
   const inspectDirectory = (entry: DevTreeEntry): void => {
     const scope = scopeRef.current
     if (!scope || scope.root !== root || scope.port !== port) return
-    void api().request<{ detected?: DevRunnable }>(`/inspect?path=${encodeURIComponent(entry.path)}`)
-      .then(({ detected }) => {
-        if (scopeRef.current !== scope || (!detected?.runnable && !detected?.hbuilderx)) return
+    void inspectProject(entry.path)
+      .then((item) => {
+        if (scopeRef.current !== scope || !(item.runnable || item.hbuilderx || item.miniprogram || item.buildCommand)) return
         setScan((current) => {
           if (!current) return current
-          const projects = [
-            ...(current.projects ?? []),
-            { ...detected, path: entry.path, name: detected.name || entry.name },
-          ].filter((item, index, list) =>
-            list.findIndex((other) => samePath(other.path, item.path)) === index,
-          )
+          const existing = current.projects ?? current.runnable ?? []
+          if (existing.some((other) => samePath(other.path, item.path))) return current
+          const projects = [...existing, item]
           return { ...current, projects, runnable: projects.filter((item) => item.runnable) }
         })
       })
       .catch(() => undefined)
   }
 
-  return { workspaces, reloadWorkspace, rescanWorkspace, inspectDirectory }
+  const pickProject = async (): Promise<DevRunnable | null> => {
+    const scope = scopeRef.current
+    if (!scope || scope.root !== root || scope.port !== port) return null
+    try {
+      const path = await api().pickFolder()
+      if (!path || scopeRef.current !== scope) return null
+      if (!isPathUnder(path, scope.root)) {
+        onError('请选择当前工作区内的目录，其他目录可通过「打开目录」切换工作区。')
+        return null
+      }
+      const item = await inspectProject(path)
+      return scopeRef.current === scope ? item : null
+    } catch (error) {
+      if (scopeRef.current === scope) onError(errorText(error))
+      return null
+    }
+  }
+
+  return { workspaces, reloadWorkspace, rescanWorkspace, inspectDirectory, pickProject }
 }

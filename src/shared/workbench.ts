@@ -25,7 +25,7 @@ export const WORKBENCHES: readonly WorkbenchDefinition[] = [
     id: 'dev',
     label: '开发',
     title: '开发工作台',
-    description: '工作区、运行预览、构建部署与 Git',
+    description: '工作区、运行预览、构建与 Git',
     status: 'ready',
   },
   {
@@ -105,8 +105,8 @@ export const APP_CAPABILITIES: readonly AppCapability[] = [
   {
     id: 'dev.build',
     workbench: 'dev',
-    title: '构建、测试与部署',
-    detail: '按项目环境执行构建、测试和发布动作',
+    title: '构建与测试',
+    detail: '按项目环境执行构建、测试和 Maven 生命周期命令',
     status: 'ready',
   },
   {

@@ -12,7 +12,7 @@ export async function handleFilesReadRoute({ route, method, url, res, wb, deps }
   const { crumbsOf, listDirectories, listRoots } = deps
   switch (route) {
     case '/scan': {
-      // 只探不存：面板用它决定「这棵树上哪几行该有启动按钮」。
+      // 只探不存，为项目总览提供识别结果。
       const target = url.searchParams.get('path') || ''
       if (!target) return sendError(res, 400, '缺少 path')
       const detected = await detectWorkspace(target)
@@ -26,7 +26,7 @@ export async function handleFilesReadRoute({ route, method, url, res, wb, deps }
     }
     case '/inspect': {
       // 单个文件夹的探测结果，不落盘、不建记录。
-      // 用途：会话进到某个子目录但那里还没有项目记录时，面板也要能显示仓库/命令/发布线索。
+      // 用途：会话进到某个子目录但那里还没有项目记录时，面板也要能显示仓库和命令信息。
       const target = url.searchParams.get('path') || ''
       if (!target) return sendError(res, 400, '缺少 path')
       const detected = await detectAt(resolve(target))

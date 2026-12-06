@@ -42,7 +42,7 @@ plugin_manager install_bundle .\plugins\dsh-dev-workbench
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET | `/state` | 整份快照：projects、servers、builds、jobs、deploys、activity、notify |
+| GET | `/state` | 整份快照：projects、servers、jobs、activity、notify |
 | GET | `/events` | SSE：hello / activity / mode / logs / state / server / session |
 | GET | `/logs?id=&from=` | 增量日志 |
 | GET | `/activity?after=` | 增量活动流 |
@@ -66,9 +66,7 @@ plugin_manager install_bundle .\plugins\dsh-dev-workbench
 | POST | `/workspace` | 工作区新增/修改/删除 |
 | POST | `/server` | 起停本地服务 |
 | POST | `/build` | 后台构建 |
-| POST | `/deploy` | 先构建再发布 |
 | GET | `/snapshots?id=\|path=` | 产物快照 |
-| POST | `/rollback` | 回滚产物 |
 | POST | `/git` | 配置 Git 远端 |
 | POST | `/git/action` | Windows git push/pull |
 | POST | `/git/source-control` | 提交/合并/历史等 Git 操作 |

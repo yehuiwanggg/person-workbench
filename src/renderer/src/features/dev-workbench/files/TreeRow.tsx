@@ -1,5 +1,5 @@
 import type { MouseEvent as ReactMouseEvent, ReactElement } from 'react'
-import type { DevRunnable, DevTreeEntry } from '../../../../../shared/dev-workbench'
+import type { DevTreeEntry } from '../../../../../shared/dev-workbench'
 
 export interface TreeRowProps {
   entry: DevTreeEntry
@@ -10,13 +10,6 @@ export interface TreeRowProps {
   onSelect: (path: string) => void
   onOpen: (path: string) => void
   onMenu: (event: ReactMouseEvent<HTMLElement>, entry: DevTreeEntry) => void
-  project?: DevRunnable | null
-  serverStatus?: string | null
-  projectFor?: (path: string) => DevRunnable | null
-  serverStatusFor?: (path: string) => string | null
-  onLaunch?: (item: DevRunnable) => void
-  onStop?: (path: string) => void
-  onConfig?: (item: DevRunnable) => void
 }
 
 export function TreeRow(props: TreeRowProps): ReactElement {
@@ -29,26 +22,8 @@ export function TreeRow(props: TreeRowProps): ReactElement {
     onSelect,
     onOpen,
     onMenu,
-    project,
-    serverStatus,
-    onLaunch,
-    onStop,
-    onConfig,
   } = props
   const open = Boolean(expanded[entry.path])
-  const running = serverStatus === 'running'
-  const starting = serverStatus === 'starting' || serverStatus === 'installing'
-  const miniprogram = Boolean(project?.miniprogram)
-  const launchable = Boolean(project?.runnable) && !miniprogram
-  const actionTitle = miniprogram
-    ? '微信小程序：配置构建命令'
-    : !launchable
-      ? '配置启动命令'
-      : running
-        ? '停止'
-        : starting
-          ? '启动中…'
-          : '启动'
   const activate = (): void => {
     if (entry.dir) onToggle(entry)
     else {
@@ -92,32 +67,6 @@ export function TreeRow(props: TreeRowProps): ReactElement {
           </svg>
         ) : null}
         <span className={`tree-name${entry.dir ? ' is-dir' : ''}`}>{entry.name}</span>
-        {project ? (
-          <span
-            className={`tree-run${running ? ' is-running' : ''}${starting ? ' is-starting' : ''}${miniprogram ? ' is-mini' : ''}${!launchable && !miniprogram ? ' is-config' : ''}`}
-            role="button"
-            tabIndex={0}
-            title={actionTitle}
-            aria-label={actionTitle}
-            onClick={(event) => {
-              event.stopPropagation()
-              if (miniprogram) onLaunch?.(project)
-              else if (!launchable) onConfig?.(project)
-              else if (running || starting) onStop?.(entry.path)
-              else onLaunch?.(project)
-            }}
-            onKeyDown={(event) => {
-              if (event.key !== 'Enter' && event.key !== ' ') return
-              event.preventDefault()
-              event.stopPropagation()
-              if (miniprogram) onLaunch?.(project)
-              else if (running || starting) onStop?.(entry.path)
-              else onLaunch?.(project)
-            }}
-          >
-            {starting ? '◌' : running ? '■' : miniprogram ? '▣' : '▶'}
-          </span>
-        ) : null}
         {entry.more ? <span className="tree-more">…</span> : null}
       </div>
       {entry.dir && open && entry.children
@@ -132,13 +81,6 @@ export function TreeRow(props: TreeRowProps): ReactElement {
               onSelect={onSelect}
               onOpen={onOpen}
               onMenu={onMenu}
-              project={props.projectFor?.(child.path) ?? null}
-              serverStatus={props.serverStatusFor?.(child.path) ?? null}
-              projectFor={props.projectFor}
-              serverStatusFor={props.serverStatusFor}
-              onLaunch={onLaunch}
-              onStop={onStop}
-              onConfig={onConfig}
             />
           ))
         : null}

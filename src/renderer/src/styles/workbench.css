@@ -250,48 +250,6 @@
   white-space: nowrap;
 }
 
-.tree-run {
-  flex: 0 0 auto;
-  width: 20px;
-  height: 20px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 4px;
-  color: #98a39d;
-  font-size: 10px;
-}
-
-.tree-run:hover {
-  background: #e3eae6;
-  color: #2f5d50;
-}
-
-.tree-run.is-running {
-  color: #1a7f4b;
-}
-
-.tree-run.is-starting {
-  color: #9a6700;
-}
-
-.tree-run.is-config {
-  color: #b0b9b4;
-}
-
-.tree-run.is-config:hover {
-  color: #6b7771;
-}
-
-.tree-run.is-mini {
-  color: #7b8a83;
-  font-size: 12px;
-}
-
-.tree-run.is-mini:hover {
-  color: #2f5d50;
-}
-
 .tree-name.is-dir {
   color: #2a332e;
 }
@@ -329,19 +287,8 @@
   color: #b42318;
 }
 
-.dev-git,
-.dev-targets {
+.dev-git {
   padding: 8px 10px;
-  border-bottom: 1px solid #edf0ee;
-}
-
-.dev-targets {
-  border-bottom: 0;
-}
-
-/* Git 入口和下面的发布目标/构建按钮共用左侧缩进与分隔线，避免贴边错位。 */
-.dev-publish-body > .dev-actions {
-  padding: 8px 10px 7px;
   border-bottom: 1px solid #edf0ee;
 }
 
@@ -380,8 +327,7 @@
 }
 
 .dev-actions button,
-.dev-form button,
-.dev-target button {
+.dev-form button {
   height: 24px;
   padding: 0 8px;
   font-size: 11px;
@@ -404,35 +350,6 @@
   color: #2a332e;
   font: inherit;
   font-size: 11px;
-}
-
-.dev-target {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  padding: 3px 0;
-}
-
-.dev-target-name {
-  display: flex;
-  align-items: baseline;
-  gap: 7px;
-  min-width: 0;
-  flex: 1;
-  overflow: hidden;
-  color: #3f4a44;
-  font-size: 11px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.dev-check {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  color: #66736c;
-  font-size: 10px;
 }
 
 .dev-main {

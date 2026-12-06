@@ -12,7 +12,6 @@ interface Options {
   closeMenus: () => void
   envFor: ResolveProjectEnvironment
   runAction: RunWorkbenchAction
-  buildProjectAt: (path: string) => void
   previewKnownFor: (path: string) => boolean
   setView: (view: 'preview' | 'logs') => void
   autoPreviewPathRef: MutableRefObject<string | null>
@@ -21,7 +20,7 @@ interface Options {
   setScan: (scan: DevScanResponse | null) => void
 }
 
-// 运行控制与项目启动配置。小程序入口通过构建回调产生预览产物。
+// 项目卡片的运行控制与启动配置。
 export function useProjectRunActions({
   root,
   setActivePath,
@@ -29,7 +28,6 @@ export function useProjectRunActions({
   closeMenus,
   envFor,
   runAction,
-  buildProjectAt,
   previewKnownFor,
   setView,
   autoPreviewPathRef,
@@ -63,7 +61,6 @@ export function useProjectRunActions({
   const openProjectConfig = useCallback(
     (item: DevRunnable): void => {
       closeMenus()
-      if (item.path) setActivePath(item.path)
       setProjectConfig({
         path: item.path,
         name: item.name || baseName(item.path),
@@ -73,28 +70,7 @@ export function useProjectRunActions({
         miniprogram: Boolean(item.miniprogram),
       })
     },
-    [closeMenus, setActivePath],
-  )
-
-  const launchProject = useCallback(
-    (item: DevRunnable): void => {
-      if (item.miniprogram) {
-        // 小程序没有可启动的服务：先把它设为当前项目，有构建命令就直接构建，
-        // 没有就打开配置让用户填 build:mp-weixin。
-        setActivePath(item.path)
-        addTab(item.path)
-        if (item.buildCommand) buildProjectAt(item.path)
-        else openProjectConfig(item)
-        return
-      }
-      if (!item.runnable) {
-        // HBuilderX 这类工程没有命令行启动方式，点图标先让用户填命令。
-        openProjectConfig(item)
-        return
-      }
-      startTarget(item.path)
-    },
-    [addTab, buildProjectAt, openProjectConfig, setActivePath, startTarget],
+    [closeMenus],
   )
 
   const stopProject = useCallback(
@@ -155,7 +131,6 @@ export function useProjectRunActions({
     startTarget,
     stopProject,
     openProjectConfig,
-    launchProject,
     saveProjectConfig,
     }
 }

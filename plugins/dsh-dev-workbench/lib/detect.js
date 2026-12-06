@@ -638,39 +638,6 @@ export async function portHint(dir, framework) {
 }
 
 /**
- * 探测一个目录：它是什么框架、怎么起、大概什么端口、git 在哪。
- * 任何一步读不到都只是少一条信息，不抛错 —— 探测失败也要能打开文件夹。
- */
-// 发布配置的自动预填：只根据仓库里真实存在的东西给值。
-// 填不出来的（比如 Jenkins 地址）就留空，让用户自己写一次，而不是猜一个跑不通的出来。
-export async function publishHints(dir, manager) {
-  const hints = { jenkinsUrl: '', jenkinsJob: '', deployCommand: '', hbuilderCommand: '' }
-  const fromEnv = process.env.JENKINS_URL ? String(process.env.JENKINS_URL).trim().replace(/\/+$/, '') : ''
-  if (fromEnv) hints.jenkinsUrl = fromEnv
-  // 有 Jenkinsfile 就是这套 CI 在管这个仓库，任务名通常就是文件夹名。
-  if (await exists(join(dir, 'Jenkinsfile'))) hints.jenkinsJob = baseName(dir)
-  const hasCompose =
-    (await exists(join(dir, 'docker-compose.yml'))) || (await exists(join(dir, 'docker-compose.yaml')))
-  if (hasCompose) hints.deployCommand = 'docker compose up -d --build'
-  else if (await exists(join(dir, 'Dockerfile'))) {
-    // 镜像名不能以点开头：`.foo` 这种目录名直接拼会得到非法 tag。
-    const tag = baseName(dir).toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^[.-]+/, '') || 'app'
-    hints.deployCommand = `docker build -t ${tag} .`
-  }
-  // uni-app 的 App 打包命令各项目不同，只有真的声明了脚本才给值。
-  const pkg = await readJsonSafe(join(dir, 'package.json'))
-  const scripts = pkg && pkg.scripts && typeof pkg.scripts === 'object' ? pkg.scripts : {}
-  const usableManager = manager || 'npm'
-  for (const key of ['build:app', 'build:app-plus', 'build:android', 'build:ios']) {
-    if (typeof scripts[key] === 'string' && scripts[key].trim()) {
-      hints.hbuilderCommand = `${usableManager} run ${key}`
-      break
-    }
-  }
-  return hints
-}
-
-/**
  * HBuilderX 直接管理的 uni-app 工程：有 manifest.json/pages.json/App.vue，
  * 但没有 CLI 依赖和 dev:h5 脚本。它能被识别成 app 工程，却没有可用的命令行启动方式；
  * 面板给「配置启动命令」而不是假装能自动跑。
@@ -686,6 +653,10 @@ async function isHbuilderxProject(dir, pkg) {
   return !deps['@dcloudio/uni-app'] && !deps['@dcloudio/vite-plugin-uni']
 }
 
+/**
+ * 探测一个目录：它是什么框架、怎么起、大概什么端口、git 在哪。
+ * 任何一步读不到都只是少一条信息，不抛错 —— 探测失败也要能打开文件夹。
+ */
 export async function detectAt(dir) {
   const pkg = await readJsonSafe(join(dir, 'package.json'))
   const scripts = pkg && pkg.scripts && typeof pkg.scripts === 'object' ? pkg.scripts : {}
@@ -710,8 +681,6 @@ export async function detectAt(dir) {
   // 面板据此提示“正在安装依赖”，而不是让用户自己猜。
   const needsInstall = Boolean(pkg) && !(await exists(join(dir, 'node_modules')))
   const installCommand = pkg ? `${manager} install` : ''
-  // 发布线索：面板的发布行据此把「未配置」变成可执行（用户填过的值仍然优先）。
-  const publish = await publishHints(dir, manager)
 
   // 总是问一遍别的生态：uni-app 既是 package.json 项目又有自己的脚本命名（dev:h5），
   // 只看 package.json 会把它当成普通 vite 项目，构建命令也拿不到。
@@ -782,7 +751,6 @@ export async function detectAt(dir) {
     // 依赖与安装命令：node 项目缺 node_modules 时先装再启动。
     needsInstall: hbuilderx ? false : needsInstall,
     // 发布所需的地址/命令里能从仓库推出来的那几项。
-    publish,
     installCommand: hbuilderx ? '' : installCommand,
     scripts: Object.keys(scripts),
     git,
@@ -828,7 +796,7 @@ export async function detectWorkspace(target) {
 /**
  * 找出一个文件夹里「能启动 / 已识别」的子文件夹。
  *
- * 面板要在文件树的行上直接给启动按钮，就得先知道哪几行能跑。
+ * 为项目总览提供已识别的子项目。
  * 这里只往下看两层（`dy/ai-company/web` 这种够用），跳过 node_modules 之类的依赖目录，
  * 上限 40 条：这不是项目管理器，是给当前工作区做的一次小普查。
  *

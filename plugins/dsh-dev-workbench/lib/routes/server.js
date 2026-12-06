@@ -1,5 +1,5 @@
-// /server /build /maven /deploy /snapshots /rollback /publish /notify /mode：
-// 运行、构建、Maven 生命周期、部署、产物与通知。这里只做参数校验和调度，进程与产物细节都在 Workbench。
+// /server /build /maven /snapshots /notify /mode：
+// 运行、构建、Maven 生命周期、产物与通知。这里只做参数校验和调度，进程与产物细节都在 Workbench。
 import { clip, str } from '../shared.js'
 import { sendError, sendJson } from '../http.js'
 
@@ -26,39 +26,12 @@ export async function handleServerRoute({ route, body, res, wb, deps }) {
       const job = await wb.build(project.id, sanitizeEnv(body.env))
       return sendJson(res, 202, { ok: true, job })
     }
-    case '/deploy': {
-      // 构建 + 部署串行：失败就停，别把半成品推出去。
-      const wanted = str(body.id)
-      const project = wanted ? wb.project(wanted) : await wb.ensureProject(str(body.path))
-      if (!project) return sendError(res, 400, '项目不存在')
-      const target = str(body.target) || 'ssh-deploy'
-      const record = await wb.deploy(
-        project.id,
-        target,
-        { skipBuild: body.skipBuild === true },
-        sanitizeEnv(body.env),
-      )
-      return sendJson(res, 202, { ok: true, deploy: record })
-    }
     case '/snapshots': {
-      // 只读：给界面显示“能回到哪一份产物”，不回传磁盘路径
+      // 列出本地产物快照的元数据，不回传磁盘路径。
       const project = wb.project(str(body.id)) || (await wb.ensureProject(str(body.path)))
       if (!project) return sendError(res, 400, '项目不存在')
       const list = await listArtifactSnapshots(project.path)
       return sendJson(res, 200, { ok: true, snapshots: list })
-    }
-    case '/rollback': {
-      const project = wb.project(str(body.id)) || (await wb.ensureProject(str(body.path)))
-      if (!project) return sendError(res, 400, '项目不存在')
-      const record = await wb.rollback(project.id, {
-        snapshotId: str(body.snapshotId),
-        target: str(body.target),
-      })
-      return sendJson(res, 202, { ok: true, deploy: record })
-    }
-    case '/publish': {
-      const result = await wb.publish(str(body.id), str(body.target))
-      return sendJson(res, 200, { ok: true, result })
     }
     case '/notify': {
       const webhook = str(body.webhook).trim()

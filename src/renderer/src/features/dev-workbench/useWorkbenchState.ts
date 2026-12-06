@@ -47,7 +47,7 @@ export function useWorkbenchState(
     if (!port) return
     const off = window.personWorkbench.devWorkbench.onEvent((event: DevWorkbenchEvent) => {
       if (event.type === 'connected') refreshLogsRef.current()
-      if (['connected', 'state', 'server', 'builds', 'jobs', 'deploys'].includes(event.type)) {
+      if (['connected', 'state', 'server', 'jobs'].includes(event.type)) {
         scheduleStateRefresh()
         return
       }

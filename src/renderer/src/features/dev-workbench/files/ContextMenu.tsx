@@ -2,22 +2,9 @@ import { createPortal } from 'react-dom'
 import type { FileMenuState, FileTab, TabMenuState } from '../dev-workbench-ui'
 import { samePath } from '../dev-workbench-ui'
 
-export interface MenuProject {
-  path: string
-  name?: string | null
-  devCommand?: string | null
-  buildCommand?: string | null
-  miniprogram?: boolean | null
-  runnable?: boolean | null
-}
-
 export interface FileMenuActions {
   createFile: () => void
   createFolder: () => void
-  launch: (path: string) => void
-  stop: (path: string) => void
-  build: (path: string) => void
-  config: (path: string) => void
   openExternal: (path: string) => void
   rename: () => void
   trash: () => void
@@ -74,19 +61,12 @@ export function FileTabMenu({ menu, tabs, onClose, onDismiss }: TabMenuProps) {
 interface FileContextMenuProps {
   menu: FileMenuState
   root: string | null
-  projectFor: (path: string) => MenuProject | null | undefined
-  statusFor: (path: string) => string | null
   actions: FileMenuActions
   onDismiss: () => void
 }
 
-export function FileContextMenu({ menu, root, projectFor, statusFor, actions, onDismiss }: FileContextMenuProps) {
+export function FileContextMenu({ menu, root, actions, onDismiss }: FileContextMenuProps) {
   const target = menu.target
-  const item = target?.dir
-    ? projectFor(target.path) ?? { path: target.path, name: target.name, devCommand: '', runnable: false }
-    : null
-  const status = item ? statusFor(item.path) ?? 'stopped' : 'stopped'
-  const live = status === 'running' || status === 'starting' || status === 'installing'
 
   return createPortal(
     <div className="file-menu-backdrop" onMouseDown={onDismiss}>
@@ -105,43 +85,6 @@ export function FileContextMenu({ menu, root, projectFor, statusFor, actions, on
         </button>
         {target ? (
           <>
-            {item ? (
-              <>
-                {item.miniprogram ? (
-                  <>
-                    <button
-                      type="button"
-                      role="menuitem"
-                      disabled={!item.buildCommand}
-                      title={item.buildCommand || '先在配置里填写构建命令'}
-                      onClick={() => actions.build(item.path)}
-                    >
-                      构建小程序
-                    </button>
-                    <button type="button" role="menuitem" onClick={() => actions.config(item.path)}>
-                      配置构建命令…
-                    </button>
-                  </>
-                ) : (
-                  <>
-                    {item.runnable ? (
-                      <button type="button" role="menuitem" onClick={() => actions.launch(item.path)}>
-                        启动
-                      </button>
-                    ) : null}
-                    {live ? (
-                      <button type="button" role="menuitem" onClick={() => actions.stop(item.path)}>
-                        停止
-                      </button>
-                    ) : null}
-                    <button type="button" role="menuitem" onClick={() => actions.config(item.path)}>
-                      配置启动命令…
-                    </button>
-                  </>
-                )}
-                <div className="file-menu-sep" />
-              </>
-            ) : null}
             {!target.dir ? (
               <button type="button" role="menuitem" onClick={() => actions.openExternal(target.path)}>
                 用默认程序打开

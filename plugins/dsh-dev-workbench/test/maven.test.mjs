@@ -8,6 +8,7 @@ import { join } from 'node:path'
 import { build, maven, mavenPlan } from '../lib/workbench/build.js'
 import { runCommand } from '../lib/workbench/server.js'
 import { handleServerRoute } from '../lib/routes/server.js'
+import { normalizeProject } from '../lib/workbench/common.js'
 
 async function tempDir(t) {
   const dir = await mkdtemp(join(tmpdir(), 'dsh-maven-'))
@@ -27,6 +28,28 @@ test('maven install 跳过测试并安装到本地仓库', () => {
 
 test('mavenPlan 拒绝未知目标', () => {
   assert.throws(() => mavenPlan('package'), /clean 或 install/)
+})
+
+test('退役的部署、发布和部署回滚入口不再处理请求', async () => {
+  for (const route of ['/deploy', '/publish', '/rollback']) {
+    const handled = await handleServerRoute({ route, body: {}, res: {}, wb: {}, deps: {} })
+    assert.equal(handled, false, route)
+  }
+})
+
+test('旧项目部署配置被忽略，构建命令与项目路径仍可读取', () => {
+  const project = normalizeProject({
+    path: 'D:/work/sample',
+    buildCommand: 'mvn -DskipTests package',
+    deployCommand: 'legacy-deploy',
+    jenkinsToken: 'obsolete-test-value',
+    targets: [{ id: 'legacy', type: 'ssh-deploy' }],
+  })
+  assert.equal(project.path, 'D:/work/sample')
+  assert.equal(project.buildCommand, 'mvn -DskipTests package')
+  for (const key of ['deployCommand', 'jenkinsToken', 'targets']) {
+    assert.equal(Object.hasOwn(project, key), false, key)
+  }
 })
 
 test('runCommand 把 stdout/stderr 增量交给 onOutput', async () => {
