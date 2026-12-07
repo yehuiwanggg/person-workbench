@@ -8,7 +8,9 @@ import {
   type IconFormat,
 } from './project-icon-format'
 
-const cache = new Map<string, string | null>()
+const cache = new Map<string, { data: string | null; at: number }>()
+// 卡片会定期重扫；图标缓存也跟着过期，文件替换后不必重启应用。
+const ICON_CACHE_TTL_MS = 15_000
 const MAX_ICON_BYTES = 2 * 1024 * 1024
 const TARGET_ICON_SIZE = 64
 
@@ -132,10 +134,11 @@ export function projectIcon(path: string): string | null {
   } catch {
     return null
   }
-  if (cache.has(root)) return cache.get(root) ?? null
+  const cached = cache.get(root)
+  if (cached && Date.now() - cached.at < ICON_CACHE_TTL_MS) return cached.data
 
   const remember = (data: string): string => {
-    cache.set(root, data)
+    cache.set(root, { data, at: Date.now() })
     return data
   }
 
@@ -178,6 +181,6 @@ export function projectIcon(path: string): string | null {
       // 损坏或格式不支持时继续试下一个候选，不影响卡片渲染。
     }
   }
-  cache.set(root, null)
+  cache.set(root, { data: null, at: Date.now() })
   return null
 }

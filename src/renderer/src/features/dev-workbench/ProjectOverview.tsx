@@ -151,6 +151,7 @@ export function ProjectOverview({
   const [icons, setIcons] = useState<Record<string, string | null>>({})
   const [failedIcons, setFailedIcons] = useState<Record<string, boolean>>({})
   const requestedIcons = useRef(new Set<string>())
+  const [iconTick, setIconTick] = useState(0)
   const mounted = useRef(true)
   useEffect(() => {
     // StrictMode 会先执行一次 setup/cleanup 再重新 setup；这里必须在 setup 里复位，
@@ -175,6 +176,17 @@ export function ProjectOverview({
     return () => document.removeEventListener('mousedown', close)
   }, [mavenOpen])
 
+  // 图标文件替换不会改变 scan 结果，单靠 items 更新感知不到。
+  // 每 15 秒重新请求一次；主进程图标缓存同样是 15 秒，跳过缓存拿到新内容。
+  useEffect(() => {
+    const timer = setInterval(() => {
+      requestedIcons.current.clear()
+      setFailedIcons({})
+      setIconTick((tick) => tick + 1)
+    }, 15_000)
+    return () => clearInterval(timer)
+  }, [])
+
   useEffect(() => {
     // 图标请求可能比 items 的下一次更新慢；不能把 alive 挂在本次 effect 上，
     // 否则扫描状态一刷新就会丢掉已经返回的图标，而 requestedIcons 又阻止重试。
@@ -190,7 +202,7 @@ export function ProjectOverview({
           if (mounted.current) setIcons((current) => ({ ...current, [item.path]: null }))
         })
     }
-  }, [workspaceItems])
+  }, [workspaceItems, iconTick])
 
   const cards = useMemo(
     () =>

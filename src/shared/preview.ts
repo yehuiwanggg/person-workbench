@@ -32,6 +32,12 @@ export interface PreviewOpenRequest {
   path?: string
   url?: string
   mode?: PreviewMode
+  /**
+   * 由 DSH 工具打开时带上会话 id。
+   * 有会话 id 的预览会显示「验证中」，并在该会话回合结束时自动关闭；
+   * 用户从项目卡片手动打开的预览不带这个值，不会被自动关掉。
+   */
+  sessionId?: string
 }
 
 export interface PreviewOpenResult {
@@ -47,6 +53,13 @@ export interface PreviewGuestInput {
   path: string
   url: string
   webContentsId: number
+  /** 工具打开预览时登记；同一预览可同时被多个会话使用。 */
+  sessionId?: string
+}
+
+export interface PreviewSessionEnded {
+  path?: string
+  reason: 'session-ended'
 }
 
 export interface PreviewApi {
@@ -57,4 +70,6 @@ export interface PreviewApi {
   openResult: (requestId: string, result: PreviewOpenResult) => Promise<void>
   onOpenRequest: (callback: (request: PreviewOpenRequest) => void) => () => void
   onCloseRequest: (callback: (request: { path?: string }) => void) => () => void
+  onVerifying: (callback: (request: { path: string; sessionId: string }) => void) => () => void
+  onSessionEnded: (callback: (event: PreviewSessionEnded) => void) => () => void
 }

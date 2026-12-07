@@ -48,6 +48,10 @@ export default defineConfig({
   },
   renderer: {
     root: resolve(__dirname, 'src/renderer'),
+    // 显式绑定 IPv4：Windows 上 localhost 可能先解析到 ::1，而主窗口加载的是
+    // http://127.0.0.1:5173，Vite 只监听 ::1 时会 ERR_CONNECTION_REFUSED。
+    // 固定端口也避免端口漂移后主窗口仍指向旧地址。
+    server: { host: '127.0.0.1', port: 5173, strictPort: true },
     plugins: [react(), cspPlugin()],
     build: {
       rollupOptions: {

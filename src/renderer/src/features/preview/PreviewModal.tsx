@@ -10,6 +10,8 @@ interface PreviewModalProps {
   path: string
   url: string
   initialMode?: 'web' | 'h5'
+  /** 由 DSH 会话打开时显示验证状态；手动预览为 undefined。 */
+  status?: 'verifying' | 'completed'
   onClose: () => void
   onGuest: (id: number | null) => void
 }
@@ -52,7 +54,7 @@ function initialBox(): Box {
 
 // 预览不再嵌在项目视图里：卡片点开后是一个可拖动、可缩放的独立弹窗。
 // 弹窗里的 webview 同时被主进程注册给 DSH 工具，模型看到的就是用户眼前的页面。
-export function PreviewModal({ path, url, initialMode = 'web', onClose, onGuest }: PreviewModalProps) {
+export function PreviewModal({ path, url, initialMode = 'web', status, onClose, onGuest }: PreviewModalProps) {
   const [size, setSize] = useState<Box>(initialBox)
   const [mode, setMode] = useState<'web' | 'h5'>(initialMode)
   const preview = useWorkbenchPreview(path, mode)
@@ -216,6 +218,12 @@ export function PreviewModal({ path, url, initialMode = 'web', onClose, onGuest 
           <div className="preview-modal-title">
             <b>{path.split(/[\\/]/).filter(Boolean).pop() || '项目预览'}</b>
             <span title={url}>{url}</span>
+            {status ? (
+              <span className={`preview-modal-status is-${status}`} role="status">
+                <i aria-hidden="true" />
+                {status === 'verifying' ? '验证中' : '已完成'}
+              </span>
+            ) : null}
           </div>
           <div className="preview-modal-tools">
             <div className="preview-modal-mode" role="group" aria-label="预览模式">

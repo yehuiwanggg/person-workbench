@@ -33,6 +33,7 @@ import type {
   PreviewGuestInput,
   PreviewOpenRequest,
   PreviewOpenResult,
+  PreviewSessionEnded,
 } from '../shared/preview'
 import type { DevWorkbenchEvent, TreeChangeEvent } from '../shared/dev-workbench'
 import type { LocalTerminalCreateInput, LocalTerminalSession } from '../shared/terminal'
@@ -200,6 +201,23 @@ const api: PersonWorkbenchApi = {
       }
       ipcRenderer.on('preview:close-request', listener)
       return () => ipcRenderer.removeListener('preview:close-request', listener)
+    },
+    onVerifying: (callback) => {
+      const listener = (
+        _event: Electron.IpcRendererEvent,
+        request: { path: string; sessionId: string },
+      ): void => {
+        callback(request)
+      }
+      ipcRenderer.on('preview:session-start', listener)
+      return () => ipcRenderer.removeListener('preview:session-start', listener)
+    },
+    onSessionEnded: (callback) => {
+      const listener = (_event: Electron.IpcRendererEvent, event: PreviewSessionEnded): void => {
+        callback(event)
+      }
+      ipcRenderer.on('preview:session-ended', listener)
+      return () => ipcRenderer.removeListener('preview:session-ended', listener)
     },
   },
   clipboard: {

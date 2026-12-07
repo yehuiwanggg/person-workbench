@@ -25,12 +25,16 @@
 }
 
 .preview-modal-head {
+  position: relative;
+  z-index: 1;
   display: flex;
   flex: 0 0 44px;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
   padding: 0 10px 0 14px;
+  /* 顶部操作栏保持白色不透明，避免 webview 内容透出干扰按钮可读性。 */
+  background: #ffffff;
   border-bottom: 1px solid var(--border);
   cursor: grab;
   user-select: none;
@@ -231,3 +235,40 @@
 .preview-modal-resize.is-nw { top: -4px; left: -4px; cursor: nwse-resize; }
 .preview-modal-resize.is-se { right: -4px; bottom: -4px; cursor: nwse-resize; }
 .preview-modal-resize.is-sw { left: -4px; bottom: -4px; cursor: nesw-resize; }
+
+/* 会话验证状态：琥珀表示 DSH 正在用这个预览验证，绿色表示回合已结束。 */
+.preview-modal-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+.preview-modal-status.is-verifying {
+  color: #9a5b22;
+  background: #fdf3e6;
+  border: 1px solid #f0d9bd;
+}
+.preview-modal-status.is-completed {
+  color: #2f6d57;
+  background: #edf7f1;
+  border: 1px solid #cfe7da;
+}
+.preview-modal-status i {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.preview-modal-status.is-verifying i {
+  animation: preview-status-pulse 1.4s ease-out infinite;
+}
+@keyframes preview-status-pulse {
+  0% { opacity: .35; }
+  50% { opacity: 1; }
+  100% { opacity: .35; }
+}

@@ -18,6 +18,8 @@ import {
 
 const OPEN_EVENT = 'preview:open-request'
 const CLOSE_EVENT = 'preview:close-request'
+const VERIFY_EVENT = 'preview:session-start'
+const SESSION_END_EVENT = 'preview:session-ended'
 const CONTROL_FILE = '.person-workbench-preview.json'
 const MAX_BODY_BYTES = 1024 * 1024
 const OPEN_TIMEOUT_MS = 25_000
@@ -34,6 +36,14 @@ interface PreviewGuest {
   url: string
   target: WebContents
   console: ConsoleLine[]
+  // 最近一次 snapshot 的 ref → 指纹。页面热更新后 ref 可能指向另一个元素，
+  // 点击/输入前用它拦住“旧 ref 点了新节点”这种静默错误。
+  refs: Map<number, string>
+  // 通过 workbench_preview 打开这个预览的 DSH 会话；手动预览为空集。
+  // 同一预览可以被多个会话打开，只有最后一个会话结束时才自动关闭。
+  sessionIds: Set<string>
+  // 只有工具打开的预览才自动关闭，避免用户手动预览时被后台会话结束误关。
+  autoClose: boolean
 }
 
 interface SnapshotElement {
@@ -44,6 +54,7 @@ interface SnapshotElement {
   type: string
   value: string
   disabled: boolean
+  fingerprint: string
   rect: { x: number; y: number; width: number; height: number }
 }
 
@@ -56,6 +67,7 @@ interface SnapshotResult {
 
 interface OpenRequestState {
   requestId: string
+  sessionId: string
   resolve: (value: PreviewOpenResult) => void
   timer: NodeJS.Timeout
 }
@@ -76,6 +88,11 @@ function pathKey(value: string | undefined): string {
   return (value ?? '').replace(/\//g, '\\').replace(/\\+$/, '').toLowerCase()
 }
 
+/** DSH 事件里的 sessionId 有时带 session- 前缀，工具侧统一去前缀再比较。 */
+export function sessionKey(value: unknown): string {
+  return typeof value === 'string' ? value.trim().replace(/^session-/, '') : ''
+}
+
 function asString(value: unknown, field: string): string {
   if (typeof value !== 'string' || !value.trim()) {
     throw new PreviewCommandError('invalid_argument', `${field} 不能为空`)
@@ -90,7 +107,10 @@ function asPath(value: unknown): string {
 }
 
 const SNAPSHOT_SCRIPT = `(() => {
-  const clean = () => document.querySelectorAll('[data-person-workbench-ref]').forEach((el) => el.removeAttribute('data-person-workbench-ref'))
+  const clean = () => document.querySelectorAll('[data-person-workbench-ref]').forEach((el) => {
+    el.removeAttribute('data-person-workbench-ref')
+    el.removeAttribute('data-person-workbench-fp')
+  })
   clean()
   const visible = (el) => {
     const style = getComputedStyle(el)
@@ -103,12 +123,15 @@ const SNAPSHOT_SCRIPT = `(() => {
       .replace(/\\s+/g, ' ').trim()
     return text.slice(0, 80)
   }
+  const fingerprint = (el) => [el.tagName.toLowerCase(), el.id || '', el.getAttribute('name') || '', el.getAttribute('type') || '', label(el)].join('|')
   const nodes = Array.from(document.querySelectorAll('a,button,input,textarea,select,[role="button"],[role="link"],[role="checkbox"],[role="radio"],[contenteditable="true"]'))
     .filter((el) => visible(el) && !el.disabled)
     .slice(0, 160)
   const elements = nodes.map((el, index) => {
     const ref = index + 1
+    const fp = fingerprint(el)
     el.setAttribute('data-person-workbench-ref', String(ref))
+    el.setAttribute('data-person-workbench-fp', fp)
     const rect = el.getBoundingClientRect()
     return {
       ref,
@@ -118,6 +141,7 @@ const SNAPSHOT_SCRIPT = `(() => {
       type: el.getAttribute('type') || '',
       value: el.type === 'password' ? '' : (el.value || ''),
       disabled: Boolean(el.disabled),
+      fingerprint: fp,
       rect: { x: Math.round(rect.x), y: Math.round(rect.y), width: Math.round(rect.width), height: Math.round(rect.height) }
     }
   })
@@ -189,6 +213,35 @@ export class PreviewManager {
     return result.result?.value
   }
 
+  /**
+   * 校验 ref 仍然指向 snapshot 时的同一个元素。
+   * HMR 会替换 DOM，但 data-person-workbench-ref 可能还挂在旧节点上；
+   * 只看 ref 会把输入/点击发到错误元素上，所以必须比对快照指纹。
+   */
+  private assertFreshRef(guest: PreviewGuest, ref: number, fingerprint: string | null): void {
+    const expected = guest.refs.get(ref)
+    if (!expected) {
+      throw new PreviewCommandError('element_stale', `ref=${ref} 已过期，请重新 snapshot`, 409)
+    }
+    if (!fingerprint || fingerprint !== expected) {
+      throw new PreviewCommandError('element_stale', `页面已变化，ref=${ref} 不再指向原来的元素，请重新 snapshot`, 409)
+    }
+  }
+
+  /** 等待一次页面加载结束；超时只返回当前状态，避免工具一直挂住。 */
+  private waitForLoad(guest: PreviewGuest, timeoutMs = 15_000): Promise<void> {
+    return new Promise((resolve) => {
+      let timer: NodeJS.Timeout
+      const done = (): void => {
+        clearTimeout(timer)
+        guest.target.removeListener('did-stop-loading', done)
+        resolve()
+      }
+      timer = setTimeout(done, timeoutMs)
+      guest.target.once('did-stop-loading', done)
+    })
+  }
+
   async register(input: PreviewGuestInput): Promise<void> {
     if (!Number.isInteger(input.webContentsId)) {
       throw new PreviewCommandError('invalid_argument', 'webContentsId 无效')
@@ -208,12 +261,16 @@ export class PreviewManager {
     if (previousPath && previousPath !== input.webContentsId) await this.unregister(previousPath)
     if (this.guests.has(input.webContentsId)) await this.unregister(input.webContentsId)
 
+    const sessionId = sessionKey(input.sessionId)
     const guest: PreviewGuest = {
       id: input.webContentsId,
       path: input.path,
       url: input.url,
       target,
-      console: []
+      console: [],
+      refs: new Map(),
+      sessionIds: new Set(sessionId ? [sessionId] : []),
+      autoClose: Boolean(sessionId)
     }
     this.guests.set(guest.id, guest)
     if (guest.path) this.byPath.set(pathKey(guest.path), guest.id)
@@ -223,8 +280,15 @@ export class PreviewManager {
       if (!target.debugger.isAttached()) target.debugger.attach('1.3')
       target.debugger.on('message', (_event, method, params) => {
         if (method === 'Runtime.consoleAPICalled' || method === 'Runtime.exceptionThrown' || method === 'Log.entryAdded') {
+          const detail = params as { type?: unknown; entry?: { level?: unknown } }
+          const level =
+            method === 'Runtime.consoleAPICalled'
+              ? String(detail.type || 'log')
+              : method === 'Runtime.exceptionThrown'
+                ? 'error'
+                : String(detail.entry?.level || 'log')
           const line = JSON.stringify(params)
-          guest.console.push({ at: Date.now(), level: method, text: line.slice(0, 3000) })
+          guest.console.push({ at: Date.now(), level, text: line.slice(0, 3000) })
           if (guest.console.length > 300) guest.console.splice(0, guest.console.length - 300)
         }
       })
@@ -264,10 +328,43 @@ export class PreviewManager {
     return guest ? this.openSummary(guest) : null
   }
 
+  /** 把一次工具打开登记到已有预览实例；同一预览可被多个会话共用。 */
+  attachSession(path: string, sessionId: string): { path: string; url: string } | null {
+    const key = sessionKey(sessionId)
+    const id = this.byPath.get(pathKey(path))
+    const guest = id ? this.guests.get(id) : undefined
+    if (!key || !guest) return null
+    guest.sessionIds.add(key)
+    // 同一个预览先被手动打开、再被工具复用时，从这一刻起归会话管理，
+    // 否则回合结束不会自动关闭。
+    guest.autoClose = true
+    guest.autoClose = true
+    return { path: guest.path, url: guest.url }
+  }
+
+  /**
+   * 会话结束时解除它对预览的占用。返回需要自动关闭的预览路径；
+   * 手动预览（sessionIds 为空）和仍被其他会话使用的预览不会关闭。
+   */
+  sessionEnded(sessionId: string): string[] {
+    const key = sessionKey(sessionId)
+    if (!key) return []
+    const closed: string[] = []
+    for (const guest of this.guests.values()) {
+      if (!guest.sessionIds.delete(key)) continue
+      if (guest.autoClose && guest.sessionIds.size === 0) closed.push(guest.path)
+    }
+    return closed
+  }
+
   async snapshot(path?: string): Promise<SnapshotResult> {
-    const value = await this.evaluate(this.guest(path), SNAPSHOT_SCRIPT)
+    const guest = this.guest(path)
+    const value = await this.evaluate(guest, SNAPSHOT_SCRIPT)
     if (!value || typeof value !== 'object') throw new PreviewCommandError('snapshot_error', '页面快照失败', 502)
-    return value as SnapshotResult
+    const result = value as SnapshotResult
+    guest.refs = new Map(result.elements.map((item) => [item.ref, item.fingerprint]))
+    guest.url = result.url || guest.url
+    return result
   }
 
   async click(path: string | undefined, ref: unknown): Promise<{ ref: number; name: string }> {
@@ -280,16 +377,22 @@ export class PreviewManager {
       const el = document.querySelector('[data-person-workbench-ref="${elementRef}"]')
       if (!el) return null
       const r = el.getBoundingClientRect()
-      return { x: r.x + r.width / 2, y: r.y + r.height / 2, name: (el.getAttribute('aria-label') || el.innerText || '').trim().slice(0, 80) }
-    })()`) as { x: number; y: number; name: string } | null
+      return {
+        x: r.x + r.width / 2,
+        y: r.y + r.height / 2,
+        name: (el.getAttribute('aria-label') || el.innerText || '').trim().slice(0, 80),
+        fingerprint: el.getAttribute('data-person-workbench-fp')
+      }
+    })()`) as { x: number; y: number; name: string; fingerprint: string | null } | null
     if (!center) throw new PreviewCommandError('element_not_found', `找不到 ref=${elementRef} 的元素，请重新 snapshot`, 404)
+    this.assertFreshRef(guest, elementRef, center.fingerprint)
     await this.send(guest, 'Input.dispatchMouseEvent', { type: 'mouseMoved', x: center.x, y: center.y })
     await this.send(guest, 'Input.dispatchMouseEvent', { type: 'mousePressed', x: center.x, y: center.y, button: 'left', clickCount: 1 })
     await this.send(guest, 'Input.dispatchMouseEvent', { type: 'mouseReleased', x: center.x, y: center.y, button: 'left', clickCount: 1 })
     return { ref: elementRef, name: center.name }
   }
 
-  async type(path: string | undefined, ref: unknown, text: string, clear: boolean): Promise<{ ref: number; length: number }> {
+  async type(path: string | undefined, ref: unknown, text: string, clear: boolean): Promise<{ ref: number; length: number; changed: boolean }> {
     const elementRef = Number(ref)
     if (!Number.isInteger(elementRef) || elementRef < 1) {
       throw new PreviewCommandError('invalid_argument', 'ref 必须是 snapshot 返回的编号')
@@ -297,9 +400,9 @@ export class PreviewManager {
     const guest = this.guest(path)
     // clear 必须走 DOM 选区而不是合成 Ctrl+A：CDP 的 insertText 不会像真实键盘那样
     // 先处理浏览器快捷键，合成 Ctrl+A 在部分 WebContents 里选不中文本，结果变成追加。
-    const focused = await this.evaluate(guest, `(() => {
+    const state = await this.evaluate(guest, `(() => {
       const el = document.querySelector('[data-person-workbench-ref="${elementRef}"]')
-      if (!el) return false
+      if (!el) return null
       el.focus()
       ${clear ? `if (typeof el.select === 'function') el.select()
       else {
@@ -308,12 +411,69 @@ export class PreviewManager {
         const selection = getSelection()
         selection.removeAllRanges()
         selection.addRange(range)
-      }` : ''}
-      return document.activeElement === el
-    })()`)
-    if (!focused) throw new PreviewCommandError('element_not_found', `找不到 ref=${elementRef} 的输入框`, 404)
+      }` : `try {
+        if (typeof el.setSelectionRange === 'function' && typeof el.value === 'string') el.setSelectionRange(el.value.length, el.value.length)
+        else if (el.isContentEditable) {
+          const range = document.createRange()
+          range.selectNodeContents(el)
+          range.collapse(false)
+          const selection = getSelection()
+          selection.removeAllRanges()
+          selection.addRange(range)
+        }
+      } catch {
+        // number/date 等输入框不支持 setSelectionRange，保持浏览器默认焦点即可。
+      }`}
+      const editable = typeof el.value === 'string' || el.isContentEditable
+      return {
+        editable,
+        focused: document.activeElement === el,
+        value: typeof el.value === 'string' ? el.value : (el.isContentEditable ? (el.innerText || '') : ''),
+        fingerprint: el.getAttribute('data-person-workbench-fp')
+      }
+    })()`) as { editable: boolean; focused: boolean; value: string; fingerprint: string | null } | null
+    if (!state) throw new PreviewCommandError('element_not_found', `找不到 ref=${elementRef} 的输入框`, 404)
+    this.assertFreshRef(guest, elementRef, state.fingerprint)
+    if (!state.editable) throw new PreviewCommandError('not_editable', `ref=${elementRef} 不是输入框`, 400)
+    if (!state.focused) throw new PreviewCommandError('focus_failed', `无法聚焦 ref=${elementRef}`, 409)
+
+    const expected = clear ? text : `${state.value}${text}`
     await this.send(guest, 'Input.insertText', { text })
-    return { ref: elementRef, length: text.length }
+    // Vue/React 的 v-model 依赖 input 事件；CDP insertText 在部分受控输入框里只改 DOM
+    // 不改组件状态，随后渲染又会把值写回去。这里回读并补一次原生 setter + input 事件，
+    // 让框架真正收到这次输入。
+    const verified = await this.evaluate(guest, `(() => {
+      const el = document.querySelector('[data-person-workbench-ref="${elementRef}"]')
+      if (!el) return null
+      const expected = ${JSON.stringify(expected)}
+      const inserted = ${JSON.stringify(text)}
+      const read = () => (typeof el.value === 'string' ? el.value : (el.isContentEditable ? (el.innerText || '') : ''))
+      let value = read()
+      const before = ${JSON.stringify(state.value)}
+      let changed = value !== before
+      if (value !== expected) {
+        try {
+          if (el.isContentEditable) {
+            el.textContent = expected
+          } else {
+            const proto = el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype
+            const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set
+            if (!setter) return { error: '输入框不支持程序赋值' }
+            setter.call(el, expected)
+          }
+          el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: inserted }))
+          el.dispatchEvent(new Event('change', { bubbles: true }))
+          value = read()
+          changed = true
+        } catch (error) {
+          return { error: String(error) }
+        }
+      }
+      return { value: el.type === 'password' ? '' : value, length: value.length, changed }
+    })()`) as { value?: string; length?: number; changed?: boolean; error?: string } | null
+    if (!verified) throw new PreviewCommandError('element_stale', `ref=${elementRef} 在输入时消失，请重新 snapshot`, 409)
+    if (verified.error) throw new PreviewCommandError('type_failed', `输入失败：${verified.error}`, 500)
+    return { ref: elementRef, length: verified.length ?? expected.length, changed: verified.changed === true }
   }
 
   async press(path: string | undefined, key: string): Promise<{ key: string }> {
@@ -330,6 +490,39 @@ export class PreviewManager {
     return this.evaluate(this.guest(path), expression)
   }
 
+  async setViewport(
+    path: string | undefined,
+    width: unknown,
+    height: unknown,
+    dpr: unknown,
+    mobile: unknown
+  ): Promise<{ width: number; height: number; dpr: number; mobile: boolean }> {
+    const guest = this.guest(path)
+    const numeric = (value: unknown, min: number, max: number, fallback: number): number => {
+      const parsed = Number(value)
+      return Number.isFinite(parsed) ? Math.min(max, Math.max(min, Math.round(parsed))) : fallback
+    }
+    const w = numeric(width, 320, 3840, 0)
+    const h = numeric(height, 240, 2160, 0)
+    if (!w || !h) {
+      await this.send(guest, 'Emulation.clearDeviceMetricsOverride')
+      await this.send(guest, 'Emulation.setTouchEmulationEnabled', { enabled: false })
+      return { width: 0, height: 0, dpr: 0, mobile: false }
+    }
+    const scale = numeric(dpr, 1, 3, 1)
+    const isMobile = mobile === true
+    await this.send(guest, 'Emulation.setDeviceMetricsOverride', {
+      width: w,
+      height: h,
+      deviceScaleFactor: scale,
+      mobile: isMobile,
+      screenWidth: w,
+      screenHeight: h
+    })
+    await this.send(guest, 'Emulation.setTouchEmulationEnabled', { enabled: isMobile })
+    return { width: w, height: h, dpr: scale, mobile: isMobile }
+  }
+
   async screenshot(path: string | undefined): Promise<{ file: string; bytes: number }> {
     const capture = await this.send(this.guest(path), 'Page.captureScreenshot', { format: 'png', fromSurface: true }) as { data?: string }
     if (!capture.data) throw new PreviewCommandError('screenshot_error', '截图失败', 502)
@@ -340,12 +533,34 @@ export class PreviewManager {
     return { file, bytes: buffer.byteLength }
   }
 
-  async console(path?: string): Promise<ConsoleLine[]> {
-    return [...this.guest(path).console]
+  async console(path?: string): Promise<{ lines: ConsoleLine[] }> {
+    return { lines: [...this.guest(path).console] }
   }
 
-  async refresh(path?: string): Promise<void> {
-    await this.send(this.guest(path), 'Page.reload', { ignoreCache: true })
+  async refresh(path?: string): Promise<{ refreshed: boolean; url: string }> {
+    const guest = this.guest(path)
+    const loaded = this.waitForLoad(guest)
+    // 用 WebContents.reload 而不是 Page.reload：后者在 Electron <webview> 里会
+    // 让调试目标被销毁，随后 refresh 返回“Object has been destroyed”，弹窗也可能
+    // 被连带关掉；WebContents 的 reload 与用户点标题栏刷新完全一致。
+    guest.target.reload()
+    await loaded
+    guest.url = guest.target.getURL() || guest.url
+    return { refreshed: true, url: guest.url }
+  }
+
+  /** 已有预览实例改地址时复用同一个 guest，避免 open 拿旧 URL 假装成功。 */
+  async navigate(path: string, url: string): Promise<PreviewOpenResult> {
+    const guest = this.guest(path)
+    if (!isLoopbackHttpUrl(url)) {
+      throw new PreviewCommandError('invalid_url', '只能预览本机 http(s) 地址')
+    }
+    const loaded = this.waitForLoad(guest)
+    // 同样用 WebContents.loadURL：CDP Page.navigate 在 <webview> 里会换调试目标。
+    await guest.target.loadURL(url)
+    await loaded
+    guest.url = guest.target.getURL() || url
+    return { ok: true, path: guest.path, url: guest.url, webContentsId: guest.id }
   }
 
   async close(path?: string): Promise<{ closed: boolean; path?: string }> {
@@ -367,6 +582,7 @@ export class PreviewControlService {
   private server: ReturnType<typeof createServer> | null = null
   private token = ''
   private readonly pending = new Map<string, OpenRequestState>()
+  private readonly sessionCloseTimers = new Set<NodeJS.Timeout>()
 
   constructor(
     private readonly window: BrowserWindow,
@@ -403,8 +619,34 @@ export class PreviewControlService {
     )
   }
 
+  /**
+ * DSH 会话结束（turn/end 或 running=false）时调用。
+ * 只关闭由该会话通过工具打开、且没有其他会话在用的预览；手动预览不动。
+ * 先通知渲染层显示「已完成」，再延迟真正注销，避免弹窗立刻消失、
+ * 用户看不到最后一帧结果。
+ */
+sessionEnded(sessionId: string): void {
+    const paths = this.manager.sessionEnded(sessionId)
+    for (const path of paths) {
+      if (!this.window.isDestroyed()) {
+        this.window.webContents.send(SESSION_END_EVENT, { path, reason: 'session-ended' })
+      }
+      const timer = setTimeout(() => {
+        this.sessionCloseTimers.delete(timer)
+        try {
+          if (this.manager.findSummary(path)) void this.manager.close(path)
+        } catch {
+          // 弹窗可能已被用户手动关闭，注销失败不影响其他预览。
+        }
+      }, 1_500)
+      this.sessionCloseTimers.add(timer)
+    }
+  }
+
   stop(): void {
     this.manager.dispose()
+    for (const timer of this.sessionCloseTimers) clearTimeout(timer)
+    this.sessionCloseTimers.clear()
     for (const state of this.pending.values()) {
       clearTimeout(state.timer)
       state.resolve({ ok: false, error: '预览控制服务已关闭' })
@@ -435,7 +677,20 @@ export class PreviewControlService {
       this.pending.delete(requestId)
       clearTimeout(state.timer)
       if (result.ok && result.webContentsId && result.path && result.url) {
-        await this.manager.register({ path: result.path, url: result.url, webContentsId: result.webContentsId })
+        await this.manager.register({
+          path: result.path,
+          url: result.url,
+          webContentsId: result.webContentsId,
+          sessionId: state.sessionId
+        })
+        if (state.sessionId) {
+          // 弹窗可能早已打开（复用同一个预览），这里补一条验证中事件，
+          // 让渲染层把状态从「手动预览」切到「验证中」。
+          this.window.webContents.send(VERIFY_EVENT, {
+            path: result.path,
+            sessionId: state.sessionId
+          })
+        }
       }
       state.resolve(result)
     })
@@ -447,27 +702,48 @@ export class PreviewControlService {
     }
   }
 
-  private async open(input: { path?: unknown; url?: unknown; mode?: unknown }): Promise<PreviewOpenResult> {
+  private async open(input: {
+    path?: unknown
+    url?: unknown
+    mode?: unknown
+    sessionId?: unknown
+  }): Promise<PreviewOpenResult> {
     const path = asPath(input.path)
     const requestedUrl = typeof input.url === 'string' ? input.url.trim() : ''
+    const sessionId = sessionKey(input.sessionId)
     if (requestedUrl && !isLoopbackHttpUrl(requestedUrl)) {
       throw new PreviewCommandError('invalid_url', '只能预览本机 http(s) 地址')
     }
     if (!path && !requestedUrl) throw new PreviewCommandError('invalid_argument', 'path 或 url 至少提供一个')
     if (path) {
       const existing = this.manager.findSummary(path)
-      if (existing) return { ok: true, ...existing }
+      if (existing) {
+        // 工具复用已打开的预览时，把它登记到当前会话，回合结束才能自动关闭。
+        if (sessionId) this.manager.attachSession(path, sessionId)
+        // 已有实例时不能直接返回旧地址：调用方刚刚明确要求打开另一个 URL，
+        // 否则工具会报“打开成功”但页面还停在旧地址。
+        if (requestedUrl && requestedUrl !== existing.url) {
+          return this.manager.navigate(path, requestedUrl)
+        }
+        return { ok: true, ...existing }
+      }
     }
     if (this.window.isDestroyed()) throw new PreviewCommandError('window_closed', '主窗口已经关闭', 404)
     const requestId = randomUUID()
     const mode: PreviewMode = input.mode === 'h5' ? 'h5' : 'web'
-    const request: PreviewOpenRequest = { requestId, path: path || undefined, url: requestedUrl || undefined, mode }
+    const request: PreviewOpenRequest = {
+      requestId,
+      path: path || undefined,
+      url: requestedUrl || undefined,
+      mode,
+      sessionId: sessionId || undefined
+    }
     const promise = new Promise<PreviewOpenResult>((resolve) => {
       const timer = setTimeout(() => {
         this.pending.delete(requestId)
         resolve({ ok: false, error: '打开预览超时' })
       }, OPEN_TIMEOUT_MS)
-      const state = { requestId, resolve, timer }
+      const state = { requestId, sessionId, resolve, timer }
       this.pending.set(requestId, state)
     })
     this.window.webContents.send(OPEN_EVENT, request)
@@ -507,6 +783,14 @@ export class PreviewControlService {
         return this.manager.press(asPath(body.path) || undefined, asString(body.key, 'key'))
       case 'eval':
         return this.manager.evaluateExpression(asPath(body.path) || undefined, asString(body.expression, 'expression'))
+      case 'viewport':
+        return this.manager.setViewport(
+          asPath(body.path) || undefined,
+          body.width,
+          body.height,
+          body.dpr,
+          body.mobile
+        )
       case 'screenshot':
         return this.manager.screenshot(asPath(body.path) || undefined)
       case 'console':

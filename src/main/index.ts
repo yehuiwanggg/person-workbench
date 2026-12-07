@@ -165,6 +165,8 @@ if (!gotLock) {
     registerDevWorkbenchIpc(
       () => engine?.state().port ?? null,
       () => mainWindow,
+      // 预览服务在 DSH 启动后才创建；闭包在事件到达时才读变量，不能用启动时的 null。
+      (sessionId) => previewControlService?.sessionEnded(sessionId),
     )
     // 窗口关闭后目录监听没有意义，一起释放（单实例锁和进程都靠 before-quit 收尾）。
     app.once('before-quit', () => disposeDevWorkbenchIpc())

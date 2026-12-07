@@ -23,6 +23,7 @@ import type { EnvironmentState } from '../../../../shared/environment'
 import type { HotReloadInspection, HotReloadStatus } from '../../../../shared/hot-reload'
 import { syntaxLanguageFor } from '../../../../shared/file-preview'
 import type {
+  DevScanResponse,
   DevTreeEntry,
   MavenGoal,
 } from '../../../../shared/dev-workbench'
@@ -133,8 +134,15 @@ export function DevWorkbenchPane({
   const [environment, setEnvironment] = useState<EnvironmentState | null>(null)
   const [envOpen, setEnvOpen] = useState(false)
   const [gitPath, setGitPath] = useState<string | null>(null)
-  const [previewOpen, setPreviewOpen] = useState<{ path: string; url: string; mode: 'web' | 'h5' } | null>(null)
+  const [previewOpen, setPreviewOpen] = useState<{
+    path: string
+    url: string
+    mode: 'web' | 'h5'
+    sessionId?: string
+  } | null>(null)
+  const [previewEnded, setPreviewEnded] = useState(false)
   const previewOpenRequestRef = useRef<string | null>(null)
+  const previewCloseTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const {
     pages,
@@ -432,19 +440,27 @@ export function DevWorkbenchPane({
         return
       }
       openProject(path)
+      if (previewCloseTimer.current) clearTimeout(previewCloseTimer.current)
+      setPreviewEnded(false)
       setPreviewOpen({ path, url, mode: 'web' })
       setView('preview')
     },
     [openProject, previewUrlFor],
   )
 
+  // 只依赖 path/url/mode 三个原始值：会话 id 变化会更新 previewOpen 对象，
+// 但预览的注册身份没变，不能因此让 EmbeddedPreview 重新注册/注销。
+  const openPreviewPath = previewOpen?.path
+  const openPreviewUrl = previewOpen?.url
+  const openPreviewMode = previewOpen?.mode
+
   const registerPreviewGuest = useCallback(
     async (id: number | null): Promise<void> => {
-      if (!id || !previewOpen) return
+      if (!id || !openPreviewPath || !openPreviewUrl) return
       try {
         await window.personWorkbench.preview.registerGuest({
-          path: previewOpen.path,
-          url: previewOpen.url,
+          path: openPreviewPath,
+          url: openPreviewUrl,
           webContentsId: id,
         })
       } catch (error) {
@@ -456,13 +472,13 @@ export function DevWorkbenchPane({
       previewOpenRequestRef.current = null
       await window.personWorkbench.preview.openResult(requestId, {
         ok: true,
-        path: previewOpen.path,
-        url: previewOpen.url,
+        path: openPreviewPath,
+        url: openPreviewUrl,
         webContentsId: id,
-        mode: previewOpen.mode,
+        mode: openPreviewMode ?? 'web',
       })
     },
-    [previewOpen],
+    [openPreviewMode, openPreviewPath, openPreviewUrl],
   )
 
   useEffect(() => {
@@ -485,7 +501,14 @@ export function DevWorkbenchPane({
       }
       openProject(path)
       previewOpenRequestRef.current = request.requestId
-      setPreviewOpen({ path, url, mode: request.mode ?? 'web' })
+      if (previewCloseTimer.current) clearTimeout(previewCloseTimer.current)
+      setPreviewEnded(false)
+      setPreviewOpen({
+        path,
+        url,
+        mode: request.mode ?? 'web',
+        sessionId: request.sessionId,
+      })
       setView('preview')
     })
   }, [activePath, openProject, previewUrlFor, setView])
@@ -494,10 +517,69 @@ export function DevWorkbenchPane({
     return window.personWorkbench.preview.onCloseRequest((request) => {
       if (!previewOpen) return
       if (request.path && !samePath(request.path, previewOpen.path)) return
+      if (previewCloseTimer.current) clearTimeout(previewCloseTimer.current)
+      setPreviewEnded(false)
       setPreviewOpen(null)
       previewOpenRequestRef.current = null
     })
   }, [previewOpen])
+
+  // 主进程在 DSH 会话通过工具打开这个预览时补发 verifying；
+  // 手动打开的预览没有 sessionId，不显示状态。
+  useEffect(() => {
+    return window.personWorkbench.preview.onVerifying((event) => {
+      setPreviewOpen((current) =>
+        current && samePath(current.path, event.path)
+          ? { ...current, sessionId: event.sessionId }
+          : current,
+      )
+      setPreviewEnded(false)
+    })
+  }, [])
+
+  // 会话回合结束后先显示「已完成」，留 1.2 秒让用户看到最终结果再自动关闭。
+  useEffect(() => {
+    return window.personWorkbench.preview.onSessionEnded((event) => {
+      if (!previewOpen?.sessionId) return
+      if (event.path && !samePath(event.path, previewOpen.path)) return
+      setPreviewEnded(true)
+      if (previewCloseTimer.current) clearTimeout(previewCloseTimer.current)
+      previewCloseTimer.current = setTimeout(() => {
+        previewCloseTimer.current = null
+        setPreviewOpen(null)
+      }, 1_200)
+    })
+  }, [previewOpen])
+
+  useEffect(() => {
+    return () => {
+      if (previewCloseTimer.current) clearTimeout(previewCloseTimer.current)
+    }
+  }, [])
+
+  // 项目卡片的标题/框架/命令/版本/图标来自磁盘文件，不在运行状态事件里。
+  // 开发页可见时每 4 秒轻量重扫当前工作区；内容和当前 scan 完全一致就不 setState，
+  // 避免无意义的整棵卡片重渲染。页面隐藏或切到别的页签时停止。
+  useEffect(() => {
+    if (!active || !root || !port) return
+    let stopped = false
+    const timer = setInterval(() => {
+      if (document.visibilityState === 'hidden') return
+      void api()
+        .request<DevScanResponse>(`/scan?path=${encodeURIComponent(root)}`)
+        .then((next) => {
+          if (stopped) return
+          if (JSON.stringify(next) !== JSON.stringify(scan)) setScan(next)
+        })
+        .catch(() => {
+          // 扫描失败保留上一份结果，不打断正在进行的操作。
+        })
+    }, 4_000)
+    return () => {
+      stopped = true
+      clearInterval(timer)
+    }
+  }, [active, root, port, scan])
 
   useEffect(() => {
     const pending = autoPreviewPathRef.current
@@ -1394,7 +1476,10 @@ export function DevWorkbenchPane({
           path={previewOpen.path}
           url={previewOpen.url}
           initialMode={previewOpen.mode}
+          status={previewOpen.sessionId ? (previewEnded ? 'completed' : 'verifying') : undefined}
           onClose={() => {
+            if (previewCloseTimer.current) clearTimeout(previewCloseTimer.current)
+            setPreviewEnded(false)
             setPreviewOpen(null)
             previewOpenRequestRef.current = null
           }}
@@ -1500,5 +1585,3 @@ export function DevWorkbenchPane({
     </div>
   )
 }
-
-

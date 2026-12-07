@@ -9,7 +9,7 @@ import { dshHome } from './common.js'
 import { str } from '../shared.js'
 
 const CONTROL_FILE = '.person-workbench-preview.json'
-const ACTIONS = ['open', 'close', 'snapshot', 'click', 'type', 'press', 'eval', 'screenshot', 'console', 'refresh']
+const ACTIONS = ['open', 'close', 'snapshot', 'click', 'type', 'press', 'eval', 'screenshot', 'viewport', 'console', 'refresh']
 const MAX_TEXT = 4000
 
 function controlFile() {
@@ -58,6 +58,13 @@ async function callControl(body, signal) {
     throw new Error(message)
   }
   return payload.result
+}
+
+/** DSH 会话 id 可能带 session- 前缀；主进程统一按裸 id 比较。 */
+function sessionIdOf(exec) {
+  const session = exec?.agent?.session
+  const raw = typeof session?.id === 'string' ? session.id : session?.header?.id
+  return typeof raw === 'string' ? raw.trim().replace(/^session-/, '') : ''
 }
 
 async function sessionCwd(ctx, exec) {
@@ -114,8 +121,9 @@ function snapshotText(data) {
   return lines.join('\n')
 }
 
-function consoleText(lines) {
-  if (!Array.isArray(lines) || !lines.length) return '控制台没有输出。'
+function consoleText(input) {
+  const lines = Array.isArray(input) ? input : Array.isArray(input?.lines) ? input.lines : []
+  if (!lines.length) return '控制台没有输出。'
   return lines
     .slice(-60)
     .map((line) => {
@@ -154,7 +162,7 @@ export function registerPreviewTool(ctx) {
         action: {
           type: 'string',
           enum: ACTIONS,
-          description: 'open 打开预览；snapshot 看页面和元素；click/type/press 操作；eval 执行 JS；screenshot 截图；console 看控制台；refresh 刷新；close 关闭。',
+          description: 'open 打开预览；snapshot 看页面和元素；click/type/press 操作；eval 执行 JS；screenshot 截图；viewport 设置视口（截图前用）；console 看控制台；refresh 刷新；close 关闭。',
         },
         path: {
           type: 'string',
@@ -190,6 +198,22 @@ export function registerPreviewTool(ctx) {
           type: 'string',
           description: 'eval 必填。在页面里执行的 JS 表达式，返回值会回传。',
         },
+        width: {
+          type: 'number',
+          description: '可选，仅 viewport。视口宽度（320–3840）。省略 width/height 时恢复自适应视口。',
+        },
+        height: {
+          type: 'number',
+          description: '可选，仅 viewport。视口高度（240–2160）。',
+        },
+        dpr: {
+          type: 'number',
+          description: '可选，仅 viewport。设备像素比，默认 1。',
+        },
+        mobile: {
+          type: 'boolean',
+          description: '可选，仅 viewport。是否模拟移动端触摸。',
+        },
       },
       required: ['action'],
       additionalProperties: false,
@@ -222,6 +246,9 @@ export function registerPreviewTool(ctx) {
       if (action === 'open') {
         if (input.url) body.url = str(input.url)
         if (input.mode === 'h5') body.mode = 'h5'
+        // 带会话 id，主进程才能在该回合结束时自动关闭；手动预览没有这个值。
+        const sessionId = sessionIdOf(exec)
+        if (sessionId) body.sessionId = sessionId
       } else if (action === 'click' || action === 'type') {
         body.ref = input.ref
         if (action === 'type') {
@@ -232,6 +259,11 @@ export function registerPreviewTool(ctx) {
         body.key = str(input.key)
       } else if (action === 'eval') {
         body.expression = str(input.expression)
+      } else if (action === 'viewport') {
+        if (Number.isFinite(input.width)) body.width = Number(input.width)
+        if (Number.isFinite(input.height)) body.height = Number(input.height)
+        if (Number.isFinite(input.dpr)) body.dpr = Number(input.dpr)
+        if (input.mobile === true) body.mobile = true
       }
 
       const result = await callControl(body, exec?.signal)
@@ -242,11 +274,23 @@ export function registerPreviewTool(ctx) {
       else if (action === 'close') text = '预览已关闭。'
       else if (action === 'screenshot') text = `截图已保存：${result?.file || '(未知路径)'}`
       else if (action === 'click') text = `已点击 [${result?.ref}] ${result?.name || ''}`.trim()
-      else if (action === 'type') text = `已输入 ${result?.length ?? 0} 个字符。`
+      else if (action === 'type') text = `已输入 ${result?.length ?? 0} 个字符${result?.changed === false ? '（值没有变化）' : ''}。`
       else if (action === 'press') text = `已按键：${result?.key || ''}`
-      else if (action === 'refresh') text = '预览已刷新。'
+      else if (action === 'viewport') {
+        text = result?.width
+          ? `视口已设为 ${result.width}×${result.height}${result.mobile ? '（移动端）' : ''}。`
+          : '视口已恢复自适应。'
+      } else if (action === 'refresh') text = `预览已刷新：${result?.url || ''}`.trim()
       else text = clip(result)
-      return { text, action, ok: true, data: result && typeof result === 'object' ? result : { value: result } }
+      // output schema 的 data 必须是对象；refresh/console 现在返回对象，
+      // eval 的原始值也统一包一层，避免 DSH 因 undefined/数组拒绝无损 JSON。
+      const data =
+        result && typeof result === 'object' && !Array.isArray(result)
+          ? result
+          : result === undefined
+            ? { value: null }
+            : { value: result }
+      return { text, action, ok: true, data }
     },
   })
 }

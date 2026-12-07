@@ -25,6 +25,7 @@ class WorkbenchEventStream {
   constructor(
     private readonly getPort: () => number | null,
     private readonly record: ReturnType<typeof registerDevelopmentRecord>,
+    private readonly onSessionIdle?: (sessionId: string) => void,
   ) {}
 
   add(sender: WebContents): void {
@@ -113,6 +114,13 @@ class WorkbenchEventStream {
       // 用户中止回合时 DSH 可能只发运行状态、不发 turn/end；用空闲广播兜底收尾。
       if (payload.type === 'session' && payload.running === false && typeof payload.sessionId === 'string') {
         this.record.idle(payload.sessionId)
+        // 同一个空闲广播用于收尾预览：工具打开预览时把 sessionId 登记在实例上，
+        // 回合结束/用户中止后自动关闭，避免验证完的弹窗一直留在界面上。
+        try {
+          this.onSessionIdle?.(payload.sessionId)
+        } catch (error) {
+          console.warn('预览会话收尾失败', error)
+        }
       }
       if (['server', 'state', 'logs', 'jobs', 'edit'].includes(payload.type)) {
         this.send(payload)
@@ -183,9 +191,10 @@ export function disposeDevWorkbenchIpc(): void {
 export function registerDevWorkbenchIpc(
   getPort: () => number | null,
   getWindow: () => BrowserWindow | null,
+  onSessionIdle?: (sessionId: string) => void,
 ): void {
   const record = registerDevelopmentRecord(join(app.getPath('userData'), 'development-record.sqlite'), getPort, getWindow)
-  const events = new WorkbenchEventStream(getPort, record)
+  const events = new WorkbenchEventStream(getPort, record, onSessionIdle)
   // 文件树实时刷新：每个渲染层只能监听自己当前打开的根目录，
   // 所以按 sender 记录根目录，只有最后一个订阅者离开才停掉监听。
   const treeWatcher = new WorkbenchTreeWatcher()
