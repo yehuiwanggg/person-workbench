@@ -13,7 +13,7 @@ import {
   MEMORY_KIND_LABELS,
   MEMORY_SEMANTIC_MIN_ITEMS,
   expandMemoryQuery,
-  formatMemoryContext,
+  formatMemoryContextWithUsed,
   memoryMessageText,
   memoryPathInside,
   memoryPathKey,
@@ -152,17 +152,25 @@ export function injectMemoryContext({ agent, messages, step }, decision, extraTe
       limit: initial ? MEMORY_INJECT_MAX_ITEMS : MEMORY_INJECT_FOLLOWUP_MAX_ITEMS,
       relatedOnly: !initial,
     })
-    const text = formatMemoryContext(
+    const formatted = formatMemoryContextWithUsed(
       selected,
       initial ? MEMORY_INJECT_MAX_CHARS : MEMORY_INJECT_FOLLOWUP_MAX_CHARS,
     )
+    const text = formatted.text
     if (!text) return decision
-    for (const item of selected) {
+    // 只有真正写进 text 的条目才算注入过；selected 里被预算截掉的
+    // 不能记，否则后续轮会漏补、trace 也会把没给模型看的内容记成已注入。
+    for (const item of formatted.usedItems) {
       if (item.id) state.injectedIds.add(item.id)
       const key = memoryTextKey(item.text)
       if (key) state.injectedTexts.add(key)
     }
-    this.recordMemoryInjection(sessionId || context.root, initial ? 'initial' : 'followup', selected, text.length)
+    this.recordMemoryInjection(
+      sessionId || context.root,
+      initial ? 'initial' : 'followup',
+      formatted.usedItems,
+      text.length,
+    )
 
     // 这里不依赖 @deepseek-ai/dsh-llm 的 createUserMessage：插件包没有声明
     // 依赖，独立安装时不一定能解析到宿主包。字段与 UserMessage 对齐即可。

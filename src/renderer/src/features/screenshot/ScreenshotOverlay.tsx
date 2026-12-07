@@ -8,12 +8,15 @@ import type {
 import {
   clampRect,
   cropPixels,
+  isClickGesture,
+  isRepeatedClick,
   moveRect,
   placeToolbar,
   pointInRect,
   rectFromPoints,
   resizeRect,
   type Point,
+  type ShotClick,
   type Rect,
   type ResizeDirection,
   type ShotOverlayPayload,
@@ -264,6 +267,9 @@ function ToolIcon({ tool }: { tool: Tool }): ReactElement {
 export function ScreenshotOverlay(): ReactElement {
   const api = window.personWorkbench.screenshot
   const [payload, setPayload] = useState<ShotOverlayPayload | null>(null)
+  // 窗口枚举是截图之后的第二次 IPC；在它回来之前，空白处单击只是“没选到”，
+  // 不能静默清空选区，否则用户会以为点击失效。
+  const [windowsFrame, setWindowsFrame] = useState<number | null>(null)
   const [imageSize, setImageSize] = useState<{ width: number; height: number } | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [selection, setSelection] = useState<Rect | null>(null)
@@ -292,12 +298,11 @@ export function ScreenshotOverlay(): ReactElement {
   const toolbarRef = useRef<HTMLDivElement | null>(null)
   // 复制 IPC 返回时，用户可能已经关闭并开了下一次截图；会话号阻止旧请求关新覆盖层。
   const sessionRef = useRef(0)
-  // 双击序列第一下按下前的选区。双击“任意位置”时第一下可能已经清掉旧选区，
-  // 所以不能到 dblclick 时才读 selection，必须在第一次 pointerdown 前留快照。
-  const selectionBeforeDoubleClickRef = useRef<Rect | null>(null)
-  const lastPointerDownRef = useRef({ at: 0, x: 0, y: 0 })
-  // 第二下点击时，浏览器可能先清掉选区再派发 dblclick；pointerup 里用它兜底触发复制。
-  const secondClickRef = useRef(false)
+  // 本次手势按下前的选区。取消手势时要恢复；双击复制也必须以“已有选区”为前提。
+  const selectionAtDownRef = useRef<Rect | null>(null)
+  // 只有没有发生拖动的单击才参与双击识别。画笔/荧光笔连续两笔虽然起点接近，
+  // 但中间移动过，不能把第二笔误判成双击复制。
+  const lastClickRef = useRef<ShotClick | null>(null)
 
   const setPreviewBoth = (value: Annotation | null): void => {
     previewRef.current = value
@@ -314,6 +319,7 @@ export function ScreenshotOverlay(): ReactElement {
     width: payload?.cssWidth ?? 0,
     height: payload?.cssHeight ?? 0,
   }
+  const windowsReady = Boolean(payload && (payload.windows.length > 0 || windowsFrame === payload.frameId))
 
   useEffect(() => {
     let alive = true
@@ -340,6 +346,8 @@ export function ScreenshotOverlay(): ReactElement {
     const offWindows = api.onWindows((frameId, windows) => {
       if (frameId < latestFrameId) return
       if (frameId > latestFrameId) pendingWindows = { frameId, windows }
+      setWindowsFrame(frameId)
+      setError(null)
       setPayload((current) => current?.frameId === frameId ? { ...current, windows } : current)
     })
     const offReset = api.onReset(() => {
@@ -348,6 +356,7 @@ export function ScreenshotOverlay(): ReactElement {
       imageCanvasRef.current = null
       setImageSize(null)
       setPayload(null)
+      setWindowsFrame(null)
       setSelection(null)
       setAnnotations([])
       setRedoStack([])
@@ -361,9 +370,8 @@ export function ScreenshotOverlay(): ReactElement {
       bumpSession()
       setBusy(false)
       busyRef.current = false
-      selectionBeforeDoubleClickRef.current = null
-      lastPointerDownRef.current = { at: 0, x: 0, y: 0 }
-      secondClickRef.current = false
+      selectionAtDownRef.current = null
+      lastClickRef.current = null
     })
     void load()
 
@@ -607,7 +615,8 @@ export function ScreenshotOverlay(): ReactElement {
 
   const close = useCallback((): void => {
     bumpSession()
-    selectionBeforeDoubleClickRef.current = null
+    selectionAtDownRef.current = null
+    lastClickRef.current = null
     void api.close().catch(() => undefined)
   }, [api, bumpSession])
 
@@ -706,23 +715,14 @@ export function ScreenshotOverlay(): ReactElement {
     if (event.button !== 0) return
     if (!payload || busy || textDraft) return
     const point = pointFromEvent(event)
-    // 双击序列的第一下会先记下当前选区。第二下可能先清掉选区/选中窗口，
-    // 到 dblclick 时再读 selection 就晚了；用时间和位置识别“第二下”，
-    // 不依赖 PointerEvent.detail，因为不同输入源对它的填充不一致。
-    const now = performance.now()
-    const last = lastPointerDownRef.current
-    const isSecondClick =
-      now - last.at < 500 &&
-      Math.abs(point.x - last.x) < 6 &&
-      Math.abs(point.y - last.y) < 6
-    if (!isSecondClick) {
-      // 双击复制对任何工具都生效，所以每次第一下都记录当前选区。
-      selectionBeforeDoubleClickRef.current = selection
-    }
-    secondClickRef.current = isSecondClick
-    lastPointerDownRef.current = { at: now, x: point.x, y: point.y }
+    selectionAtDownRef.current = selection
     event.preventDefault()
     const limit = selection ?? bounds
+
+    if (!selection && !windowsReady) {
+      setError('窗口列表还在加载，请稍等一下再选')
+      return
+    }
 
     if (selection) {
       if (annotations.length === 0) {
@@ -848,18 +848,35 @@ export function ScreenshotOverlay(): ReactElement {
       event.currentTarget.releasePointerCapture(event.pointerId)
     }
     const point = pointFromEvent(event)
+    const now = performance.now()
+    const previousSelection = selectionAtDownRef.current
+    // 双击复制只认“没有拖动的单击”。标注笔画、拖动选区、拖动控制点都不能算，
+    // 否则画笔/荧光笔连续两笔会被当成双击，把截图提前复制走。
+    const clicked =
+      event.button === 0 &&
+      !busyRef.current &&
+      !textDraft &&
+      (automation.mode === 'select'
+        ? !automation.moved
+        : automation.mode === 'draw'
+          ? isClickGesture(automation.start, point) &&
+            !automation.points.some((item) => pointDistance(item, automation.start) > 2)
+          : isClickGesture(automation.start, point))
 
-    // 双击复制：pointerdown 被 preventDefault 后 dblclick 不一定派发，这里用第二下点击兜底。
-    // 只有第二下仍落在原选区内才复制，避免在选区外连续点击误复制旧选区。
-    if (secondClickRef.current) {
-      secondClickRef.current = false
-      const target = selectionBeforeDoubleClickRef.current
-      selectionBeforeDoubleClickRef.current = null
-      if (target && pointInRect(point, target) && !busyRef.current && !textDraft) {
-        void copy(true, target)
-        return
-      }
+    const previousClick = lastClickRef.current
+    if (clicked && previousClick?.selection && isRepeatedClick(previousClick, point, now)) {
+      lastClickRef.current = null
+      selectionAtDownRef.current = null
+      void copy(true, previousClick.selection)
+      return
     }
+
+    // 记录“这次单击按下前”的选区：第一下可能已经清掉旧选区，第二下要靠它判断
+    // 双击是否发生在原来有选区的场景里。拖动/笔画清空记录，避免误触。
+    lastClickRef.current = clicked
+      ? { at: now, x: point.x, y: point.y, selection: previousSelection }
+      : null
+    selectionAtDownRef.current = null
 
     if (automation.mode === 'select') {
       if (!automation.moved) {
@@ -881,6 +898,21 @@ export function ScreenshotOverlay(): ReactElement {
       }
       setPreviewBoth(null)
     }
+  }
+
+  // 指针被系统取消（切窗、触控被接管）时只回滚，不提交半截标注，也不触发复制。
+  const onPointerCancel = (event: ReactPointerEvent<HTMLCanvasElement>): void => {
+    const restore = selectionAtDownRef.current
+    interactionRef.current = null
+    selectionAtDownRef.current = null
+    lastClickRef.current = null
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId)
+    }
+    setPreviewBoth(null)
+    setSelection(restore)
+    setHoverWindow(null)
+    setMagnifier(null)
   }
 
   const commitText = (): void => {
@@ -1012,22 +1044,12 @@ export function ScreenshotOverlay(): ReactElement {
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
-        onPointerCancel={onPointerUp}
+        onPointerCancel={onPointerCancel}
         onPointerLeave={() => {
           if (!interactionRef.current) {
             setHoverWindow(null)
             setMagnifier(null)
           }
-        }}
-        onDoubleClick={(event) => {
-          // 双击左键：只要框选过就复制并关闭，不限当前工具。
-          // 第一下可能已把旧选区清掉，所以优先用 pointerdown 前留下的快照。
-          const target = selectionBeforeDoubleClickRef.current ?? selection
-          if (event.button !== 0 || !target || textDraft || busy) return
-          event.preventDefault()
-          selectionBeforeDoubleClickRef.current = null
-          secondClickRef.current = false
-          void copy(true, target)
         }}
       />
 
@@ -1035,6 +1057,9 @@ export function ScreenshotOverlay(): ReactElement {
         <strong>{payload.label}</strong>
         {imageSize ? <span>{imageSize.width} × {imageSize.height}</span> : null}
       </div>
+      {!selection && !windowsReady ? (
+        <div className="shot-window-status">正在识别窗口，请稍候…</div>
+      ) : null}
       <button type="button" className="shot-close" onClick={close} title="退出截图（Esc）">
         ×
       </button>

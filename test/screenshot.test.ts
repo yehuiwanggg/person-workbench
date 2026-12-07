@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import {
   clampRect,
   cropPixels,
+  isClickGesture,
+  isRepeatedClick,
   moveRect,
   placeToolbar,
   pointInRect,
@@ -79,6 +81,13 @@ test('resizeRect 按方向缩放并保留最小尺寸', () => {
     width: 200,
     height: 200,
   })
+  // 贴边小选区拖左侧/上侧时，不能把坐标推到负值，也不能留下不足 8 DIP 的边。
+  assert.deepEqual(resizeRect({ x: 0, y: 0, width: 3, height: 4 }, 'nw', 0, 0, bounds), {
+    x: 0,
+    y: 0,
+    width: 8,
+    height: 8,
+  })
 })
 
 test('pointInRect 包含边界', () => {
@@ -86,6 +95,26 @@ test('pointInRect 包含边界', () => {
   assert.equal(pointInRect({ x: 10, y: 10 }, rect), true)
   assert.equal(pointInRect({ x: 30, y: 30 }, rect), true)
   assert.equal(pointInRect({ x: 31, y: 30 }, rect), false)
+})
+
+test('isClickGesture 只把没有明显移动的按下抬起算点击', () => {
+  assert.equal(isClickGesture({ x: 10, y: 10 }, { x: 12, y: 10 }), true)
+  assert.equal(isClickGesture({ x: 10, y: 10 }, { x: 13, y: 10 }), false)
+  // 标注笔画哪怕起止很近，只要超过阈值就不能触发双击复制。
+  assert.equal(isClickGesture({ x: 10, y: 10 }, { x: 10, y: 14 }), false)
+})
+
+test('isRepeatedClick 要求已有选区并且两次单击位置、时间都接近', () => {
+  const selection = { x: 100, y: 100, width: 200, height: 100 }
+  const click = { at: 1000, x: 150, y: 150, selection }
+  assert.equal(isRepeatedClick(click, { x: 152, y: 151 }, 1300), true)
+  // 从无选区起双击只建立选区，不复制。
+  assert.equal(isRepeatedClick({ ...click, selection: null }, { x: 150, y: 150 }, 1300), false)
+  // 第二击落在旧选区外，不能复制。
+  assert.equal(isRepeatedClick(click, { x: 400, y: 150 }, 1300), false)
+  assert.equal(isRepeatedClick(click, { x: 150, y: 150 }, 1700), false)
+  assert.equal(isRepeatedClick(click, { x: 160, y: 150 }, 1300), false)
+  assert.equal(isRepeatedClick(null, { x: 150, y: 150 }, 1300), false)
 })
 
 test('cropPixels 按缩放比映射到物理像素并夹在图片内', () => {

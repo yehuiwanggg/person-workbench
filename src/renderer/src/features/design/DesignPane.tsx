@@ -181,7 +181,7 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
   const [share, setShare] = useState<DesignShareState | null>(null)
   const [shareOpen, setShareOpen] = useState(false)
   const [shareBusy, setShareBusy] = useState(false)
-  const [editor, setEditor] = useState<{ rel: string; text: string; original: string; saving: boolean } | null>(null)
+  const [editor, setEditor] = useState<{ rel: string; text: string; original: string; version: string; saving: boolean } | null>(null)
   const [focusRel, setFocusRel] = useState<string | null>(null)
   const [grid, setGrid] = useState(true)
   const [textMode, setTextMode] = useState(false)
@@ -802,12 +802,27 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
     if (!root || !versionId) return
     if (!window.confirm('恢复这一版会覆盖当前 design/ 文件，继续？')) return
     void run(async () => {
-      await window.personWorkbench.devWorkbench.request('/design/restore', 'POST', {
+      const result = await window.personWorkbench.devWorkbench.request<{
+        ok: boolean
+        restored: { count: number; total: number; failed: { rel: string; reason: string }[] }
+      }>('/design/restore', 'POST', {
         root,
         id: versionId,
       })
       await load()
-      setNotice('已恢复版本')
+      const restored = result?.restored
+      if (!restored) {
+        setNotice('恢复结果未知，请刷新版本列表确认')
+        return
+      }
+      if (restored.failed.length) {
+        const first = restored.failed[0]
+        setNotice(
+          `已恢复 ${restored.count}/${restored.total} 个文件，${restored.failed.length} 个失败：${first.rel}（${first.reason}）`,
+        )
+        return
+      }
+      setNotice(`已恢复版本（${restored.count} 个文件）`)
     })
   }
 
@@ -878,7 +893,7 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
         { root, rel },
       )
       if (!file?.ok) throw new Error('读取源码失败')
-      setEditor({ rel: file.rel, text: file.text, original: file.text, saving: false })
+      setEditor({ rel: file.rel, text: file.text, original: file.text, version: file.version, saving: false })
     })
   }
 
@@ -886,16 +901,28 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
     if (!root || !editor) return
     const rel = editor.rel
     const body = editor.text
+    const version = editor.version
     setEditor(current => (current ? { ...current, saving: true } : current))
     window.personWorkbench.devWorkbench
-      .request<{ ok: boolean; rel: string }>('/design/save', 'POST', { root, rel, text: body })
+      .request<{ ok: boolean; rel: string; version: string }>('/design/save', 'POST', {
+        root,
+        rel,
+        text: body,
+        version,
+      })
       .then(async (saved) => {
-        setEditor(current => (current ? { ...current, saving: false, original: current.text } : current))
+        // 保存期间用户可能继续输入；original 只能记“这次实际写下去的内容”，
+        // 不能直接拿 current.text，否则请求过程中新敲的字会被当成已保存。
+        setEditor(current =>
+          current && current.rel === rel
+            ? { ...current, saving: false, original: body, version: saved?.version ?? version }
+            : current,
+        )
         await load()
         setNotice(`已保存 ${saved?.rel ?? rel}`)
       })
       .catch((failure) => {
-        setEditor(current => (current ? { ...current, saving: false } : current))
+        setEditor(current => (current && current.rel === rel ? { ...current, saving: false } : current))
         setNotice(errorText(failure))
       })
   }

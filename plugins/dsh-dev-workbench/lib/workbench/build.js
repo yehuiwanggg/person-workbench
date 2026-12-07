@@ -72,8 +72,21 @@ export async function performBuild(project, resolved, extraEnv = {}, options = {
 export async function build(id, extraEnv = {}, options = {}) {
     const project = this.project(id)
     if (!project) throw new Error('项目不存在')
+    // 同项目的 build / Maven clean / install 必须串行：两个进程同时写 target 会互相覆盖，
+    // 出现“构建成功但产物是上一次的”这种很难查的问题。先同步占锁，再 await 解析环境。
+    const locks = this.buildLocks instanceof Set ? this.buildLocks : (this.buildLocks = new Set())
+    if (locks.has(project.path)) {
+      throw new Error('这个项目已有构建任务在进行，请等它结束再试')
+    }
+    locks.add(project.path)
     const goal = options.goal === 'clean' || options.goal === 'install' ? options.goal : ''
-    const resolved = await this.resolveProject(project)
+    let resolved
+    try {
+      resolved = await this.resolveProject(project)
+    } catch (error) {
+      locks.delete(project.path)
+      throw error
+    }
     const label = goal === 'clean' ? 'Maven clean' : goal === 'install' ? 'Maven install' : '构建'
     const job = {
       id: `job-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
@@ -143,7 +156,9 @@ export async function build(id, extraEnv = {}, options = {}) {
         job.finishedAt = Date.now()
         if (!job.duration) job.duration = job.finishedAt - job.startedAt
         job.phase = 'done'
-        job.output = tailOutput(liveOutput || job.output)
+        // 不再用 liveOutput 覆盖 job.output：catch 已经把异常拼进输出，
+        // 这里覆盖会让构建失败的异常详情消失。
+        locks.delete(project.path)
         this.broadcast({ type: 'jobs', jobs: this.jobs })
         const seconds = Math.max(1, Math.round(job.duration / 1000))
         const failed = job.status !== 'success'

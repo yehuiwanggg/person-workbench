@@ -3,6 +3,7 @@ import type {
   DevProject,
   DevRunnable,
   DevScanResponse,
+  DevServer,
   DevStateSnapshot,
 } from '../../../../shared/dev-workbench'
 import { baseName, isPathUnder, pathKey, samePath, tabClosable } from './dev-workbench-ui'
@@ -36,10 +37,23 @@ export function useWorkbenchProjects({ snapshot, scan, root, activePath }: Optio
     const byId = activeProject ? list.find((item) => item.id === activeProject.id) : null
     return byId ?? byPath[0] ?? null
   }, [snapshot, activeProject, activePath])
+  // 路径→服务的索引一次建好：项目卡片每次渲染都会调 serverForPath，
+  // 原来每条路径都 filter 一遍整份 servers，服务多了会变成 O(卡片×服务)。
+  const serversByPath = useMemo(() => {
+    const map = new Map<string, DevServer[]>()
+    for (const item of snapshot?.servers ?? []) {
+      if (!item.path) continue
+      const key = pathKey(item.path)
+      const list = map.get(key)
+      if (list) list.push(item)
+      else map.set(key, [item])
+    }
+    return map
+  }, [snapshot?.servers])
   const serverForPath = useCallback((path: string) => {
-    const servers = snapshot?.servers?.filter((item) => samePath(item.path, path)) ?? []
+    const servers = serversByPath.get(pathKey(path)) ?? []
     return servers.find((item) => !tabClosable(item.status)) ?? servers[0] ?? null
-  }, [snapshot])
+  }, [serversByPath])
   // 项目记录包含用户覆盖的命令和端口，优先于扫描结果。
   const projectByPath = useMemo(() => {
     const map = new Map<string, DevRunnable>()

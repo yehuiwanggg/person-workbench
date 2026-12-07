@@ -1,6 +1,6 @@
 # person-workbench
 
-产品定位和三版范围见[产品需求](docs/product-requirements.md)。功能设计、交付计划和项目记录见[文档导航](docs/README.md)。
+产品定位和三版范围见[产品需求](docs/产品需求-2026-12-07.md)。功能设计、交付计划和项目记录见[文档导航](docs/文档导航-2026-12-07.md)。
 
 Electron 桌面壳，内嵌官方 DeepSeek Harness Web UI。左侧是原生开发工作台（文件树、构建、运行/预览），右侧是 DSH 聊天；壳只做窗口、引擎生命周期和后续的场景/控制台扩展，不 fork DSH。
 

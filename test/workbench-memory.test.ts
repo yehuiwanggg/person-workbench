@@ -4,8 +4,10 @@ import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSyn
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { ProjectMemoryStore, projectMemoryKey } from '../src/main/workbench/project-memory'
+import { MAX_PROJECT_CANDIDATES, ProjectMemoryStore, projectMemoryKey } from '../src/main/workbench/project-memory'
 import { WorkbenchMemoryService } from '../src/main/workbench/workbench'
+import { snapshotMemoryItems } from '../src/main/workbench/memory-snapshot'
+import type { ProjectMemoryItem } from '../src/shared/workbench'
 
 function sessionEvidence(quote: string): { type: 'session'; quote: string } {
   return { type: 'session', quote }
@@ -468,6 +470,64 @@ test('自动提炼只在项目开关打开且冷却结束后触发', async () =>
     assert.equal(extracts, 1)
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()))
+    fixture.cleanup()
+  }
+})
+
+test('记忆快照截断前优先保留规则和决策', () => {
+  const now = Date.now()
+  const at = (offset: number): string => new Date(now - offset).toISOString()
+  const item = (id: string, kind: ProjectMemoryItem['kind'], updatedAt: string): ProjectMemoryItem =>
+    ({
+      id,
+      kind,
+      text: id,
+      topic: null,
+      provenance: 'manual',
+      status: 'active',
+      evidence: [],
+      validUntil: null,
+      supersedes: null,
+      confirmedByUser: true,
+      revisions: [],
+      createdAt: updatedAt,
+      updatedAt,
+    }) as unknown as ProjectMemoryItem
+  const items = [
+    ...Array.from({ length: 35 }, (_, index) => item(`p${index}`, 'progress', at(index))),
+    item('late-rule', 'rule', at(100_000)),
+    item('late-decision', 'decision', at(200_000)),
+    item('expired-rule', 'rule', at(300_000)),
+  ]
+  items.at(-1)!.validUntil = at(1)
+  const snapshot = snapshotMemoryItems(items, now)
+  assert.equal(snapshot.length, 30)
+  assert.deepEqual(snapshot.slice(0, 2).map(entry => entry.id), ['late-rule', 'late-decision'])
+  assert.equal(snapshot.some(entry => entry.id === 'expired-rule'), false)
+  assert.equal(snapshot.some(entry => entry.id === 'p0'), true)
+})
+
+test('待确认候选满时拒绝新候选，保留已有候选', () => {
+  const fixture = createStore()
+  try {
+    const candidates = Array.from({ length: MAX_PROJECT_CANDIDATES }, (_, index) => ({
+      kind: 'note',
+      text: `候选 ${index}`,
+      evidence: [sessionEvidence(`候选 ${index}`)],
+    }))
+    fixture.store.addCandidates(fixture.root, candidates)
+    const full = fixture.store.read(fixture.root)
+    assert.equal(full.candidates.length, MAX_PROJECT_CANDIDATES)
+    const firstText = full.candidates[0]?.text
+
+    assert.throws(
+      () => fixture.store.addCandidates(fixture.root, [{ kind: 'note', text: '第 51 条', evidence: [sessionEvidence('第 51 条')] }]),
+      /待确认候选已满/,
+    )
+    const after = fixture.store.read(fixture.root)
+    assert.equal(after.candidates.length, MAX_PROJECT_CANDIDATES)
+    assert.equal(after.candidates[0]?.text, firstText)
+  } finally {
     fixture.cleanup()
   }
 })

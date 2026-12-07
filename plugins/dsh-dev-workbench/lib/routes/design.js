@@ -88,8 +88,8 @@ export async function handleDesignRoute({ route, body, res, wb }) {
     if (action === 'restore') {
       const id = text(body?.id)
       if (!id) throw new Error('缺少版本 id')
-      // 恢复前再留一版，避免“回看旧版”变成不可逆操作。
-      wb.designSnapshot(root, '恢复前')
+      // “恢复前”快照由 designRestore 在锁定目标版本之后创建，
+      // 避免快照触发淘汰时把待恢复的目标版本清掉。
       const restored = wb.designRestore(root, id)
       sendJson(res, 200, { ok: true, root, restored })
       return true
@@ -125,13 +125,14 @@ export async function handleDesignRoute({ route, body, res, wb }) {
         rel: file.rel,
         size: file.size,
         text: file.text,
+        version: file.version,
       })
       return true
     }
 
     if (action === 'save') {
-      const saved = wb.designWriteSource(root, text(body?.rel), body?.text)
-      sendJson(res, 200, { ok: true, root, rel: saved.rel, size: saved.size })
+      const saved = wb.designWriteSource(root, text(body?.rel), body?.text, text(body?.version))
+      sendJson(res, 200, { ok: true, root, rel: saved.rel, size: saved.size, version: saved.version })
       return true
     }
 

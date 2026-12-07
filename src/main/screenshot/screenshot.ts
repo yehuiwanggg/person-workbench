@@ -21,6 +21,7 @@ import {
   type ShotWindow,
 } from '../../shared/screenshot'
 import { captureDisplaysNative } from './native-capture'
+import { pickScreenSource } from './source-pick'
 import { listTopWindows, type TopWindowRect } from './window-list'
 
 interface ScreenshotServiceOptions {
@@ -38,6 +39,8 @@ interface ScreenCapture {
   image?: NativeImage
   dataUrl?: string
   label: string
+  /** desktopCapturer 的源 id，回退抓图时用来防止两块屏共用同一张图。 */
+  sourceId?: string
 }
 
 const MAX_DATA_URL_LENGTH = 96 * 1024 * 1024
@@ -165,6 +168,9 @@ export class ScreenshotService {
     if (!win) return { ok: false, error: '截图窗口已关闭' }
     const image = this.imageFromDataUrl(dataUrl)
     if (!image) return { ok: false, error: '截图数据无效' }
+    // 保存对话框打开期间用户可能按 Esc/右键关掉覆盖层，甚至已经开始下一次截图。
+    // 返回后必须确认还是同一帧，否则不能把已经关闭的旧窗口重新 show 出来。
+    const frameId = this.frameId
 
     // 保存对话框是独立窗口；先藏覆盖层，取消后再显示回来，避免对话框被置顶窗盖住。
     win.hide()
@@ -176,7 +182,7 @@ export class ScreenshotService {
     })
 
     if (result.canceled || !result.filePath) {
-      if (!win.isDestroyed()) {
+      if (this.active && this.frameId === frameId && !win.isDestroyed()) {
         // 取消保存后把焦点还给覆盖层，否则用户要再点一下才能继续画/复制。
         win.setOpacity(1)
         win.show()
@@ -190,7 +196,7 @@ export class ScreenshotService {
       this.options.onCaptured?.('save', result.filePath)
       return { ok: true, path: result.filePath }
     } catch (error) {
-      if (!win.isDestroyed()) {
+      if (this.active && this.frameId === frameId && !win.isDestroyed()) {
         win.setOpacity(1)
         win.show()
         win.focus()
@@ -335,11 +341,20 @@ export class ScreenshotService {
         .filter((capture): capture is ScreenCapture => capture !== null)
       if (captures.length === displays.length) return captures
     }
-    const captures = await Promise.all(displays.map((display) => this.captureDisplay(display)))
-    return captures.filter((capture): capture is ScreenCapture => capture !== null)
+    const captures: ScreenCapture[] = []
+    const usedSources = new Set<string>()
+    // 回退路径逐屏抓：desktopCapturer 一次返回所有源，两块同尺寸屏可能匹配到同一个源。
+    // 串行并记录已用 id，保证每块屏拿到不同的截图。
+    for (const display of displays) {
+      const capture = await this.captureDisplay(display, usedSources)
+      if (!capture) continue
+      captures.push(capture)
+      if (capture.sourceId) usedSources.add(capture.sourceId)
+    }
+    return captures
   }
 
-  private async captureDisplay(display: Display): Promise<ScreenCapture | null> {
+  private async captureDisplay(display: Display, usedSources: ReadonlySet<string>): Promise<ScreenCapture | null> {
     const width = Math.max(1, Math.round(display.size.width * display.scaleFactor))
     const height = Math.max(1, Math.round(display.size.height * display.scaleFactor))
     const sources = await desktopCapturer.getSources({
@@ -349,20 +364,30 @@ export class ScreenshotService {
     })
     if (sources.length === 0) return null
 
-    const preferred = sources.find((source) => source.display_id === String(display.id))
-    const fallback = sources.find((source) => {
-      const size = source.thumbnail.getSize()
-      if (size.width <= 0 || size.height <= 0) return false
-      return Math.abs(size.width / size.height - width / height) < 0.02
-    })
-    const source = preferred ?? fallback ?? (sources.length === 1 ? sources[0] : null)
-    if (!source) return null
-    if (source.thumbnail.isEmpty()) return null
+    const picked = pickScreenSource(
+      sources.map((source) => {
+        const size = source.thumbnail.getSize()
+        return {
+          id: source.id,
+          displayId: source.display_id,
+          width: size.width,
+          height: size.height,
+        }
+      }),
+      String(display.id),
+      width,
+      height,
+      usedSources,
+    )
+    if (!picked) return null
+    const source = sources.find((item) => item.id === picked.id)
+    if (!source || source.thumbnail.isEmpty()) return null
 
     return {
       display,
       image: source.thumbnail,
       label: display.label || `显示器 ${display.id}`,
+      sourceId: source.id,
     }
   }
 

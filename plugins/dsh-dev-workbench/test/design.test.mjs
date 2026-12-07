@@ -150,6 +150,41 @@ try {
   assert.equal(restored.count, version.count)
   assert.match(await readFile(join(root, 'index.html'), 'utf8'), /v2/)
 
+  // 版本列表满 40 时，“恢复前”快照会淘汰最旧版本；目标必须在快照前锁定，
+  // 否则恢复最旧一版会报“版本不存在或已被清理”。
+  const pinnedRoot = await mkdtemp(join(tmpdir(), 'wb-design-pinned-'))
+  try {
+    await writeFile(join(pinnedRoot, 'index.html'), '<html>target</html>')
+    const pinnedStore = new Map()
+    const target = captureVersion(pinnedStore, pinnedRoot, '目标版本')
+    for (let index = 1; index < 40; index += 1) captureVersion(pinnedStore, pinnedRoot, `版本 ${index}`)
+    assert.equal(listVersions(pinnedStore, pinnedRoot).length, 40)
+    await writeFile(join(pinnedRoot, 'index.html'), '<html>changed</html>')
+    const pinned = restoreVersion(pinnedStore, pinnedRoot, target.id)
+    assert.equal(pinned.count, 1)
+    assert.match(await readFile(join(pinnedRoot, 'index.html'), 'utf8'), /target/)
+  } finally {
+    await rm(pinnedRoot, { recursive: true, force: true })
+  }
+
+  // 部分文件恢复失败时要带回 failed，界面不能只显示“已恢复”。
+  const partialRoot = await mkdtemp(join(tmpdir(), 'wb-design-partial-'))
+  try {
+    await writeFile(join(partialRoot, 'a.txt'), 'a-target')
+    await writeFile(join(partialRoot, 'b.txt'), 'b-target')
+    const partialStore = new Map()
+    const partial = captureVersion(partialStore, partialRoot, '部分失败')
+    await rm(join(partialRoot, 'b.txt'))
+    await mkdir(join(partialRoot, 'b.txt'))
+    const result = restoreVersion(partialStore, partialRoot, partial.id)
+    assert.equal(result.total, 2)
+    assert.equal(result.count, 1)
+    assert.equal(result.failed.length, 1)
+    assert.equal(result.failed[0].rel, 'b.txt')
+  } finally {
+    await rm(partialRoot, { recursive: true, force: true })
+  }
+
   const toolRoot = await mkdtemp(join(tmpdir(), 'wb-design-tool-'))
   try {
     let spec = null
@@ -301,9 +336,25 @@ function shareGet(share, path, headers = {}) {
     assert.equal(normalizeSourceRel('a.exe'), '')
     const saved = saveDesignSource(sourceRoot, 'pages/detail.html', '<html>v1</html>')
     assert.equal(saved.rel, 'pages/detail.html')
-    assert.equal(readDesignSource(sourceRoot, 'pages/detail.html').text, '<html>v1</html>')
-    saveDesignSource(sourceRoot, 'pages/detail.html', '<html>v2</html>')
+    assert.ok(saved.version)
+    const opened = readDesignSource(sourceRoot, 'pages/detail.html')
+    assert.equal(opened.text, '<html>v1</html>')
+    assert.equal(opened.version, saved.version)
+    const next = saveDesignSource(sourceRoot, 'pages/detail.html', '<html>v2</html>', opened.version)
+    assert.notEqual(next.version, opened.version)
     assert.equal(readDesignSource(sourceRoot, 'pages/detail.html').text, '<html>v2</html>')
+    // 打开后文件被外部改过：旧 version 保存必须拒绝，不能静默覆盖。
+    saveDesignSource(sourceRoot, 'pages/detail.html', '<html>external</html>')
+    assert.throws(
+      () => saveDesignSource(sourceRoot, 'pages/detail.html', '<html>stale</html>', next.version),
+      /外部修改/,
+    )
+    // 文件被删掉也不能凭旧编辑器内容重新创建。
+    await rm(join(sourceRoot, 'pages/detail.html'))
+    assert.throws(
+      () => saveDesignSource(sourceRoot, 'pages/detail.html', '<html>deleted</html>', next.version),
+      /已被删除/,
+    )
     assert.throws(() => readDesignSource(sourceRoot, 'missing.html'), /ENOENT/)
     assert.throws(() => saveDesignSource(sourceRoot, 'big.html', 'x'.repeat(512 * 1024 + 1)), /512KB/)
   } finally {

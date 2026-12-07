@@ -127,6 +127,8 @@ export interface DesignSourceFile {
   rel: string
   size: number
   text: string
+  /** 内容版本；保存时回传，Host 用它拒绝覆盖外部修改。 */
+  version: string
 }
 
 export interface DesignAssetUploadResult {

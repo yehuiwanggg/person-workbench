@@ -27,29 +27,45 @@ function serverKey(root) {
 export const designMethods = {
   async ensureDesignServer(root) {
     if (!(this.designServers instanceof Map)) this.designServers = new Map()
+    if (!(this.designServerPending instanceof Map)) this.designServerPending = new Map()
     const target = resolve(root)
     const key = serverKey(target)
     const existing = this.designServers.get(key)
     if (existing) return existing.info()
+    // 两个视图/两次点击可能同时打开同一设计目录；先到先建，后到的等同一个
+    // open()，否则会起两个静态服务器、只把最后一个登记进 map，前一个泄漏。
+    const pending = this.designServerPending.get(key)
+    if (pending) return pending
 
-    const server = new DesignServer({
-      root: target,
-      onChange: (files) => {
-        this.broadcast({
-          type: 'design',
-          action: 'change',
-          root: target,
-          files,
-          at: Date.now(),
-        })
-      },
-      log: (message) => {
-        if (this.config?.log === true) console.warn(`[design] ${message}`)
-      },
-    })
-    const info = await server.open()
-    this.designServers.set(key, server)
-    return info
+    const task = (async () => {
+      const server = new DesignServer({
+        root: target,
+        onChange: (files) => {
+          this.broadcast({
+            type: 'design',
+            action: 'change',
+            root: target,
+            files,
+            at: Date.now(),
+          })
+        },
+        log: (message) => {
+          if (this.config?.log === true) console.warn(`[design] ${message}`)
+        },
+      })
+      try {
+        const info = await server.open()
+        if (!this.disposed) this.designServers.set(key, server)
+        return info
+      } catch (error) {
+        server.close()
+        throw error
+      } finally {
+        this.designServerPending.delete(key)
+      }
+    })()
+    this.designServerPending.set(key, task)
+    return task
   },
 
   closeDesignServers() {
@@ -115,8 +131,8 @@ export const designMethods = {
     return readDesignSource(root, rel)
   },
 
-  designWriteSource(root, rel, text) {
-    return saveDesignSource(root, rel, text)
+  designWriteSource(root, rel, text, version) {
+    return saveDesignSource(root, rel, text, version)
   },
 
   // 手机预览：同一设计目录只开一个分享入口，重复点击沿用旧的并更新起始屏。

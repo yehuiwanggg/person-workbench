@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { memoryTranscript, parseMemoryCandidates, parseMemorySemanticTerms, redactMemorySecrets, selectMemoryContext, formatMemoryContext, memoryPathInside, Workbench } from '../index.js'
+import { memoryTranscript, parseMemoryCandidates, parseMemorySemanticTerms, redactMemorySecrets, selectMemoryContext, formatMemoryContext, formatMemoryContextWithUsed, memoryPathInside, Workbench } from '../index.js'
 
 function sessionWith(messages) {
   return {
@@ -190,6 +190,20 @@ test('formatMemoryContext caps the injected text', () => {
   assert.match(text, /项目记忆（自动注入/)
 })
 
+test('formatMemoryContextWithUsed only reports entries that actually fit', () => {
+  const items = [
+    { id: 'empty', kind: 'note', text: '   ', topic: '', updatedAt: new Date().toISOString() },
+    { id: 'rule', kind: 'rule', text: `规则 ${'规'.repeat(100)}`, topic: '约束', updatedAt: new Date().toISOString() },
+    { id: 'progress', kind: 'progress', text: `进度 ${'进'.repeat(100)}`, topic: '进度', updatedAt: new Date().toISOString() },
+  ]
+  const formatted = formatMemoryContextWithUsed(items, 120)
+  assert.equal(formatted.usedItems.length, 1)
+  assert.equal(formatted.usedItems[0].id, 'rule')
+  assert.match(formatted.text, /规则/)
+  assert.doesNotMatch(formatted.text, /进度/)
+  assert.deepEqual(formatMemoryContextWithUsed(items, 0), { text: '', usedItems: [] })
+})
+
 test('injectMemoryContextSemantic injects a semantically matched memory', async () => {
   const ctx = {
     get(name) {
@@ -227,6 +241,34 @@ test('injectMemoryContextSemantic injects a semantically matched memory', async 
   assert.equal(injected.messages.length, 2)
   assert.match(injected.messages[1].content[0].text, /pnpm 9/)
   assert.match(injected.messages[1].content[0].text, /项目记忆（自动注入/)
+})
+
+test('injection only marks entries that fit the character budget', () => {
+  const wb = new Workbench({}, {})
+  const items = Array.from({ length: 5 }, (_, index) => ({
+    id: `n${index}`,
+    kind: 'rule',
+    text: `第 ${index} 条 ${'内容'.repeat(300)}`,
+    topic: '预算',
+    status: 'active',
+    updatedAt: new Date().toISOString(),
+    validUntil: null,
+  }))
+  assert.equal(wb.setMemoryContext({ root: 'D:\\project', items }), 5)
+  const original = { id: 'u1', role: 'user', content: [{ type: 'text', text: '继续' }] }
+  const payload = {
+    agent: { session: { id: 's1', header: { id: 's1', cwd: 'D:\\project\\person-workbench' } } },
+    messages: [original],
+    step: 1,
+  }
+  const injected = wb.injectMemoryContext(payload, { kind: 'enter', messages: [original] })
+  assert.equal(injected.messages.length, 2)
+  const state = wb.memoryInjectionState('s1')
+  assert.ok(state.injectedIds.size > 0)
+  assert.ok(state.injectedIds.size < 5)
+  const trace = wb.memoryInjectionTraces.at(-1)
+  assert.equal(trace.ids.length, state.injectedIds.size)
+  assert.deepEqual(new Set(trace.ids), state.injectedIds)
 })
 
 test('injectMemoryContext adds one user message on the first step and respects project roots', () => {

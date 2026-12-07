@@ -75,6 +75,8 @@ export class Workbench {
     this.codeFlow = []
     /** 本机构建记录（最近 JOB_RING 条）。 */
     this.jobs = []
+    /** 正在构建的项目路径。构建/Maven 生命周期必须同项目串行，避免两个进程同时改 target。 */
+    this.buildLocks = new Set()
     /**
      * 最近有动静的会话 id。客户端拿不到 sessionId 时（视图槽不保证透传），
      * /transcript 用它兜底——总比空着好，而且“最近在动的那个”就是用户正在看的会话。
@@ -89,6 +91,8 @@ export class Workbench {
     this.changeSets = new Map()
     /** 设计目录 → 独立静态预览服务器；随宿主进程存在，重启后按 root 重建。 */
     this.designServers = new Map()
+    /** 设计目录 → 正在进行中的 open()；并发打开同一目录时复用，避免起两个服务。 */
+    this.designServerPending = new Map()
     /** 设计目录 → 内存版本快照（最多 40 版）。 */
     this.designVersions = new Map()
     /** 关键词兜底的节流表：sessionId → 上次自动切设计 tab 的时间。 */
@@ -376,7 +380,7 @@ export class Workbench {
 
 // ---------------------------------------------------------------- 纯函数
 
-export { memoryTranscript, parseMemoryCandidates, parseMemorySemanticTerms, redactMemorySecrets, selectMemoryContext, formatMemoryContext, memoryPathInside } from './lib/memory-api.js'
+export { memoryTranscript, parseMemoryCandidates, parseMemorySemanticTerms, redactMemorySecrets, selectMemoryContext, formatMemoryContext, formatMemoryContextWithUsed, memoryPathInside } from './lib/memory-api.js'
 export { capabilitySectionText, designScreensFor, skillProvider } from './lib/workbench/prompt.js'
 
 // ---------------------------------------------------------------- 插件入口

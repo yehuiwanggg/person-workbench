@@ -98,20 +98,30 @@ export function restoreVersion(store, root, id) {
   const list = map.get(rootKey(root)) ?? []
   const version = list.find((item) => item.id === id)
   if (!version) throw new Error('版本不存在或已被清理')
+  // 恢复前先留一版，避免“回看旧版”变成不可逆操作。
+  // 注意：captureVersion 可能把最旧版本淘汰掉，所以必须先找到目标版本并
+  // 持有它的对象；这里再快照，目标对象仍在内存里，不会因列表淘汰而丢失。
+  captureVersion(map, root, '恢复前')
   const base = resolve(root)
   let count = 0
+  const failed = []
   for (const [rel, buffer] of version.files) {
     // 快照只在本进程内产生；仍再校验一次，避免异常 rel 写出设计目录。
     const target = resolve(base, rel)
     const check = relative(base, target)
-    if (check.startsWith('..') || resolve(base) === target) continue
+    if (check.startsWith('..') || resolve(base) === target) {
+      failed.push({ rel, reason: '路径不在设计目录里' })
+      continue
+    }
     try {
       mkdirSync(dirname(target), { recursive: true })
       writeFileSync(target, buffer)
       count += 1
-    } catch {
-      // 单个文件失败时保留其他已恢复文件，并把成功数量返回给界面。
+    } catch (error) {
+      // 单个文件失败时保留其他已恢复文件，但要把失败原因带回界面，
+      // 不能只报“已恢复”让用户以为整版都回去了。
+      failed.push({ rel, reason: error instanceof Error ? error.message : String(error) })
     }
   }
-  return { id: version.id, label: version.label, count }
+  return { id: version.id, label: version.label, count, total: version.files.size, failed }
 }

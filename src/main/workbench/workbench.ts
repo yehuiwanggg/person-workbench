@@ -16,6 +16,7 @@ import {
 } from '../../shared/workbench'
 import { logMainError } from '../log'
 import { normalizeProjectRoot, ProjectMemoryStore } from './project-memory'
+import { snapshotMemoryItems } from './memory-snapshot'
 
 const ACTIVITY_VERSION = 1
 const MAX_ACTIVITY = 200
@@ -131,7 +132,7 @@ export class WorkbenchMemoryService {
     this.autoExtractInFlight.add(root)
     this.autoExtractLastAt.set(root, now)
     try {
-      await this.extractProjectItems(root, id, { autoWrite: project.autoWrite })
+      await this.extractProjectItems(root, id, { auto: true, autoWrite: project.autoWrite })
     } catch (error) {
       // 自动提炼失败不弹错：下一轮 turn end 冷却后会再试。
       if (process.env.PERSON_WORKBENCH_DEBUG) {
@@ -198,7 +199,7 @@ export class WorkbenchMemoryService {
   async extractProjectItems(
     projectRoot: unknown,
     sessionId: unknown = null,
-    options: { autoWrite?: boolean } = {},
+    options: { autoWrite?: boolean; auto?: boolean } = {},
   ): Promise<MemoryOverview> {
     const root = normalizeProjectRoot(projectRoot)
     if (!root) throw new Error('项目路径无效')
@@ -255,6 +256,9 @@ export class WorkbenchMemoryService {
     // 自动提炼返回时用户可能已经关了开关；以落盘状态为准，不能因为请求发起时
     // 是开启状态就绕过审核。
     const current = this.projectMemory.read(root)
+    // 自动提炼请求发出后用户可能关掉开关。关掉表示“别再自动整理我的对话”，
+    // 在途结果也应丢弃，不能换个入口悄悄塞进待审队列；手动提炼不受影响。
+    if (options.auto === true && !current.autoExtract) return this.getOverview(root)
     const autoWrite = options.autoWrite === true && current.autoExtract && current.autoWrite
     const next = autoWrite
       ? this.projectMemory.addAutoItems(root, candidates, sourceSessionId)
@@ -360,21 +364,8 @@ export class WorkbenchMemoryService {
     const project = this.projectMemory.read(root)
     if (!project.available) return
 
-    // 快照只给注入用：最多 30 条、每条截 2000 字，控制在插件的 256 KB
-    // 请求体上限内；插件最终只会选 5 条，长度不影响召回质量。
-    const now = Date.now()
-    const items = project.items
-      .filter(item => item.status === 'active')
-      .filter(item => !item.validUntil || Date.parse(item.validUntil) > now)
-      .slice(0, 30)
-      .map(item => ({
-        id: item.id,
-        kind: item.kind,
-        text: item.text.slice(0, 2000),
-        topic: item.topic,
-        updatedAt: item.updatedAt,
-        validUntil: item.validUntil,
-      }))
+    // 快照只给注入用；排序/截断规则见 snapshotMemoryItems。
+    const items = snapshotMemoryItems(project.items)
 
     const controller = new AbortController()
     const timeout = setTimeout(() => controller.abort(), 5_000)

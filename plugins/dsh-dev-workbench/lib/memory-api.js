@@ -180,8 +180,14 @@ export function selectMemoryContext(context, query, now = Date.now(), extraTerms
   return items.slice(0, limit).map(entry => entry.item)
 }
 
-export function formatMemoryContext(items, maxChars = MEMORY_INJECT_MAX_CHARS) {
-  if (!items.length) return ''
+/**
+ * 按字符预算拼注入文本，同时返回真正进入文本的条目。
+ * 调用方只能把这些条目记成“已注入”；被预算截掉的不能记，
+ * 否则后续轮会误以为已经告诉过模型，而且 trace 会多报。
+ */
+export function formatMemoryContextWithUsed(items, maxChars = MEMORY_INJECT_MAX_CHARS) {
+  const usedItems = []
+  if (!items.length) return { text: '', usedItems }
   const lines = []
   let size = MEMORY_INJECT_MARKER.length + 1
   for (const item of items) {
@@ -195,9 +201,17 @@ export function formatMemoryContext(items, maxChars = MEMORY_INJECT_MAX_CHARS) {
     if (text.length > limit) text = `${text.slice(0, Math.max(0, limit - 1))}…`
     const line = `${prefix}${text}${topic}`
     lines.push(line)
+    usedItems.push(item)
     size += line.length + 1
   }
-  return lines.length ? `${MEMORY_INJECT_MARKER}\n${lines.join('\n')}` : ''
+  return {
+    text: lines.length ? `${MEMORY_INJECT_MARKER}\n${lines.join('\n')}` : '',
+    usedItems: lines.length ? usedItems : [],
+  }
+}
+
+export function formatMemoryContext(items, maxChars = MEMORY_INJECT_MAX_CHARS) {
+  return formatMemoryContextWithUsed(items, maxChars).text
 }
 export const MEMORY_KINDS = new Set(['rule', 'decision', 'gotcha', 'progress', 'note'])
 

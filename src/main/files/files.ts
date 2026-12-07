@@ -51,6 +51,11 @@ interface WindowInput extends EntryInput {
 
 const HEAD_BYTES = 16 * 1024
 const TEXT_CACHE_LIMIT = 3
+// 大文本索引需要整份读入内存；超过这个体积改为十六进制/外部打开，
+// 避免一个超大日志把主进程内存顶满。
+const MAX_TEXT_INDEX_BYTES = 64 * 1024 * 1024
+// 小文本超过这个行数仍走窗口预览，不把整份文本交给高亮器。
+const MAX_INLINE_TEXT_LINES = 4000
 
 interface CachedText {
   bytes: Buffer
@@ -261,6 +266,16 @@ async function readPreview(value: unknown): Promise<FilePreviewResult> {
     }
   }
 
+  if (size > MAX_TEXT_INDEX_BYTES) {
+    return {
+      ...base,
+      kind: 'binary',
+      version: `${size}:${Math.trunc(info.mtimeMs)}`,
+      hexWindow: await hexWindow(target, size, 0, MAX_HEX_WINDOW_BYTES),
+      reason: '文本超过 64MB，可用默认程序打开',
+    }
+  }
+
   if (size > MAX_TEXT_PREVIEW_BYTES) {
     const entry = await loadTextEntry(target, size, info.mtimeMs)
     return {
@@ -277,6 +292,20 @@ async function readPreview(value: unknown): Promise<FilePreviewResult> {
 
   const bytes = await readFileBytes(target)
   const decoded = decodeSmallText(bytes, sniffed.encoding)
+  const lineCount = decoded.text.split('\n').length
+  // 512KB 以内但行数很多的文件，也交给窗口预览，避免前端只截前 4000 行。
+  if (lineCount > MAX_INLINE_TEXT_LINES) {
+    return {
+      ...base,
+      kind: 'text',
+      version: textBufferVersion(bytes),
+      lineEnding: decoded.lineEnding,
+      bom: decoded.bom,
+      editable: false,
+      large: { lineCount, byteLength: size },
+      reason: '文件行数较多，按窗口只读预览',
+    }
+  }
   return {
     ...base,
     kind: 'text',

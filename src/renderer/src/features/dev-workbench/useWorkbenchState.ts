@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { MutableRefObject } from 'react'
-import type { DevScanResponse, DevStateSnapshot, DevWorkbenchEvent } from '../../../../shared/dev-workbench'
+import type { DevJob, DevScanResponse, DevStateSnapshot, DevWorkbenchEvent } from '../../../../shared/dev-workbench'
 import { api } from './dev-workbench-ui'
 
 // /state 与 /scan 是工作台的项目/服务事实来源：
@@ -47,7 +47,13 @@ export function useWorkbenchState(
     if (!port) return
     const off = window.personWorkbench.devWorkbench.onEvent((event: DevWorkbenchEvent) => {
       if (event.type === 'connected') refreshLogsRef.current()
-      if (['connected', 'state', 'server', 'jobs'].includes(event.type)) {
+      // 构建日志每 200ms 推一次 jobs；这里直接把 jobs 合并进快照，
+      // 不再让每段日志都触发一次完整 /state 读取。
+      if (event.type === 'jobs' && Array.isArray(event.jobs)) {
+        setSnapshot(current => (current ? { ...current, jobs: event.jobs as DevJob[] } : current))
+        return
+      }
+      if (['connected', 'state', 'server'].includes(event.type)) {
         scheduleStateRefresh()
         return
       }

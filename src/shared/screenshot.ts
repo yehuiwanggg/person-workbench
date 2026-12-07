@@ -99,11 +99,39 @@ export function resizeRect(
   let top = rect.y
   let right = rect.x + rect.width
   let bottom = rect.y + rect.height
+  const minimum = Math.max(1, minSize)
 
-  if (direction.includes('w')) left = Math.min(right - minSize, Math.max(bounds.x, left + dx))
-  if (direction.includes('e')) right = Math.max(left + minSize, Math.min(bounds.x + bounds.width, right + dx))
-  if (direction.includes('n')) top = Math.min(bottom - minSize, Math.max(bounds.y, top + dy))
-  if (direction.includes('s')) bottom = Math.max(top + minSize, Math.min(bounds.y + bounds.height, bottom + dy))
+  if (direction.includes('w')) left = Math.min(right - minimum, Math.max(bounds.x, left + dx))
+  if (direction.includes('e')) right = Math.max(left + minimum, Math.min(bounds.x + bounds.width, right + dx))
+  if (direction.includes('n')) top = Math.min(bottom - minimum, Math.max(bounds.y, top + dy))
+  if (direction.includes('s')) bottom = Math.max(top + minimum, Math.min(bounds.y + bounds.height, bottom + dy))
+
+  // 选区本来就可能小于最小尺寸（例如只有 3×4），上面的逻辑会以右/下边为锚
+  // 把左边推到负坐标。这里在边界内把短边补到最小尺寸，而不是裁掉负坐标后
+  // 留下 3×8 这种“最小尺寸已生效、导出却更小”的结果。
+  const fitAxis = (start: number, end: number, low: number, high: number, moveStart: boolean): [number, number] => {
+    if (high - low <= minimum) return [low, high]
+    if (end - start < minimum) {
+      if (moveStart || end + minimum > high) start = end - minimum
+      else end = start + minimum
+    }
+    if (start < low) {
+      end += low - start
+      start = low
+    }
+    if (end > high) {
+      start -= end - high
+      end = high
+    }
+    return [start, end]
+  }
+
+  if (direction.includes('w') || direction.includes('e')) {
+    ;[left, right] = fitAxis(left, right, bounds.x, bounds.x + bounds.width, direction.includes('w'))
+  }
+  if (direction.includes('n') || direction.includes('s')) {
+    ;[top, bottom] = fitAxis(top, bottom, bounds.y, bounds.y + bounds.height, direction.includes('n'))
+  }
 
   return { x: left, y: top, width: right - left, height: bottom - top }
 }
@@ -114,6 +142,35 @@ export function pointInRect(point: Point, rect: Rect): boolean {
     point.x <= rect.x + rect.width &&
     point.y >= rect.y &&
     point.y <= rect.y + rect.height
+  )
+}
+
+/** 指针从按下到抬起没有明显移动才算一次点击；标注笔画不能算点击。 */
+export function isClickGesture(start: Point, end: Point, maxDistance = 2): boolean {
+  return Math.hypot(end.x - start.x, end.y - start.y) <= maxDistance
+}
+
+export interface ShotClick {
+  at: number
+  x: number
+  y: number
+  selection: Rect | null
+}
+
+/** 只有“带已有选区的连续两次单击”才是双击复制；从无选区起双击不复制。 */
+export function isRepeatedClick(
+  previous: ShotClick | null,
+  point: Point,
+  now: number,
+  maxDelay = 500,
+  maxDistance = 6,
+): boolean {
+  return Boolean(
+    previous &&
+      previous.selection &&
+      now - previous.at <= maxDelay &&
+      Math.abs(point.x - previous.x) <= maxDistance &&
+      Math.abs(point.y - previous.y) <= maxDistance,
   )
 }
 

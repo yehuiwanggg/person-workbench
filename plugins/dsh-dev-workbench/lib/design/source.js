@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, extname, isAbsolute, relative, resolve } from 'node:path'
 
@@ -7,6 +8,11 @@ const SOURCE_EXTENSIONS = new Set([
 ])
 
 export const MAX_SOURCE_BYTES = 512 * 1024
+
+/** 源码内容版本。用内容哈希而不是 mtime：外部编辑器“保存但内容没变”不应触发冲突。 */
+export function sourceVersion(text) {
+  return createHash('sha256').update(String(text), 'utf8').digest('hex').slice(0, 16)
+}
 
 function isInside(base, target) {
   const rel = relative(base, target)
@@ -71,7 +77,7 @@ export function readDesignSource(root, rel) {
   if (!stat.isFile()) throw new Error('不是文件')
   if (stat.size > MAX_SOURCE_BYTES) throw new Error('文件超过 512KB，请用外部编辑器打开')
   const text = readFileSync(target, 'utf8')
-  return { rel: normalized, path: target, size: stat.size, text }
+  return { rel: normalized, path: target, size: stat.size, text, version: sourceVersion(text) }
 }
 
 /**
@@ -80,7 +86,7 @@ export function readDesignSource(root, rel) {
  * 新文件没有 realpath 可查，所以先按字符串确认目标在根内，创建父目录后再对父目录做
  * realpath 复核：父目录若是指向根外的符号链接，这一步会拒绝写入。
  */
-export function saveDesignSource(root, rel, text) {
+export function saveDesignSource(root, rel, text, expectedVersion = '') {
   const normalized = normalizeSourceRel(rel)
   if (!normalized) throw new Error('只能编辑设计目录里的文本文件')
   if (typeof text !== 'string') throw new Error('缺少文件内容')
@@ -94,10 +100,26 @@ export function saveDesignSource(root, rel, text) {
   }
   const target = resolve(realBase, normalized)
   if (!isInside(realBase, target)) throw new Error('文件不在设计目录里')
+  // 编辑器打开后文件可能被外部编辑器/另一个窗口改过。读取时带内容版本，
+  // 保存时先比对：不一致就拒绝覆盖，避免用户辛苦写的修改被旧页面静默盖掉。
+  if (expectedVersion) {
+    let current
+    try {
+      const stat = statSync(target)
+      if (!stat.isFile()) throw new Error('不是文件')
+      if (stat.size > MAX_SOURCE_BYTES) throw new Error('文件超过 512KB')
+      current = readFileSync(target, 'utf8')
+    } catch {
+      throw new Error('文件已被删除或不可读，请重新打开后再保存')
+    }
+    if (sourceVersion(current) !== expectedVersion) {
+      throw new Error('文件已被外部修改，请重新打开后再保存')
+    }
+  }
   mkdirSync(dirname(target), { recursive: true })
   const realParent = realpathSync(dirname(target))
   if (!isInside(realBase, realParent)) throw new Error('文件不在设计目录里')
   const finalPath = resolve(realParent, normalized.split('/').pop())
   writeFileSync(finalPath, text, 'utf8')
-  return { rel: normalized, path: finalPath, size: bytes }
+  return { rel: normalized, path: finalPath, size: bytes, version: sourceVersion(text) }
 }

@@ -549,7 +549,12 @@ export class ProjectMemoryStore {
       })
     }
     if (!added.length) return project
-    this.write(root, project.items, [...added, ...project.candidates].slice(0, MAX_PROJECT_CANDIDATES), project.autoExtract, project.autoWrite)
+    // 队列满时保留已有候选、明确报错，不能像以前那样 slice 掉最旧的候选：
+    // 用户还没审核的内容被静默替换，等于模型替他做了取舍。
+    if (project.candidates.length + added.length > MAX_PROJECT_CANDIDATES) {
+      throw new Error(`待确认候选已满（最多 ${MAX_PROJECT_CANDIDATES} 条），请先处理现有候选`)
+    }
+    this.write(root, project.items, [...project.candidates, ...added], project.autoExtract, project.autoWrite)
     return this.read(root)
   }
 
