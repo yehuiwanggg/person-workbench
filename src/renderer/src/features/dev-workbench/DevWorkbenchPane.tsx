@@ -45,6 +45,7 @@ import { WorkbenchSidebar } from './WorkbenchSidebar'
 import { FilePreview } from './files/FilePreview'
 import { ProjectConfigDialog } from './ProjectConfigDialog'
 import { ProjectOverview } from './ProjectOverview'
+import { recordScopeFor } from './record-scope'
 import { LocalTerminalPanel } from '../terminal/LocalTerminalPanel'
 import { useLocalTerminals } from '../terminal/useLocalTerminals'
 import {
@@ -148,6 +149,15 @@ export function DevWorkbenchPane({
     refreshDirectory,
   } = useWorkbenchTree(root, port)
   const [previewTab, setPreviewTab] = useState<'app' | 'file' | 'record'>('app')
+  // 开发记录默认看工作区；从项目卡片进入时只看该项目，避免多个项目混在一条时间线上。
+  const [recordProject, setRecordProject] = useState<string | null>(null)
+  // 切换工作区后，旧项目记录不再属于当前工作区，回到工作区总览。
+  useEffect(() => {
+    setRecordProject((current) =>
+      current && recordScopeFor(current, root) === current ? current : null
+    )
+  }, [root])
+  const recordScope = recordScopeFor(recordProject, root)
   // 从搜索命中打开文件时记下行号，编辑器滚到那一行并在标题栏提示。
   const [focusLine, setFocusLine] = useState<number | null>(null)
   const [fileMenu, setFileMenu] = useState<FileMenuState | null>(null)
@@ -286,6 +296,25 @@ export function DevWorkbenchPane({
     isMaven,
     running,
   } = useWorkbenchProjects({ snapshot, scan, root, activePath })
+
+  // 开发记录自动采集只认「工作台登记过的项目根」。把当前工作区、已知项目和服务目录
+  // 一并推给主进程；DSH 里普通的项目会话不必再从记录面板手动开启。
+  const recordRootsKey = useMemo(() => {
+    const roots = new Set<string>()
+    if (root) roots.add(root)
+    if (activePath) roots.add(activePath)
+    for (const item of snapshot?.projects ?? []) if (item.path) roots.add(item.path)
+    for (const item of scan?.projects ?? scan?.runnable ?? []) if (item.path) roots.add(item.path)
+    for (const item of snapshot?.servers ?? []) if (item.path) roots.add(item.path)
+    return [...roots].sort().join('|')
+  }, [snapshot, scan, root, activePath])
+
+  useEffect(() => {
+    const roots = recordRootsKey ? recordRootsKey.split('|') : []
+    void window.personWorkbench.developmentRecord.setRoots(roots).catch(() => {
+      // 记录服务未启动时不阻塞工作台，下次状态变化会再推。
+    })
+  }, [recordRootsKey])
   const { logs, clearLogs: clearLogsCache, refreshLogs } = useWorkbenchLogs(activePath, server, port)
   const openBuildLog = useCallback((tab: 'build' | 'task') => {
     autoPreviewPathRef.current = null
@@ -1047,7 +1076,10 @@ export function DevWorkbenchPane({
               aria-pressed={previewTab === 'record'}
               title="查看当前工作区的开发记录"
               disabled={!root}
-              onClick={() => setPreviewTab('record')}
+              onClick={() => {
+                setRecordProject(null)
+                setPreviewTab('record')
+              }}
             >
               开发记录
             </button>
@@ -1134,6 +1166,10 @@ export function DevWorkbenchPane({
                 hotEnabled={hotEnabled}
                 serverForPath={serverForPath}
                 onOpen={(path) => openProject(path)}
+                onRecord={(path) => {
+                  setRecordProject(root && samePath(path, root) ? null : path)
+                  setPreviewTab('record')
+                }}
                 onStart={(path) => startTarget(path)}
                 onStop={(path) => stopProject(path)}
                 onBuild={(path) => {
@@ -1323,12 +1359,19 @@ export function DevWorkbenchPane({
               }}
             />
           ) : null}
-          {previewTab === 'record' && root && (
-            <DevelopmentRecord key={root} root={root} online={Boolean(port)}
+          {previewTab === 'record' && recordScope && (
+            <DevelopmentRecord
+              key={recordScope}
+              root={recordScope}
+              online={Boolean(port)}
+              onBack={recordProject ? () => setRecordProject(null) : undefined}
               openSession={(id) => {
-                setDevSessionForRoot(root, id)
+                // 会话 cwd 就是 recordScope（项目或工作区），映射到同一个键，
+                // 下次打开这个项目/工作区时才能恢复刚才的会话。
+                setDevSessionForRoot(recordScope, id)
                 onOpenSession(id)
-              }} />
+              }}
+            />
           )}
         </section>
       </div>

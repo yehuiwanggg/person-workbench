@@ -22,6 +22,9 @@ export interface DevDetected {
   hbuilderx?: boolean
   // 微信小程序：没有浏览器预览，只能构建后在微信开发者工具里打开。
   miniprogram?: boolean
+  // 项目声明的运行时版本；只有写出来时才有值，不能拿本机版本代替。
+  nodeVersion?: string | null
+  javaVersion?: string | null
   // 实际使用的包管理器，以及声明值与本机可执行性不一致时的回退信息。
   manager?: string | null
   managerRequested?: string | null
@@ -212,6 +215,9 @@ export interface DevRunnable {
   folderName?: string
   kind?: string
   framework?: string | null
+  // 项目声明的版本，不是本机实际安装版本。
+  nodeVersion?: string | null
+  javaVersion?: string | null
   devCommand?: string | null
   buildCommand?: string | null
   testCommand?: string | null

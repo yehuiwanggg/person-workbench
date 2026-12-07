@@ -60,6 +60,8 @@ export function useWorkbenchProjects({ snapshot, scan, root, activePath }: Optio
         testCommand: detected?.testCommand,
         port: project.port ?? detected?.port ?? 0,
         framework: detected?.framework,
+        nodeVersion: detected?.nodeVersion,
+        javaVersion: detected?.javaVersion,
         runnable: Boolean(devCommand) && !detected?.miniprogram,
         hbuilderx: Boolean(detected?.hbuilderx),
         miniprogram: Boolean(detected?.miniprogram),

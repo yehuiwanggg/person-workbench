@@ -13,6 +13,84 @@ import {
   str,
 } from './shared.js'
 
+function xmlTag(xml, name) {
+  const match = xml.match(new RegExp(`<${name}>\\s*([^<]+?)\\s*</${name}>`, 'i'))
+  return match ? match[1].trim() : ''
+}
+
+function pomProperties(xml) {
+  const block = xml.match(/<properties>([\s\S]*?)<\/properties>/i)
+  const values = new Map()
+  if (!block) return values
+  for (const match of block[1].matchAll(/<([A-Za-z0-9_.-]+)>\s*([^<]+?)\s*<\/\1>/g)) {
+    values.set(match[1], match[2].trim())
+  }
+  return values
+}
+
+function resolvePomValue(value, properties) {
+  let next = value
+  for (let depth = 0; depth < 3; depth += 1) {
+    next = next.replace(/\$\{([^}]+)\}/g, (raw, key) => properties.get(key) ?? raw)
+  }
+  return next.includes('${') ? '' : next
+}
+
+/**
+ * 项目声明的 Node 版本：package.json engines.node 优先，其次 .nvmrc / .node-version。
+ * 这里返回声明值而不是本机实际版本，卡片只负责告诉用户“项目要求什么”。
+ */
+export function nodeVersionOf(pkg, nvmrc = '', nodeVersionFile = '') {
+  const engines = pkg && pkg.engines && pkg.engines.node
+  if (typeof engines === 'string' && engines.trim()) return engines.trim()
+  for (const source of [nvmrc, nodeVersionFile]) {
+    const line = String(source || '')
+      .split(/\r?\n/)
+      .map((item) => item.trim())
+      .find((item) => item && !item.startsWith('#'))
+    if (line) return line.replace(/^v(?=\d)/, '')
+  }
+  return ''
+}
+
+/**
+ * 项目声明的 Java 版本：Maven 从 java.version / maven.compiler.* 读，Gradle 从
+ * sourceCompatibility / jvmToolchain 读。Spring Boot 父 pom 隐式管理的版本没有写出来，
+ * 这种情况返回空串，不拿本机 JDK 猜。
+ */
+export function javaVersionOf(pom = '', gradle = '') {
+  const xml = String(pom || '')
+  if (xml.trim()) {
+    const properties = pomProperties(xml)
+    const tags = [
+      'java.version',
+      'maven.compiler.release',
+      'maven.compiler.source',
+      'maven.compiler.target',
+    ]
+    for (const tag of tags) {
+      const raw = xmlTag(xml, tag)
+      if (!raw) continue
+      const value = resolvePomValue(raw, properties)
+      if (value) return value
+    }
+    const pluginRelease = xml.match(
+      /<artifactId>\s*maven-compiler-plugin\s*<\/artifactId>[\s\S]*?<release>\s*([^<]+?)\s*<\/release>/i,
+    )?.[1]
+    if (pluginRelease) {
+      const value = resolvePomValue(pluginRelease.trim(), properties)
+      if (value) return value
+    }
+  }
+  const text = String(gradle || '')
+  if (!text.trim()) return ''
+  const compatibility = text.match(
+    /(?:sourceCompatibility|targetCompatibility)\s*(?:=\s*|\(\s*)['"]?(?:JavaVersion\.VERSION_)?(\d+(?:\.\d+)?)/i,
+  )
+  const toolchain = text.match(/(?:jvmToolchain|JavaLanguageVersion\.of)\s*\(\s*(\d+)\s*\)/i)
+  return compatibility?.[1] || toolchain?.[1] || ''
+}
+
 /** 常见的开发服务器默认端口：探测不到配置时给个可信的提示值。 */
 const DEFAULT_PORTS = {
   vite: 5173,
@@ -693,6 +771,19 @@ export async function detectAt(dir) {
   const testCommand = (eco && eco.testCommand) || pkgTest || ''
   const hbuilderx = !finalCommand && (await isHbuilderxProject(dir, pkg))
 
+  // 版本只做“声明值”展示：Node 优先 package.json engines，Java 只在探测成 Java 项目时读 pom/gradle。
+  // 读不到就留空，卡片不显示，避免把本机运行时版本误标成项目要求。
+  let nodeVersion = nodeVersionOf(pkg)
+  if (!nodeVersion) {
+    nodeVersion = nodeVersionOf(null, await readTextSafe(join(dir, '.nvmrc')), await readTextSafe(join(dir, '.node-version')))
+  }
+  let javaVersion = ''
+  if (eco && eco.kind === 'java') {
+    const pom = await readTextSafe(join(dir, 'pom.xml'))
+    const gradle = [await readTextSafe(join(dir, 'build.gradle')), await readTextSafe(join(dir, 'build.gradle.kts'))].join('\n')
+    javaVersion = javaVersionOf(pom, gradle)
+  }
+
   // 微信小程序：manifest.json 里有 mp-weixin，且没有 H5 启动方式。
   // 这种项目没有浏览器可预览的 dev server，不能给它拼 Web/H5 预览；
   // 能做的只有构建 mp-weixin，再把产物交给微信开发者工具。
@@ -731,6 +822,9 @@ export async function detectAt(dir) {
     // kind 是给人看的「这是什么项目」：web / app / python / java / go / node / other。
     kind,
     framework: miniprogram ? 'mp-weixin' : hbuilderx ? 'hbuilderx' : finalFramework,
+    // 项目声明版本，空串表示没有声明；卡片据此决定是否显示版本标签。
+    nodeVersion: nodeVersion || null,
+    javaVersion: javaVersion || null,
     manager,
     // 锁文件/packageManager 声明的管理器，以及因为本机不可执行而回退的标记。
     managerRequested: selection.requested,
@@ -782,6 +876,8 @@ export async function detectWorkspace(target) {
       folderName: child.folderName,
       kind: child.kind,
       framework: child.framework,
+      nodeVersion: child.nodeVersion,
+      javaVersion: child.javaVersion,
       devCommand: child.devCommand,
       port: child.port,
       runnable: child.runnable,
@@ -825,6 +921,8 @@ export async function collectProjects(target, depth) {
           folderName: info.folderName,
           kind: info.kind,
           framework: info.framework,
+          nodeVersion: info.nodeVersion,
+          javaVersion: info.javaVersion,
           devCommand: info.devCommand,
           buildCommand: info.buildCommand,
           testCommand: info.testCommand,

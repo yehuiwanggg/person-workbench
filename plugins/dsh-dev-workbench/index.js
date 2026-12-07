@@ -109,6 +109,11 @@ export class Workbench {
     this.memoryInjectionTraces = []
     /** 已注入「运行提示」的项目根：root → 注入时间；每个项目根只提示一次，避免每轮重复。 */
     this.launchHintedRoots = new Map()
+    /**
+     * sessionId → 从开发记录节点开启会话时预置的续接上下文。
+     * 只在首轮注入一次；按会话 id 存，会话结束或超过 30 分钟自然失效。
+     */
+    this.recordContexts = new Map()
     this.disposers = []
     this.logTimers = new Map()
     this.watchdog = null

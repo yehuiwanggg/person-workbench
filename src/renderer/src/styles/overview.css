@@ -251,6 +251,25 @@
   line-height: 14px;
 }
 
+.dev-project-runtimes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 6px;
+}
+
+.dev-project-runtime {
+  padding: 1px 6px;
+  border: 1px solid rgba(47, 93, 80, 0.12);
+  border-radius: 5px;
+  background: #f4f7f5;
+  color: #4d6259;
+  font-family: 'Cascadia Mono', Consolas, monospace;
+  font-size: 9.5px;
+  line-height: 15px;
+  white-space: nowrap;
+}
+
 .dev-project-cmd {
   overflow: hidden;
   margin-top: 7px;
@@ -262,13 +281,41 @@
 }
 
 .dev-project-last {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   overflow: hidden;
   min-height: 13px;
   margin-top: 6px;
   color: #7b8780;
   font-size: 9.5px;
-  text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.dev-project-last > span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dev-project-record {
+  flex: 0 0 auto;
+  padding: 2px 6px;
+  border: 1px solid rgba(47, 93, 80, 0.18);
+  border-radius: 5px;
+  background: #f7faf8;
+  color: #2f5d50;
+  font: inherit;
+  font-size: 9.5px;
+  line-height: 1.35;
+  cursor: pointer;
+}
+
+.dev-project-record:hover {
+  border-color: rgba(47, 93, 80, 0.38);
+  background: #eef5ef;
+  color: #1f4a3e;
 }
 
 .dev-project-actions {

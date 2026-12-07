@@ -76,6 +76,9 @@ const api: PersonWorkbenchApi = {
     list: (root, before) => ipcRenderer.invoke('development-record:list', root, before),
     detail: (root, id) => ipcRenderer.invoke('development-record:detail', root, id),
     open: (root, placement, anchor) => ipcRenderer.invoke('development-record:open', root, placement, anchor),
+    sync: (root, limit) => ipcRenderer.invoke('development-record:sync', root, limit),
+    remove: (root, node) => ipcRenderer.invoke('development-record:remove', root, node),
+    setRoots: (roots) => ipcRenderer.invoke('development-record:set-roots', roots),
     onChanged: (callback) => {
       const listener = (_event: unknown, root: string): void => callback(root)
       ipcRenderer.on('development-record:changed', listener)

@@ -239,6 +239,48 @@ export async function injectMemoryContextSemantic(payload, decision) {
     return this.injectMemoryContext(payload, decision, extraTerms)
   }
 
+  /**
+   * 从开发记录节点开启的会话：主进程在创建会话后把「节点目标 + 最近进展 + 未完成事项」
+   * 预置到 recordContexts，这里在首轮注入一次。
+   *
+   * 为什么放在 pre-step 而不是直接改 user/message：用户还没输入第一条消息，
+   * 预置内容只能作为上下文消息进入模型，不能伪装成用户的指令；同时只注入一次，
+   * 后续轮不再重复占用窗口。异常一律原样返回 decision，不影响正常对话。
+   */
+export function injectRecordContext({ agent, step }, decision) {
+    if (step !== 1 || !decision || decision.kind !== 'enter' || !decision.messages.length) return decision
+    const sessionId = String(agent?.session?.id || agent?.session?.header?.id || '').replace(/^session-/, '')
+    if (!sessionId || !this.recordContexts) return decision
+    const entry = this.recordContexts.get(sessionId)
+    if (!entry) return decision
+    // 无论是否过期都只尝试一次，避免下一轮又命中。
+    this.recordContexts.delete(sessionId)
+    if (Date.now() - entry.at > 30 * 60 * 1000) return decision
+    const message = {
+      id: randomUUID(),
+      role: 'user',
+      content: [{ type: 'text', text: entry.text }],
+      source: { kind: 'development-record', form: 'context' },
+    }
+    const lastClaimedIndex = decision.messages.findLastIndex(message => decision.messages.includes(message))
+    const at = lastClaimedIndex >= 0 ? lastClaimedIndex + 1 : decision.messages.length
+    return { ...decision, messages: decision.messages.toSpliced(at, 0, message) }
+  }
+
+  /** 主进程在打开节点会话后调用；只保留最近 60 条，旧的自然淘汰。 */
+export function setRecordContext(sessionId, text) {
+    const id = String(sessionId || '').replace(/^session-/, '')
+    const value = typeof text === 'string' ? text.trim() : ''
+    if (!id || !value) return false
+    if (!this.recordContexts) this.recordContexts = new Map()
+    this.recordContexts.delete(id)
+    this.recordContexts.set(id, { text: value.slice(0, 6000), at: Date.now() })
+    while (this.recordContexts.size > 60) {
+      this.recordContexts.delete(this.recordContexts.keys().next().value)
+    }
+    return true
+  }
+
 // 会话事件不是广播在应用根 ctx 上：dsh-session 用「会话仓库自己的 ctx + 会话作用域载体」
   // 派发 'session/event'，只在同一作用域链（或未打标签的监听者）上才会被投递。
   // 实测在本插件根 ctx 上注册监听能注册成功但收不到任何事件，所以优先挂到 sessions 服务的 ctx 上。
@@ -286,6 +328,16 @@ export async function injectMemoryContextSemantic(payload, decision) {
       const decision = await next()
       try {
         return await this.injectMemoryContextSemantic(payload, decision)
+      } catch {
+        return decision
+      }
+    })
+
+    // 开发记录续接：只在从节点开启的会话首轮命中一次，排在记忆之后、运行提示之前。
+    listen('agent/pre-step', async (payload, next) => {
+      const decision = await next()
+      try {
+        return this.injectRecordContext(payload, decision)
       } catch {
         return decision
       }
@@ -467,6 +519,18 @@ export function findSession(requested) {
     return sessions.get(requested) || sessions.get(`session-${bare}`) || sessions.get(bare) || null
   }
 
+/** 会话最初的工作区根：sessionRoots 里可能按带/不带前缀两种 key 存。 */
+export function sessionRootFor(session, sessionId) {
+    const bare = String(sessionId || '').replace(/^session-/, '')
+    for (const key of [sessionId, bare, `session-${bare}`]) {
+      if (!key) continue
+      const root = this.sessionRoots.get(key)
+      if (typeof root === 'string' && root) return root
+    }
+    const direct = session?.cwd || session?.session?.header?.cwd || session?.header?.cwd
+    return typeof direct === 'string' ? direct : ''
+  }
+
 export function ingestSessionEvent(session, event) {
     if (!event || typeof event !== 'object' || !event.type) return
     // 同一事件可能同时从根 ctx 与会话仓库 ctx 各投递一次（订阅做了兜底），按 会话+seq 去重，
@@ -479,7 +543,20 @@ export function ingestSessionEvent(session, event) {
     this.seenEvents.add(seqKey)
 
     if (sessionId && /^(user\/message|assistant\/message|turn\/start|turn\/end|tool\/call|workspace\/changes)$/.test(event.type)) {
-      this.broadcast({ type: 'development-record', sessionId })
+      // 带上根目录与 subagent 标记：主进程只有知道会话属于哪个已登记项目，
+      // 才能把普通项目会话自动挂到开发记录主线；子 agent 不进记录。
+      const subagent = Boolean(session && (
+        session.origin === 'subagent' ||
+        session.parentSession ||
+        session.header?.origin === 'subagent' ||
+        session.header?.parentSession
+      ))
+      this.broadcast({
+        type: 'development-record',
+        sessionId,
+        root: this.sessionRootFor(session, sessionId),
+        subagent,
+      })
     }
 
     this.eventTypes.set(event.type, (this.eventTypes.get(event.type) || 0) + 1)
@@ -599,4 +676,4 @@ export function broadcast(payload) {
    * 存下来只会让界面显示上一次的事实。每次都现读，慢一点但永远是真的。
    */
 
-export const eventsMethods = { pushActivity, readActivity, setMemoryContext, memoryContextFor, searchMemory, memoryInjectionState, recordMemoryInjection, injectMemoryContext, injectMemoryContextSemantic, injectLaunchHint, subscribeHostEvents, storeEventCtx, activityForEvent, timelineFromSession, findSession, ingestSessionEvent, maybeDesignFromUserMessage, addStream, removeStream, ensureKeepalive, broadcast }
+export const eventsMethods = { pushActivity, readActivity, setMemoryContext, memoryContextFor, searchMemory, memoryInjectionState, recordMemoryInjection, injectMemoryContext, injectMemoryContextSemantic, injectLaunchHint, injectRecordContext, setRecordContext, subscribeHostEvents, storeEventCtx, activityForEvent, timelineFromSession, findSession, sessionRootFor, ingestSessionEvent, maybeDesignFromUserMessage, addStream, removeStream, ensureKeepalive, broadcast }

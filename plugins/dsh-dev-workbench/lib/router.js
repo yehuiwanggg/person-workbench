@@ -79,6 +79,98 @@ export async function handleRequest(req, res, wb, ctx, deps = {}) {
       return sendJson(res, 200, { events: page, cursor, more: page.length >= 100 || slice.length >= 256 })
     }
 
+    // 冷会话（DSH 重启后已不在内存里）读不到 snapshotEvents，但日志仍在磁盘。
+    // 开发记录的基线补录和断线恢复都走这里，避免把历史会话误判成「会话已删除」。
+    if (method === 'GET' && route === '/development-record/history') {
+      const sessionId = url.searchParams.get('sessionId') || ''
+      const after = Number(url.searchParams.get('after') ?? -1)
+      if (!sessionId || !Number.isSafeInteger(after) || after < -1) {
+        return sendError(res, 400, '无效的记录游标')
+      }
+      const query = ctx.get('sessionQuery')
+      if (!query || typeof query.readSession !== 'function') return sendError(res, 503, '会话查询服务不可用')
+      let snapshot
+      try {
+        // 开发记录表里存的是去掉 session- 前缀的逻辑 id；readSession 需要能解析回完整会话 id。
+        snapshot = await query.readSession(sessionId)
+      } catch (firstFailure) {
+        try {
+          snapshot = await query.readSession(sessionId.startsWith('session-') ? sessionId.slice(8) : `session-${sessionId}`)
+        } catch {
+          return sendError(res, 404, `会话不可用：${firstFailure instanceof Error ? firstFailure.message : String(firstFailure)}`)
+        }
+      }
+      const page = []
+      let cursor = after
+      for (const event of snapshot?.events || []) {
+        if (!Number.isSafeInteger(event.seq) || event.seq <= cursor) continue
+        cursor = event.seq
+        const item = projectRecordEvent(wb, String(sessionId), event)
+        if (item) page.push(item)
+        if (page.length >= 100) break
+      }
+      const tail = Array.isArray(snapshot?.events) && snapshot.events.length
+        ? Number(snapshot.events[snapshot.events.length - 1].seq)
+        : cursor
+      return sendJson(res, 200, { events: page, cursor, more: cursor < tail })
+    }
+
+    if (method === 'GET' && route === '/development-record/sessions') {
+      // 开发记录基线：只返回 cwd 精确等于该项目的顶层会话，不读摘要，不掺设计/记忆目录。
+      const rootPath = url.searchParams.get('root') || ''
+      if (!rootPath || !isAbsolute(rootPath)) return sendError(res, 400, '项目目录必须是绝对路径')
+      const limit = Math.min(Math.max(Number(url.searchParams.get('limit')) || 12, 1), 30)
+      const query = ctx.get('sessionQuery')
+      if (!query || typeof query.listSessions !== 'function') return sendError(res, 503, '会话查询服务不可用')
+      let records = []
+      try {
+        records = await query.listSessions()
+      } catch (failure) {
+        return sendError(res, 500, `读取会话失败：${failure instanceof Error ? failure.message : String(failure)}`)
+      }
+      const keyOf = (value) => {
+        const key = String(value || '').replace(/[\\/]+/g, '/').replace(/\/+$/, '')
+        return process.platform === 'win32' ? key.toLowerCase() : key
+      }
+      const wanted = keyOf(rootPath)
+      const rows = (Array.isArray(records) ? records : [])
+        .filter((record) => record && record.header && typeof record.header.id === 'string')
+        .filter((record) => record.header.origin !== 'subagent' && !record.header.parentSession)
+        .filter((record) => typeof record.header.cwd === 'string' && keyOf(record.header.cwd) === wanted)
+      const titleById = new Map()
+      if (rows.length && typeof query.readTitleSnapshots === 'function') {
+        try {
+          const snapshots = await query.readTitleSnapshots(rows.map((record) => record.header.id))
+          for (const item of snapshots || []) {
+            // readTitleSnapshots 的 value 形如 { title: { title, updatedAt, ... } }；
+            // 这里只取内层标题快照，否则下面的 title.title 会把整个快照对象当成标题。
+            if (item && item.status === 'fulfilled' && item.value && item.value.title) {
+              titleById.set(item.sessionId, item.value.title)
+            }
+          }
+        } catch {
+          // 标题读取失败只影响名称，不影响能否补录。
+        }
+      }
+      const timeOf = (value) => {
+        if (typeof value === 'number' && Number.isFinite(value)) return value
+        if (typeof value === 'string') return Date.parse(value) || 0
+        return 0
+      }
+      const sessions = rows.map((record) => {
+        const title = titleById.get(record.header.id)
+        const createdAt = timeOf(record.header.createdAt)
+        return {
+          id: record.header.id,
+          title: title && title.title ? title.title : '未命名会话',
+          createdAt,
+          updatedAt: title && Number.isFinite(title.updatedAt) ? title.updatedAt : createdAt,
+          live: record.live === true,
+        }
+      }).sort((left, right) => left.createdAt - right.createdAt).slice(-limit)
+      return sendJson(res, 200, { ok: true, sessions })
+    }
+
     // 诊断口：只给本机看，用来说明“宿主到底推了哪些会话事件”。
     // 改版后如果时间线突然少了某类条目，先看这里，不用靠猜事件名。
     if (method === 'GET' && route === '/diag') {
@@ -507,6 +599,14 @@ export async function handleRequest(req, res, wb, ctx, deps = {}) {
 
     // 素材上传走 base64（8MB 图片编码后约 11MB），只放宽这一条路由，其余接口仍按 256KB。
     const body = await readJsonBody(req, route === '/design/upload' ? 12 * 1024 * 1024 : undefined)
+
+    if (route === '/development-record/context') {
+      const sessionId = str(body.sessionId).trim()
+      const text = str(body.text).trim()
+      if (!sessionId || !text) return sendError(res, 400, '续接上下文不完整')
+      if (!wb.setRecordContext(sessionId, text)) return sendError(res, 400, '续接上下文无效')
+      return sendJson(res, 200, { ok: true })
+    }
 
     if (await handleServerRoute({ route, body, res, wb, deps })) return
     if (await handleMemoryRoute({ route, body, res, wb, ctx })) return

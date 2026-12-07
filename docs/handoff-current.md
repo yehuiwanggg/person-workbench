@@ -1,6 +1,13 @@
 # person-workbench handoff
 
-## 当前状态（2026-12-06）
+## 当前状态（2026-12-07）
+
+- 2026-12-07 项目卡图标兼容按内容识别。主进程新增 `src/main/dev-workbench/project-icon-format.ts`：用 magic 识别 PNG/JPEG/GIF/WebP/ICO/BMP/SVG，不再依赖扩展名；SVG 先做安全清理（去脚本、事件属性、`foreignObject` 和外部引用，限制 512KB）再转 data URL；多尺寸 ICO 选择最接近 64px 的帧，PNG 帧直接输出 PNG，DIB 帧重新包成单帧 ICO 交给 Chromium 解码（不再经 `nativeImage` 解 BMP，避免多尺寸 ICO 回退第一帧）；`project-icon.ts` 的候选路径补 `favicon.svg/webp`、`icon.svg` 和 `<link rel=icon>`，并支持 `<link href="/...">` 在 `public`、项目根和 `src/static` 三处的解析；`src/static/app-icons/1024x1024.png`（uni-app App 图标）优先于模板 favicon，失败继续下一个候选。渲染层 `ProjectOverview.tsx` 的图标 effect 用 StrictMode 安全的 mounted 复位（首次 cleanup 后重新 setup 必须置回 true，否则开发环境下所有图标结果都会被丢弃），`<img>` 加 `onError`，加载失败或没有图标时回退首字母。验证：真实 fixture 的 SVG/WebP、`.ico` 实为 WebP、16/64/256 多尺寸 ICO、`logo.dat` 实为 PNG 均能显示或选中 64px 帧，文本冒充图片返回空并回退；实机 `yurun-zc-admin` 的 64×64 DIB 图标在卡片正常显示，`naturalWidth=64`、无 fallback；`npm run check` 329/329（typecheck 0、原生截图、build 成功）。
+- 2026-12-07 项目卡片显示声明的 Node/Java 版本。检测在 `plugins/dsh-dev-workbench/lib/detect.js`：Node 读 `package.json` 的 `engines.node`，回退 `.nvmrc` / `.node-version`；Java 只对 Java 项目读 pom（`java.version`、`maven.compiler.*`、compiler-plugin `release`）或 Gradle（`sourceCompatibility`、`jvmToolchain`）。`DevDetected`/`DevRunnable` 透传 `nodeVersion`/`javaVersion`，项目卡片显示 `Node ≥24.9`、`Java 21` 这类胶囊，`title` 保留完整声明。只显示项目自己声明的版本，不用本机实际 JDK/Node 冒充；父 pom 继承、没有显式声明的模块不显示。新增 `test/project-runtime.test.ts`、`plugins/dsh-dev-workbench/test/declared-versions.test.mjs`。验证：ai-word 的 web/worker 卡片显示 Node 声明，yurun-zc-server 显示 Java 21，无声明项目不显示；`npm run check` 324/324（typecheck 0、原生截图、build 成功）。
+- 2026-12-07 开发记录按项目拆分。工作区「开发记录」仍是总览；项目卡片新增「开发记录」入口，点进去后时间轴绑定到该项目根，顶栏显示「工作区 / 项目」并可返回工作区总览（`ProjectOverview.tsx`、`DevWorkbenchPane.tsx` 的 `recordProject/recordScope`、`record-scope.ts`）。项目入口只接受当前工作区内的项目，离开工作区自动回退；项目会话的续接/分支/删除都只作用于该项目记录。普通工作区会话（cwd 是工作区根）不能安全判断属于哪个子项目，仍归工作区级，不自动拆分；旧记录也不迁移。验证：项目卡片三个入口、web 项目空态、开启项目会话后节点写入 `D:\ai-word\person\web`、返回工作区总览与工作区原有节点均实机通过；`npm run check` 315/315（typecheck 0、原生截图、build 成功）。临时脚本/截图已删。
+- 2026-12-07 开发记录返工完成。原原型只能记录「从开发记录面板开启的会话」，正常项目会话不入库，界面是深色平铺卡片列表。现在：① 普通项目会话通过插件广播 `{type:'development-record',sessionId,root,subagent}` 自动挂到项目主线，主进程只接受工作台登记过的项目根、忽略子会话（`src/main/dev-workbench/dev-workbench.ts`、`src/main/development-record/service.ts`）；② 首次打开空项目自动导入最近 12 个有标题的历史会话（`development-record:sync`），DSH 重启后通过持久化历史路由补齐事件，会话删除后仍可回看；③ 开发记录页重做为浅色纸白点阵 + 左侧日期轨 + 深青主干的纵向时间轴（`record-layout.ts`/`TimelineBoard.tsx`），分支挂父节点两侧，主线每次开发用一个比主干略粗的圆点标记，圆点可点选、经一条短连线连到会话气泡，支持缩放/拖拽/适应/回到当前/加载更早；④ 节点详情按回合分组，显示工具摘要、文件变更、结果、起止状态（`record-events.ts`/`RecordInspector.tsx`），可继续开发、新建分支、删除记录；⑤ 从节点开会话会把节点目标、上级、最近指令/结果/文件作为续接上下文注入首轮，验证模型确实收到；⑥ 会话停止但没发 `turn/end` 时用空闲广播兜底为「已停止」，不再永远显示进行中；⑦ 运行中节点的圆点与气泡有 4.8–7.8s 的缓慢呼吸/流光，结束后自动停；⑧ 编辑流按节点绑定的会话关联，气泡显示「编辑流 N」，点节点后在详情里看实时文件 diff（`useRecordLiveEdits.ts`/`record-live-edits.ts`），窄面板下详情自动堆到画布下方，不遮气泡。验证：`npm run check` 314/314（typecheck 0、原生截图、build 成功），插件 `node --check` 通过；真实 ai-word 项目导入 91 条历史事件/7 轮，继续开发成功注入上下文，普通新会话自动建档，分支创建/删除、适应视图、空分支清理均实机通过；另用真实 `write`+`Start-Sleep` 会话验证运行中圆点/气泡动画、气泡「编辑流 1」和详情实时 diff，结束后计数保留、动画停止。临时截图/脚本已删，测试节点与 `.record-live-check.txt` 已清理；概念图 `docs/assets/development-record-concept.png` 仍未跟踪，未提交。
+
+## 历史状态（2026-12-06）
 
 - 2026-12-06 文件树第一批收尾。隔离 Electron 实例验证目录初始加载 40 项、继续加载剩余项、同时搜索文件名与内容、外部创建／改名／删除后局部刷新，以及在两个临时工作区之间来回切换时右侧 DSH 重新选中并复用对应会话。文件编辑时重新点开仍保留原版本与草稿。拒绝覆盖或确认过程中再次发生外部修改时保留磁盘内容，确认覆盖当前版本后更新文件与草稿基线。`npm run check` 298/298，类型、原生截图冒烟和构建通过。插件语法及指定回归 40/40。`npm run doctor` 确认可运行，默认用户目录存在已退出的引擎记录，启动时会自动忽略。真机验收使用独立数据目录。
 
@@ -859,7 +866,7 @@ Node 24.9+ 默认自动找 DSH Desktop 自带运行时；其他机器设置 `PER
 
 - 项目卡片内容实时化：目前只有运行状态和运行中实际端口是实时的；图标、扫描到的端口、启动命令仍是扫描快照，改配置后需点「重新扫描」，改 favicon 后需重启。目标：监听项目配置文件并防抖、只重扫受影响项目、图标缓存按文件 mtime 失效；不要全量扫描，避免卡片闪动和选中状态丢失。属于中等改动，后续再做。
 - 任务管理器显示 Electron 图标和名称：启动后任务管理器仍显示 electron.exe / Electron；排查 exe 版本信息、AppUserModelId、窗口图标和打包配置，目标改成 Person Workbench 的名称和图标。
-- 项目卡图标兼容不同文件内容：现在按路径和内容嗅探能处理部分 ico/png/jpg，但 SVG、WebP、多尺寸 ICO，以及后缀与实际内容不一致的情况还不完整；统一按文件内容识别并安全解码，失败回退首字母。
+
 - 产品更名（暂定）：候选 **Atelora** / **Atelis**，都是造词；保留 Atelier 的影子，但尚未确认外国人能否识别为 Atelier 变种，也尚未查商标、域名、GitHub 组织名和 npm scope。透明备用名：Atelier Works / Atelier House。当前产品名仍为 person-workbench，未执行重命名。
 
 ## 下一步

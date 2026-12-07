@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { DevRunnable, DevServer, MavenGoal } from '../../../../shared/dev-workbench'
 import { isMavenTarget, isPathUnder, relativeLabel, serverLabel, tabClosable } from './dev-workbench-ui'
+import { runtimeVersionLabel } from './project-runtime'
 
 interface ProjectOverviewProps {
   root: string | null
@@ -11,6 +12,7 @@ interface ProjectOverviewProps {
   hotEnabled: boolean
   serverForPath: (path: string) => DevServer | null
   onOpen: (path: string) => void
+  onRecord: (path: string) => void
   onStart: (path: string) => void
   onStop: (path: string) => void
   onBuild: (path: string) => void
@@ -131,6 +133,7 @@ export function ProjectOverview({
   hotEnabled,
   serverForPath,
   onOpen,
+  onRecord,
   onStart,
   onStop,
   onBuild,
@@ -146,14 +149,17 @@ export function ProjectOverview({
 }: ProjectOverviewProps) {
   const [mavenOpen, setMavenOpen] = useState<string | null>(null)
   const [icons, setIcons] = useState<Record<string, string | null>>({})
+  const [failedIcons, setFailedIcons] = useState<Record<string, boolean>>({})
   const requestedIcons = useRef(new Set<string>())
   const mounted = useRef(true)
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    // StrictMode 会先执行一次 setup/cleanup 再重新 setup；这里必须在 setup 里复位，
+    // 否则第一次 cleanup 把 mounted 永久置 false，所有图标请求结果都会被丢掉。
+    mounted.current = true
+    return () => {
       mounted.current = false
-    },
-    [],
-  )
+    }
+  }, [])
   const workspaceItems = useMemo(
     () => items.filter((item) =>
       (!root || isPathUnder(item.path, root)) &&
@@ -234,6 +240,8 @@ export function ProjectOverview({
             const hot = hotPath === item.path && hotEnabled
             const canStart = Boolean(item.devCommand) && !item.miniprogram
             const command = item.devCommand || item.buildCommand || (item.miniprogram ? '没有构建命令' : '没有启动命令')
+            const nodeVersion = runtimeVersionLabel(item.nodeVersion)
+            const javaVersion = runtimeVersionLabel(item.javaVersion)
             return (
               <article
                 key={item.path}
@@ -261,8 +269,13 @@ export function ProjectOverview({
                 </div>
 
                 <div className="dev-project-meta">
-                  {icons[item.path] ? (
-                    <img className="dev-project-icon" src={icons[item.path] ?? undefined} alt="" />
+                  {icons[item.path] && !failedIcons[item.path] ? (
+                    <img
+                      className="dev-project-icon"
+                      src={icons[item.path] ?? undefined}
+                      alt=""
+                      onError={() => setFailedIcons((current) => ({ ...current, [item.path]: true }))}
+                    />
                   ) : (
                     <span className="dev-project-icon-fallback" aria-hidden="true">
                       {targetLabel(item).slice(0, 1).toUpperCase()}
@@ -272,12 +285,38 @@ export function ProjectOverview({
                   {item.port ? <span className="dev-project-port">:{item.port}</span> : null}
                 </div>
 
+                {nodeVersion || javaVersion ? (
+                  <div className="dev-project-runtimes">
+                    {nodeVersion ? (
+                      <span className="dev-project-runtime" title={`Node 声明：${item.nodeVersion}`}>
+                        Node {nodeVersion}
+                      </span>
+                    ) : null}
+                    {javaVersion ? (
+                      <span className="dev-project-runtime" title={`Java 声明：${item.javaVersion}`}>
+                        Java {javaVersion}
+                      </span>
+                    ) : null}
+                  </div>
+                ) : null}
+
                 <div className="dev-project-cmd" title={command}>
                   {command}
                 </div>
 
                 <div className="dev-project-last" title={lastLine(server)}>
                   <span>{lastLine(server)}</span>
+                  <button
+                    type="button"
+                    className="dev-project-record"
+                    onClick={(event) => {
+                      event.stopPropagation()
+                      onRecord(item.path)
+                    }}
+                    title="查看该项目的开发记录"
+                  >
+                    开发记录
+                  </button>
                 </div>
 
                 <div className="dev-project-actions" onClick={(event) => event.stopPropagation()}>

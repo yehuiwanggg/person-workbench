@@ -1,190 +1,370 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
-import type { DevelopmentNode, RecordEvent, RecordPlacement } from '../../../../shared/development-record'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
+import type { RecordPlacement } from '../../../../shared/development-record'
 import './development-record.css'
-
-const labels: Record<RecordEvent['kind'], string> = {
-  prompt: '用户指令', start: '开始执行', tool: '工具调用',
-  files: '文件改动', result: 'AI 回复', end: '执行结果',
-}
-const rowHeight = 92
+import { RecordInspector } from './RecordInspector'
+import { TimelineBoard } from './TimelineBoard'
+import { layoutRecord } from './record-layout'
+import { liveEditCounts, liveEditsForNode } from './record-live-edits'
+import { useRecordGraph } from './useRecordGraph'
+import { useRecordLiveEdits } from './useRecordLiveEdits'
 
 interface Props {
   root: string
   online: boolean
+  onBack?: () => void
   openSession: (id: string) => void
 }
 
-export function DevelopmentRecord({ root, online, openSession }: Props) {
+const MIN_ZOOM = 0.55
+const MAX_ZOOM = 1.5
+
+function cleanError(reason: unknown): string {
+  return String(reason).replace(/^Error:\s*/, '')
+}
+
+export function DevelopmentRecord({ root, online, onBack, openSession }: Props): JSX.Element {
   const api = window.personWorkbench.developmentRecord
-  const [nodes, setNodes] = useState<DevelopmentNode[]>([])
-  const [cursor, setCursor] = useState<number | null>(null)
-  const [before, setBefore] = useState<number | undefined>()
-  const [selected, setSelected] = useState('')
-  const [details, setDetails] = useState<RecordEvent[]>([])
+  const graph = useRecordGraph(root)
   const [zoom, setZoom] = useState(1)
-  const [error, setError] = useState('')
-  const [loading, setLoading] = useState(true)
-  const [opening, setOpening] = useState(false)
-  const [revision, setRevision] = useState(0)
+  const [follow, setFollow] = useState(true)
+  const [opening, setOpening] = useState<RecordPlacement | null>(null)
+  const [deleting, setDeleting] = useState(false)
   const [copied, setCopied] = useState(false)
+  const [localError, setLocalError] = useState('')
+  const [dragging, setDragging] = useState(false)
+  const [canvasWidth, setCanvasWidth] = useState(0)
+  const canvas = useRef<HTMLDivElement>(null)
+  const drag = useRef<{ x: number; y: number; left: number; top: number } | null>(null)
+  const earlierAnchor = useRef<{ height: number; top: number } | null>(null)
+  const copyTimer = useRef<number | undefined>(undefined)
 
-  const reload = useCallback(() => setRevision((value) => value + 1), [])
-  useEffect(() => api.onChanged((path) => {
-    const key = (value: string): string => value.replace(/\\/g, '/').toLowerCase()
-    if (key(root) === key(path)) reload()
-  }), [api, root, reload])
+  const layout = useMemo(() => layoutRecord(graph.nodes, canvasWidth), [graph.nodes, canvasWidth])
+  const liveEdits = useRecordLiveEdits(graph.nodes)
+  const editCounts = useMemo(() => liveEditCounts(graph.nodes, liveEdits), [graph.nodes, liveEdits])
+  const nodeLiveEdits = useMemo(
+    () => liveEditsForNode(graph.node, liveEdits),
+    [graph.node, liveEdits]
+  )
+  const project = root.split(/[\\/]/).filter(Boolean).at(-1) ?? root
+  const busy = !online || opening !== null || deleting
 
   useEffect(() => {
-    let active = true
-    void api.list(root, before).then((data) => {
-      if (!active) return
-      setNodes(data.nodes)
-      setCursor(data.cursor)
-    }).catch((reason: unknown) => {
-      if (active) setError(String(reason))
-    }).finally(() => {
-      if (active) setLoading(false)
-    })
-    return () => { active = false }
-  }, [api, root, before, revision])
+    const element = canvas.current
+    if (!element) return
+    const onWheel = (event: WheelEvent): void => {
+      if (event.ctrlKey || event.metaKey) {
+        event.preventDefault()
+        setZoom((value) => {
+          const next = value + (event.deltaY < 0 ? 0.1 : -0.1)
+          return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Math.round(next * 100) / 100))
+        })
+        return
+      }
+      if (event.deltaY < 0) setFollow(false)
+    }
+    element.addEventListener('wheel', onWheel, { passive: false })
+    return () => element.removeEventListener('wheel', onWheel)
+  }, [])
 
-  const node = nodes.find((item) => item.id === selected)
-  const nodeId = node?.id
   useEffect(() => {
-    if (!nodeId) return
-    let active = true
-    void api.detail(root, nodeId).then((events) => {
-      if (active) setDetails(events)
-    }).catch((reason: unknown) => {
-      if (active) setError(String(reason))
-    })
-    return () => { active = false }
-  }, [api, root, nodeId, revision])
+    const element = canvas.current
+    if (!element) return
+    // 减去画布左右 padding 后的内容宽度：布局用它决定主干是否落在可视区正中。
+    const update = (): void => setCanvasWidth(Math.max(0, element.clientWidth - 52))
+    update()
+    const observer = new ResizeObserver(update)
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [])
 
-  const layout = useMemo(() => {
-    const positions = new Map<string, { x: number; y: number }>()
-    return nodes.map((item, index) => {
-      const parent = item.parentId ? positions.get(item.parentId) : undefined
-      const depth = item.placement === 'branch' ? Math.min((parent?.x ?? 40) + 100, 440) : 40
-      const point = { x: depth, y: 24 + index * rowHeight }
-      positions.set(item.id, point)
-      return { item, point, parent }
+  useEffect(() => {
+    if (!follow) return
+    const element = canvas.current
+    if (!element) return
+    const frame = requestAnimationFrame(() => {
+      element.scrollTop = element.scrollHeight
     })
-  }, [nodes])
+    return () => cancelAnimationFrame(frame)
+  }, [follow, graph.nodes.length, layout.height])
 
-  async function open(placement: RecordPlacement): Promise<void> {
-    setOpening(true)
+  useEffect(() => {
+    const element = canvas.current
+    if (!element || !graph.selected) return
+    // 分支节点可能在画布右侧视野外，选中后把它带进视野，避免只剩一个高亮边框。
+    element.querySelector<HTMLElement>(`[data-node-id="${graph.selected}"]`)?.scrollIntoView({
+      block: 'nearest',
+      inline: 'nearest'
+    })
+  }, [graph.selected])
+
+  useEffect(() => {
+    setCopied(false)
+    setOpening(null)
+    setDeleting(false)
+    setFollow(true)
+    setZoom(1)
+    setLocalError('')
+  }, [root])
+
+  useEffect(() => () => {
+    if (copyTimer.current !== undefined) window.clearTimeout(copyTimer.current)
+  }, [])
+
+  useLayoutEffect(() => {
+    const element = canvas.current
+    const anchor = earlierAnchor.current
+    if (!element || !anchor) return
+    element.scrollTop = anchor.top + (element.scrollHeight - anchor.height)
+    earlierAnchor.current = null
+  }, [graph.nodes.length])
+
+  async function open(placement: RecordPlacement, anchor?: string): Promise<void> {
+    if (!online) return
+    setOpening(placement)
     setError('')
     try {
-      const id = await api.open(root, placement, node?.id)
-      setBefore(undefined)
-      reload()
+      const id = await api.open(root, placement, anchor)
+      graph.reload()
+      setFollow(true)
       openSession(id)
     } catch (reason) {
-      setError(String(reason))
+      setError(cleanError(reason))
     } finally {
-      setOpening(false)
+      setOpening(null)
     }
+  }
+
+  function setError(message: string): void {
+    setLocalError(message)
+  }
+
+  async function remove(): Promise<void> {
+    const node = graph.node
+    if (!node) return
+    setDeleting(true)
+    const removed = await graph.remove(node.id)
+    setDeleting(false)
+    if (removed) setFollow(true)
+  }
+
+  function jumpCurrent(): void {
+    setFollow(true)
+    const element = canvas.current
+    if (element) element.scrollTop = element.scrollHeight
+  }
+
+  function fitAll(): void {
+    const element = canvas.current
+    if (!element) return
+    // 画布左右各留 26px：先把可见宽度换算成未缩放宽度，再决定缩放比例。
+    const available = element.clientWidth - 52
+    const next = Math.min(1, Math.max(MIN_ZOOM, Math.floor((available / layout.width) * 100) / 100))
+    setZoom(next)
+    setFollow(false)
+    requestAnimationFrame(() => {
+      element.scrollTop = element.scrollHeight
+    })
+  }
+
+  function loadEarlier(): void {
+    const element = canvas.current
+    if (element) earlierAnchor.current = { height: element.scrollHeight, top: element.scrollTop }
+    setFollow(false)
+    graph.loadEarlier()
   }
 
   async function copyContext(): Promise<void> {
+    const node = graph.node
     if (!node) return
+    const lines = [
+      '【开发记录续接】',
+      `项目：${project}`,
+      `当前节点：${node.title || '等待首条指令'}`,
+      `节点状态：${node.state || '等待指令'}`
+    ]
+    const prompts = graph.turns.flatMap((turn) => turn.prompt ? [turn.prompt] : []).slice(-4)
+    const results = graph.turns.flatMap((turn) => turn.results).slice(-2)
+    if (prompts.length > 0) lines.push('最近指令：', ...prompts.map((text) => `- ${text}`))
+    if (results.length > 0) lines.push('最近结果：', ...results.map((text) => `- ${text}`))
     try {
-      const entries = details.filter(({ kind }) => kind === 'prompt' || kind === 'result' || kind === 'end').slice(-8)
-      await window.personWorkbench.clipboard.writeText(
-        [`继续开发记录：${node.title || '当前节点'}`, ...entries.map(({ kind, text }) => `${labels[kind]}：${text}`)].join('\n\n'),
-      )
+      await window.personWorkbench.clipboard.writeText(lines.join('\n'))
       setCopied(true)
+      if (copyTimer.current !== undefined) window.clearTimeout(copyTimer.current)
+      copyTimer.current = window.setTimeout(() => setCopied(false), 1800)
     } catch (reason) {
-      setError(String(reason))
+      setError(cleanError(reason))
     }
   }
 
-  const height = Math.max(280, layout.length * rowHeight + 32)
-  const width = Math.max(455, ...layout.map(({ point }) => point.x + 356))
+  function onPointerDown(event: ReactPointerEvent<HTMLDivElement>): void {
+    if (event.button !== 0) return
+    if ((event.target as HTMLElement).closest('.rec-node')) return
+    const element = event.currentTarget
+    drag.current = { x: event.clientX, y: event.clientY, left: element.scrollLeft, top: element.scrollTop }
+    element.setPointerCapture(event.pointerId)
+    setDragging(true)
+    setFollow(false)
+  }
+
+  function onPointerMove(event: ReactPointerEvent<HTMLDivElement>): void {
+    const start = drag.current
+    if (!start) return
+    event.currentTarget.scrollLeft = start.left - (event.clientX - start.x)
+    event.currentTarget.scrollTop = start.top - (event.clientY - start.y)
+  }
+
+  function onPointerUp(event: ReactPointerEvent<HTMLDivElement>): void {
+    if (!drag.current) return
+    drag.current = null
+    setDragging(false)
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId)
+    }
+  }
+
   return (
     <section className="development-record" aria-label="开发记录">
-      <header className="record-head">
-        <div>
+      <header className="rec-top">
+        <div className="rec-identity">
+          <span className="rec-identity-mark" aria-hidden="true" />
           <h2>开发记录</h2>
-          <p>{root.split(/[\\/]/).filter(Boolean).at(-1)}</p>
+          {onBack ? (
+            <>
+              <button
+                type="button"
+                className="rec-scope-back"
+                onClick={onBack}
+                title="返回工作区开发记录"
+              >
+                工作区
+              </button>
+              <span className="rec-scope-sep" aria-hidden="true">/</span>
+            </>
+          ) : null}
+          <span className={`rec-project${onBack ? ' is-scoped' : ''}`} title={root}>{project}</span>
+        </div>
+        <div className="rec-controls">
+          {!online ? <span className="rec-offline">DSH 未连接</span> : null}
+          <button
+            type="button"
+            className={`rec-follow${follow ? ' is-on' : ''}`}
+            aria-pressed={follow}
+            onClick={() => {
+              if (follow) setFollow(false)
+              else jumpCurrent()
+            }}
+          >
+            <span className="rec-follow-dot" aria-hidden="true" />
+            跟随实时
+          </button>
+          <button type="button" className="rec-ghost" onClick={jumpCurrent}>回到当前</button>
+          <button type="button" className="rec-ghost" onClick={fitAll}>适应</button>
+          <div className="rec-zoom" role="group" aria-label="缩放">
+            <button
+              type="button"
+              aria-label="缩小"
+              disabled={zoom <= MIN_ZOOM}
+              onClick={() => setZoom((value) => Math.max(MIN_ZOOM, Math.round((value - 0.1) * 100) / 100))}
+            >−</button>
+            <span>{Math.round(zoom * 100)}%</span>
+            <button
+              type="button"
+              aria-label="放大"
+              disabled={zoom >= MAX_ZOOM}
+              onClick={() => setZoom((value) => Math.min(MAX_ZOOM, Math.round((value + 0.1) * 100) / 100))}
+            >+</button>
+          </div>
+          <button
+            type="button"
+            className="rec-primary"
+            disabled={busy}
+            onClick={() => void open('main')}
+          >
+            {opening === 'main' ? '正在开启…' : '新主线'}
+          </button>
         </div>
       </header>
-      <div className="record-toolbar">
-        <button type="button" disabled={!online || opening} onClick={() => void open('main')}>
-          {nodes.length ? '主线开启会话' : '开启首条记录'}
-        </button>
-        <button type="button" disabled={zoom <= 0.65} onClick={() => setZoom((value) => Math.max(0.65, value - 0.15))} aria-label="缩小">−</button>
-        <button type="button" onClick={() => setZoom(1)} title="恢复原始大小">{Math.round(zoom * 100)}%</button>
-        <button type="button" disabled={zoom >= 1.6} onClick={() => setZoom((value) => Math.min(1.6, value + 0.15))} aria-label="放大">+</button>
-        {before !== undefined && <button type="button" onClick={() => setBefore(undefined)}>最新</button>}
-        {cursor !== null && <button type="button" onClick={() => setBefore(cursor)}>更早记录</button>}
-        {!online && <span>DSH 离线</span>}
-      </div>
-      {error && <p className="record-error" role="alert">{error}</p>}
-      <div className="record-content">
-        <div className="record-canvas">
-          {!nodes.length && (
-            <p className="record-empty">
-              {loading ? '正在读取开发记录…' : '从这里开启记录会话。指令、回复和执行事件会独立保存在本机。'}
-            </p>
-          )}
-          {!!layout.length && (
-            <div style={{ width: width * zoom, height: height * zoom }}>
-              <div className="record-tree" style={{ width, height, transform: `scale(${zoom})` }}>
-                <svg width={width} height={height} aria-hidden="true">
-                  {layout.map(({ item, point, parent }) => {
-                    if (!item.parentId) return null
-                    const x = point.x + 9
-                    const y = point.y + 30
-                    const fromX = parent ? parent.x + 9 : x
-                    const fromY = parent ? parent.y + 30 : 0
-                    const path = fromX === x ? `M ${x} ${fromY} V ${y}`
-                      : `M ${fromX} ${fromY} V ${y - 13} Q ${fromX} ${y} ${fromX + 13} ${y} H ${x}`
-                    return <path key={item.id} d={path} className={parent ? item.placement : 'earlier'} />
-                  })}
-                </svg>
-                {layout.map(({ item, point, parent }) => (
-                  <button type="button" key={item.id}
-                    className={`record-node ${item.placement}${item.state === '进行中' ? ' running' : ''}`}
-                    style={{ left: point.x, top: point.y }}
-                    aria-pressed={selected === item.id}
-                    onClick={() => {
-                      if (selected === item.id) return
-                      setSelected(item.id)
-                      setDetails([])
-                      setCopied(false)
-                    }}>
-                    <span className="record-dot" />
-                    <strong>{item.title || '等待首条指令'}</strong>
-                    <span>{item.state}{!parent && item.parentId ? ' · 上游在更早记录' : ''}</span>
-                  </button>
-                ))}
+
+      {localError || graph.error ? <p className="rec-error" role="alert">{localError || graph.error}</p> : null}
+
+      <div className="rec-body">
+        <div className="rec-board">
+          <div
+            ref={canvas}
+            className={`rec-canvas${dragging ? ' is-dragging' : ''}`}
+            onPointerDown={onPointerDown}
+            onPointerMove={onPointerMove}
+            onPointerUp={onPointerUp}
+            onPointerCancel={onPointerUp}
+          >
+            {graph.loading && graph.nodes.length === 0 ? (
+              <div className="rec-loading" aria-label="正在读取开发记录">
+                <span /><span /><span />
               </div>
-            </div>
-          )}
+            ) : null}
+            {!graph.loading && graph.nodes.length === 0 ? (
+              <div className="rec-empty">
+                <span className="rec-empty-mark" aria-hidden="true" />
+                <h3>还没有开发记录</h3>
+                <div className="rec-empty-actions">
+                  <button
+                    type="button"
+                    className="rec-primary"
+                    disabled={!online || graph.syncing || opening !== null}
+                    onClick={() => void graph.syncNow()}
+                  >
+                    {graph.syncing ? '同步中…' : '同步历史会话'}
+                  </button>
+                  <button
+                    type="button"
+                    className="rec-ghost"
+                    disabled={busy}
+                    onClick={() => void open('main')}
+                  >开启新会话</button>
+                </div>
+              </div>
+            ) : null}
+            {graph.nodes.length > 0 ? (
+              <div
+                className="rec-zoom-frame"
+                style={{ width: layout.width * zoom, height: layout.height * zoom }}
+              >
+                <div className="rec-scale" style={{ transform: `scale(${zoom})` }}>
+                  <TimelineBoard
+                    layout={layout}
+                    selected={graph.selected}
+                    onSelect={graph.select}
+                    editCounts={editCounts}
+                  />
+                </div>
+              </div>
+            ) : null}
+          </div>
+          {graph.hasEarlier ? (
+            <button
+              type="button"
+              className="rec-earlier"
+              disabled={graph.loadingEarlier}
+              onClick={loadEarlier}
+            >
+              {graph.loadingEarlier ? '读取中…' : '加载更早记录'}
+            </button>
+          ) : null}
         </div>
-        {node && (
-          <aside className="record-inspector">
-            <h3>{node.title || '等待首条指令'}</h3>
-            <time dateTime={new Date(node.at).toISOString()}>{new Date(node.at).toLocaleString()}</time>
-            <div className="record-actions">
-              <button type="button" disabled={!online || opening} onClick={() => void open('continue')}>开启续接会话</button>
-              <button type="button" disabled={!online || opening} onClick={() => void open('branch')}>从此开分支</button>
-              <button type="button" disabled={!details.length} onClick={() => void copyContext()}>{copied ? '已复制' : '复制续接上下文'}</button>
-            </div>
-            {details.length ? (
-              <ol>
-                {details.map((entry) => (
-                  <li key={`${entry.sessionId}:${entry.sequence}`}>
-                    <b>{labels[entry.kind]}</b>
-                    {entry.text && <p>{entry.text}</p>}
-                  </li>
-                ))}
-              </ol>
-            ) : <p>有执行记录后会显示在这里。</p>}
-          </aside>
-        )}
+
+        <RecordInspector
+          node={graph.node}
+          parentTitle={graph.parent?.title ?? ''}
+          turns={graph.turns}
+          liveEdits={nodeLiveEdits}
+          online={online}
+          opening={opening === 'continue' || opening === 'branch' ? opening : null}
+          deleting={deleting}
+          copied={copied}
+          onOpen={(placement) => void open(placement, graph.node?.id)}
+          onCopy={() => void copyContext()}
+          onDelete={() => void remove()}
+        />
       </div>
     </section>
   )

@@ -103,9 +103,17 @@ class WorkbenchEventStream {
     const data = sseFrameData(frame)
     if (!data) return
     try {
-      const payload = JSON.parse(data) as { type?: unknown; sessionId?: unknown }
+      const payload = JSON.parse(data) as {
+        type?: unknown; sessionId?: unknown; root?: unknown; subagent?: unknown; running?: unknown
+      }
       if (!payload || typeof payload.type !== 'string') return
-      if (payload.type === 'development-record') this.record.event(payload.sessionId)
+      // 开发记录广播带 root/subagent 才能把普通项目会话自动挂到主线；
+      // 只传 sessionId 会让自动建档永远失效。
+      if (payload.type === 'development-record') this.record.event(payload)
+      // 用户中止回合时 DSH 可能只发运行状态、不发 turn/end；用空闲广播兜底收尾。
+      if (payload.type === 'session' && payload.running === false && typeof payload.sessionId === 'string') {
+        this.record.idle(payload.sessionId)
+      }
       if (['server', 'state', 'logs', 'jobs', 'edit'].includes(payload.type)) {
         this.send(payload)
       }
