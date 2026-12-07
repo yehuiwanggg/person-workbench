@@ -145,6 +145,13 @@ cpSync(join(root, 'out'), join(appDir, 'out'), { recursive: true })
 // 所以 build 目录必须随 app 一起装进便携版，否则便携版窗口会回退到 Electron 默认图标。
 cpSync(join(root, 'build'), join(appDir, 'build'), { recursive: true })
 cpSync(join(root, 'plugins', 'dsh-dev-workbench'), join(appDir, 'plugins', 'dsh-dev-workbench'), { recursive: true })
+// sql-studio 是资源页的运行依赖；二进制不进 git，干净环境先跑 fetch:sql-studio。
+const sqlStudioDir = join(root, 'resources', 'sql-studio')
+if (existsSync(sqlStudioDir)) {
+  cpSync(sqlStudioDir, join(out, 'resources', 'sql-studio'), { recursive: true })
+} else {
+  console.warn('[portable] 未找到 resources/sql-studio，资源页在便携包里将不可用（先跑 npm run fetch:sql-studio）')
+}
 writeFileSync(
   join(appDir, 'package.json'),
   `${JSON.stringify(

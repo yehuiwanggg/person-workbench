@@ -9,6 +9,7 @@ import { DesignPane } from './features/design/DesignPane'
 import { DevWorkbenchPane } from './features/dev-workbench/DevWorkbenchPane'
 import { LaunchScreen } from './LaunchScreen'
 import { MemoryPane } from './features/memory/MemoryPane'
+import { ResourcesPage } from './features/resources/ResourcesPage'
 import { SessionCenter } from './features/sessions/SessionCenter'
 import { SettingsDialog } from './features/settings/SettingsDialog'
 import { TopBar } from './components/TopBar'
@@ -107,6 +108,8 @@ export function App(): ReactElement {
   const [splashLeaving, setSplashLeaving] = useState(false)
   const [settings, setSettings] = useState<SettingsState | null>(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
+  /** 资源页不依赖 DSH，单独一层页面状态；不塞进 WORKBENCHES 避免影响会话路由。 */
+  const [resourcesOpen, setResourcesOpen] = useState(false)
   const [shellNotice, setShellNotice] = useState<string | null>(null)
   // 打开新会话后，旧会话的延迟重试失效。
   const openSessionSeqRef = useRef(0)
@@ -546,8 +549,11 @@ export function App(): ReactElement {
             role="tab"
             aria-selected={activeWorkbench === item.id}
             aria-busy={workbenchSwitching && activeWorkbench === item.id ? true : undefined}
-            className={`workbench-tab${activeWorkbench === item.id ? ' is-active' : ''}`}
-            onClick={() => switchWorkbench(item.id)}
+            className={`workbench-tab${activeWorkbench === item.id && !resourcesOpen ? ' is-active' : ''}`}
+            onClick={() => {
+              setResourcesOpen(false)
+              void switchWorkbench(item.id)
+            }}
             disabled={!url}
             title={item.description}
           >
@@ -559,8 +565,21 @@ export function App(): ReactElement {
         ))}
         <button
           type="button"
+          role="tab"
+          aria-selected={resourcesOpen}
+          className={`workbench-tab${resourcesOpen ? ' is-active' : ''}`}
+          onClick={() => setResourcesOpen(true)}
+          title="数据库连接与 SQL"
+        >
+          <span>资源</span>
+        </button>
+        <button
+          type="button"
           className="workbench-session-trigger"
-          onClick={() => setSessionCenterOpen(true)}
+          onClick={() => {
+            setResourcesOpen(false)
+            setSessionCenterOpen(true)
+          }}
           disabled={!url}
           title="新建或查找当前工作台的会话"
         >
@@ -569,7 +588,10 @@ export function App(): ReactElement {
         <button
           type="button"
           className="workbench-session-trigger is-new"
-          onClick={() => void createSessionFromBar()}
+          onClick={() => {
+            setResourcesOpen(false)
+            void createSessionFromBar()
+          }}
           disabled={!url || creatingSession}
           title="在当前工作台新建一个会话"
         >
@@ -578,8 +600,12 @@ export function App(): ReactElement {
       </nav>
 
       <main className="stage">
+        {resourcesOpen ? <ResourcesPage /> : null}
         {url ? (
-          <div className={`workspace ${dragging ? 'is-dragging' : ''}`}>
+          <div
+            className={`workspace ${dragging ? 'is-dragging' : ''}`}
+            style={resourcesOpen ? { display: 'none' } : undefined}
+          >
             <section className={`pane pane-dev${activeWorkbench === 'dev' ? '' : ' is-hidden'}${paneEntering && activeWorkbench === 'dev' ? ' is-entering' : ''}`}>
               <DevWorkbenchPane
                 port={state?.port ?? null}
@@ -639,7 +665,7 @@ export function App(): ReactElement {
           </div>
         ) : null}
 
-        {!url && (starting || !state) ? (
+        {!resourcesOpen && !url && (starting || !state) ? (
           <div className="overlay">
             <div className="card">
               <div className="spinner" />
@@ -648,7 +674,7 @@ export function App(): ReactElement {
           </div>
         ) : null}
 
-        {!url && state?.status === 'error' ? (
+        {!resourcesOpen && !url && state?.status === 'error' ? (
           <div className="overlay">
             <div className="card">
               <div className="card-title">DSH 启动失败</div>

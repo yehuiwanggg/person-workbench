@@ -42,6 +42,20 @@ import type { ChatAppearanceSettings, NotificationSettings, SettingsState } from
 import type { ShotActionReply, ShotOverlayPayload, ShotWindow } from '../shared/screenshot'
 import type { TaskTurnEndEvent } from '../shared/task'
 import type {
+  ResourceConnectionInput,
+  ResourceDatabase,
+  ResourceDatabaseOverview,
+  ResourceColumnInfo,
+  ResourceTableData,
+  ResourceTableInfo,
+  ResourceTables,
+  ResourcesApi,
+  ResourcesSnapshot,
+  ResourceSaveResult,
+  ResourceTestResult,
+} from '../shared/resources'
+import type { RedisKeyList, RedisKeyValue } from '../shared/redis'
+import type {
   ActivityInput,
   MemoryOverview,
   ProjectMemoryAcceptOptions,
@@ -178,6 +192,49 @@ const api: PersonWorkbenchApi = {
   network: {
     lanAddress: () => ipcRenderer.invoke('network:lan') as Promise<string | null>,
   } satisfies NetworkApi,
+  resources: {
+    list: () => ipcRenderer.invoke('resources:list') as Promise<ResourcesSnapshot>,
+    save: (input: ResourceConnectionInput) =>
+      ipcRenderer.invoke('resources:save', input) as Promise<ResourceSaveResult>,
+    test: (input: ResourceConnectionInput) =>
+      ipcRenderer.invoke('resources:test', input) as Promise<ResourceTestResult>,
+    remove: (id: string) => ipcRenderer.invoke('resources:remove', id) as Promise<ResourcesSnapshot>,
+    start: (id: string, database?: string | null) =>
+      ipcRenderer.invoke('resources:start', id, database) as Promise<ResourcesSnapshot>,
+    stop: (id: string, database?: string | null) =>
+      ipcRenderer.invoke('resources:stop', id, database) as Promise<ResourcesSnapshot>,
+    databases: (id: string) =>
+      ipcRenderer.invoke('resources:databases', id) as Promise<ResourceDatabase[]>,
+    redisKeys: (id: string, database: string | null, pattern: string, cursor: string) =>
+      ipcRenderer.invoke('resources:redis-keys', id, database, pattern, cursor) as Promise<RedisKeyList>,
+    redisKey: (id: string, database: string | null, key: string) =>
+      ipcRenderer.invoke('resources:redis-key', id, database, key) as Promise<RedisKeyValue>,
+    redisDbSize: (id: string, database: string | null) =>
+      ipcRenderer.invoke('resources:redis-dbsize', id, database) as Promise<number>,
+    pickSqliteFile: () => ipcRenderer.invoke('resources:pick-file') as Promise<string | null>,
+    openExternal: (url: string) => ipcRenderer.invoke('resources:open-external', url) as Promise<void>,
+    overview: (id: string, database: string | null) =>
+      ipcRenderer.invoke('resources:overview', id, database) as Promise<ResourceDatabaseOverview>,
+    tables: (id: string, database: string | null) =>
+      ipcRenderer.invoke('resources:tables', id, database) as Promise<ResourceTables>,
+    table: (id: string, database: string | null, name: string) =>
+      ipcRenderer.invoke('resources:table', id, database, name) as Promise<ResourceTableInfo>,
+    tableData: (id: string, database: string | null, name: string, page: number) =>
+      ipcRenderer.invoke('resources:table-data', id, database, name, page) as Promise<ResourceTableData>,
+    tableColumns: (id: string, database: string | null, name: string) =>
+      ipcRenderer.invoke('resources:table-columns', id, database, name) as Promise<
+        ResourceColumnInfo[]
+      >,
+    query: (id: string, database: string | null, sql: string) =>
+      ipcRenderer.invoke('resources:query', id, database, sql) as Promise<ResourceTableData>,
+    onChanged: (callback) => {
+      const listener = (_event: Electron.IpcRendererEvent, snapshot: ResourcesSnapshot): void => {
+        callback(snapshot)
+      }
+      ipcRenderer.on('resources:changed', listener)
+      return () => ipcRenderer.removeListener('resources:changed', listener)
+    },
+  } satisfies ResourcesApi,
   preview: {
     external: (url: string) => ipcRenderer.invoke('preview:external', url) as Promise<void>,
     setEmbeddedDevice: (webContentsId: number, device: EmbeddedPreviewDevice | null) =>

@@ -7,6 +7,7 @@ import type { FileTreeApi } from './file-ops'
 import type { HotReloadApi } from './hot-reload'
 import type { NetworkApi } from './network'
 import type { PreviewApi } from './preview'
+import type { ResourcesApi } from './resources'
 import type { ScreenshotApi } from './screenshot'
 import type {
   ChatAppearanceSettings,
@@ -61,6 +62,7 @@ export interface PersonWorkbenchApi {
   system: SystemApi
   network: NetworkApi
   preview: PreviewApi
+  resources: ResourcesApi
   clipboard: ClipboardApi
   settings: SettingsApi
   screenshot: ScreenshotApi

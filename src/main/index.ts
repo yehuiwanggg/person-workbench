@@ -15,6 +15,7 @@ import { SettingsService, registerSettingsIpc } from './settings/settings'
 import { NotificationSoundService, registerNotificationIpc } from './notifications/notifications'
 import { registerPreviewIpc } from './preview/preview-window'
 import { PreviewControlService } from './preview/preview-control'
+import { SqlStudioManager, registerResourcesIpc } from './resources/sql-studio'
 import { PREVIEW_PARTITION, isLoopbackHttpUrl } from '../shared/preview'
 import { TaskNotificationWatcher } from './notifications/task-notifications'
 import { SshService } from './ssh/ssh'
@@ -41,6 +42,8 @@ let notificationService: NotificationSoundService | null = null
 let taskWatcher: TaskNotificationWatcher | null = null
 let localTerminalService: LocalTerminalService | null = null
 let previewControlService: PreviewControlService | null = null
+let resourcesService: SqlStudioManager | null = null
+let disposeResourcesIpc: (() => void) | null = null
 
 /**
  * 便携版首次启动时准备一个干净 DSH profile。
@@ -173,6 +176,12 @@ if (!gotLock) {
     // 环境配置独立于 DSH 端口：即使引擎没起来，用户也能先选本地仓库/工具链。
     const environmentService = new EnvironmentService(app.getPath('userData'))
     registerEnvironmentIpc(environmentService, () => mainWindow)
+    // 资源页不依赖 DSH：DSH 还没起来时也能查看/编辑数据库连接。
+    resourcesService = new SqlStudioManager(app.getPath('userData'), (snapshot) => {
+      if (!mainWindow || mainWindow.isDestroyed()) return
+      mainWindow.webContents.send('resources:changed', snapshot)
+    })
+    disposeResourcesIpc = registerResourcesIpc(resourcesService, () => mainWindow)
     hotReloadService = new HotReloadService(environmentService, (status: HotReloadStatus) => {
       if (!mainWindow || mainWindow.isDestroyed()) return
       mainWindow.webContents.send('hot:status', status)
@@ -312,6 +321,8 @@ if (!gotLock) {
     sshService?.dispose()
     localTerminalService?.dispose()
     previewControlService?.stop()
+    disposeResourcesIpc?.()
+    resourcesService?.dispose()
     taskWatcher?.stop()
     notificationService?.dispose()
     settingsService?.dispose()
@@ -328,6 +339,8 @@ if (!gotLock) {
     hotReloadService?.dispose()
     localTerminalService?.dispose()
     previewControlService?.stop()
+    disposeResourcesIpc?.()
+    resourcesService?.dispose()
     taskWatcher?.stop()
     notificationService?.dispose()
     settingsService?.dispose()
