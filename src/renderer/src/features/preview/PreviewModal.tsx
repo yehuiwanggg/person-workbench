@@ -31,44 +31,43 @@ function readSize(): Box {
     const raw = localStorage.getItem(SIZE_KEY)
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<Box>
-      if (typeof parsed.width === 'number' && typeof parsed.height === 'number') {
+      if (typeof parsed.width === 'number' && Number.isFinite(parsed.width) &&
+          typeof parsed.height === 'number' && Number.isFinite(parsed.height)) {
         return { width: parsed.width, height: parsed.height }
       }
     }
   } catch {
     // 弹窗尺寸只是视图偏好，读失败用默认值。
   }
-  return { width: 1040, height: 760 }
+  return { width: 1280, height: 860 }
 }
 
 function initialBox(): Box {
   const saved = readSize()
   return {
-    width: clamp(saved.width, 420, Math.max(420, window.innerWidth - 40)),
-    height: clamp(saved.height, 320, Math.max(320, window.innerHeight - 40)),
+    width: clamp(saved.width, 420, window.innerWidth - 16),
+    height: clamp(saved.height, 320, window.innerHeight - 16),
   }
 }
 
 // 预览不再嵌在项目视图里：卡片点开后是一个可拖动、可缩放的独立弹窗。
 // 弹窗里的 webview 同时被主进程注册给 DSH 工具，模型看到的就是用户眼前的页面。
 export function PreviewModal({ path, url, initialMode = 'web', onClose, onGuest }: PreviewModalProps) {
-  const preview = useWorkbenchPreview(path, true, 'modal')
   const [size, setSize] = useState<Box>(initialBox)
   const [mode, setMode] = useState<'web' | 'h5'>(initialMode)
+  const preview = useWorkbenchPreview(path, mode)
+  const { handlePreviewGuest } = preview
   const modalRef = useRef<HTMLDivElement | null>(null)
   const pointerRef = useRef<{
     direction: ResizeDirection | 'move'
     startX: number
     startY: number
+    left: number
+    top: number
     width: number
     height: number
   } | null>(null)
   const guestIdRef = useRef<number | null>(null)
-
-  useEffect(() => {
-    if (mode === 'h5') preview.setPreviewMode('h5')
-    else preview.setPreviewMode('web')
-  }, [mode, preview.setPreviewMode])
 
   useEffect(() => {
     try {
@@ -87,106 +86,93 @@ export function PreviewModal({ path, url, initialMode = 'web', onClose, onGuest 
   }, [onClose])
 
   useEffect(() => {
-    return () => {
-      if (guestIdRef.current !== null) {
-        void window.personWorkbench.preview.unregisterGuest(guestIdRef.current).catch(() => undefined)
-      }
-      onGuest(null)
+    const contain = (): void => {
+      const modal = modalRef.current
+      if (!modal || !modal.style.left) return
+      const rect = modal.getBoundingClientRect()
+      modal.style.left = `${clamp(rect.left, 8, window.innerWidth - rect.width - 8)}px`
+      modal.style.top = `${clamp(rect.top, 8, window.innerHeight - rect.height - 8)}px`
     }
-  }, [onGuest])
+    window.addEventListener('resize', contain)
+    return () => window.removeEventListener('resize', contain)
+  }, [])
 
   const handleGuest = useCallback(
     (id: number | null): void => {
+      const previous = guestIdRef.current
+      if (previous === id) return
       guestIdRef.current = id
-      preview.handlePreviewGuest(id)
+      if (previous !== null) {
+        void window.personWorkbench.preview.unregisterGuest(previous).catch(() => undefined)
+      }
+      handlePreviewGuest(id)
       onGuest(id)
     },
-    [onGuest, preview.handlePreviewGuest],
+    [onGuest, handlePreviewGuest],
   )
 
   const h5 = preview.h5Device
   const h5Scale = preview.h5PreviewScale
   const canPreview = Boolean(url)
 
-  const onResizeStart = (direction: ResizeDirection) => (event: ReactPointerEvent<HTMLElement>): void => {
-    event.preventDefault()
-    event.stopPropagation()
+  const startPointer = (direction: ResizeDirection | 'move', event: ReactPointerEvent<HTMLElement>): void => {
     const modal = modalRef.current
-    if (modal) {
-      const rect = modal.getBoundingClientRect()
-      modal.style.left = `${rect.left}px`
-      modal.style.top = `${rect.top}px`
-      modal.style.transform = 'none'
-    }
+    if (!modal || event.button !== 0) return
+    event.preventDefault()
+    const rect = modal.getBoundingClientRect()
+    modal.style.left = `${rect.left}px`
+    modal.style.top = `${rect.top}px`
+    modal.style.transform = 'none'
     pointerRef.current = {
       direction,
       startX: event.clientX,
       startY: event.clientY,
-      width: size.width,
-      height: size.height,
+      left: rect.left,
+      top: rect.top,
+      width: rect.width,
+      height: rect.height,
     }
     event.currentTarget.setPointerCapture(event.pointerId)
   }
 
   const onHeaderPointerDown = (event: ReactPointerEvent<HTMLElement>): void => {
-    if (event.button !== 0) return
     const target = event.target as HTMLElement
-    if (target.closest('button, select, input')) return
-    event.preventDefault()
-    const modal = modalRef.current
-    if (modal) {
-      const rect = modal.getBoundingClientRect()
-      modal.style.left = `${rect.left}px`
-      modal.style.top = `${rect.top}px`
-      modal.style.transform = 'none'
-    }
-    pointerRef.current = {
-      direction: 'move',
-      startX: event.clientX,
-      startY: event.clientY,
-      width: size.width,
-      height: size.height,
-    }
-    event.currentTarget.setPointerCapture(event.pointerId)
+    if (!target.closest('button, select, input')) startPointer('move', event)
   }
 
   const onPointerMove = (event: ReactPointerEvent<HTMLElement>): void => {
     const state = pointerRef.current
     const modal = modalRef.current
     if (!state || !modal) return
+    const dx = event.clientX - state.startX
+    const dy = event.clientY - state.startY
     if (state.direction === 'move') {
-      const dx = event.clientX - state.startX
-      const dy = event.clientY - state.startY
-      const rect = modal.getBoundingClientRect()
-      const left = clamp(rect.left + dx, 8, Math.max(8, window.innerWidth - rect.width - 8))
-      const top = clamp(rect.top + dy, 8, Math.max(8, window.innerHeight - rect.height - 8))
+      const left = clamp(state.left + dx, 8, window.innerWidth - state.width - 8)
+      const top = clamp(state.top + dy, 8, window.innerHeight - state.height - 8)
       modal.style.left = `${left}px`
       modal.style.top = `${top}px`
       modal.style.transform = 'none'
       return
     }
-    const dx = event.clientX - state.startX
-    const dy = event.clientY - state.startY
     const direction = state.direction
     let width = state.width
     let height = state.height
-    let left = modal.offsetLeft
-    let top = modal.offsetTop
-    if (direction.includes('e')) width = clamp(state.width + dx, 420, window.innerWidth - 16)
-    if (direction.includes('s')) height = clamp(state.height + dy, 320, window.innerHeight - 16)
+    let left = state.left
+    let top = state.top
+    if (direction.includes('e')) width = clamp(state.width + dx, 420, window.innerWidth - left - 8)
+    if (direction.includes('s')) height = clamp(state.height + dy, 320, window.innerHeight - top - 8)
     if (direction.includes('w')) {
-      width = clamp(state.width - dx, 420, window.innerWidth - 16)
-      left = modal.offsetLeft + (state.width - width)
+      width = clamp(state.width - dx, 420, state.left + state.width - 8)
+      left = state.left + state.width - width
     }
     if (direction.includes('n')) {
-      height = clamp(state.height - dy, 320, window.innerHeight - 16)
-      top = modal.offsetTop + (state.height - height)
+      height = clamp(state.height - dy, 320, state.top + state.height - 8)
+      top = state.top + state.height - height
     }
     modal.style.left = `${left}px`
     modal.style.top = `${top}px`
     modal.style.width = `${width}px`
     modal.style.height = `${height}px`
-    setSize({ width, height })
   }
 
   const endPointer = (event: ReactPointerEvent<HTMLElement>): void => {
@@ -212,7 +198,7 @@ export function PreviewModal({ path, url, initialMode = 'web', onClose, onGuest 
     }
     return {
       width: Math.max(1, preview.previewStage.width || size.width - 2),
-      height: Math.max(1, preview.previewStage.height || size.height - 84),
+      height: Math.max(1, preview.previewStage.height || size.height - 46),
     }
   }, [h5.height, h5.width, h5Scale, mode, preview.previewStage.height, preview.previewStage.width, size.height, size.width])
 
@@ -307,7 +293,9 @@ export function PreviewModal({ path, url, initialMode = 'web', onClose, onGuest 
               onLoading={preview.handlePreviewLoading}
             />
           )}
-          {preview.previewLoading ? <div className="preview-modal-loading">正在加载预览…</div> : null}
+          {canPreview && preview.previewLoading && !preview.previewError ? (
+            <div className="preview-modal-loading" role="status">正在加载预览…</div>
+          ) : null}
           {!canPreview ? <div className="preview-modal-empty">服务未运行</div> : null}
           {preview.previewError ? <div className="preview-modal-error">{preview.previewError}</div> : null}
         </div>
@@ -316,7 +304,7 @@ export function PreviewModal({ path, url, initialMode = 'web', onClose, onGuest 
           <span
             key={direction}
             className={`preview-modal-resize is-${direction}`}
-            onPointerDown={onResizeStart(direction)}
+            onPointerDown={(event) => startPointer(direction, event)}
             aria-hidden="true"
           />
         ))}

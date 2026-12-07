@@ -78,6 +78,8 @@ import { useWorkbenchActionRunner } from './useWorkbenchActionRunner'
 import { useBuildActions } from './useBuildActions'
 import { useWorkbenchWorkspace } from './useWorkbenchWorkspace'
 import { useWorkspaceSession } from './useWorkspaceSession'
+import { setDevSessionForRoot } from './project-session'
+import { DevelopmentRecord } from '../development-record/DevelopmentRecord'
 import { useWorkspaceSelection } from './useWorkspaceSelection'
 import { useWorkspaceLoading } from './useWorkspaceLoading'
 import { useWorkbenchSearch } from './files/useWorkbenchSearch'
@@ -145,7 +147,7 @@ export function DevWorkbenchPane({
     loadMore,
     refreshDirectory,
   } = useWorkbenchTree(root, port)
-  const [previewTab, setPreviewTab] = useState<'app' | 'file'>('app')
+  const [previewTab, setPreviewTab] = useState<'app' | 'file' | 'record'>('app')
   // 从搜索命中打开文件时记下行号，编辑器滚到那一行并在标题栏提示。
   const [focusLine, setFocusLine] = useState<number | null>(null)
   const [fileMenu, setFileMenu] = useState<FileMenuState | null>(null)
@@ -1033,11 +1035,21 @@ export function DevWorkbenchPane({
           <div className="dev-open-tabs">
             <button
               type="button"
-              className={previewTab !== 'file' ? 'is-active' : ''}
+              className={previewTab === 'app' ? 'is-active' : ''}
               title="项目卡片"
               onClick={() => setPreviewTab('app')}
             >
               项目
+            </button>
+            <button
+              type="button"
+              className={previewTab === 'record' ? 'is-active' : ''}
+              aria-pressed={previewTab === 'record'}
+              title="查看当前工作区的开发记录"
+              disabled={!root}
+              onClick={() => setPreviewTab('record')}
+            >
+              开发记录
             </button>
             {fileTabs.map((tab) => {
                 const dirty =
@@ -1111,7 +1123,7 @@ export function DevWorkbenchPane({
               ) : null}
             </div>
 
-          <div className={`dev-app-view${previewTab === 'file' ? ' is-hidden' : ''}`}>
+          <div className={`dev-app-view${previewTab !== 'app' ? ' is-hidden' : ''}`}>
             <div className="dev-card-stage">
               <ProjectOverview
                 root={root}
@@ -1311,6 +1323,13 @@ export function DevWorkbenchPane({
               }}
             />
           ) : null}
+          {previewTab === 'record' && root && (
+            <DevelopmentRecord key={root} root={root} online={Boolean(port)}
+              openSession={(id) => {
+                setDevSessionForRoot(root, id)
+                onOpenSession(id)
+              }} />
+          )}
         </section>
       </div>
 
@@ -1336,7 +1355,7 @@ export function DevWorkbenchPane({
             setPreviewOpen(null)
             previewOpenRequestRef.current = null
           }}
-          onGuest={(id) => void registerPreviewGuest(id)}
+          onGuest={registerPreviewGuest}
         />
       ) : null}
 

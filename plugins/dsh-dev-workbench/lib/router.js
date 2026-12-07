@@ -9,6 +9,7 @@ import { handleSessionRoute } from './routes/sessions.js'
 import { handleDesignRoute } from './routes/design.js'
 import { handleGitRoute } from './routes/git.js'
 import { handleWorkspaceRoute } from './routes/workspace.js'
+import { projectRecordEvent } from './workbench/development-record.js'
 
 export async function handleRequest(req, res, wb, ctx, deps = {}) {
   const {
@@ -56,6 +57,27 @@ export async function handleRequest(req, res, wb, ctx, deps = {}) {
     }
 
     if (method === 'GET' && route === '/state') return sendJson(res, 200, await wb.snapshot())
+
+    if (method === 'GET' && route === '/development-record/events') {
+      const sessionId = url.searchParams.get('sessionId') || ''
+      const after = Number(url.searchParams.get('after') ?? -1)
+      if (!sessionId || !Number.isSafeInteger(after) || after < -1) {
+        return sendError(res, 400, '无效的记录游标')
+      }
+      const session = wb.findSession(sessionId)
+      if (!session || typeof session.snapshotEvents !== 'function') return sendError(res, 404, '会话不可用')
+      const page = []
+      let cursor = after
+      const slice = session.snapshotEvents(after + 1, after + 257)
+      for (const event of slice) {
+        if (!Number.isSafeInteger(event.seq) || event.seq <= cursor) continue
+        cursor = event.seq
+        const item = projectRecordEvent(wb, String(session.id), event)
+        if (item) page.push(item)
+        if (page.length >= 100) break
+      }
+      return sendJson(res, 200, { events: page, cursor, more: page.length >= 100 || slice.length >= 256 })
+    }
 
     // 诊断口：只给本机看，用来说明“宿主到底推了哪些会话事件”。
     // 改版后如果时间线突然少了某类条目，先看这里，不用靠猜事件名。

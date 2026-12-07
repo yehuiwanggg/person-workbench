@@ -1,4 +1,4 @@
-import { dialog, ipcMain, shell, type BrowserWindow, type WebContents } from 'electron'
+import { app, dialog, ipcMain, shell, type BrowserWindow, type WebContents } from 'electron'
 import { get as httpGet, type ClientRequest } from 'node:http'
 import { isSafeHostRoute } from '../../shared/dev-workbench-route'
 import { consumeSseChunk, sseFrameData } from '../../shared/sse'
@@ -6,6 +6,8 @@ import { requestWorkbench } from './dev-workbench-request'
 import { resolveFolderTarget, resolveOpenTarget } from './open-path'
 import { projectIcon } from './project-icon'
 import { WorkbenchTreeWatcher } from '../files/tree-watch'
+import { join } from 'node:path'
+import { registerDevelopmentRecord } from '../development-record/service'
 
 const PREFIX = '/dsh-dev-workbench'
 
@@ -20,7 +22,10 @@ class WorkbenchEventStream {
   private request: ClientRequest | null = null
   private retry: NodeJS.Timeout | null = null
 
-  constructor(private readonly getPort: () => number | null) {}
+  constructor(
+    private readonly getPort: () => number | null,
+    private readonly record: ReturnType<typeof registerDevelopmentRecord>,
+  ) {}
 
   add(sender: WebContents): void {
     if (this.senders.has(sender)) return
@@ -76,7 +81,14 @@ class WorkbenchEventStream {
             for (const frame of parsed.frames) this.handleFrame(frame)
           })
           // 首次连接和断线恢复时补取快照，覆盖订阅尚未建立时错过的变化。
-          if (this.request === request) this.send({ type: 'connected' })
+          if (this.request === request) {
+            this.send({ type: 'connected' })
+            try {
+              this.record.connected()
+            } catch (error) {
+              console.warn('开发记录重连失败', error)
+            }
+          }
         },
       )
       request.on('error', disconnected)
@@ -91,8 +103,9 @@ class WorkbenchEventStream {
     const data = sseFrameData(frame)
     if (!data) return
     try {
-      const payload = JSON.parse(data) as { type?: unknown }
+      const payload = JSON.parse(data) as { type?: unknown; sessionId?: unknown }
       if (!payload || typeof payload.type !== 'string') return
+      if (payload.type === 'development-record') this.record.event(payload.sessionId)
       if (['server', 'state', 'logs', 'jobs', 'edit'].includes(payload.type)) {
         this.send(payload)
       }
@@ -163,7 +176,8 @@ export function registerDevWorkbenchIpc(
   getPort: () => number | null,
   getWindow: () => BrowserWindow | null,
 ): void {
-  const events = new WorkbenchEventStream(getPort)
+  const record = registerDevelopmentRecord(join(app.getPath('userData'), 'development-record.sqlite'), getPort, getWindow)
+  const events = new WorkbenchEventStream(getPort, record)
   // 文件树实时刷新：每个渲染层只能监听自己当前打开的根目录，
   // 所以按 sender 记录根目录，只有最后一个订阅者离开才停掉监听。
   const treeWatcher = new WorkbenchTreeWatcher()
@@ -171,6 +185,7 @@ export function registerDevWorkbenchIpc(
   disposeTreeWatcher = () => {
     treeRoots.clear()
     treeWatcher.dispose()
+    record.close()
   }
 
   ipcMain.on('devwb:tree-watch', (event, input: unknown) => {

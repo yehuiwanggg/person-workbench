@@ -478,6 +478,10 @@ export function ingestSessionEvent(session, event) {
     if (this.seenEvents.size > 4000) this.seenEvents.clear()
     this.seenEvents.add(seqKey)
 
+    if (sessionId && /^(user\/message|assistant\/message|turn\/start|turn\/end|tool\/call|workspace\/changes)$/.test(event.type)) {
+      this.broadcast({ type: 'development-record', sessionId })
+    }
+
     this.eventTypes.set(event.type, (this.eventTypes.get(event.type) || 0) + 1)
     if (sessionId) this.activeSessionId = sessionId
 

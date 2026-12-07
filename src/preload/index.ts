@@ -72,6 +72,16 @@ const api: PersonWorkbenchApi = {
       ipcRenderer.removeListener('dsh:state', listener)
     }
   },
+  developmentRecord: {
+    list: (root, before) => ipcRenderer.invoke('development-record:list', root, before),
+    detail: (root, id) => ipcRenderer.invoke('development-record:detail', root, id),
+    open: (root, placement, anchor) => ipcRenderer.invoke('development-record:open', root, placement, anchor),
+    onChanged: (callback) => {
+      const listener = (_event: unknown, root: string): void => callback(root)
+      ipcRenderer.on('development-record:changed', listener)
+      return () => ipcRenderer.removeListener('development-record:changed', listener)
+    },
+  },
   devWorkbench: {
     request: <T = unknown>(path: string, method?: 'GET' | 'POST', body?: unknown, searchId?: string) =>
       ipcRenderer.invoke('devwb:request', { path, method, body, searchId }) as Promise<T>,
