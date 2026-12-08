@@ -9,7 +9,16 @@ import { ConnectionDialog } from './ConnectionDialog'
 import { ConnectionTree } from './ConnectionTree'
 import type { TreeSelection } from './ConnectionTree'
 import { DatabaseWorkspace } from './DatabaseWorkspace'
-import { connectionTarget, isBusy, isOpen, kindLabel, runtimeLabel } from './resource-utils'
+import { RedisWorkspace } from './redis/RedisWorkspace'
+import {
+  aggregateRuntime,
+  connectionTarget,
+  isBusy,
+  isOpen,
+  isRedisConnection,
+  kindLabel,
+  runtimeLabel,
+} from './resource-utils'
 import { useConnectionTree } from './useConnectionTree'
 import { useDatabase } from './useDatabase'
 import { useResources } from './useResources'
@@ -36,29 +45,43 @@ export function ResourcesPage(): ReactElement {
     setSelection(connections[0] ? { connectionId: connections[0].id, database: null } : null)
   }, [connections, selection])
 
-  // 有活动页签时，顶部标题跟随页签的连接和库。
-  const headerSession = useMemo<TreeSelection | null>(
-    () =>
-      tabs.activeTab
-        ? { connectionId: tabs.activeTab.connectionId, database: tabs.activeTab.database }
-        : selection,
-    [selection, tabs.activeTab],
-  )
+  // Redis 没有页签：选中连接本身就代表当前工作区，优先于 SQL 页签。
+  const headerSession = useMemo<TreeSelection | null>(() => {
+    const selected = selection
+      ? connections.find((connection) => connection.id === selection.connectionId)
+      : null
+    if (selected?.kind === 'redis') return selection
+    return tabs.activeTab
+      ? { connectionId: tabs.activeTab.connectionId, database: tabs.activeTab.database }
+      : selection
+  }, [connections, selection, tabs.activeTab])
   const headerConnection = useMemo(
     () => connections.find((connection) => connection.id === headerSession?.connectionId) ?? null,
     [connections, headerSession],
   )
   // 配置里的默认库和当前选中的库可能不同，标题与会话都跟随选中的库。
-  const headerDatabase =
-    headerConnection && headerConnection.kind !== 'sqlite'
-      ? (headerSession?.database ?? headerConnection.database ?? null)
-      : null
-  const headerKey = headerConnection
-    ? resourceSessionKey(headerConnection.id, headerDatabase)
+  const headerDatabase = headerConnection
+    ? headerConnection.kind === 'sqlite'
+      ? null
+      : isRedisConnection(headerConnection)
+        ? (headerConnection.database ?? '0')
+        : (headerSession?.database ?? headerConnection.database ?? null)
     : null
-  const headerRuntime = headerKey ? resources.snapshot?.runtimes[headerKey] : undefined
+  // Redis 的会话 key 带库号，而工作区里的库是局部状态，页头用连接级聚合。
+  const headerKey =
+    headerConnection && !isRedisConnection(headerConnection)
+      ? resourceSessionKey(headerConnection.id, headerDatabase)
+      : null
+  const headerRuntime =
+    headerConnection && isRedisConnection(headerConnection)
+      ? aggregateRuntime(resources.snapshot, headerConnection.id)
+      : headerKey
+        ? resources.snapshot?.runtimes[headerKey]
+        : undefined
   const headerTables = headerKey ? tree.databases[headerKey]?.tables : undefined
   const running = headerRuntime?.status === 'running'
+  // Redis 的 running 没有 url，断开入口按状态判断，不能复用 isOpen。
+  const open = Boolean(running && headerConnection && isRedisConnection(headerConnection)) || isOpen(headerRuntime)
 
   const selectConnection = useCallback((connection: ResourceConnectionSummary): void => {
     setSelection({ connectionId: connection.id, database: null })
@@ -85,7 +108,11 @@ export function ResourcesPage(): ReactElement {
 
   const connect = (): void => {
     if (!headerConnection) return
-    void resources.start(headerConnection.id, headerDatabase)
+    // Redis 的库号是连接参数，缺省时用连接配置里保存的库。
+    const database = isRedisConnection(headerConnection)
+      ? (headerConnection.database ?? '0')
+      : headerDatabase
+    void resources.start(headerConnection.id, database)
   }
 
   const disconnect = async (): Promise<void> => {
@@ -192,12 +219,12 @@ export function ResourcesPage(): ReactElement {
                 <p>{meta}</p>
               </div>
               <div className="res-actions">
-                {running ? (
+                {running && !isRedisConnection(headerConnection) ? (
                   <button type="button" className="res-secondary" onClick={openQuery}>
                     查询
                   </button>
                 ) : null}
-                {running && tabs.activeTab?.kind === 'table' ? (
+                {running && tabs.activeTab?.kind === 'table' && !isRedisConnection(headerConnection) ? (
                   <button
                     type="button"
                     className="res-secondary"
@@ -215,7 +242,7 @@ export function ResourcesPage(): ReactElement {
                     系统打开
                   </button>
                 ) : null}
-                {isOpen(headerRuntime) || isBusy(headerRuntime) ? (
+                {open || isBusy(headerRuntime) ? (
                   <button type="button" className="res-secondary" onClick={() => void disconnect()}>
                     断开
                   </button>
@@ -243,7 +270,13 @@ export function ResourcesPage(): ReactElement {
             ) : null}
 
             <div className="resources-content">
-              {tabs.tabs.length > 0 ? (
+              {headerConnection && isRedisConnection(headerConnection) ? (
+                <RedisWorkspace
+                  connection={headerConnection}
+                  snapshot={resources.snapshot}
+                  start={resources.start}
+                />
+              ) : tabs.tabs.length > 0 ? (
                 <DatabaseWorkspace database={tabs} onNewQuery={openQuery} />
               ) : headerRuntime?.status === 'starting' ? (
                 <div className="res-center">

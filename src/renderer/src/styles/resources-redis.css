@@ -1,0 +1,347 @@
+/* Redis 工作区：左侧键列表 + 右侧只读值。沿用资源页的浅绿选中态。 */
+
+.rd {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.rd-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-bottom: 1px solid #e3e6e2;
+}
+
+.rd-db {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: #5c6661;
+}
+
+.rd-db select {
+  height: 26px;
+  padding: 0 6px;
+  border: 1px solid #d7dcd8;
+  border-radius: 6px;
+  background: #fff;
+  font: inherit;
+  font-size: 12px;
+  color: #2f3633;
+}
+
+.rd-search {
+  display: flex;
+  flex: 1;
+  gap: 6px;
+  min-width: 200px;
+  max-width: 420px;
+}
+
+.rd-search input {
+  flex: 1;
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid #d7dcd8;
+  border-radius: 6px;
+  background: #fff;
+  font: inherit;
+  font-size: 12px;
+  color: #2f3633;
+}
+
+.rd-count {
+  margin-left: auto;
+  font-size: 11px;
+  color: #6b7570;
+}
+
+.rd-body {
+  display: grid;
+  flex: 1;
+  grid-template-columns: 300px minmax(0, 1fr);
+  min-height: 0;
+}
+
+.rd-keys {
+  overflow: auto;
+  padding: 4px 0;
+  border-right: 1px solid #e3e6e2;
+}
+
+.rd-key {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 26px;
+  padding: 3px 10px;
+  border: 0;
+  background: none;
+  color: #2f3633;
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.rd-key:hover {
+  background: #f1f4f1;
+}
+
+.rd-key.is-active {
+  background: #e7f0ec;
+}
+
+.rd-type {
+  flex: none;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: #eef1ee;
+  color: #5c6661;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 9.5px;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.rd-key-name {
+  flex: 1;
+  overflow: hidden;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 11.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rd-ttl {
+  flex: none;
+  color: #7c857f;
+  font-size: 10px;
+}
+
+.rd-more {
+  display: block;
+  margin: 8px auto;
+  padding: 3px 10px;
+  border: 1px solid #d7dcd8;
+  border-radius: 6px;
+  background: #fff;
+  color: #2f3633;
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.rd-more:disabled {
+  color: #9aa39d;
+  cursor: default;
+}
+
+.rd-value {
+  min-width: 0;
+  overflow: auto;
+  padding: 12px 14px;
+}
+
+.rd-value-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+  font-size: 11.5px;
+}
+
+.rd-value-head code {
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 12px;
+  color: #2f3633;
+}
+
+.rd-badge {
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: #e7f0ec;
+  color: #2c5a4b;
+  font-size: 10px;
+  text-transform: uppercase;
+}
+
+.rd-meta {
+  color: #6b7570;
+}
+
+/* 删除入口只出现在右侧值面板头部，靠右放，避免和只读信息挤在一起。 */
+.rd-delete {
+  margin-left: auto;
+  height: 24px;
+  padding: 0 10px;
+  border: 1px solid #e6cfcb;
+  border-radius: 6px;
+  background: transparent;
+  color: #a04a43;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.rd-delete:hover:not(:disabled) {
+  background: #fdf3f2;
+  border-color: #d9b6b1;
+}
+
+.rd-delete:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.rd-pre {
+  max-height: 60vh;
+  margin: 0;
+  padding: 10px;
+  overflow: auto;
+  border: 1px solid #e3e6e2;
+  border-radius: 6px;
+  background: #f7f8f6;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 11.5px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.rd-items {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rd-item {
+  display: flex;
+  gap: 10px;
+  padding: 3px 6px;
+  border-radius: 4px;
+  font-size: 12px;
+  word-break: break-all;
+}
+
+.rd-item:hover {
+  background: #f7f8f6;
+}
+
+.rd-index {
+  flex: none;
+  width: 28px;
+  color: #9aa39d;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 10.5px;
+  text-align: right;
+}
+
+.rd-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11.5px;
+}
+
+.rd-table th,
+.rd-table td {
+  padding: 5px 8px;
+  border-bottom: 1px solid #edf0ed;
+  text-align: left;
+  vertical-align: top;
+  word-break: break-all;
+}
+
+.rd-table th {
+  background: #f7f8f6;
+  color: #6b7570;
+  font-size: 10.5px;
+  font-weight: 500;
+}
+
+.rd-key-cell {
+  width: 38%;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+
+.rd-score {
+  width: 120px;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+
+.rd-streams {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.rd-stream {
+  padding: 8px 10px;
+  border: 1px solid #e3e6e2;
+  border-radius: 6px;
+}
+
+.rd-stream-id {
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 11px;
+  color: #5c6661;
+}
+
+.rd-stream dl {
+  display: grid;
+  gap: 2px;
+  margin: 6px 0 0;
+}
+
+.rd-stream-field {
+  display: flex;
+  gap: 10px;
+  font-size: 11.5px;
+}
+
+.rd-stream-field dt {
+  flex: none;
+  min-width: 80px;
+  color: #6b7570;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+
+.rd-stream-field dd {
+  margin: 0;
+  word-break: break-all;
+}
+
+.rd-note {
+  margin: 0 0 8px;
+  color: #6b7570;
+  font-size: 11.5px;
+}
+
+.rd-empty {
+  margin: 0;
+  padding: 14px 10px;
+  color: #8a938d;
+  font-size: 12px;
+}
+
+.rd-error {
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid #f0d9d6;
+  border-radius: 6px;
+  background: #fdf3f2;
+  color: #8e3f3a;
+  font-size: 11.5px;
+}
+
+@media (max-width: 900px) {
+  .rd-body {
+    grid-template-columns: 240px minmax(0, 1fr);
+  }
+}

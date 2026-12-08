@@ -16,6 +16,7 @@ import type {
 } from 'react'
 import { GitDialog } from '../git/GitDialog'
 import { EnvironmentDialog } from '../environment/EnvironmentDialog'
+import { BACKGROUND_OPEN_EVENT, takePendingBackgroundOpen } from '../preview/background-open'
 import { DEFAULT_LAYOUT, MIN_DEV_SIDE_WIDTH } from '../../../../shared/layout'
 import type { RootSwitchRequest } from '../../../../shared/session-center'
 
@@ -447,6 +448,31 @@ export function DevWorkbenchPane({
     },
     [openProject, previewUrlFor],
   )
+
+  // 顶部状态条里的「打开」：把后台验证窗口的地址显示成可见预览。
+  // 不走 openPreviewAt，避免项目未启动时被拒绝——验证本身已经证明页面可访问。
+  useEffect(() => {
+    const openFromBackground = (event: Event): void => {
+      const detail = (event as CustomEvent<{ path?: string; url?: string }>).detail
+      if (!detail?.url) return
+      // 事件已经送达，清掉暂存，避免面板重新挂载时重复打开。
+      takePendingBackgroundOpen()
+      if (previewCloseTimer.current) clearTimeout(previewCloseTimer.current)
+      setPreviewEnded(false)
+      setPreviewOpen({ path: detail.path || detail.url, url: detail.url, mode: 'web' })
+      setView('preview')
+    }
+    window.addEventListener(BACKGROUND_OPEN_EVENT, openFromBackground)
+    // DSH 引擎就绪前点击「打开」时事件没有人接，这里补上。
+    const missed = takePendingBackgroundOpen()
+    if (missed?.url) {
+      if (previewCloseTimer.current) clearTimeout(previewCloseTimer.current)
+      setPreviewEnded(false)
+      setPreviewOpen({ path: missed.path || missed.url, url: missed.url, mode: 'web' })
+      setView('preview')
+    }
+    return () => window.removeEventListener(BACKGROUND_OPEN_EVENT, openFromBackground)
+  }, [])
 
   // 只依赖 path/url/mode 三个原始值：会话 id 变化会更新 previewOpen 对象，
 // 但预览的注册身份没变，不能因此让 EmbeddedPreview 重新注册/注销。

@@ -1,8 +1,8 @@
 /**
- * Redis 只读浏览会话。
+ * Redis 浏览会话：读操作 + 单键删除。
  *
  * 这里不嵌入任何第三方页面：Redis 没有 sql-studio 这种可无头托管的查看器，
- * 所以主进程直接用 ioredis 连接，只提供「库 → 键 → 类型/TTL/值」的读操作。
+ * 所以主进程直接用 ioredis 连接，提供「库 → 键 → 类型/TTL/值」的读操作和单键 DEL。
  * 会话按 resourceSessionKey(连接 id, 库号) 区分，同一个连接可以同时开多个库。
  */
 
@@ -300,6 +300,19 @@ export class RedisManager {
   async dbSize(connectionId: string, database: string | null): Promise<number> {
     const { client } = await this.ensureClient(connectionId, database)
     return client.dbsize()
+  }
+
+  /**
+   * 删除单个键，返回实际删除数量（0 表示键已不存在）。
+   *
+   * 只提供单键删除：按模式批量删除没有事务和回收站，模式写错会连带删掉
+   * 正在被业务使用的键，所以界面上不做批量入口。
+   */
+  async deleteKey(connectionId: string, database: string | null, key: string): Promise<number> {
+    const name = key.trim()
+    if (!name) throw new Error('键名不能为空')
+    const { client } = await this.ensureClient(connectionId, database)
+    return client.del(name)
   }
 
   async close(connectionId: string, database?: string | null): Promise<void> {

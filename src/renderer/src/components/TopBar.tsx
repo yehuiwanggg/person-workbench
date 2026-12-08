@@ -1,5 +1,6 @@
 import type { DshState } from '../../../shared/types'
 import { SystemBadge } from '../SystemBadge'
+import { BackgroundVerifyChip } from './BackgroundVerifyChip'
 
 interface TopBarProps {
   state: DshState | null
@@ -36,6 +37,7 @@ export function TopBar({
         {isDev ? <span className="tag">DEV</span> : null}
       </div>
       <SystemBadge />
+      <BackgroundVerifyChip />
       <div className="spacer" />
       <button
         type="button"

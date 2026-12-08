@@ -155,14 +155,22 @@ export function registerPreviewTool(ctx) {
   return tools.register({
     name: 'workbench_preview',
     description:
-      '通过 Person Workbench 的真实预览页面操作本地 Web 应用（不是另开浏览器）。先 open 打开项目预览，再用 snapshot 看页面和可操作元素；用 snapshot 返回的 ref 执行 click/type；需要时截图、看控制台。适合改完页面后做功能自测。',
+      '通过 Person Workbench 的真实预览页面操作本地 Web 应用（不是另开浏览器）。先 open 打开项目预览，再用 snapshot 看页面和可操作元素；用 snapshot 返回的 ref 执行 click/type；需要时截图、看控制台。适合改完页面后做功能自测。后台验证：open 时传 background=true 与 url，页面在隐藏窗口里运行并返回 id，后续动作带上 id，用户界面不会被打断；最多同时 2 个。',
     parameters: {
       type: 'object',
       properties: {
         action: {
           type: 'string',
           enum: ACTIONS,
-          description: 'open 打开预览；snapshot 看页面和元素；click/type/press 操作；eval 执行 JS；screenshot 截图；viewport 设置视口（截图前用）；console 看控制台；refresh 刷新；close 关闭。',
+          description: 'open 打开预览；snapshot 看页面和元素；click/type/press 操作；eval 执行 JS；screenshot 截图；viewport 设置视口（截图前用）；console 看控制台；refresh 刷新；close 关闭（带 id 时关闭后台验证）。',
+        },
+        background: {
+          type: 'boolean',
+          description: '可选，仅 open。true 时在隐藏的离屏窗口里运行，不弹出预览、不抢走用户操作；必须同时给 url。',
+        },
+        id: {
+          type: 'number',
+          description: '后台验证返回的 id。open(background=true) 之后的 snapshot/click/type/press/eval/screenshot/viewport/console/refresh/close 都带它。',
         },
         path: {
           type: 'string',
@@ -200,11 +208,11 @@ export function registerPreviewTool(ctx) {
         },
         width: {
           type: 'number',
-          description: '可选，仅 viewport。视口宽度（320–3840）。省略 width/height 时恢复自适应视口。',
+          description: '可选，仅 viewport 或 open(background)。宽度：viewport 320–3840；后台窗口默认 1280。',
         },
         height: {
           type: 'number',
-          description: '可选，仅 viewport。视口高度（240–2160）。',
+          description: '可选，仅 viewport 或 open(background)。高度：viewport 240–2160；后台窗口默认 800。',
         },
         dpr: {
           type: 'number',
@@ -243,9 +251,21 @@ export function registerPreviewTool(ctx) {
       if (path) body.path = path
       else if (action === 'open') body.path = cwd
 
+      // 后台验证的后续动作靠 id 定位隐藏窗口；可见预览没有 id，忽略它。
+      if (action !== 'open' && Number.isInteger(input.id) && input.id > 0) body.id = input.id
+
       if (action === 'open') {
+        const background = input.background === true
+        if (background) {
+          if (!input.url) throw new Error('后台验证需要在 open 时提供 url，例如 http://127.0.0.1:5173')
+          body.background = true
+        }
         if (input.url) body.url = str(input.url)
         if (input.mode === 'h5') body.mode = 'h5'
+        if (background) {
+          if (Number.isFinite(input.width)) body.width = Number(input.width)
+          if (Number.isFinite(input.height)) body.height = Number(input.height)
+        }
         // 带会话 id，主进程才能在该回合结束时自动关闭；手动预览没有这个值。
         const sessionId = sessionIdOf(exec)
         if (sessionId) body.sessionId = sessionId
@@ -270,8 +290,13 @@ export function registerPreviewTool(ctx) {
       let text
       if (action === 'snapshot') text = snapshotText(result)
       else if (action === 'console') text = consoleText(result)
-      else if (action === 'open') text = `预览已打开：${result?.url || path}\n之后用 snapshot 查看页面。`
-      else if (action === 'close') text = '预览已关闭。'
+      else if (action === 'open') {
+        text =
+          input.background === true
+            ? `已在后台验证中打开：${result?.url || input.url}\nid=${result?.id}，后续动作带 id=${result?.id}；用户界面不会被打断。`
+            : `预览已打开：${result?.url || path}\n之后用 snapshot 查看页面。`
+      }
+      else if (action === 'close') text = Number.isInteger(input.id) ? '后台验证已关闭。' : '预览已关闭。'
       else if (action === 'screenshot') text = `截图已保存：${result?.file || '(未知路径)'}`
       else if (action === 'click') text = `已点击 [${result?.ref}] ${result?.name || ''}`.trim()
       else if (action === 'type') text = `已输入 ${result?.length ?? 0} 个字符${result?.changed === false ? '（值没有变化）' : ''}。`

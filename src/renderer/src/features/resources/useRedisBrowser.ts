@@ -38,6 +38,8 @@ export interface RedisBrowserController {
   refresh: () => Promise<void>
   loadMore: () => Promise<void>
   selectKey: (key: string) => Promise<void>
+  /** 删除单个键；成功后从列表与 DBSIZE 里扣掉，选中项同时清空。 */
+  deleteKey: (key: string) => Promise<boolean>
 }
 
 function mergeKeys(current: RedisKeySummary[], incoming: RedisKeySummary[]): RedisKeySummary[] {
@@ -216,6 +218,35 @@ export function useRedisBrowser(options: RedisBrowserOptions): RedisBrowserContr
     [connection.id, database],
   )
 
+  const deleteKey = useCallback(
+    async (key: string): Promise<boolean> => {
+      try {
+        const deleted = await window.personWorkbench.resources.redisDeleteKey(
+          connection.id,
+          database,
+          key,
+        )
+        if (deleted === 0) {
+          // 别的客户端可能刚删掉它；提示一下并让用户刷新列表。
+          setError('键已不存在（可能刚被其他客户端删除）')
+          return false
+        }
+        setKeys((current) => current.filter((item) => item.key !== key))
+        setTotal((current) => (current === null ? null : Math.max(0, current - deleted)))
+        if (selectedKey === key) {
+          setSelectedKey(null)
+          setValue(null)
+          setValueError(null)
+        }
+        return true
+      } catch (cause) {
+        setError(errorText(cause))
+        return false
+      }
+    },
+    [connection.id, database, selectedKey],
+  )
+
   return {
     database,
     setDatabase,
@@ -236,5 +267,6 @@ export function useRedisBrowser(options: RedisBrowserOptions): RedisBrowserContr
     refresh,
     loadMore,
     selectKey,
+    deleteKey,
   }
 }

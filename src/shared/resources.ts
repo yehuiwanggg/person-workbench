@@ -150,6 +150,8 @@ export interface ResourcesApi {
   redisKey: (id: string, database: string | null, key: string) => Promise<RedisKeyValue>
   /** Redis：DBSIZE，用来在工具栏显示当前库的键总数。 */
   redisDbSize: (id: string, database: string | null) => Promise<number>
+  /** Redis：删除单个键，返回实际删除数量（0 表示键已不存在）。 */
+  redisDeleteKey: (id: string, database: string | null, key: string) => Promise<number>
   pickSqliteFile: () => Promise<string | null>
   openExternal: (url: string) => Promise<void>
   overview: (id: string, database: string | null) => Promise<ResourceDatabaseOverview>

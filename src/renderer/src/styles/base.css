@@ -633,3 +633,164 @@ body.dragging-side * {
     animation: none;
   }
 }
+
+/* 顶栏「后台验证」状态条：模型在隐藏窗口里跑测试时，让用户随时看到
+   正在跑什么、结果如何，并能打开或停止。胶囊本身不撑高顶栏。 */
+.verify-chip-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+}
+
+.verify-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid #dbe2dc;
+  border-radius: 12px;
+  background: #fbfcfb;
+  color: #3c4a41;
+  font-size: 11px;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.verify-chip:hover:not(:disabled) {
+  background: #f2f5f2;
+}
+
+.verify-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #7c887f;
+}
+
+.verify-chip.is-running .verify-dot {
+  background: #4f8a72;
+  animation: verify-pulse 1.4s ease-in-out infinite;
+}
+
+.verify-chip.is-failed .verify-dot {
+  background: #b5534c;
+}
+
+@keyframes verify-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+
+.verify-pop {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  z-index: 40;
+  width: 320px;
+  padding: 8px;
+  border: 1px solid #e3e7e4;
+  border-radius: 10px;
+  background: #ffffff;
+  box-shadow: 0 10px 30px rgba(31, 35, 33, 0.12);
+}
+
+.verify-pop-head {
+  padding: 2px 6px 6px;
+  color: #7c887f;
+  font-size: 10.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.verify-run {
+  display: flex;
+  gap: 8px;
+  padding: 7px 6px;
+  border-top: 1px solid #eef1ee;
+}
+
+.verify-run-main {
+  min-width: 0;
+  flex: 1;
+}
+
+.verify-run-url {
+  overflow: hidden;
+  color: #26342b;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.verify-run-meta {
+  display: flex;
+  gap: 6px;
+  margin-top: 2px;
+  color: #7c887f;
+  font-size: 10.5px;
+}
+
+.verify-state.is-running {
+  color: #2f5d50;
+}
+
+.verify-state.is-failed {
+  color: #b5534c;
+}
+
+.verify-state.is-closed {
+  color: #7c887f;
+}
+
+.verify-run-error {
+  margin-top: 3px;
+  color: #8e3f3a;
+  font-size: 10.5px;
+  overflow-wrap: anywhere;
+}
+
+.verify-run-actions {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  gap: 4px;
+  align-items: flex-end;
+}
+
+.verify-link {
+  border: 0;
+  padding: 0;
+  background: none;
+  color: #2f5d50;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.verify-link:hover {
+  text-decoration: underline;
+}
+
+.verify-link.is-danger {
+  color: #8e3f3a;
+}
+
+.verify-empty {
+  padding: 4px 6px;
+  color: #7c887f;
+  font-size: 11px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .verify-chip.is-running .verify-dot {
+    animation: none;
+  }
+}

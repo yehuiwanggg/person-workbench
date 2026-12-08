@@ -30,6 +30,7 @@ import type { SystemSnapshot } from '../shared/system'
 import type { NetworkApi } from '../shared/network'
 import type {
   EmbeddedPreviewDevice,
+  PreviewBackgroundRun,
   PreviewGuestInput,
   PreviewOpenRequest,
   PreviewOpenResult,
@@ -211,6 +212,8 @@ const api: PersonWorkbenchApi = {
       ipcRenderer.invoke('resources:redis-key', id, database, key) as Promise<RedisKeyValue>,
     redisDbSize: (id: string, database: string | null) =>
       ipcRenderer.invoke('resources:redis-dbsize', id, database) as Promise<number>,
+    redisDeleteKey: (id: string, database: string | null, key: string) =>
+      ipcRenderer.invoke('resources:redis-delete-key', id, database, key) as Promise<number>,
     pickSqliteFile: () => ipcRenderer.invoke('resources:pick-file') as Promise<string | null>,
     openExternal: (url: string) => ipcRenderer.invoke('resources:open-external', url) as Promise<void>,
     overview: (id: string, database: string | null) =>
@@ -275,6 +278,19 @@ const api: PersonWorkbenchApi = {
       }
       ipcRenderer.on('preview:session-ended', listener)
       return () => ipcRenderer.removeListener('preview:session-ended', listener)
+    },
+    backgrounds: () => ipcRenderer.invoke('preview:backgrounds') as Promise<PreviewBackgroundRun[]>,
+    closeBackground: (id: number) =>
+      ipcRenderer.invoke('preview:close-background', id) as Promise<void>,
+    onBackgrounds: (callback) => {
+      const listener = (
+        _event: Electron.IpcRendererEvent,
+        event: { runs: PreviewBackgroundRun[] },
+      ): void => {
+        callback(event.runs)
+      }
+      ipcRenderer.on('preview:backgrounds', listener)
+      return () => ipcRenderer.removeListener('preview:backgrounds', listener)
     },
   },
   clipboard: {

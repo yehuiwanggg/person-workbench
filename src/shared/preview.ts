@@ -62,6 +62,29 @@ export interface PreviewSessionEnded {
   reason: 'session-ended'
 }
 
+/**
+ * 后台预览验证：主进程用隐藏的离屏窗口执行工具动作，不弹窗、不抢焦点，
+ * 用户可以在验证期间继续操作工作台。
+ */
+export type PreviewBackgroundStatus = 'running' | 'closed' | 'failed'
+
+export interface PreviewBackgroundRun {
+  /** 后台页面的 webContents id；工具后续动作凭它定位目标。 */
+  id: number
+  path: string
+  url: string
+  width: number
+  height: number
+  mode: PreviewMode
+  sessionId: string
+  startedAt: number
+  status: PreviewBackgroundStatus
+  lastAction: string
+  lastActionAt: number
+  error: string
+  screenshot: string
+}
+
 export interface PreviewApi {
   external: (url: string) => Promise<void>
   setEmbeddedDevice: (webContentsId: number, device: EmbeddedPreviewDevice | null) => Promise<void>
@@ -72,4 +95,7 @@ export interface PreviewApi {
   onCloseRequest: (callback: (request: { path?: string }) => void) => () => void
   onVerifying: (callback: (request: { path: string; sessionId: string }) => void) => () => void
   onSessionEnded: (callback: (event: PreviewSessionEnded) => void) => () => void
+  backgrounds: () => Promise<PreviewBackgroundRun[]>
+  onBackgrounds: (callback: (runs: PreviewBackgroundRun[]) => void) => () => void
+  closeBackground: (id: number) => Promise<void>
 }

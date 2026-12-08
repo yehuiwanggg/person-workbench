@@ -33,6 +33,13 @@ export function DatabaseWorkspace({ database, onNewQuery }: DatabaseWorkspacePro
               className={tab.id === database.activeId ? 'db-tab is-active' : 'db-tab'}
               onClick={() => activate(tab.id)}
               onKeyDown={(event) => onTabKeyDown(event, tab.id)}
+              onContextMenu={(event) => {
+                // 右键直接关闭页签：这些页签只是查看入口，重开成本低；
+                // 屏蔽系统菜单，避免右键弹出“检查元素”之类和关闭动作抢同一次点击。
+                event.preventDefault()
+                event.stopPropagation()
+                database.closeTab(tab.id)
+              }}
             >
               <span className={tab.kind === 'query' ? 'db-tab-mark is-query' : 'db-tab-mark'}>
                 {tab.kind === 'query' ? 'Q' : 'T'}

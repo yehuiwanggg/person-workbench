@@ -1047,6 +1047,11 @@ export class SqlStudioManager {
     return this.redis.dbSize(id, database)
   }
 
+  async redisDeleteKey(id: string, database: string | null, key: string): Promise<number> {
+    this.find(id)
+    return this.redis.deleteKey(id, database, key)
+  }
+
   version(): string {
     return SQL_STUDIO_VERSION
   }
@@ -1134,6 +1139,15 @@ export function registerResourcesIpc(manager: SqlStudioManager, getWindow: () =>
     if (typeof id !== 'string') throw new Error('连接 id 无效')
     return manager.redisDbSize(id, databaseArg(database))
   })
+  ipcMain.handle(
+    'resources:redis-delete-key',
+    (_event, id: unknown, database: unknown, key: unknown) => {
+      if (typeof id !== 'string') throw new Error('连接 id 无效')
+      if (typeof key !== 'string' || !key.trim()) throw new Error('键名无效')
+      if (key.length > 1024) throw new Error('键名过长')
+      return manager.redisDeleteKey(id, databaseArg(database), key)
+    },
+  )
   return () => {
     for (const channel of [
       'resources:list',
@@ -1154,6 +1168,7 @@ export function registerResourcesIpc(manager: SqlStudioManager, getWindow: () =>
       'resources:redis-keys',
       'resources:redis-key',
       'resources:redis-dbsize',
+      'resources:redis-delete-key',
     ]) {
       ipcMain.removeHandler(channel)
     }

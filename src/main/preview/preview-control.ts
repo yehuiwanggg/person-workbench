@@ -3,13 +3,19 @@
 // 预览页面不是独立 BrowserWindow，而是主窗口里的 guest WebContents。工具侧
 // 只和本机控制口通信，主进程用 CDP 检查/操作这个 guest，因此模型看到和点的
 // 就是用户正在看的同一个页面，不另开一套浏览器。
+//
+// 后台验证是另一种目标：主进程自己建一个 show:false 的离屏窗口（offscreen），
+// 页面不在用户屏幕上出现，工具后续动作凭 webContents id 定位它。这样模型可以
+// 在用户继续操作工作台时跑测试和截图，需要看结果时再由渲染层打开一个可见预览。
 import { randomUUID, timingSafeEqual } from 'node:crypto'
 import { mkdirSync, unlinkSync, writeFileSync } from 'node:fs'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { join } from 'node:path'
-import { ipcMain, webContents, type BrowserWindow, type WebContents } from 'electron'
+import { BrowserWindow, ipcMain, webContents, type WebContents } from 'electron'
 import {
   isLoopbackHttpUrl,
+  PREVIEW_PARTITION,
+  type PreviewBackgroundRun,
   type PreviewGuestInput,
   type PreviewMode,
   type PreviewOpenRequest,
@@ -20,9 +26,21 @@ const OPEN_EVENT = 'preview:open-request'
 const CLOSE_EVENT = 'preview:close-request'
 const VERIFY_EVENT = 'preview:session-start'
 const SESSION_END_EVENT = 'preview:session-ended'
+const BACKGROUND_EVENT = 'preview:backgrounds'
 const CONTROL_FILE = '.person-workbench-preview.json'
 const MAX_BODY_BYTES = 1024 * 1024
 const OPEN_TIMEOUT_MS = 25_000
+/** 后台验证同时最多跑两个：每个隐藏窗口都有独立的渲染进程和显存开销。 */
+const MAX_BACKGROUND_RUNS = 2
+const BACKGROUND_WEB_SIZE = { width: 1280, height: 800 }
+const BACKGROUND_H5_SIZE = { width: 390, height: 844 }
+
+/** 后台窗口尺寸：越界时钳制，非法值回退到模式默认尺寸。 */
+function clampSize(value: unknown, min: number, max: number, fallback: number): number {
+  const number = Number(value)
+  if (!Number.isFinite(number)) return fallback
+  return Math.min(max, Math.max(min, Math.round(number)))
+}
 
 interface ConsoleLine {
   at: number
@@ -44,7 +62,12 @@ interface PreviewGuest {
   sessionIds: Set<string>
   // 只有工具打开的预览才自动关闭，避免用户手动预览时被后台会话结束误关。
   autoClose: boolean
+  /** 后台验证的离屏窗口；普通 guest 没有这个字段。 */
+  background?: BrowserWindow
 }
+
+/** 工具命令的目标：webContents id（后台）或项目路径（可见预览）。 */
+type PreviewTarget = number | string
 
 interface SnapshotElement {
   ref: number
@@ -179,23 +202,65 @@ function keyEvent(key: string): { key: string; code: string; keyCode: number; te
 export class PreviewManager {
   private readonly guests = new Map<number, PreviewGuest>()
   private readonly byPath = new Map<string, number>()
+  /** 后台验证的运行记录；webContents id 既是页面 id 也是工具后续动作的目标。 */
+  private readonly backgrounds = new Map<number, PreviewBackgroundRun>()
   private activeId: number | null = null
 
-  constructor(private readonly shotsDir: string) {}
+  constructor(
+    private readonly shotsDir: string,
+    private readonly onBackgroundsChanged?: () => void
+  ) {}
 
-  private guest(target?: number | string): PreviewGuest {
+  private guest(target?: PreviewTarget): PreviewGuest {
     const id = typeof target === 'number' ? target : target ? this.byPath.get(pathKey(target)) : undefined
     const guest = id ? this.guests.get(id) : this.activeId ? this.guests.get(this.activeId) : undefined
     if (!guest) throw new PreviewCommandError('preview_not_open', '预览还没有打开', 404)
     return guest
   }
 
+  backgroundSnapshot(): PreviewBackgroundRun[] {
+    return [...this.backgrounds.values()]
+  }
+
+  private notifyBackgrounds(): void {
+    this.onBackgroundsChanged?.()
+  }
+
+  private touchRun(id: number, action: string, patch: Partial<PreviewBackgroundRun> = {}): void {
+    const run = this.backgrounds.get(id)
+    if (!run) return
+    run.lastAction = action
+    run.lastActionAt = Date.now()
+    if (patch.status) run.status = patch.status
+    if (patch.error !== undefined) run.error = patch.error
+    if (patch.screenshot !== undefined) run.screenshot = patch.screenshot
+    if (patch.url) run.url = patch.url
+    this.notifyBackgrounds()
+  }
+
+  /** 服务层在每次工具动作后调用，让顶部状态条显示模型正在干什么。 */
+  touchBackground(id: number, action: string, patch: Partial<PreviewBackgroundRun> = {}): void {
+    this.touchRun(id, action, patch)
+  }
+
   private async send(guest: PreviewGuest, method: string, params: Record<string, unknown> = {}): Promise<unknown> {
+    // 所有 CDP 命令都加超时：后台窗口异常时 sendCommand 可能永不返回，
+    // 工具会一直挂着而不是给出可读的错误。
+    let timer: NodeJS.Timeout | null = null
+    const timeout = new Promise<never>((_resolve, reject) => {
+      timer = setTimeout(
+        () => reject(new PreviewCommandError('cdp_timeout', `预览命令超时：${method}`, 504)),
+        15_000
+      )
+    })
     try {
-      return await guest.target.debugger.sendCommand(method, params)
+      return await Promise.race([guest.target.debugger.sendCommand(method, params), timeout])
     } catch (error) {
+      if (error instanceof PreviewCommandError) throw error
       const message = error instanceof Error ? error.message : String(error)
       throw new PreviewCommandError('cdp_error', `预览命令失败：${message}`, 502)
+    } finally {
+      if (timer) clearTimeout(timer)
     }
   }
 
@@ -231,13 +296,14 @@ export class PreviewManager {
   /** 等待一次页面加载结束；超时只返回当前状态，避免工具一直挂住。 */
   private waitForLoad(guest: PreviewGuest, timeoutMs = 15_000): Promise<void> {
     return new Promise((resolve) => {
-      let timer: NodeJS.Timeout
+      // done 通过闭包引用 timer；两种触发（超时或加载结束）都在赋值之后，
+      // 因此用 const 即可，不需要 let。
       const done = (): void => {
         clearTimeout(timer)
         guest.target.removeListener('did-stop-loading', done)
         resolve()
       }
-      timer = setTimeout(done, timeoutMs)
+      const timer = setTimeout(done, timeoutMs)
       guest.target.once('did-stop-loading', done)
     })
   }
@@ -272,13 +338,156 @@ export class PreviewManager {
       sessionIds: new Set(sessionId ? [sessionId] : []),
       autoClose: Boolean(sessionId)
     }
-    this.guests.set(guest.id, guest)
-    if (guest.path) this.byPath.set(pathKey(guest.path), guest.id)
-    this.activeId = guest.id
-    target.once('destroyed', () => void this.unregister(guest.id))
+    await this.attach(guest)
+  }
+
+  /**
+   * 创建后台验证窗口：offscreen 离屏渲染，页面不会出现在屏幕上，也不抢焦点。
+   * 不用普通 show:false 窗口是因为它的合成器不重绘，点击后截图会拿到旧帧
+   * （spike 实测），验证截图就成了假的。
+   */
+  async openBackground(input: {
+    url: string
+    path: string
+    mode: PreviewMode
+    width: number
+    height: number
+    sessionId: string
+  }): Promise<PreviewBackgroundRun> {
+    if (!isLoopbackHttpUrl(input.url)) {
+      throw new PreviewCommandError('invalid_url', '只能预览本机 http(s) 地址')
+    }
+    if (this.backgrounds.size >= MAX_BACKGROUND_RUNS) {
+      throw new PreviewCommandError(
+        'too_many_background',
+        `同时最多运行 ${MAX_BACKGROUND_RUNS} 个后台验证，先关掉一个再开`,
+        429
+      )
+    }
+
+    const window = new BrowserWindow({
+      show: false,
+      frame: false,
+      width: input.width,
+      height: input.height,
+      webPreferences: {
+        partition: PREVIEW_PARTITION,
+        offscreen: true,
+        backgroundThrottling: false,
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: true
+      }
+    })
+    window.setMenuBarVisibility(false)
+    const id = window.webContents.id
+    const sessionId = sessionKey(input.sessionId)
+    const run: PreviewBackgroundRun = {
+      id,
+      path: input.path,
+      url: input.url,
+      width: input.width,
+      height: input.height,
+      mode: input.mode,
+      sessionId,
+      startedAt: Date.now(),
+      status: 'running',
+      lastAction: '打开',
+      lastActionAt: Date.now(),
+      error: '',
+      screenshot: ''
+    }
+    this.backgrounds.set(id, run)
+    this.notifyBackgrounds()
+
     try {
-      if (!target.debugger.isAttached()) target.debugger.attach('1.3')
-      target.debugger.on('message', (_event, method, params) => {
+      // 后台页面同样只允许停留在回环地址，避免验证时被页面引导到外部站点。
+      window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+      window.webContents.on('will-navigate', (event, url) => {
+        if (!isLoopbackHttpUrl(url)) event.preventDefault()
+      })
+      window.webContents.on('render-process-gone', () => {
+        this.touchRun(id, '页面进程退出', { status: 'failed', error: '后台页面进程退出' })
+      })
+      // 先让页面开始加载，再挂调试器：离屏窗口在首次导航前可能不处理 CDP
+      // 命令，先 attach 会让 Page.enable 一直不返回，整个 open 卡死。
+      await new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(
+          () => reject(new PreviewCommandError('load_timeout', '后台页面加载超时', 504)),
+          20_000
+        )
+        window.webContents.once('did-finish-load', () => {
+          clearTimeout(timer)
+          resolve()
+        })
+        window.webContents.once('did-fail-load', (_event, code, description) => {
+          clearTimeout(timer)
+          reject(new PreviewCommandError('load_failed', `后台页面加载失败：${description || `错误码 ${code}`}`, 502))
+        })
+        void window.loadURL(input.url).catch((error) => {
+          clearTimeout(timer)
+          reject(error)
+        })
+      })
+      await this.attach({
+        id,
+        path: input.path,
+        url: input.url,
+        target: window.webContents,
+        console: [],
+        refs: new Map(),
+        sessionIds: new Set(sessionId ? [sessionId] : []),
+        autoClose: Boolean(sessionId),
+        background: window
+      })
+      try {
+        // 离屏窗口默认满帧渲染；验证只需要“动作后有一张新图”，30fps 足够且省 CPU。
+        window.webContents.setFrameRate(30)
+      } catch {
+        // 旧版本 Electron 或非 offscreen 目标不支持，忽略即可。
+      }
+      run.url = window.webContents.getURL() || input.url
+      this.notifyBackgrounds()
+      return run
+    } catch (error) {
+      this.backgrounds.delete(id)
+      await this.unregister(id).catch(() => undefined)
+      // 加载阶段失败时 guest 还没登记，unregister 是空操作，必须自己销毁窗口。
+      if (!window.isDestroyed()) window.destroy()
+      this.notifyBackgrounds()
+      throw error
+    }
+  }
+
+  async closeBackground(id: number): Promise<{ id: number; closed: boolean }> {
+    const guest = this.guests.get(id)
+    if (!guest || !guest.background) {
+      throw new PreviewCommandError('preview_not_open', '后台验证不存在或已结束', 404)
+    }
+    await this.unregister(id)
+    this.notifyBackgrounds()
+    return { id, closed: true }
+  }
+
+  /** 会话结束时收集仍属于该会话的后台目标，由控制服务逐个关闭。 */
+  closeBackgroundsForSession(sessionId: string): number[] {
+    const key = sessionKey(sessionId)
+    if (!key) return []
+    return [...this.guests.values()]
+      .filter((guest) => Boolean(guest.background) && guest.sessionIds.has(key))
+      .map((guest) => guest.id)
+  }
+
+  private async attach(guest: PreviewGuest): Promise<void> {
+    this.guests.set(guest.id, guest)
+    if (!guest.background && guest.path) this.byPath.set(pathKey(guest.path), guest.id)
+    // 后台窗口不参与“当前预览”的判定：不带 id/path 的命令仍指向用户可见的
+    // 预览，避免模型的动作意外落到看不见的后台页面。
+    if (!guest.background) this.activeId = guest.id
+    guest.target.once('destroyed', () => void this.unregister(guest.id))
+    try {
+      if (!guest.target.debugger.isAttached()) guest.target.debugger.attach('1.3')
+      guest.target.debugger.on('message', (_event, method, params) => {
         if (method === 'Runtime.consoleAPICalled' || method === 'Runtime.exceptionThrown' || method === 'Log.entryAdded') {
           const detail = params as { type?: unknown; entry?: { level?: unknown } }
           const level =
@@ -305,12 +514,17 @@ export class PreviewManager {
     const guest = this.guests.get(id)
     if (!guest) return
     this.guests.delete(id)
-    if (guest.path) this.byPath.delete(pathKey(guest.path))
+    if (!guest.background && guest.path) this.byPath.delete(pathKey(guest.path))
     if (this.activeId === id) this.activeId = this.guests.keys().next().value ?? null
     try {
       if (guest.target.debugger.isAttached()) guest.target.debugger.detach()
     } catch {
       // 页面可能已经销毁，detach 失败不影响会话清理。
+    }
+    if (guest.background) {
+      this.backgrounds.delete(id)
+      this.notifyBackgrounds()
+      if (!guest.background.isDestroyed()) guest.background.destroy()
     }
   }
 
@@ -338,7 +552,6 @@ export class PreviewManager {
     // 同一个预览先被手动打开、再被工具复用时，从这一刻起归会话管理，
     // 否则回合结束不会自动关闭。
     guest.autoClose = true
-    guest.autoClose = true
     return { path: guest.path, url: guest.url }
   }
 
@@ -351,14 +564,17 @@ export class PreviewManager {
     if (!key) return []
     const closed: string[] = []
     for (const guest of this.guests.values()) {
+      // 后台目标不走“可见预览”的关闭路径：它没有用户界面，由控制服务在
+      // 会话结束时直接销毁，避免误发 close-request 关掉用户自己开的预览。
+      if (guest.background) continue
       if (!guest.sessionIds.delete(key)) continue
       if (guest.autoClose && guest.sessionIds.size === 0) closed.push(guest.path)
     }
     return closed
   }
 
-  async snapshot(path?: string): Promise<SnapshotResult> {
-    const guest = this.guest(path)
+  async snapshot(target?: PreviewTarget): Promise<SnapshotResult> {
+    const guest = this.guest(target)
     const value = await this.evaluate(guest, SNAPSHOT_SCRIPT)
     if (!value || typeof value !== 'object') throw new PreviewCommandError('snapshot_error', '页面快照失败', 502)
     const result = value as SnapshotResult
@@ -367,12 +583,12 @@ export class PreviewManager {
     return result
   }
 
-  async click(path: string | undefined, ref: unknown): Promise<{ ref: number; name: string }> {
+  async click(target: PreviewTarget | undefined, ref: unknown): Promise<{ ref: number; name: string }> {
     const elementRef = Number(ref)
     if (!Number.isInteger(elementRef) || elementRef < 1) {
       throw new PreviewCommandError('invalid_argument', 'ref 必须是 snapshot 返回的编号')
     }
-    const guest = this.guest(path)
+    const guest = this.guest(target)
     const center = await this.evaluate(guest, `(() => {
       const el = document.querySelector('[data-person-workbench-ref="${elementRef}"]')
       if (!el) return null
@@ -392,12 +608,12 @@ export class PreviewManager {
     return { ref: elementRef, name: center.name }
   }
 
-  async type(path: string | undefined, ref: unknown, text: string, clear: boolean): Promise<{ ref: number; length: number; changed: boolean }> {
+  async type(target: PreviewTarget | undefined, ref: unknown, text: string, clear: boolean): Promise<{ ref: number; length: number; changed: boolean }> {
     const elementRef = Number(ref)
     if (!Number.isInteger(elementRef) || elementRef < 1) {
       throw new PreviewCommandError('invalid_argument', 'ref 必须是 snapshot 返回的编号')
     }
-    const guest = this.guest(path)
+    const guest = this.guest(target)
     // clear 必须走 DOM 选区而不是合成 Ctrl+A：CDP 的 insertText 不会像真实键盘那样
     // 先处理浏览器快捷键，合成 Ctrl+A 在部分 WebContents 里选不中文本，结果变成追加。
     const state = await this.evaluate(guest, `(() => {
@@ -476,28 +692,28 @@ export class PreviewManager {
     return { ref: elementRef, length: verified.length ?? expected.length, changed: verified.changed === true }
   }
 
-  async press(path: string | undefined, key: string): Promise<{ key: string }> {
-    const guest = this.guest(path)
+  async press(target: PreviewTarget | undefined, key: string): Promise<{ key: string }> {
+    const guest = this.guest(target)
     const event = keyEvent(key)
     await this.send(guest, 'Input.dispatchKeyEvent', { type: 'keyDown', ...event })
     await this.send(guest, 'Input.dispatchKeyEvent', { type: 'keyUp', key: event.key, code: event.code, keyCode: event.keyCode })
     return { key }
   }
 
-  async evaluateExpression(path: string | undefined, expression: string): Promise<unknown> {
+  async evaluateExpression(target: PreviewTarget | undefined, expression: string): Promise<unknown> {
     if (!expression.trim()) throw new PreviewCommandError('invalid_argument', 'expression 不能为空')
     if (expression.length > 20_000) throw new PreviewCommandError('invalid_argument', 'expression 太长')
-    return this.evaluate(this.guest(path), expression)
+    return this.evaluate(this.guest(target), expression)
   }
 
   async setViewport(
-    path: string | undefined,
+    target: PreviewTarget | undefined,
     width: unknown,
     height: unknown,
     dpr: unknown,
     mobile: unknown
   ): Promise<{ width: number; height: number; dpr: number; mobile: boolean }> {
-    const guest = this.guest(path)
+    const guest = this.guest(target)
     const numeric = (value: unknown, min: number, max: number, fallback: number): number => {
       const parsed = Number(value)
       return Number.isFinite(parsed) ? Math.min(max, Math.max(min, Math.round(parsed))) : fallback
@@ -523,8 +739,8 @@ export class PreviewManager {
     return { width: w, height: h, dpr: scale, mobile: isMobile }
   }
 
-  async screenshot(path: string | undefined): Promise<{ file: string; bytes: number }> {
-    const capture = await this.send(this.guest(path), 'Page.captureScreenshot', { format: 'png', fromSurface: true }) as { data?: string }
+  async screenshot(target: PreviewTarget | undefined): Promise<{ file: string; bytes: number }> {
+    const capture = await this.send(this.guest(target), 'Page.captureScreenshot', { format: 'png', fromSurface: true }) as { data?: string }
     if (!capture.data) throw new PreviewCommandError('screenshot_error', '截图失败', 502)
     mkdirSync(this.shotsDir, { recursive: true })
     const file = join(this.shotsDir, `preview-${Date.now()}.png`)
@@ -533,12 +749,12 @@ export class PreviewManager {
     return { file, bytes: buffer.byteLength }
   }
 
-  async console(path?: string): Promise<{ lines: ConsoleLine[] }> {
-    return { lines: [...this.guest(path).console] }
+  async console(target?: PreviewTarget): Promise<{ lines: ConsoleLine[] }> {
+    return { lines: [...this.guest(target).console] }
   }
 
-  async refresh(path?: string): Promise<{ refreshed: boolean; url: string }> {
-    const guest = this.guest(path)
+  async refresh(target?: PreviewTarget): Promise<{ refreshed: boolean; url: string }> {
+    const guest = this.guest(target)
     const loaded = this.waitForLoad(guest)
     // 用 WebContents.reload 而不是 Page.reload：后者在 Electron <webview> 里会
     // 让调试目标被销毁，随后 refresh 返回“Object has been destroyed”，弹窗也可能
@@ -589,11 +805,17 @@ export class PreviewControlService {
     dshHome: string,
     shotsDir: string
   ) {
-    this.manager = new PreviewManager(shotsDir)
     this.dshHome = dshHome
+    // 管理器每次新增/关闭/更新后台任务都会回调，控制服务负责推给渲染层。
+    this.manager = new PreviewManager(shotsDir, () => this.pushBackgrounds())
   }
 
   private readonly dshHome: string
+
+  private pushBackgrounds(): void {
+    if (this.window.isDestroyed()) return
+    this.window.webContents.send(BACKGROUND_EVENT, { runs: this.manager.backgroundSnapshot() })
+  }
 
   get isRunning(): boolean {
     return this.server !== null
@@ -627,6 +849,11 @@ export class PreviewControlService {
  */
 sessionEnded(sessionId: string): void {
     const paths = this.manager.sessionEnded(sessionId)
+    // 后台验证没有弹窗，会话结束立即销毁隐藏窗口，不必等 1.5 秒。
+    const backgroundIds = this.manager.closeBackgroundsForSession(sessionId)
+    for (const id of backgroundIds) {
+      void this.manager.closeBackground(id).catch(() => undefined)
+    }
     for (const path of paths) {
       if (!this.window.isDestroyed()) {
         this.window.webContents.send(SESSION_END_EVENT, { path, reason: 'session-ended' })
@@ -693,6 +920,15 @@ sessionEnded(sessionId: string): void {
         }
       }
       state.resolve(result)
+    })
+    ipcMain.handle('preview:backgrounds', (event) => {
+      this.assertMainSender(event.sender)
+      return this.manager.backgroundSnapshot()
+    })
+    ipcMain.handle('preview:close-background', async (event, id: number) => {
+      this.assertMainSender(event.sender)
+      await this.manager.closeBackground(Number(id))
+      this.pushBackgrounds()
     })
   }
 
@@ -761,42 +997,125 @@ sessionEnded(sessionId: string): void {
     return result
   }
 
+  /**
+   * 后台验证打开：offscreen 窗口不出现、不抢焦点，验证动作仍走同一套 CDP。
+   * url 必填，因为它不依赖用户工作区里已经打开的页面。
+   */
+  private async openBackground(body: Record<string, unknown>): Promise<PreviewBackgroundRun> {
+    const url = typeof body.url === 'string' ? body.url.trim() : ''
+    if (!url) throw new PreviewCommandError('invalid_argument', 'background 打开需要 url（本机页面地址）')
+    if (!isLoopbackHttpUrl(url)) throw new PreviewCommandError('invalid_url', '只能预览本机 http(s) 地址')
+    const mode: PreviewMode = body.mode === 'h5' ? 'h5' : 'web'
+    const fallback = mode === 'h5' ? BACKGROUND_H5_SIZE : BACKGROUND_WEB_SIZE
+    const run = await this.manager.openBackground({
+      url,
+      path: asPath(body.path),
+      mode,
+      width: clampSize(body.width, 320, 3840, fallback.width),
+      height: clampSize(body.height, 240, 2160, fallback.height),
+      sessionId: sessionKey(body.sessionId)
+    })
+    this.pushBackgrounds()
+    return run
+  }
+
+  private async closeBackground(body: Record<string, unknown>): Promise<{ id: number; closed: boolean }> {
+    const id = Number(body.id)
+    if (!Number.isInteger(id) || id <= 0) {
+      throw new PreviewCommandError('invalid_argument', 'id 必须是后台验证返回的编号')
+    }
+    const result = await this.manager.closeBackground(id)
+    this.pushBackgrounds()
+    return result
+  }
+
+  /**
+   * 动作目标：优先 id（后台验证），否则沿用 path（可见预览）。
+   * 不带 id 时仍指用户可见的预览，模型不会误操作一个看不见的页面。
+   */
+  private targetOf(body: Record<string, unknown>): PreviewTarget | undefined {
+    if (body.id !== undefined && body.id !== null && body.id !== '') {
+      const id = Number(body.id)
+      if (!Number.isInteger(id) || id <= 0) {
+        throw new PreviewCommandError('invalid_argument', 'id 必须是后台验证返回的编号')
+      }
+      return id
+    }
+    return asPath(body.path) || undefined
+  }
+
+  private touchBackgroundFromBody(
+    body: Record<string, unknown>,
+    action: string,
+    patch: Partial<PreviewBackgroundRun> = {}
+  ): void {
+    if (body.id === undefined || body.id === null || body.id === '') return
+    const id = Number(body.id)
+    if (!Number.isInteger(id)) return
+    this.manager.touchBackground(id, action, patch)
+  }
+
   private async execute(body: Record<string, unknown>): Promise<unknown> {
     const action = asString(body.action, 'action')
+    if (action === 'open') {
+      return body.background === true ? this.openBackground(body) : this.open(body)
+    }
+    if (action === 'close') {
+      if (body.id !== undefined && body.id !== null && body.id !== '') return this.closeBackground(body)
+      return this.close(body)
+    }
+    const target = this.targetOf(body)
     switch (action) {
-      case 'open':
-        return this.open(body)
-      case 'close':
-        return this.close(body)
-      case 'snapshot':
-        return this.manager.snapshot(asPath(body.path) || undefined)
-      case 'click':
-        return this.manager.click(asPath(body.path) || undefined, body.ref)
-      case 'type':
-        return this.manager.type(
-          asPath(body.path) || undefined,
+      case 'snapshot': {
+        const result = await this.manager.snapshot(target)
+        this.touchBackgroundFromBody(body, '页面快照')
+        return result
+      }
+      case 'click': {
+        const result = await this.manager.click(target, body.ref)
+        this.touchBackgroundFromBody(body, `点击 #${result.ref}`)
+        return result
+      }
+      case 'type': {
+        const result = await this.manager.type(
+          target,
           body.ref,
           typeof body.text === 'string' ? body.text : '',
           body.clear === true
         )
-      case 'press':
-        return this.manager.press(asPath(body.path) || undefined, asString(body.key, 'key'))
-      case 'eval':
-        return this.manager.evaluateExpression(asPath(body.path) || undefined, asString(body.expression, 'expression'))
-      case 'viewport':
-        return this.manager.setViewport(
-          asPath(body.path) || undefined,
-          body.width,
-          body.height,
-          body.dpr,
-          body.mobile
-        )
-      case 'screenshot':
-        return this.manager.screenshot(asPath(body.path) || undefined)
-      case 'console':
-        return this.manager.console(asPath(body.path) || undefined)
-      case 'refresh':
-        return this.manager.refresh(asPath(body.path) || undefined)
+        this.touchBackgroundFromBody(body, `输入 #${result.ref}`)
+        return result
+      }
+      case 'press': {
+        const result = await this.manager.press(target, asString(body.key, 'key'))
+        this.touchBackgroundFromBody(body, `按键 ${result.key}`)
+        return result
+      }
+      case 'eval': {
+        const result = await this.manager.evaluateExpression(target, asString(body.expression, 'expression'))
+        this.touchBackgroundFromBody(body, '执行脚本')
+        return result
+      }
+      case 'viewport': {
+        const result = await this.manager.setViewport(target, body.width, body.height, body.dpr, body.mobile)
+        this.touchBackgroundFromBody(body, '设置视口', { width: result.width, height: result.height })
+        return result
+      }
+      case 'screenshot': {
+        const result = await this.manager.screenshot(target)
+        this.touchBackgroundFromBody(body, '截图', { screenshot: result.file })
+        return result
+      }
+      case 'console': {
+        const result = await this.manager.console(target)
+        this.touchBackgroundFromBody(body, '读取控制台')
+        return result
+      }
+      case 'refresh': {
+        const result = await this.manager.refresh(target)
+        this.touchBackgroundFromBody(body, '刷新')
+        return result
+      }
       default:
         throw new PreviewCommandError('unknown_action', `未知动作：${action}`)
     }
