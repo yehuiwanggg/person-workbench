@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { PointerEvent as ReactPointerEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { H5_DEVICES, h5DeviceLabel } from '../../../../shared/h5-devices'
@@ -24,6 +24,14 @@ interface Box {
 
 const SIZE_KEY = 'person-workbench.preview-modal-size'
 type ResizeDirection = 'n' | 's' | 'e' | 'w' | 'ne' | 'nw' | 'se' | 'sw'
+
+/** 弹窗的目标几何（视口坐标），最大化/还原都按这个落位。 */
+interface ModalRect {
+  left: number
+  top: number
+  width: number
+  height: number
+}
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value))
@@ -54,22 +62,54 @@ function initialBox(): Box {
 }
 
 /** 铺满视口留 8px 边距；用 clientWidth 排除系统滚动条，避免窗口向右压到滚动条。 */
-function viewportBox(): Box {
-  const width = document.documentElement.clientWidth || window.innerWidth
-  const height = document.documentElement.clientHeight || window.innerHeight
+function viewportSize(): { width: number; height: number } {
   return {
-    width: Math.max(1, width - 16),
-    height: Math.max(1, height - 16),
+    width: document.documentElement.clientWidth || window.innerWidth,
+    height: document.documentElement.clientHeight || window.innerHeight,
+  }
+}
+
+function maximizedRect(): ModalRect {
+  const view = viewportSize()
+  return {
+    left: 8,
+    top: 8,
+    width: Math.max(1, view.width - 16),
+    height: Math.max(1, view.height - 16),
+  }
+}
+
+function centeredRect(box: Box): ModalRect {
+  const view = viewportSize()
+  // 窗口可能比原来更小，还原尺寸收进视口，避免弹窗比屏幕还大。
+  const width = Math.min(box.width, view.width - 16)
+  const height = Math.min(box.height, view.height - 16)
+  return {
+    left: Math.max(8, (view.width - width) / 2),
+    top: Math.max(8, (view.height - height) / 2),
+    width,
+    height,
   }
 }
 
 // 预览不再嵌在项目视图里：卡片点开后是一个可拖动、可缩放的独立弹窗。
 // 弹窗里的 webview 同时被主进程注册给 DSH 工具，模型看到的就是用户眼前的页面。
 export function PreviewModal({ path, url, initialMode = 'web', status, onClose, onGuest }: PreviewModalProps) {
-  const [size, setSize] = useState<Box>(initialBox)
+  const [windowState, setWindowState] = useState<{ maximized: boolean; size: Box }>(() => ({
+    maximized: false,
+    size: initialBox(),
+  }))
+  const { maximized, size } = windowState
+  const setSize = useCallback((next: Box): void => {
+    setWindowState((state) =>
+      state.size.width === next.width && state.size.height === next.height ? state : { ...state, size: next },
+    )
+  }, [])
   /** 最大化前的尺寸；最大化只改视口尺寸，还原时回到这个值。 */
   const restoreSizeRef = useRef<Box | null>(null)
-  const [maximized, setMaximized] = useState(false)
+  /** 几何落位后要做的 FLIP 逆变换，由 layout effect 消费。 */
+  const pendingFlipRef = useRef<{ from: DOMRect; to: ModalRect } | null>(null)
+  const flipTokenRef = useRef(0)
   const [mode, setMode] = useState<'web' | 'h5'>(initialMode)
   const preview = useWorkbenchPreview(path, mode)
   const { handlePreviewGuest } = preview
@@ -97,10 +137,56 @@ export function PreviewModal({ path, url, initialMode = 'web', status, onClose, 
 
   useEffect(() => {
     if (!maximized) return
-    const onResize = (): void => setSize(viewportBox())
+    const onResize = (): void => {
+      const rect = maximizedRect()
+      setSize({ width: rect.width, height: rect.height })
+    }
     window.addEventListener('resize', onResize)
     return () => window.removeEventListener('resize', onResize)
-  }, [maximized])
+  }, [maximized, setSize])
+
+  // 最大化/还原只做一次几何落位（一次重排），位移和缩放交给 transform 合成动画。
+  // webview 里是一整个页面，直接过渡 width/height 会让 guest 每帧重排，那才是卡顿来源。
+  useLayoutEffect(() => {
+    const pending = pendingFlipRef.current
+    const modal = modalRef.current
+    if (!pending || !modal) return
+    pendingFlipRef.current = null
+    const token = flipTokenRef.current + 1
+    flipTokenRef.current = token
+    const { from, to } = pending
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+
+    modal.style.transition = 'none'
+    modal.style.transformOrigin = 'top left'
+    modal.style.left = `${to.left}px`
+    modal.style.top = `${to.top}px`
+    modal.style.width = `${to.width}px`
+    modal.style.height = `${to.height}px`
+    if (reduceMotion) {
+      modal.style.transform = 'none'
+      modal.style.transition = ''
+      modal.style.transformOrigin = ''
+      return
+    }
+
+    modal.style.willChange = 'transform'
+    modal.style.transform = `translate(${from.left - to.left}px, ${from.top - to.top}px) scale(${from.width / to.width}, ${from.height / to.height})`
+    // 先让浏览器承认起始帧的布局，再切过渡；两次写入在同一帧会被合并成瞬间跳变。
+    void modal.getBoundingClientRect()
+    modal.style.transition = 'transform 170ms cubic-bezier(0.2, 0.7, 0.2, 1)'
+    modal.style.transform = 'none'
+
+    const finish = (): void => {
+      if (flipTokenRef.current !== token) return
+      modal.style.transition = ''
+      modal.style.transformOrigin = ''
+      modal.style.willChange = ''
+    }
+    modal.addEventListener('transitionend', finish, { once: true })
+    // 过渡被中断（关窗、再点一次）时 transitionend 可能不触发，用超时兜底清理。
+    window.setTimeout(finish, 260)
+  }, [windowState])
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
@@ -140,34 +226,29 @@ export function PreviewModal({ path, url, initialMode = 'web', status, onClose, 
   const h5Scale = preview.h5PreviewScale
   const canPreview = Boolean(url)
 
-  /** 最大化：记住当前尺寸，铺满视口留 8px 边距；拖动定位会被清除。 */
+  const flipTo = (to: ModalRect, next: { maximized: boolean; size: Box }): void => {
+    const modal = modalRef.current
+    if (!modal) return
+    pendingFlipRef.current = { from: modal.getBoundingClientRect(), to }
+    // 尺寸和最大化标记一起更新：一次 commit 落位，避免中间态多渲染一次 webview。
+    setWindowState(next)
+  }
+
+  /** 最大化：记住当前尺寸，铺满视口留 8px 边距。 */
   const maximize = (): void => {
     const modal = modalRef.current
     if (!modal) return
     restoreSizeRef.current = { width: size.width, height: size.height }
-    setMaximized(true)
-    setSize(viewportBox())
-    modal.style.left = '8px'
-    modal.style.top = '8px'
-    modal.style.transform = 'none'
+    const to = maximizedRect()
+    flipTo(to, { maximized: true, size: { width: to.width, height: to.height } })
   }
 
   const restore = (): void => {
-    const modal = modalRef.current
     const restored = restoreSizeRef.current
-    if (!modal || !restored) return
+    if (!modalRef.current || !restored) return
     restoreSizeRef.current = null
-    setMaximized(false)
-    // 窗口可能比最大化前更小，还原尺寸收进视口，避免弹窗比屏幕还大。
-    const viewport = viewportBox()
-    setSize({
-      width: Math.min(restored.width, viewport.width),
-      height: Math.min(restored.height, viewport.height),
-    })
-    // 清掉拖动/最大化写入的定位，放回 transform 居中。
-    modal.style.left = ''
-    modal.style.top = ''
-    modal.style.transform = ''
+    const to = centeredRect(restored)
+    flipTo(to, { maximized: false, size: { width: to.width, height: to.height } })
   }
 
   const toggleMaximize = (): void => {
@@ -180,6 +261,9 @@ export function PreviewModal({ path, url, initialMode = 'web', status, onClose, 
     // 最大化时不允许拖动或缩放，先还原再调，避免把铺满的窗口拖偏。
     if (!modal || maximized || event.button !== 0) return
     event.preventDefault()
+    // 动画没结束时直接接管，避免拖拽和过渡抢同一组样式。
+    modal.style.transition = 'none'
+    modal.style.willChange = ''
     const rect = modal.getBoundingClientRect()
     modal.style.left = `${rect.left}px`
     modal.style.top = `${rect.top}px`
