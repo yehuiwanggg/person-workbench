@@ -4,6 +4,7 @@ import { createPortal } from 'react-dom'
 import { H5_DEVICES, h5DeviceLabel } from '../../../../shared/h5-devices'
 import { useWorkbenchPreview } from './useWorkbenchPreview'
 import { EmbeddedPreview } from './EmbeddedPreview'
+import { CloseIcon, DevtoolsIcon, ExternalIcon, MaximizeIcon, RefreshIcon, RestoreIcon } from './preview-icons'
 import './preview-modal.css'
 
 interface PreviewModalProps {
@@ -52,10 +53,23 @@ function initialBox(): Box {
   }
 }
 
+/** 铺满视口留 8px 边距；用 clientWidth 排除系统滚动条，避免窗口向右压到滚动条。 */
+function viewportBox(): Box {
+  const width = document.documentElement.clientWidth || window.innerWidth
+  const height = document.documentElement.clientHeight || window.innerHeight
+  return {
+    width: Math.max(1, width - 16),
+    height: Math.max(1, height - 16),
+  }
+}
+
 // 预览不再嵌在项目视图里：卡片点开后是一个可拖动、可缩放的独立弹窗。
 // 弹窗里的 webview 同时被主进程注册给 DSH 工具，模型看到的就是用户眼前的页面。
 export function PreviewModal({ path, url, initialMode = 'web', status, onClose, onGuest }: PreviewModalProps) {
   const [size, setSize] = useState<Box>(initialBox)
+  /** 最大化前的尺寸；最大化只改视口尺寸，还原时回到这个值。 */
+  const restoreSizeRef = useRef<Box | null>(null)
+  const [maximized, setMaximized] = useState(false)
   const [mode, setMode] = useState<'web' | 'h5'>(initialMode)
   const preview = useWorkbenchPreview(path, mode)
   const { handlePreviewGuest } = preview
@@ -72,12 +86,21 @@ export function PreviewModal({ path, url, initialMode = 'web', status, onClose, 
   const guestIdRef = useRef<number | null>(null)
 
   useEffect(() => {
+    // 最大化尺寸是临时视口值，不覆盖用户自己调整过的窗口大小。
+    if (maximized) return
     try {
       localStorage.setItem(SIZE_KEY, JSON.stringify(size))
     } catch {
       // 尺寸偏好写失败不影响预览。
     }
-  }, [size])
+  }, [maximized, size])
+
+  useEffect(() => {
+    if (!maximized) return
+    const onResize = (): void => setSize(viewportBox())
+    window.addEventListener('resize', onResize)
+    return () => window.removeEventListener('resize', onResize)
+  }, [maximized])
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
@@ -117,9 +140,45 @@ export function PreviewModal({ path, url, initialMode = 'web', status, onClose, 
   const h5Scale = preview.h5PreviewScale
   const canPreview = Boolean(url)
 
+  /** 最大化：记住当前尺寸，铺满视口留 8px 边距；拖动定位会被清除。 */
+  const maximize = (): void => {
+    const modal = modalRef.current
+    if (!modal) return
+    restoreSizeRef.current = { width: size.width, height: size.height }
+    setMaximized(true)
+    setSize(viewportBox())
+    modal.style.left = '8px'
+    modal.style.top = '8px'
+    modal.style.transform = 'none'
+  }
+
+  const restore = (): void => {
+    const modal = modalRef.current
+    const restored = restoreSizeRef.current
+    if (!modal || !restored) return
+    restoreSizeRef.current = null
+    setMaximized(false)
+    // 窗口可能比最大化前更小，还原尺寸收进视口，避免弹窗比屏幕还大。
+    const viewport = viewportBox()
+    setSize({
+      width: Math.min(restored.width, viewport.width),
+      height: Math.min(restored.height, viewport.height),
+    })
+    // 清掉拖动/最大化写入的定位，放回 transform 居中。
+    modal.style.left = ''
+    modal.style.top = ''
+    modal.style.transform = ''
+  }
+
+  const toggleMaximize = (): void => {
+    if (maximized) restore()
+    else maximize()
+  }
+
   const startPointer = (direction: ResizeDirection | 'move', event: ReactPointerEvent<HTMLElement>): void => {
     const modal = modalRef.current
-    if (!modal || event.button !== 0) return
+    // 最大化时不允许拖动或缩放，先还原再调，避免把铺满的窗口拖偏。
+    if (!modal || maximized || event.button !== 0) return
     event.preventDefault()
     const rect = modal.getBoundingClientRect()
     modal.style.left = `${rect.left}px`
@@ -248,11 +307,21 @@ export function PreviewModal({ path, url, initialMode = 'web', status, onClose, 
                 ))}
               </select>
             ) : null}
+            <button
+              type="button"
+              className="preview-modal-icon"
+              onClick={toggleMaximize}
+              title={maximized ? '还原预览窗口' : '最大化预览窗口'}
+              aria-label={maximized ? '还原预览窗口' : '最大化预览窗口'}
+              aria-pressed={maximized}
+            >
+              {maximized ? <RestoreIcon /> : <MaximizeIcon />}
+            </button>
             <button type="button" className="preview-modal-icon" onClick={() => preview.refreshPreview()} title="刷新预览">
-              ↻
+              <RefreshIcon />
             </button>
             <button type="button" className="preview-modal-icon" onClick={() => preview.openPreviewDevtools()} title="打开预览的 DevTools">
-              ⌘
+              <DevtoolsIcon />
             </button>
             <button
               type="button"
@@ -260,10 +329,10 @@ export function PreviewModal({ path, url, initialMode = 'web', status, onClose, 
               onClick={() => void window.personWorkbench.preview.external(url)}
               title="在系统浏览器打开"
             >
-              ↗
+              <ExternalIcon />
             </button>
             <button type="button" className="preview-modal-close" onClick={onClose} title="关闭预览">
-              ×
+              <CloseIcon />
             </button>
           </div>
         </header>
@@ -308,7 +377,7 @@ export function PreviewModal({ path, url, initialMode = 'web', status, onClose, 
           {preview.previewError ? <div className="preview-modal-error">{preview.previewError}</div> : null}
         </div>
 
-        {(['n', 's', 'e', 'w', 'ne', 'nw', 'se', 'sw'] as ResizeDirection[]).map((direction) => (
+        {maximized ? null : (['n', 's', 'e', 'w', 'ne', 'nw', 'se', 'sw'] as ResizeDirection[]).map((direction) => (
           <span
             key={direction}
             className={`preview-modal-resize is-${direction}`}
