@@ -64,7 +64,7 @@ export function capabilitySectionText(files = []) {
     '- 设计工作台：项目 design/ 下的静态 HTML 屏，画布可点选、预览、导出；用 design_open 打开。',
     '- 记忆：工作台「记忆」页按项目保存规则、决策、进度、笔记，相关条目每轮会自动注入。长期有效的要求要写进项目记忆，不要只写在回复里。',
     '- 会话中心：同一台机器上跨项目的历史会话。',
-    '工具：design_open（打开设计画布）、workbench_run（启动/停止/查询本地服务）、workbench_preview（打开工作台预览并快照/点击/输入/截图，做页面功能测试）。需要常驻的服务用 workbench_run，不要自己在 shell 里后台起 npm run dev / java -jar 这类命令。',
+    '工具：design_open（打开设计画布）、workbench_run（启动/停止/查询本地服务）、workbench_preview（在后台验证本地页面并快照/点击/输入/截图，做页面功能测试）。workbench_preview 默认在隐藏窗口里跑，open 时给出本地 url 即可，不会打断用户；只有用户明确要一起看时才传 visible=true。需要常驻的服务用 workbench_run，不要自己在 shell 里后台起 npm run dev / java -jar 这类命令。',
     '- 启动 Java / 多模块项目时构建可能要几分钟：工作台已经在后台起了，不要另起一份，用 workbench_run action=status 看进度和日志。',
   ]
   const extra = designLine(files)

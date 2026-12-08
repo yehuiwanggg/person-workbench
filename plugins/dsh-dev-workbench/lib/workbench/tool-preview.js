@@ -155,7 +155,7 @@ export function registerPreviewTool(ctx) {
   return tools.register({
     name: 'workbench_preview',
     description:
-      '通过 Person Workbench 的真实预览页面操作本地 Web 应用（不是另开浏览器）。先 open 打开项目预览，再用 snapshot 看页面和可操作元素；用 snapshot 返回的 ref 执行 click/type；需要时截图、看控制台。适合改完页面后做功能自测。后台验证：open 时传 background=true 与 url，页面在隐藏窗口里运行并返回 id，后续动作带上 id，用户界面不会被打断；最多同时 2 个。',
+      '通过 Person Workbench 的真实预览页面操作本地 Web 应用（不是另开浏览器）。open 默认在后台的隐藏离屏窗口里运行（需要给本地 url），返回 id，之后用 id 做 snapshot/click/type/eval/screenshot/console 等动作，不弹窗、不打断用户；只有用户明确说“打开给我看/一起看”时才传 visible=true 打开可见预览。先 open，再用 snapshot 看页面和可操作元素；用 snapshot 返回的 ref 执行 click/type；需要时截图、看控制台。适合改完页面后做功能自测。后台最多同时 2 个。',
     parameters: {
       type: 'object',
       properties: {
@@ -166,7 +166,11 @@ export function registerPreviewTool(ctx) {
         },
         background: {
           type: 'boolean',
-          description: '可选，仅 open。true 时在隐藏的离屏窗口里运行，不弹出预览、不抢走用户操作；必须同时给 url。',
+          description: '可选，仅 open。默认 true（只要给了 url 就在隐藏窗口里跑）；传 false 等同于 visible=true。',
+        },
+        visible: {
+          type: 'boolean',
+          description: '可选，仅 open。true 时打开用户能看到的预览弹窗，用于用户明确要求一起看；自测不要传。',
         },
         id: {
           type: 'number',
@@ -246,6 +250,8 @@ export function registerPreviewTool(ctx) {
       const cwd = await sessionCwd(ctx, exec)
       const path = resolvePath(cwd, input.path)
       const body = { action }
+      // open 默认后台（见下方）；这里先声明，结果文案也要用。
+      let background = false
       // open 默认用会话目录；其它动作默认操作当前已打开的预览，
       // 只有显式给了 path 才按项目匹配，避免 cwd 和预览项目不一致时误报未打开。
       if (path) body.path = path
@@ -255,12 +261,12 @@ export function registerPreviewTool(ctx) {
       if (action !== 'open' && Number.isInteger(input.id) && input.id > 0) body.id = input.id
 
       if (action === 'open') {
-        const background = input.background === true
-        if (background) {
-          if (!input.url) throw new Error('后台验证需要在 open 时提供 url，例如 http://127.0.0.1:5173')
-          body.background = true
-        }
-        if (input.url) body.url = str(input.url)
+        const url = str(input.url)
+        // 默认走后台：模型自测时弹窗会打断用户；只有用户明确要一起看才可见。
+        const wantsVisible = input.visible === true || input.background === false
+        background = !wantsVisible && Boolean(url)
+        if (background) body.background = true
+        if (url) body.url = url
         if (input.mode === 'h5') body.mode = 'h5'
         if (background) {
           if (Number.isFinite(input.width)) body.width = Number(input.width)
@@ -291,10 +297,9 @@ export function registerPreviewTool(ctx) {
       if (action === 'snapshot') text = snapshotText(result)
       else if (action === 'console') text = consoleText(result)
       else if (action === 'open') {
-        text =
-          input.background === true
-            ? `已在后台验证中打开：${result?.url || input.url}\nid=${result?.id}，后续动作带 id=${result?.id}；用户界面不会被打断。`
-            : `预览已打开：${result?.url || path}\n之后用 snapshot 查看页面。`
+        text = background
+          ? `已在后台验证中打开：${result?.url || input.url}\nid=${result?.id}，后续动作带 id=${result?.id}；用户界面不会被打断。`
+          : `预览已打开：${result?.url || path}\n${input.url ? '（按你的要求打开可见预览）' : '（没给 url，只能打开项目可见预览；自测建议下一轮给 url 走后台）'}\n之后用 snapshot 查看页面。`
       }
       else if (action === 'close') text = Number.isInteger(input.id) ? '后台验证已关闭。' : '预览已关闭。'
       else if (action === 'screenshot') text = `截图已保存：${result?.file || '(未知路径)'}`

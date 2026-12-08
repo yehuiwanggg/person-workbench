@@ -18,7 +18,9 @@ async function fixture(t) {
     const body = JSON.parse(Buffer.concat(chunks).toString('utf8'))
     calls.push({ body, token: req.headers['x-person-workbench-preview-token'] })
     res.writeHead(200, { 'content-type': 'application/json' })
-    if (body.action === 'snapshot') {
+    if (body.action === 'open') {
+      res.end(JSON.stringify({ ok: true, result: { id: 7, url: body.url || 'http://127.0.0.1:5190/' } }))
+    } else if (body.action === 'snapshot') {
       res.end(JSON.stringify({
         ok: true,
         result: {
@@ -78,6 +80,35 @@ test('workbench_preview registers its action surface', async (t) => {
   assert.deepEqual(spec.parameters.properties.action.enum, [
     'open', 'close', 'snapshot', 'click', 'type', 'press', 'eval', 'screenshot', 'viewport', 'console', 'refresh',
   ])
+})
+
+test('open 默认在后台运行，不需要 background 参数', async (t) => {
+  const { home, calls } = await fixture(t)
+  const spec = tool(home, t)
+  const result = await spec.execute({ action: 'open', url: 'http://127.0.0.1:5190/', path: 'D:/demo/web' }, {})
+  assert.equal(calls[0].body.background, true)
+  assert.equal(calls[0].body.url, 'http://127.0.0.1:5190/')
+  assert.match(result.text, /后台验证中打开/)
+  assert.match(result.text, /id=7/)
+})
+
+test('open 传 visible 才打开可见预览', async (t) => {
+  const { home, calls } = await fixture(t)
+  const spec = tool(home, t)
+  const result = await spec.execute(
+    { action: 'open', url: 'http://127.0.0.1:5190/', path: 'D:/demo/web', visible: true },
+    {},
+  )
+  assert.equal(calls[0].body.background, undefined)
+  assert.match(result.text, /按你的要求打开可见预览/)
+})
+
+test('open 没给 url 时回退到可见项目预览并提示', async (t) => {
+  const { home, calls } = await fixture(t)
+  const spec = tool(home, t)
+  const result = await spec.execute({ action: 'open', path: 'D:/demo/web' }, {})
+  assert.equal(calls[0].body.background, undefined)
+  assert.match(result.text, /没给 url/)
 })
 
 test('snapshot formats elements and sends the control token', async (t) => {
