@@ -16,7 +16,10 @@ export async function handleFilesReadRoute({ route, method, url, res, wb, deps }
       const target = url.searchParams.get('path') || ''
       if (!target) return sendError(res, 400, '缺少 path')
       const detected = await detectWorkspace(target)
-      const projects = await collectProjects(resolve(target), 2)
+      // 根目录本身就是多服务工程时，子模块是它的组成部分而不是独立项目：
+      // 再拆成卡片会把 7 个服务重复列一遍，总览也就失去了「一个工程一张卡」的语义。
+      const multiRoot = Array.isArray(detected.services) && detected.services.length > 1
+      const projects = multiRoot ? [] : await collectProjects(resolve(target), 2)
       return sendJson(res, 200, {
         ok: true,
         detected,

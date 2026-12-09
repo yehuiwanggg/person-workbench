@@ -82,6 +82,39 @@ export async function handleServerRoute({ route, body, res, wb, deps }) {
       if (body.action === 'clear') return sendJson(res, 200, { ok: true, cleared: await wb.clearLogs(id) })
       return sendError(res, 400, '未知的服务操作')
     }
+    case '/service': {
+      // 多服务项目：单服务启停与「全部启动/停止」/基础设施探测。
+      // 项目用 id 或 path 定位，与 /server 一致。
+      const wanted = str(body.path).trim()
+      const project = wanted ? await wb.ensureProject(wanted) : wb.project(str(body.id))
+      if (!project) return sendError(res, 400, '项目不存在')
+      const service = str(body.service)
+      const action = str(body.action)
+      if (action === 'start') {
+        if (!service) return sendError(res, 400, '缺少服务名')
+        await wb.startService(project.id, service, sanitizeEnv(body.env))
+        return sendJson(res, 200, { ok: true, server: wb.serverState(project.id) })
+      }
+      if (action === 'stop') {
+        if (!service) return sendError(res, 400, '缺少服务名')
+        await wb.stopService(project.id, service)
+        return sendJson(res, 200, { ok: true, server: wb.serverState(project.id) })
+      }
+      if (action === 'startAll') {
+        return sendJson(res, 200, { ok: true, server: wb.startAllServices(project.id, sanitizeEnv(body.env)) })
+      }
+      if (action === 'stopAll') {
+        await wb.stopAllServices(project.id)
+        return sendJson(res, 200, { ok: true, server: wb.serverState(project.id) })
+      }
+      if (action === 'infra') {
+        const infra = await wb.probeInfra(project.id)
+        // 探测结果要广播回界面（面板在打开时只请求一次，状态靠 /state 刷新）。
+        wb.broadcastService(project.id)
+        return sendJson(res, 200, { ok: true, infra, server: wb.serverState(project.id) })
+      }
+      return sendError(res, 400, '未知的服务操作')
+    }
     default:
       return false
   }

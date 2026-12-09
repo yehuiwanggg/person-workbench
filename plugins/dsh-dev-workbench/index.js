@@ -1,4 +1,5 @@
 import { serverMethods } from './lib/workbench/server.js'
+import { serviceMethods } from './lib/workbench/services.js'
 import { eventsMethods } from './lib/workbench/events.js'
 import { buildMethods } from './lib/workbench/build.js'
 import { designMethods } from './lib/workbench/design.js'
@@ -386,7 +387,7 @@ export { capabilitySectionText, designScreensFor, skillProvider } from './lib/wo
 // ---------------------------------------------------------------- 插件入口
 
 // 方法按域拆到 lib/workbench/*.js，用 mixin 装回原型：拆的是文件，不是对象模型。
-Object.assign(Workbench.prototype, serverMethods, eventsMethods, buildMethods, designMethods, codeFlowMethods)
+Object.assign(Workbench.prototype, serverMethods, serviceMethods, eventsMethods, buildMethods, designMethods, codeFlowMethods)
 
 export const name = 'dsh-dev-workbench'
 

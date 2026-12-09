@@ -81,6 +81,8 @@ export function useWorkbenchProjects({ snapshot, scan, root, activePath }: Optio
         miniprogram: Boolean(detected?.miniprogram),
         manager: detected?.manager,
         managerFallback: detected?.managerFallback,
+        services: detected?.services,
+        infra: detected?.infra,
       })
     }
     for (const item of scan?.projects ?? scan?.runnable ?? []) {

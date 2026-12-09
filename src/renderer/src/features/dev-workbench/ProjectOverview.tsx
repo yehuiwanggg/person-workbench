@@ -1,5 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { DevRunnable, DevServer, MavenGoal } from '../../../../shared/dev-workbench'
+import type {
+  DevInfraState,
+  DevLogsResponse,
+  DevRunnable,
+  DevServer,
+  DevService,
+  DevServiceState,
+  MavenGoal,
+} from '../../../../shared/dev-workbench'
 import { isMavenTarget, isPathUnder, relativeLabel, serverLabel, tabClosable } from './dev-workbench-ui'
 import { runtimeVersionLabel } from './project-runtime'
 
@@ -13,11 +21,12 @@ interface ProjectOverviewProps {
   serverForPath: (path: string) => DevServer | null
   onOpen: (path: string) => void
   onRecord: (path: string) => void
-  onStart: (path: string) => void
+  onStart: (path: string, keepView?: boolean) => void
   onStop: (path: string) => void
   onBuild: (path: string) => void
   onMaven: (path: string, goal: MavenGoal) => void
   onPreview: (path: string) => void
+  onPreviewService?: (path: string, url: string) => void
   onGit: (path: string) => void
   onHot: (path: string) => void
   onTerminal: (path: string) => void
@@ -35,6 +44,61 @@ function targetLabel(item: DevRunnable): string {
 
 function isCardItem(item: DevRunnable): boolean {
   return Boolean(item.devCommand || item.buildCommand || item.testCommand || item.miniprogram || item.hbuilderx)
+}
+
+// 多服务工程（Spring Cloud）在卡片上只展示摘要，完整清单在展开的服务面板里。
+function servicesOf(item: DevRunnable): DevService[] {
+  return Array.isArray(item.services) ? item.services : []
+}
+
+function isMulti(item: DevRunnable): boolean {
+  return servicesOf(item).length > 1
+}
+
+function logText(line: string | { text: string }): string {
+  return typeof line === 'string' ? line : line.text
+}
+
+function serviceStateOf(server: DevServer | null, key: string): DevServiceState | null {
+  return server?.services?.find((item) => item.key === key) ?? null
+}
+
+interface InfraLine {
+  key: string
+  name: string
+  // known=false 表示还没探测过（服务没启动过），只展示名字，不说“没运行”。
+  known: boolean
+  running: boolean
+}
+
+// compose 里的容器名通常带项目前缀（ruoyi-mysql），卡片上按中间件类型显示更干净。
+const INFRA_LABELS: Record<string, string> = {
+  nacos: 'Nacos',
+  mysql: 'MySQL',
+  mariadb: 'MariaDB',
+  redis: 'Redis',
+  nginx: 'Nginx',
+  postgres: 'PostgreSQL',
+  rabbitmq: 'RabbitMQ',
+  minio: 'MinIO',
+  elasticsearch: 'Elasticsearch',
+  kafka: 'Kafka',
+  zookeeper: 'ZooKeeper',
+  sentinel: 'Sentinel',
+  consul: 'Consul',
+}
+
+function infraLabel(entry: { kind?: string | null; name?: string | null }): string {
+  const kind = typeof entry.kind === 'string' ? entry.kind : ''
+  return INFRA_LABELS[kind] || entry.name || kind
+}
+
+function infraLines(item: DevRunnable, server: DevServer | null): InfraLine[] {
+  const probed: DevInfraState[] = server?.infra ?? []
+  if (probed.length) {
+    return probed.map((entry) => ({ key: entry.key, name: infraLabel(entry), known: true, running: entry.running }))
+  }
+  return (item.infra ?? []).map((entry) => ({ key: entry.key, name: infraLabel(entry), known: false, running: false }))
 }
 
 function relativeTime(value?: number | null): string {
@@ -139,6 +203,7 @@ export function ProjectOverview({
   onBuild,
   onMaven,
   onPreview,
+  onPreviewService,
   onGit,
   onHot,
   onTerminal,
@@ -152,6 +217,13 @@ export function ProjectOverview({
   const [failedIcons, setFailedIcons] = useState<Record<string, boolean>>({})
   const requestedIcons = useRef(new Set<string>())
   const [iconTick, setIconTick] = useState(0)
+  // 多服务面板：同一个总览区里切换“卡片网格 ↔ 全宽服务面板”，不新开页签。
+  const [expanded, setExpanded] = useState<string | null>(null)
+  const [selectedService, setSelectedService] = useState<string | null>(null)
+  const [serviceLogs, setServiceLogs] = useState<Array<string | { text: string }>>([])
+  const [serviceBusy, setServiceBusy] = useState<string | null>(null)
+  const [serviceError, setServiceError] = useState<string | null>(null)
+  const infraRequested = useRef(new Set<string>())
   const mounted = useRef(true)
   useEffect(() => {
     // StrictMode 会先执行一次 setup/cleanup 再重新 setup；这里必须在 setup 里复位，
@@ -216,6 +288,76 @@ export function ProjectOverview({
     [workspaceItems, serverForPath],
   )
 
+  const expandedCard = expanded
+    ? cards.find((entry) => entry.item.path === expanded && isMulti(entry.item)) ?? null
+    : null
+  const expandedPath = expandedCard?.item.path ?? ''
+  const expandedServerId = expandedCard?.server?.id ?? ''
+  const expandedStatus = expandedCard?.server?.status ?? 'stopped'
+
+  // 打开服务面板时探测一次基础设施；结果会经由 /state 广播回来，不在渲染期反复请求。
+  useEffect(() => {
+    if (!expandedPath || !expandedCard || expandedCard.server?.infra?.length) return
+    if (infraRequested.current.has(expandedPath)) return
+    infraRequested.current.add(expandedPath)
+    void window.personWorkbench.devWorkbench
+      .request('/service', 'POST', { path: expandedPath, action: 'infra' })
+      .catch(() => undefined)
+  }, [expandedPath, expandedCard])
+
+  // 面板日志只拉当前选中的那一个服务，避免 7 个服务同时轮询把 IPC 打满。
+  useEffect(() => {
+    if (!expandedPath || !selectedService) {
+      setServiceLogs([])
+      return
+    }
+    const runId = expandedServerId ? `${expandedServerId}::${selectedService}` : ''
+    if (!runId) return
+    let alive = true
+    const pull = async (): Promise<void> => {
+      try {
+        const data = await window.personWorkbench.devWorkbench.request<DevLogsResponse>(
+          `/logs?id=${encodeURIComponent(runId)}`,
+        )
+        if (alive) setServiceLogs(Array.isArray(data.lines) ? data.lines : [])
+      } catch {
+        if (alive) setServiceLogs([])
+      }
+    }
+    void pull()
+    const timer = window.setInterval(() => void pull(), 2000)
+    return () => {
+      alive = false
+      window.clearInterval(timer)
+    }
+  }, [expandedPath, expandedServerId, expandedStatus, selectedService])
+
+  const actService = (item: DevRunnable, key: string, action: 'start' | 'stop'): void => {
+    const token = `${item.path}::${key}`
+    setServiceBusy(token)
+    setServiceError(null)
+    void window.personWorkbench.devWorkbench
+      .request('/service', 'POST', { path: item.path, service: key, action })
+      .catch((error: unknown) => {
+        const message =
+          error && typeof error === 'object' && 'message' in error
+            ? String((error as { message?: unknown }).message)
+            : ''
+        setServiceError(message || '服务操作失败')
+      })
+      .finally(() => setServiceBusy(null))
+  }
+
+  // 展开面板的派生数据：服务清单、聚合状态、当前选中服务的名字。
+  const expandedServices = expandedCard ? servicesOf(expandedCard.item) : []
+  const expandedRunning = (expandedCard?.server?.services ?? []).filter(
+    (entry) => !tabClosable(entry.status),
+  ).length
+  const expandedAnyStarting = (expandedCard?.server?.services ?? []).some(
+    (entry) => entry.status === 'starting' || entry.status === 'installing',
+  )
+  const expandedSelected = expandedServices.find((entry) => entry.key === selectedService) ?? null
+
   return (
     <section className="dev-overview" aria-label="项目总览">
       <div className="dev-overview-head">
@@ -244,6 +386,133 @@ export function ProjectOverview({
           <strong>还没有项目</strong>
           <span>打开目录、配置项目或重新扫描。</span>
         </div>
+      ) : expandedCard ? (
+        <section className="dev-service-panel" aria-label="服务面板">
+          <div className="dev-service-panel-head">
+            <button type="button" className="dev-service-back" onClick={() => setExpanded(null)}>
+              返回项目
+            </button>
+            <div className="dev-service-title">
+              <b>{expandedCard.item.name || relativeLabel(expandedCard.item.path, root)}</b>
+              <span>{relativeLabel(expandedCard.item.path, root)}</span>
+            </div>
+            <span className={`dev-project-status is-${expandedStatus}`}>
+              {expandedAnyStarting ? '启动中' : expandedRunning ? '运行中' : serverLabel(expandedStatus)}
+            </span>
+            <div className="dev-service-actions">
+              <button
+                type="button"
+                className={`dev-run-btn ${expandedRunning ? 'is-stop' : 'is-start'}`}
+                onClick={() => {
+                  if (expandedRunning) onStop(expandedCard.item.path)
+                  else onStart(expandedCard.item.path, true)
+                }}
+                disabled={Boolean(busy) || expandedAnyStarting}
+              >
+                {expandedAnyStarting ? '启动中' : expandedRunning ? '停止全部' : '全部启动'}
+              </button>
+              <button
+                type="button"
+                className="dev-service-action"
+                onClick={() => onBuild(expandedCard.item.path)}
+                disabled={Boolean(busy) || !expandedCard.item.buildCommand}
+              >
+                构建
+              </button>
+              <button
+                type="button"
+                className="dev-service-action"
+                onClick={() => onPreview(expandedCard.item.path)}
+                disabled={!expandedCard.server?.url || !expandedRunning}
+              >
+                预览
+              </button>
+              <button type="button" className="dev-service-action" onClick={() => onGit(expandedCard.item.path)}>
+                Git
+              </button>
+              <button
+                type="button"
+                className="dev-service-action"
+                onClick={() => onMaven(expandedCard.item.path, 'clean')}
+                disabled={Boolean(busy)}
+              >
+                Clean
+              </button>
+              <button
+                type="button"
+                className="dev-service-action"
+                onClick={() => onMaven(expandedCard.item.path, 'install')}
+                disabled={Boolean(busy)}
+              >
+                Install
+              </button>
+              <button type="button" className="dev-service-action" onClick={() => onConfig(expandedCard.item)}>
+                配置
+              </button>
+            </div>
+          </div>
+
+          {serviceError ? <div className="dev-service-error">{serviceError}</div> : null}
+
+          <div className="dev-service-panel-body">
+            <div className="dev-service-list">
+              {expandedServices.map((service) => {
+                const state = serviceStateOf(expandedCard.server, service.key)
+                const stateStatus = state?.status ?? 'stopped'
+                const alive = !tabClosable(stateStatus)
+                const token = `${expandedCard.item.path}::${service.key}`
+                return (
+                  <div
+                    className={`dev-service-row${selectedService === service.key ? ' is-selected' : ''}`}
+                    key={service.key}
+                  >
+                    <span className={`dev-project-service-dot is-${stateStatus}`} aria-hidden="true" />
+                    <span className="dev-service-name" title={service.name}>
+                      {service.name}
+                    </span>
+                    <span className="dev-service-group">{service.group}</span>
+                    <span className="dev-service-port">{service.port ? `:${service.port}` : '—'}</span>
+                    <span className={`dev-project-status is-${stateStatus}`}>{serverLabel(stateStatus)}</span>
+                    <span className="dev-service-row-actions">
+                      {stateStatus === 'running' && state?.url && onPreviewService ? (
+                        <button
+                          type="button"
+                          className="dev-service-btn"
+                          onClick={() => onPreviewService(expandedCard.item.path, state.url ?? '')}
+                        >
+                          预览
+                        </button>
+                      ) : null}
+                      <button
+                        type="button"
+                        className="dev-service-btn"
+                        onClick={() => actService(expandedCard.item, service.key, alive ? 'stop' : 'start')}
+                        disabled={serviceBusy === token}
+                      >
+                        {alive ? '停止' : '启动'}
+                      </button>
+                      <button
+                        type="button"
+                        className={`dev-service-log-btn${selectedService === service.key ? ' is-active' : ''}`}
+                        onClick={() => setSelectedService(service.key)}
+                      >
+                        日志
+                      </button>
+                    </span>
+                  </div>
+                )
+              })}
+            </div>
+
+            <div className="dev-service-logs">
+              <div className="dev-service-logs-head">
+                <b>日志</b>
+                <span>{expandedSelected ? expandedSelected.name : ''}</span>
+              </div>
+              <pre>{serviceLogs.map(logText).slice(-80).join('\n')}</pre>
+            </div>
+          </div>
+        </section>
       ) : (
         <div className="dev-project-grid">
           {cards.map(({ item, server, status, maven, started }) => {
@@ -254,10 +523,34 @@ export function ProjectOverview({
             const command = item.devCommand || item.buildCommand || (item.miniprogram ? '没有构建命令' : '没有启动命令')
             const nodeVersion = runtimeVersionLabel(item.nodeVersion)
             const javaVersion = runtimeVersionLabel(item.javaVersion)
+            const multi = isMulti(item)
+            const serviceList = servicesOf(item)
+            const serviceStates = new Map<string, DevServiceState>(
+              (server?.services ?? []).map((entry) => [entry.key, entry]),
+            )
+            // 聚合状态里 starting/running 都算“在跑”，卡片主按钮只在这两种之间切换。
+            const runningCount = (server?.services ?? []).filter(
+              (entry) => !tabClosable(entry.status),
+            ).length
+            const anyStarting = (server?.services ?? []).some(
+              (entry) => entry.status === 'starting' || entry.status === 'installing',
+            )
+            const multiStarted = runningCount > 0
+            const infra = infraLines(item, server)
+            const infraReady = infra.filter((entry) => entry.running).length
+            // 聚合工程的入口端口以网关为准：项目记录里的 port 可能是历史单模块值（如 9200）。
+            const gatewayPort =
+              serviceList.find((entry) => entry.group === '网关')?.port ||
+              item.port ||
+              serviceList.find((entry) => entry.port)?.port ||
+              0
+            // 卡片固定四格：超过 4 个服务时显示「前 3 个 + 剩余数」，
+            // 多一个 +N 就换第三行，会把下面的基础设施和按钮挤出固定高度。
+            const previewServices = serviceList.length > 4 ? serviceList.slice(0, 3) : serviceList
             return (
               <article
                 key={item.path}
-                className={`dev-project-card${active ? ' is-active' : ''}`}
+                className={`dev-project-card${active ? ' is-active' : ''}${multi ? ' is-multi' : ''}`}
                 data-status={status}
                 onClick={() => onOpen(item.path)}
                 tabIndex={0}
@@ -268,7 +561,152 @@ export function ProjectOverview({
                   }
                 }}
               >
-                <div className="dev-project-card-top">
+                {multi ? (
+                  <>
+                    <div className="dev-project-card-top">
+                      <span className={`dev-project-dot is-${status}`} aria-hidden="true" />
+                      <span className="dev-project-name" title={item.path}>
+                        {item.name || relativeLabel(item.path, root)}
+                      </span>
+                      <span className={`dev-project-status is-${status}`}>
+                        {anyStarting ? '启动中' : multiStarted ? '运行中' : serverLabel(status)}
+                      </span>
+                    </div>
+
+                    <div className="dev-project-path" title={item.path}>
+                      {relativeLabel(item.path, root)}
+                    </div>
+
+                    <div className="dev-project-meta">
+                      {icons[item.path] && !failedIcons[item.path] ? (
+                        <img
+                          className="dev-project-icon"
+                          src={icons[item.path] ?? undefined}
+                          alt=""
+                          onError={() => setFailedIcons((current) => ({ ...current, [item.path]: true }))}
+                        />
+                      ) : (
+                        <span className="dev-project-icon-fallback" aria-hidden="true">
+                          {targetLabel(item).slice(0, 1).toUpperCase()}
+                        </span>
+                      )}
+                      <span className="dev-project-stack">
+                        {javaVersion ? `Java ${javaVersion}` : targetLabel(item)} · {serviceList.length} 个服务
+                      </span>
+                      {gatewayPort ? <span className="dev-project-port">:{gatewayPort}</span> : null}
+                    </div>
+
+                    <div className="dev-project-counts">
+                      <span>{runningCount} 个运行</span>
+                      <span>{serviceList.length - runningCount} 个未运行</span>
+                    </div>
+
+                    <div className="dev-project-services">
+                      {previewServices.map((service) => {
+                        const state = serviceStates.get(service.key)?.status ?? 'stopped'
+                        return (
+                          <span
+                            className="dev-project-service"
+                            key={service.key}
+                            title={`${service.name} · ${serverLabel(state)}`}
+                          >
+                            <span className={`dev-project-service-dot is-${state}`} aria-hidden="true" />
+                            <span className="dev-project-service-name">{service.name}</span>
+                          </span>
+                        )
+                      })}
+                      {serviceList.length > 4 ? (
+                        <span className="dev-project-service is-more">+{serviceList.length - 3}</span>
+                      ) : null}
+                    </div>
+
+                    <div
+                      className="dev-project-infra"
+                      title={infra
+                        .map((entry) => `${entry.name}${entry.known ? (entry.running ? ' 正常' : ' 未启动') : ''}`)
+                        .join('、')}
+                    >
+                      <span className="dev-project-infra-label">基础设施</span>
+                      <span className="dev-project-infra-names">
+                        {infra.length
+                          ? infra
+                              .slice(0, 3)
+                              .map((entry) => entry.name)
+                              .join(' · ') + (infra.length > 3 ? ` +${infra.length - 3}` : '')
+                          : '未探测'}
+                      </span>
+                      {infra.some((entry) => entry.known) ? (
+                        <span
+                          className={`dev-project-infra-state${infraReady === infra.length ? ' is-ready' : ''}`}
+                        >
+                          {infraReady}/{infra.length} 就绪
+                        </span>
+                      ) : null}
+                    </div>
+
+                    <div className="dev-project-actions" onClick={(event) => event.stopPropagation()}>
+                      <button
+                        type="button"
+                        className={`dev-run-btn ${multiStarted ? 'is-stop' : 'is-start'}`}
+                        data-tool="start"
+                        onClick={() => {
+                          if (multiStarted) onStop(item.path)
+                          else onStart(item.path, true)
+                        }}
+                        disabled={Boolean(busy) || anyStarting}
+                      >
+                        {multiStarted ? <StopIcon /> : <PlayIcon />}
+                        {anyStarting ? '启动中' : multiStarted ? '停止全部' : '全部启动'}
+                      </button>
+                      <button
+                        type="button"
+                        className="dev-project-expand"
+                        onClick={() => {
+                          setExpanded(item.path)
+                          setSelectedService(serviceList[0]?.key ?? null)
+                          setServiceError(null)
+                        }}
+                      >
+                        服务
+                      </button>
+                      <div className="dev-project-tools">
+                        <button
+                          type="button"
+                          className="dev-icon-action"
+                          data-tool="preview"
+                          onClick={() => onPreview(item.path)}
+                          disabled={!server?.url || !runningCount}
+                          title={server?.url ? '在工作台预览中打开' : '先启动服务'}
+                          aria-label="预览"
+                        >
+                          <PreviewIcon />
+                        </button>
+                        <button
+                          type="button"
+                          className="dev-icon-action"
+                          data-tool="git"
+                          onClick={() => onGit(item.path)}
+                          title="Git"
+                          aria-label="Git"
+                        >
+                          <GitIcon />
+                        </button>
+                        <button
+                          type="button"
+                          className="dev-icon-action"
+                          data-tool="terminal"
+                          onClick={() => onTerminal(item.path)}
+                          title="在项目目录打开终端"
+                          aria-label="终端"
+                        >
+                          <TerminalIcon />
+                        </button>
+                      </div>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div className="dev-project-card-top">
                   <span className={`dev-project-dot is-${status}`} aria-hidden="true" />
                   <span className="dev-project-name" title={item.path}>
                     {item.name || relativeLabel(item.path, root)}
@@ -461,6 +899,8 @@ export function ProjectOverview({
                     </button>
                   </div>
                 </div>
+                  </>
+                )}
               </article>
             )
           })}

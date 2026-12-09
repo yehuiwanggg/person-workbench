@@ -1,0 +1,355 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="dsh-design" content="web">
+<title>项目卡片 · 服务面板</title>
+<link rel="stylesheet" href="tokens.css">
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font-family: var(--font-ui); font-size: 12px; -webkit-font-smoothing: antialiased;
+  }
+  button, a { font: inherit; }
+  button { cursor: pointer; }
+  .overview { padding: 14px 16px 18px; }
+
+  .ov-head { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+  .ov-title { display: flex; align-items: baseline; gap: 8px; }
+  .ov-title b { font-size: 13px; }
+  .ov-title span { font-size: 10px; color: var(--muted); }
+  .ov-actions { display: flex; gap: 5px; margin-left: auto; }
+  .ov-actions button { height: 24px; padding: 0 8px; border: 1px solid #dde3df; border-radius: 5px; background: #fff; color: var(--text-2); font-size: 10px; }
+  .ov-actions button:hover { border-color: var(--line-strong); }
+
+  .card {
+    display: flex; flex-direction: column; gap: 0;
+    min-height: calc(100vh - 96px);
+    padding: 14px 15px 0;
+    border: 1px solid var(--line); border-radius: var(--radius-card);
+    background: #fff;
+  }
+  .card-top { display: flex; align-items: center; gap: 8px; }
+  .dot { flex: 0 0 auto; width: 7px; height: 7px; border-radius: 50%; background: #c6d0ca; }
+  .dot.is-running { background: #2f8a5d; }
+  .dot.is-starting { background: var(--amber); }
+  .dot.is-error { background: var(--red); }
+  .name { font-size: 13px; font-weight: 600; }
+  .pill { padding: 0 7px; border-radius: 9px; background: var(--amber-soft); color: var(--amber-ink); font-size: 9.5px; line-height: 17px; white-space: nowrap; }
+  .pill.is-running { background: var(--teal-soft-2); color: var(--teal-ink); }
+  .pill b { font-weight: 600; }
+  .top-actions { display: flex; align-items: center; gap: 6px; margin-left: auto; }
+
+  .run {
+    display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 9px;
+    border: 1px solid #dde3df; border-radius: 5px; background: #fff; color: var(--text-2); font-size: 10.5px; line-height: 1;
+  }
+  .run svg { width: 10px; height: 10px; }
+  .run.is-start { border-color: #c9dbcf; background: var(--teal-soft); color: var(--teal); }
+  .run.is-stop:hover { border-color: #e3c4bf; background: var(--red-soft); color: #a94135; }
+  .run.is-ghost { border-color: transparent; background: transparent; color: var(--text-2); }
+  .run.is-ghost:hover { background: var(--surface-2); }
+  .collapse { display: inline-flex; align-items: center; gap: 3px; color: var(--text-2); font-size: 10.5px; text-decoration: none; padding: 4px 2px; }
+  .collapse:hover { color: var(--teal); }
+  .collapse svg { width: 12px; height: 12px; }
+
+  .sub { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-top: 6px; color: var(--muted); font-size: 10px; }
+  .sub .path { font-family: var(--font-mono); font-size: 9.5px; color: #63716a; }
+  .chip { padding: 1px 6px; border: 1px solid rgba(47,93,80,.12); border-radius: 5px; background: #f4f7f5; color: #4d6259; font-family: var(--font-mono); font-size: 9.5px; line-height: 15px; }
+
+  .deps { display: flex; align-items: center; gap: 14px; margin-top: 9px; padding: 7px 9px; border: 1px solid var(--line-soft); border-radius: 6px; background: #fcfdfc; }
+  .dep { display: inline-flex; align-items: center; gap: 5px; color: var(--muted); font-size: 9.5px; }
+  .dep .dot { width: 5px; height: 5px; }
+  .dep code { font-family: var(--font-mono); font-size: 9.5px; color: #63716a; }
+  .deps .port-state { margin-left: auto; color: var(--faint); font-size: 9px; }
+
+  .groups { display: flex; flex-direction: column; margin-top: 10px; }
+  .group { display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: 10px; align-items: start; padding: 8px 0; }
+  .group + .group { border-top: 1px solid var(--line-soft); }
+  .group h3 { margin: 3px 0 0; color: var(--faint); font-size: 9px; font-weight: 500; letter-spacing: .04em; }
+  .rows { display: flex; flex-direction: column; border: 1px solid var(--line-soft); border-radius: 6px; overflow: hidden; }
+  .row {
+    display: flex; align-items: center; gap: 10px; min-height: 27px; padding: 0 10px;
+    background: #fcfdfc; cursor: pointer;
+  }
+  .row + .row { border-top: 1px solid #f3f6f4; }
+  .row:hover { background: #f5f9f6; }
+  .row.is-selected { background: #f0f6f2; box-shadow: inset 2px 0 0 var(--teal); }
+  .row .dot { width: 6px; height: 6px; }
+  .row-name { flex: 0 0 132px; overflow: hidden; color: #33413a; font-size: 11.5px; text-overflow: ellipsis; white-space: nowrap; }
+  .row-port { flex: 0 0 46px; color: var(--muted); font-family: var(--font-mono); font-size: 9.5px; }
+  .row-state { flex: 0 0 58px; color: var(--faint); font-size: 9.5px; }
+  .row[data-state="running"] .row-state { color: var(--teal); }
+  .row[data-state="starting"] .row-state { color: var(--amber-ink); }
+  .row[data-state="error"] .row-state { color: var(--red-ink); }
+  .row-last {
+    flex: 1 1 auto; min-width: 0; overflow: hidden;
+    color: var(--muted); font-family: var(--font-mono); font-size: 9.5px; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .row-btn {
+    flex: 0 0 auto; height: 20px; padding: 0 6px; border: 1px solid transparent; border-radius: 4px;
+    background: transparent; color: var(--muted); font-size: 9.5px;
+  }
+  .row-btn:hover { border-color: #e3c4bf; background: var(--red-soft); color: #a94135; }
+  .row-btn.is-start { color: var(--teal); }
+  .row-btn.is-start:hover { border-color: #c9dbcf; background: var(--teal-soft); }
+
+  .logs { display: flex; flex-direction: column; flex: 1; min-height: 168px; margin-top: 4px; border-top: 1px solid var(--line-soft); }
+  .logs-head { display: flex; align-items: center; gap: 10px; padding: 8px 0 6px; }
+  .logs-head b { font-size: 10px; color: var(--text-2); font-weight: 600; }
+  .log-tabs { display: flex; gap: 2px; }
+  .log-tab {
+    height: 20px; padding: 0 7px; border: 1px solid transparent; border-radius: 4px;
+    background: transparent; color: var(--muted); font-size: 9.5px; font-family: var(--font-mono);
+  }
+  .log-tab:hover { background: var(--surface-2); }
+  .log-tab.is-active { border-color: #d6e4da; background: var(--teal-soft); color: var(--teal); }
+  .logs-head .open { margin-left: auto; color: var(--teal); font-size: 10px; text-decoration: none; }
+  .logs-head .open:hover { text-decoration: underline; text-underline-offset: 3px; }
+  .log-body {
+    flex: 1; margin: 0 0 12px; padding: 9px 11px; overflow: auto;
+    border: 1px solid var(--line-soft); border-radius: 6px; background: #fbfcfb;
+    color: #3c4a42; font-family: var(--font-mono); font-size: 10px; line-height: 1.75;
+    white-space: pre;
+  }
+  .log-body .t { color: var(--faint); }
+  .log-body .i { color: var(--teal); }
+  .log-body .w { color: var(--amber-ink); }
+</style>
+</head>
+<body>
+<main class="overview">
+  <header class="ov-head">
+    <div class="ov-title"><b>项目</b><span>9 个项目 · D:\project</span></div>
+    <div class="ov-actions">
+      <button type="button">打开目录</button>
+      <button type="button">配置项目</button>
+      <button type="button">重新扫描</button>
+    </div>
+  </header>
+
+  <article class="card" data-card>
+    <div class="card-top">
+      <span class="dot is-running"></span>
+      <span class="name">RuoYi-Cloud</span>
+      <span class="pill" data-pill><b data-count>3</b> / 7 运行</span>
+      <div class="top-actions">
+        <button class="run is-start" type="button" data-bulk>全部启动</button>
+        <button class="run is-ghost" type="button">构建</button>
+        <a class="collapse" href="01-project-cards.html">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="m10 4-4 4 4 4"/></svg>
+          返回项目
+        </a>
+      </div>
+    </div>
+
+    <div class="sub">
+      <span class="path">D:\project\RuoYi-Cloud</span>
+      <span class="chip">Java 17</span>
+      <span class="chip">Spring Boot 4.1.2</span>
+      <span class="chip">Spring Cloud 2025.1.4</span>
+      <span class="chip">Maven</span>
+      <span>7 个服务</span>
+    </div>
+
+    <div class="deps">
+      <span class="dep"><span class="dot is-running"></span>Nacos <code>:8848</code></span>
+      <span class="dep"><span class="dot is-running"></span>MySQL <code>:3306</code> · ry-cloud</span>
+      <span class="dep"><span class="dot is-running"></span>Redis <code>:6379</code></span>
+      <span class="port-state">依赖全部正常</span>
+    </div>
+
+    <div class="groups">
+      <section class="group">
+        <h3>接入层</h3>
+        <div class="rows">
+          <div class="row" data-state="running" data-name="gateway" data-log="gateway">
+            <span class="dot is-running"></span>
+            <span class="row-name">ruoyi-gateway</span>
+            <span class="row-port">:8080</span>
+            <span class="row-state">运行 2h14m</span>
+            <span class="row-last">Netty started on port 8080</span>
+            <button class="row-btn" type="button" data-toggle>停止</button>
+          </div>
+          <div class="row" data-state="running" data-name="auth" data-log="auth">
+            <span class="dot is-running"></span>
+            <span class="row-name">ruoyi-auth</span>
+            <span class="row-port">:9200</span>
+            <span class="row-state">运行 2h13m</span>
+            <span class="row-last">Started AuthApplication in 5.81 s</span>
+            <button class="row-btn" type="button" data-toggle>停止</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="group">
+        <h3>业务服务</h3>
+        <div class="rows">
+          <div class="row" data-state="running" data-name="system" data-log="system">
+            <span class="dot is-running"></span>
+            <span class="row-name">ruoyi-system</span>
+            <span class="row-port">:9201</span>
+            <span class="row-state">运行 2h11m</span>
+            <span class="row-last">Started SystemApplication in 6.42 s</span>
+            <button class="row-btn" type="button" data-toggle>停止</button>
+          </div>
+          <div class="row" data-state="starting" data-name="gen" data-log="gen">
+            <span class="dot is-starting"></span>
+            <span class="row-name">ruoyi-gen</span>
+            <span class="row-port">:9202</span>
+            <span class="row-state">启动中</span>
+            <span class="row-last">Starting RuoYiGenApplication…</span>
+            <button class="row-btn" type="button" data-toggle>停止</button>
+          </div>
+          <div class="row" data-state="stopped" data-name="job" data-log="job">
+            <span class="dot"></span>
+            <span class="row-name">ruoyi-job</span>
+            <span class="row-port">:9203</span>
+            <span class="row-state">未启动</span>
+            <span class="row-last">—</span>
+            <button class="row-btn is-start" type="button" data-toggle>启动</button>
+          </div>
+          <div class="row" data-state="stopped" data-name="file" data-log="file">
+            <span class="dot"></span>
+            <span class="row-name">ruoyi-file</span>
+            <span class="row-port">:9300</span>
+            <span class="row-state">未启动</span>
+            <span class="row-last">—</span>
+            <button class="row-btn is-start" type="button" data-toggle>启动</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="group">
+        <h3>支撑服务</h3>
+        <div class="rows">
+          <div class="row" data-state="stopped" data-name="monitor" data-log="monitor">
+            <span class="dot"></span>
+            <span class="row-name">ruoyi-monitor</span>
+            <span class="row-port">:9100</span>
+            <span class="row-state">未启动</span>
+            <span class="row-last">—</span>
+            <button class="row-btn is-start" type="button" data-toggle>启动</button>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <div class="logs">
+      <div class="logs-head">
+        <b>日志</b>
+        <div class="log-tabs" data-log-tabs>
+          <button class="log-tab is-active" type="button" data-log-tab="gateway">gateway</button>
+          <button class="log-tab" type="button" data-log-tab="auth">auth</button>
+          <button class="log-tab" type="button" data-log-tab="system">system</button>
+          <button class="log-tab" type="button" data-log-tab="gen">gen</button>
+        </div>
+        <a class="open" href="#">打开完整日志</a>
+      </div>
+      <pre class="log-body" data-log-body></pre>
+    </div>
+  </article>
+</main>
+
+<script>
+  const logs = {
+    gateway: [
+      ['08:52:31.412', 'INFO', 'o.s.c.g.r.RouteDefinitionRouteLocator', 'Loaded 5 routes from Nacos'],
+      ['08:52:31.610', 'INFO', 'c.r.gateway.filter.ValidateCodeFilter', '验证码过滤器已加载'],
+      ['08:52:31.884', 'INFO', 'c.r.gateway.config.CorsConfig', 'CORS 允许 http://localhost:1024'],
+      ['08:52:32.008', 'INFO', 'o.s.b.w.e.netty.NettyWebServer', 'Netty started on port 8080'],
+      ['08:52:32.010', 'INFO', 'c.r.g.RuoYiGatewayApplication', 'Started RuoYiGatewayApplication in 6.02 seconds'],
+      ['08:52:44.226', 'WARN', 'c.r.gateway.filter.AuthFilter', '令牌缺失，拒绝 /system/user/list']
+    ],
+    auth: [
+      ['08:52:56.902', 'INFO', 'c.r.a.config.CaptchaConfig', '数学验证码已启用'],
+      ['08:52:57.330', 'INFO', 'c.r.a.service.SysLoginService', '登录服务就绪'],
+      ['08:52:58.120', 'INFO', 'o.s.b.w.e.netty.NettyWebServer', 'Netty started on port 9200'],
+      ['08:52:58.301', 'INFO', 'c.r.a.RuoYiAuthApplication', 'Started RuoYiAuthApplication in 5.81 seconds']
+    ],
+    system: [
+      ['08:53:06.114', 'INFO', 'c.r.s.config.DruidConfig', '数据源初始化完成 mysql://localhost:3306/ry-cloud'],
+      ['08:53:07.876', 'INFO', 'c.r.s.config.RedisConfig', 'Redis 连接池就绪'],
+      ['08:53:12.220', 'INFO', 'o.s.b.w.e.netty.NettyWebServer', 'Netty started on port 9201'],
+      ['08:53:12.688', 'INFO', 'c.r.s.RuoYiSystemApplication', 'Started RuoYiSystemApplication in 6.42 seconds']
+    ],
+    gen: [
+      ['08:53:18.442', 'INFO', 'c.r.g.RuoYiGenApplication', 'Starting RuoYiGenApplication on port 9202…'],
+      ['08:53:20.114', 'INFO', 'c.r.g.config.GenConfig', '读取 Nacos 配置 ruoyi-gen-dev.yml'],
+      ['08:53:21.006', 'WARN', 'o.s.c.c.nacos.NacosConfigManager', '等待 Nacos 配置刷新']
+    ],
+    job: [],
+    file: [],
+    monitor: []
+  }
+
+  const body = document.querySelector('[data-log-body]')
+  function renderLog(name) {
+    const lines = logs[name] || []
+    body.innerHTML = lines.length
+      ? lines.map(([t, level, logger, msg]) =>
+          `<span class="t">${t}</span>  <span class="${level === 'WARN' ? 'w' : 'i'}">${level}</span>  ${logger}  - ${msg}`
+        ).join('\n')
+      : '<span class="t">服务未启动，暂无输出</span>'
+    document.querySelectorAll('[data-log-tab]').forEach((tab) => tab.classList.toggle('is-active', tab.dataset.logTab === name))
+    document.querySelectorAll('.row').forEach((row) => row.classList.toggle('is-selected', row.dataset.log === name))
+  }
+  renderLog('gateway')
+
+  document.querySelector('[data-log-tabs]').addEventListener('click', (event) => {
+    const tab = event.target.closest('[data-log-tab]')
+    if (tab) renderLog(tab.dataset.logTab)
+  })
+
+  const rows = [...document.querySelectorAll('.row')]
+  const countEl = document.querySelector('[data-count]')
+  const pill = document.querySelector('[data-pill]')
+  const bulk = document.querySelector('[data-bulk]')
+
+  function applyRow(row, state) {
+    row.dataset.state = state
+    const dot = row.querySelector('.dot')
+    dot.className = 'dot' + (state === 'running' ? ' is-running' : state === 'starting' ? ' is-starting' : '')
+    row.querySelector('.row-state').textContent = state === 'running' ? '运行 刚刚' : state === 'starting' ? '启动中' : '未启动'
+    const btn = row.querySelector('[data-toggle]')
+    const up = state === 'running' || state === 'starting'
+    btn.className = 'row-btn' + (up ? '' : ' is-start')
+    btn.textContent = up ? '停止' : '启动'
+    if (state !== 'running') row.querySelector('.row-last').textContent = state === 'starting' ? 'Starting Application…' : '—'
+    else row.querySelector('.row-last').textContent = 'Started Application in 4.8 s'
+  }
+
+  function refresh() {
+    const running = rows.filter((row) => row.dataset.state === 'running').length
+    const up = rows.filter((row) => row.dataset.state === 'running' || row.dataset.state === 'starting').length
+    countEl.textContent = String(running)
+    pill.className = 'pill' + (running === rows.length ? ' is-running' : '')
+    bulk.textContent = up ? '全部停止' : '全部启动'
+    bulk.className = 'run ' + (up ? 'is-stop' : 'is-start')
+  }
+
+  document.querySelector('.rows').addEventListener('click', () => {})
+  document.querySelectorAll('.row').forEach((row) => {
+    row.addEventListener('click', (event) => {
+      if (event.target.closest('button')) return
+      renderLog(row.dataset.log)
+    })
+    row.querySelector('[data-toggle]').addEventListener('click', () => {
+      const up = row.dataset.state === 'running' || row.dataset.state === 'starting'
+      applyRow(row, up ? 'stopped' : 'running')
+      refresh()
+    })
+  })
+
+  bulk.addEventListener('click', () => {
+    const up = rows.some((row) => row.dataset.state === 'running' || row.dataset.state === 'starting')
+    rows.forEach((row) => applyRow(row, up ? 'stopped' : 'running'))
+    refresh()
+  })
+
+  refresh()
+</script>
+</body>
+</html>

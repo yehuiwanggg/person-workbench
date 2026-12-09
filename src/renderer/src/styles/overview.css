@@ -527,3 +527,333 @@
   border-color: var(--accent);
   color: var(--accent);
 }
+
+/* 多服务工程：卡片固定 2×2 预览位，完整清单与日志进全宽面板。 */
+.dev-project-card.is-multi {
+  overflow: hidden;
+}
+
+.dev-project-counts {
+  display: flex;
+  gap: 10px;
+  margin-top: 6px;
+  padding-left: 14px;
+  color: #66736c;
+  font-size: 9.5px;
+}
+
+.dev-project-services {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px 6px;
+  margin-top: 7px;
+}
+
+.dev-project-service {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  padding: 2px 6px;
+  border: 1px solid #edf1ee;
+  border-radius: 5px;
+  background: #fafbfa;
+  color: #46544d;
+  font-size: 9.5px;
+  line-height: 14px;
+}
+
+.dev-project-service-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dev-project-service-dot {
+  flex: 0 0 auto;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #c6d0ca;
+}
+
+.dev-project-service-dot.is-running {
+  background: #2f8a5d;
+}
+
+.dev-project-service-dot.is-starting,
+.dev-project-service-dot.is-installing {
+  background: #c08a2e;
+}
+
+.dev-project-service-dot.is-error,
+.dev-project-service-dot.is-exited {
+  background: #b6453a;
+}
+
+.dev-project-service.is-more {
+  justify-content: center;
+  border-style: dashed;
+  color: #7b8780;
+}
+
+.dev-project-infra {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow: hidden;
+  margin-top: 6px;
+  color: #7b8780;
+  font-size: 9.5px;
+  white-space: nowrap;
+}
+
+.dev-project-infra-label {
+  color: #9aa69f;
+}
+
+.dev-project-infra-names {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dev-project-infra-state {
+  flex: 0 0 auto;
+  margin-left: auto;
+  color: #b0803a;
+}
+
+.dev-project-infra-state.is-ready {
+  color: #2f8a5d;
+}
+
+.dev-project-expand {
+  flex: 0 0 auto;
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid #dde3df;
+  border-radius: 5px;
+  background: #fff;
+  color: #56645d;
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+
+.dev-project-expand:hover {
+  border-color: #c9dbcf;
+  background: #eef5ef;
+  color: #2f5d50;
+}
+
+.dev-service-panel {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  border: 1px solid #dfe5e1;
+  border-radius: 9px;
+  background: #fff;
+}
+
+.dev-service-panel-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  border-bottom: 1px solid #eef2ef;
+}
+
+.dev-service-back {
+  flex: 0 0 auto;
+  height: 24px;
+  padding: 0 9px;
+  border: 1px solid #dde3df;
+  border-radius: 5px;
+  background: #fff;
+  color: #56645d;
+  font-size: 10.5px;
+}
+
+.dev-service-back:hover {
+  border-color: #c9dbcf;
+  background: #eef5ef;
+  color: #2f5d50;
+}
+
+.dev-service-title {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.dev-service-title b {
+  color: #1f2321;
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+
+.dev-service-title span {
+  overflow: hidden;
+  color: #7b8780;
+  font-family: 'Cascadia Mono', Consolas, monospace;
+  font-size: 9.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dev-service-actions {
+  display: flex;
+  gap: 5px;
+  margin-left: auto;
+}
+
+.dev-service-action {
+  flex: 0 0 auto;
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid #dde3df;
+  border-radius: 5px;
+  background: #fff;
+  color: #56645d;
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+.dev-service-action:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.dev-service-error {
+  padding: 6px 14px;
+  background: #f7e7e5;
+  color: #9b372d;
+  font-size: 10px;
+}
+
+.dev-service-panel-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  gap: 10px;
+  flex: 1;
+  min-height: 0;
+  padding: 12px 14px 14px;
+}
+
+.dev-service-list {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: auto;
+}
+
+.dev-service-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 8px;
+  border-bottom: 1px solid #f2f5f3;
+  font-size: 10.5px;
+}
+
+.dev-service-row.is-selected {
+  background: #f6f9f7;
+}
+
+.dev-service-name {
+  flex: 0 0 92px;
+  overflow: hidden;
+  color: #1f2321;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dev-service-group {
+  flex: 0 0 auto;
+  color: #7b8780;
+  font-size: 9.5px;
+}
+
+.dev-service-port {
+  flex: 0 0 auto;
+  color: #56645d;
+  font-family: 'Cascadia Mono', Consolas, monospace;
+  font-size: 9.5px;
+}
+
+.dev-service-row-actions {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.dev-service-btn,
+.dev-service-log-btn {
+  height: 22px;
+  padding: 0 7px;
+  border: 1px solid #dde3df;
+  border-radius: 5px;
+  background: #fff;
+  color: #56645d;
+  font-size: 9.5px;
+  white-space: nowrap;
+}
+
+.dev-service-btn:hover {
+  border-color: #c9dbcf;
+  background: #eef5ef;
+  color: #2f5d50;
+}
+
+.dev-service-log-btn.is-active {
+  border-color: #8faa96;
+  background: #eef5ef;
+  color: #2f5d50;
+}
+
+.dev-service-logs {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border: 1px solid #eef2ef;
+  border-radius: 7px;
+  background: #fbfcfa;
+}
+
+.dev-service-logs-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 6px 9px;
+  border-bottom: 1px solid #eef2ef;
+}
+
+.dev-service-logs-head b {
+  color: #1f2321;
+  font-size: 10px;
+}
+
+.dev-service-logs-head span {
+  overflow: hidden;
+  color: #7b8780;
+  font-size: 9.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dev-service-logs pre {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 8px 9px;
+  overflow: auto;
+  color: #46544d;
+  font-family: 'Cascadia Mono', Consolas, monospace;
+  font-size: 9.5px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-all;
+}

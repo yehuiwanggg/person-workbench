@@ -39,13 +39,17 @@ export function useProjectRunActions({
   const [projectSaving, setProjectSaving] = useState(false)
 
   const startTarget = useCallback(
-    (path: string): void => {
-      setActivePath(path)
-      const known = previewKnownFor(path)
-      // 没有已知预览地址时先看日志：启动失败/纯命令行项目停在预览页只会是一片空白。
-      autoPreviewPathRef.current = known ? null : path
-      setView(known ? 'preview' : 'logs')
-      addTab(path)
+    (path: string, options?: { keepView?: boolean }): void => {
+      // 多服务工程的启动结果在服务面板里逐个体现，不要把人从面板踢到日志页：
+      // 聚合日志本来就没有单独的进程，切过去只会看到空白。
+      if (!options?.keepView) {
+        setActivePath(path)
+        const known = previewKnownFor(path)
+        // 没有已知预览地址时先看日志：启动失败/纯命令行项目停在预览页只会是一片空白。
+        autoPreviewPathRef.current = known ? null : path
+        setView(known ? 'preview' : 'logs')
+        addTab(path)
+      }
       void runAction(
         'start',
         async () => {

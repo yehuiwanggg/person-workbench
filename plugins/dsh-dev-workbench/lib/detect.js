@@ -12,6 +12,7 @@ import {
   SKIP_DIRS,
   str,
 } from './shared.js'
+import { detectSpringServices } from './services.js'
 
 function xmlTag(xml, name) {
   const match = xml.match(new RegExp(`<${name}>\\s*([^<]+?)\\s*</${name}>`, 'i'))
@@ -511,6 +512,28 @@ async function mavenPlan(dir, pom) {
     if (!modulePom) continue
     modules.push({ name: entry.name, pom: modulePom })
   }
+  // Spring Cloud 多服务工程：递归识别所有可启动模块和 compose 基础设施。
+  // 这类工程每个模块只是整体的一部分，只启动 candidates[0]（通常是 auth）没有意义，
+  // 必须按服务编排；返回完整的 services 清单交给运行层逐个拉起。
+  const multi = await detectSpringServices(dir, pom)
+  if (multi.services.length > 1) {
+    const primary =
+      multi.services.find((item) => item.group === '网关') ||
+      multi.services.find((item) => item.group !== '监控') ||
+      multi.services[0]
+    return {
+      kind: 'java',
+      framework: 'spring',
+      devCommand: primary.command,
+      buildCommand: 'mvn -DskipTests install',
+      testCommand: 'mvn test',
+      port: primary.port || DEFAULT_PORTS.maven,
+      services: multi.services,
+      infra: multi.infra,
+      composeFile: multi.composeFile,
+    }
+  }
+
   const candidates = []
   for (const item of modules) {
     if (!/spring-boot-maven-plugin/.test(item.pom)) continue
@@ -836,6 +859,10 @@ export async function detectAt(dir) {
     buildFirst: Boolean(eco && eco.buildFirst),
     testCommand,
     port: miniprogram ? 0 : finalPort,
+    // 多服务工程的完整服务清单与基础设施；普通项目为空数组，界面据此切换卡片形态。
+    services: (eco && eco.services) || [],
+    infra: (eco && eco.infra) || [],
+    composeFile: (eco && eco.composeFile) || '',
     // 有没有可执行的启动命令：面板据此决定给不给「启动」按钮。
     runnable: Boolean(finalCommand),
     // HBuilderX 工程没有命令行启动方式，但仍然是可识别的 app 项目。
@@ -932,6 +959,8 @@ export async function collectProjects(target, depth) {
           miniprogram: info.miniprogram,
           manager: info.manager,
           managerFallback: info.managerFallback,
+          services: info.services || [],
+          infra: info.infra || [],
         })
         continue
       }

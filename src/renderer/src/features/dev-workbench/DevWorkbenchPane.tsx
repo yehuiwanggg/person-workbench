@@ -1291,6 +1291,15 @@ export function DevWorkbenchPane({
                   mavenGoalAt(path, goal)
                 }}
                 onPreview={openPreviewAt}
+                // 多服务面板里的单服务预览：直接开该服务的地址，不再按项目根端口推算。
+                onPreviewService={(path, url) => {
+                  if (!url) return
+                  openProject(path)
+                  if (previewCloseTimer.current) clearTimeout(previewCloseTimer.current)
+                  setPreviewEnded(false)
+                  setPreviewOpen({ path, url, mode: 'web' })
+                  setView('preview')
+                }}
                 onGit={(path) => {
                   setActivePath(path)
                   setGitPath(path)

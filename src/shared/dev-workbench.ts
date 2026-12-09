@@ -31,6 +31,9 @@ export interface DevDetected {
   managerFallback?: boolean
   error?: string | null
   children?: unknown[]
+  // 多服务工程：Spring Cloud 服务清单与 compose 基础设施（探测结果）。
+  services?: DevService[]
+  infra?: DevService[]
 }
 
 export interface DevProject {
@@ -57,6 +60,43 @@ export type DevServerStatus =
   | 'error'
   | (string & {})
 
+/**
+ * 多服务工程里的一个服务定义（Spring Cloud 模块）。
+ * key 在工程内唯一（模块相对路径），端口来自 bootstrap.yml 或 compose 兜底。
+ */
+export interface DevService {
+  key: string
+  name: string
+  module?: string
+  port?: number | null
+  group?: string
+  command?: string | null
+  buildCommand?: string | null
+  role?: 'app' | 'infra'
+  image?: string | null
+  dependsOn?: string[]
+}
+
+export interface DevServiceState {
+  key: string
+  name: string
+  status: DevServerStatus
+  port?: number | null
+  url?: string | null
+  pid?: number | null
+  startedAt?: number | null
+  exit?: unknown
+  outputLast?: string | null
+}
+
+export interface DevInfraState {
+  key: string
+  name: string
+  kind: string
+  port?: number | null
+  running: boolean
+}
+
 export interface DevServer {
   id: string
   path?: string
@@ -74,6 +114,9 @@ export interface DevServer {
   external?: boolean
   // 最近一条业务输出，卡片直接显示；前端没有它时回退到状态文案。
   outputLast?: string | null
+  // 多服务工程：项目级状态由各服务聚合而来，卡片据此显示服务计数与摘要。
+  services?: DevServiceState[]
+  infra?: DevInfraState[]
 }
 
 export type MavenGoal = 'clean' | 'install'
@@ -230,6 +273,9 @@ export interface DevRunnable {
   miniprogram?: boolean
   manager?: string | null
   managerFallback?: boolean
+  // 多服务工程（Spring Cloud）：完整服务清单与 compose 基础设施。
+  services?: DevService[]
+  infra?: DevService[]
 }
 
 // 卡片和启动栏共用同一个 Maven 判断，避免出现“卡片显示 Maven、启动栏没有”的分叉。

@@ -33,11 +33,29 @@ function lastOutputLine(entry) {
 export function serverState(id) {
     const entry = this.servers.get(id)
     const project = this.project(id)
+    // 多服务项目：把 `<id>::<service>` 的运行记录聚合回来，界面只看 project id。
+    const aggregate = typeof this.serviceAggregateOf === 'function' ? this.serviceAggregateOf(id) : null
     if (!entry) {
       const url = project ? previewUrlOf(project) : ''
-      return { id, status: 'stopped', url, port: project ? project.port : 0, startedAt: 0, pid: 0, outputLast: null }
+      const detected = (project && project.detected) || {}
+      // path 必须带上：界面按路径把服务状态挂回项目卡片（serverForPath），
+      // 聚合状态没有独立 entry，缺 path 就会被当成“孤儿服务”丢掉。
+      const base = {
+        id,
+        path: project ? project.path : '',
+        status: 'stopped',
+        url,
+        port: project ? project.port : 0,
+        startedAt: 0,
+        pid: 0,
+        command: '',
+        kind: detected.kind || '',
+        framework: detected.framework || '',
+        outputLast: null,
+      }
+      return aggregate ? { ...base, ...aggregate } : base
     }
-    return {
+    const base = {
       id,
       path: project ? project.path : '',
       status: entry.status,
@@ -60,6 +78,7 @@ export function serverState(id) {
       // 卡片最后一行显示最近一条业务输出；完整日志仍走 /logs。
       outputLast: lastOutputLine(entry),
     }
+    return aggregate ? { ...base, ...aggregate } : base
   }
 
 export function listServers() {
@@ -111,6 +130,12 @@ export async function startServer(id, extraEnv = {}, options = {}) {
     const override = options && typeof options === 'object' ? options : {}
     const overrideCommand = sanitizeRunCommand(override.command)
     const overridePort = normalizeRunPort(override.port)
+    // 多服务工程：项目级「启动」= 全部启动。单个模块的 spring-boot:run 只是整体的一部分，
+    // 拉起 auth 却去打开 8080 会把用户引到错误的地方；显式命令仍按调用方的命令跑。
+    const detectedServices = (resolved.detected && resolved.detected.services) || []
+    if (!overrideCommand && detectedServices.length > 1) {
+      return this.startAllServices(id, extraEnv)
+    }
     const command = overrideCommand || resolved.devCommand
     if (!command) {
       // 没有 package.json 或没有 dev/start 脚本时，探测给不出命令；
@@ -412,6 +437,11 @@ export async function startServer(id, extraEnv = {}, options = {}) {
   }
 
 export async function stopServer(id) {
+    // 多服务工程：项目级「停止」要收掉所有子服务，而不是只摘掉一条不存在的记录。
+    if (typeof this.hasServiceRuns === 'function' && this.hasServiceRuns(id)) {
+      await this.stopAllServices(id)
+      return true
+    }
     const entry = this.servers.get(id)
     if (!entry) return true
     // 先摘掉映射再终止：状态转换只允许发生一次，重复点击不会两次 terminate。

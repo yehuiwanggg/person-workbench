@@ -1,0 +1,35 @@
+:root {
+  /* 与工作台一致的界面色：纸白、墨绿、暖灰，状态只借三种语义色。 */
+  --bg: #f7f9f8;
+  --surface: #ffffff;
+  --surface-2: #f4f7f5;
+  --ink: #1f2321;
+  --text-2: #56645d;
+  --muted: #7b8780;
+  --faint: #a7b1ab;
+  --line: #dfe5e1;
+  --line-soft: #eef2ef;
+  --line-strong: #c1d2c6;
+
+  --teal: #2f5d50;
+  --teal-soft: #eef5ef;
+  --teal-soft-2: #e3f1e8;
+  --teal-ink: #245840;
+
+  --amber: #c08a2e;
+  --amber-soft: #f8eedb;
+  --amber-ink: #8a5a12;
+
+  --red: #b6453a;
+  --red-soft: #f7e7e5;
+  --red-ink: #9b372d;
+
+  --blue: #274c73;
+
+  --radius-card: 9px;
+  --radius-btn: 5px;
+  --radius-chip: 4px;
+
+  --font-ui: "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Microsoft YaHei", system-ui, sans-serif;
+  --font-mono: "Cascadia Mono", Consolas, "SF Mono", "JetBrains Mono", monospace;
+}

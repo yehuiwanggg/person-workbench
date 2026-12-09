@@ -1,0 +1,512 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="dsh-design" content="web">
+<title>项目卡片 · 服务列表</title>
+<link rel="stylesheet" href="tokens.css">
+<style>
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--font-ui);
+    font-size: 12px;
+    -webkit-font-smoothing: antialiased;
+  }
+  button, a { font: inherit; }
+  button { cursor: pointer; }
+
+  .overview { padding: 14px 16px 18px; min-height: 100%; }
+  .ov-head { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+  .ov-title { display: flex; align-items: baseline; gap: 8px; }
+  .ov-title b { font-size: 13px; color: var(--ink); }
+  .ov-title span { font-size: 10px; color: var(--muted); }
+  .ov-actions { display: flex; gap: 5px; margin-left: auto; }
+  .ov-actions button {
+    height: 24px; padding: 0 8px;
+    border: 1px solid #dde3df; border-radius: var(--radius-btn);
+    background: var(--surface); color: var(--text-2); font-size: 10px;
+  }
+  .ov-actions button:hover { border-color: var(--line-strong); color: var(--ink); }
+
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(232px, 1fr));
+    gap: 6px;
+    align-items: stretch;
+  }
+
+  .card {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    height: 196px;
+    padding: 13px 13px 11px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-card);
+    background: var(--surface);
+    cursor: pointer;
+    transition: border-color .12s ease, box-shadow .12s ease;
+  }
+  .card:hover { border-color: var(--line-strong); }
+  .card:focus-visible { outline: none; border-color: #8faa96; box-shadow: 0 0 0 2px #dfece3; }
+
+  .card-top { display: flex; align-items: center; gap: 7px; min-width: 0; line-height: 16px; }
+  .dot {
+    flex: 0 0 auto; width: 7px; height: 7px; border-radius: 50%;
+    background: #c6d0ca;
+  }
+  .dot.is-running { background: #2f8a5d; }
+  .dot.is-starting { background: var(--amber); animation: breathe 1.8s ease-in-out infinite; }
+  .dot.is-error { background: var(--red); }
+  @keyframes breathe { 50% { opacity: .38; } }
+  @media (prefers-reduced-motion: reduce) { .dot { animation: none !important; } }
+
+  .name { flex: 1 1 auto; overflow: hidden; font-size: 12.5px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+  .pill {
+    flex: 0 0 auto; padding: 0 6px; border-radius: 9px;
+    background: #f0f3f1; color: #66736c; font-size: 9px; line-height: 16px; white-space: nowrap;
+  }
+  .pill.is-running { background: var(--teal-soft-2); color: var(--teal-ink); }
+  .pill.is-partial { background: var(--amber-soft); color: var(--amber-ink); }
+  .pill b { font-weight: 600; }
+
+  .path {
+    overflow: hidden; margin-top: 4px; padding-left: 14px;
+    color: var(--muted); font-family: var(--font-mono); font-size: 9.5px; line-height: 1.35;
+    text-overflow: ellipsis; white-space: nowrap;
+  }
+  .meta { display: flex; align-items: center; gap: 6px; min-width: 0; margin-top: 6px; color: var(--text-2); font-size: 10px; line-height: 1.4; }
+  .icon-fallback {
+    display: grid; flex: 0 0 auto; place-items: center; width: 16px; height: 16px;
+    border-radius: 4px; background: var(--surface-2); color: var(--text-2);
+    font-size: 8px; font-weight: 700;
+  }
+  .stack { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .port {
+    flex: 0 0 auto; margin-left: auto; padding: 1px 5px; border-radius: var(--radius-chip);
+    background: #f0f3f1; color: var(--text-2); font-family: var(--font-mono); font-size: 9.5px; line-height: 14px;
+  }
+  .cmd {
+    overflow: hidden; margin-top: 7px; color: var(--text-2);
+    font-family: var(--font-mono); font-size: 10px; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .last { display: flex; align-items: center; gap: 8px; overflow: hidden; min-height: 13px; margin-top: 6px; color: var(--muted); font-size: 9.5px; white-space: nowrap; }
+  .last > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .record {
+    flex: 0 0 auto; padding: 2px 6px;
+    border: 1px solid rgba(47, 93, 80, .18); border-radius: 5px;
+    background: #f7faf8; color: var(--teal); font-size: 9.5px; line-height: 1.35;
+  }
+  .record:hover { border-color: rgba(47, 93, 80, .38); background: var(--teal-soft); }
+
+  .actions { display: flex; align-items: center; gap: 6px; margin-top: auto; padding-top: 8px; border-top: 1px solid var(--line-soft); }
+  .run {
+    display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+    flex: 0 0 auto; height: 24px; padding: 0 8px;
+    border: 1px solid #dde3df; border-radius: var(--radius-btn);
+    background: var(--surface); color: var(--text-2); font-size: 10.5px; line-height: 1; white-space: nowrap;
+  }
+  .run svg { width: 10px; height: 10px; }
+  .run.is-start { border-color: #c9dbcf; background: var(--teal-soft); color: var(--teal); }
+  .run.is-start:hover { border-color: #9db8a6; }
+  .run.is-stop:hover { border-color: #e3c4bf; background: var(--red-soft); color: #a94135; }
+  .run.is-primary { border-color: var(--teal); background: var(--teal); color: #fff; }
+  .run.is-primary:hover { background: #274c41; }
+  .tools { display: flex; align-items: center; margin-left: auto; }
+  .tool {
+    display: grid; place-items: center; width: 24px; height: 24px; padding: 0;
+    border: 1px solid transparent; border-radius: var(--radius-btn);
+    background: transparent; color: #5f6d65;
+  }
+  .tool svg { width: 14px; height: 14px; }
+  .tool:hover { border-color: #dde3df; background: #f4f8f5; color: #35423b; }
+  .tool.is-wide { width: auto; padding: 0 3px; font-size: 10px; }
+
+  /* —— 多服务卡片：与单卡同高，明细进展开面板 —— */
+  .card.is-multi { cursor: default; }
+  .svc-summary { display: flex; align-items: center; gap: 9px; margin-top: 6px; color: var(--muted); font-size: 9.5px; line-height: 12px; white-space: nowrap; }
+  .svc-summary .sum { display: inline-flex; align-items: center; gap: 3px; }
+  .svc-summary .dot { width: 5px; height: 5px; }
+
+  .svc-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 3px 4px; margin-top: 5px; }
+  .svc-chip {
+    display: flex; align-items: center; gap: 5px; min-width: 0; height: 19px;
+    padding: 0 5px; border: 1px solid var(--line-soft); border-radius: 4px;
+    background: #fbfcfb; color: #43514a; font-size: 10px; line-height: 19px; text-align: left;
+  }
+  .svc-chip .dot { width: 5px; height: 5px; }
+  .svc-chip .nm { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .svc-chip code { flex: 0 0 auto; color: var(--muted); font-family: var(--font-mono); font-size: 9px; }
+  .svc-chip[data-state="starting"] { border-color: #e6d3ac; background: #fdf9f1; }
+  .svc-chip[data-state="error"] { border-color: #e6c6c1; background: #fdf7f6; }
+
+  .infra-line {
+    overflow: hidden; margin-top: 5px;
+    color: var(--muted); font-size: 9px; line-height: 12px; text-overflow: ellipsis; white-space: nowrap;
+  }
+
+  .multi-foot {
+    display: flex; align-items: center; gap: 6px;
+    margin-top: auto; padding-top: 8px; border-top: 1px solid var(--line-soft);
+  }
+  .expand {
+    display: inline-flex; align-items: center; gap: 2px; margin-left: auto;
+    color: var(--teal); font-size: 10px; text-decoration: none;
+  }
+  .expand svg { width: 11px; height: 11px; }
+  .expand:hover { text-decoration: underline; text-underline-offset: 3px; }
+</style>
+</head>
+<body>
+<main class="overview">
+  <header class="ov-head">
+    <div class="ov-title"><b>项目</b><span>9 个项目 · D:\project</span></div>
+    <div class="ov-actions">
+      <button type="button">打开目录</button>
+      <button type="button">配置项目</button>
+      <button type="button">重新扫描</button>
+    </div>
+  </header>
+
+  <div class="grid">
+    <article class="card" data-single>
+      <div class="card-top">
+        <span class="dot is-running" data-dot></span>
+        <span class="name">person-workbench</span>
+        <span class="pill is-running" data-pill>运行中</span>
+      </div>
+      <div class="path">person-workbench</div>
+      <div class="meta">
+        <span class="icon-fallback">P</span>
+        <span class="stack">Electron + Vite</span>
+        <span class="port">:5173</span>
+      </div>
+      <div class="cmd">npm run dev</div>
+      <div class="last"><span data-last>ready in 812 ms</span><button class="record" type="button">开发记录</button></div>
+      <div class="actions">
+        <button class="run is-stop" type="button" data-single-toggle>
+          <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="4.5" y="4.5" width="7" height="7" rx="1" fill="currentColor"/></svg>
+          <span data-single-label>停止</span>
+        </button>
+        <div class="tools">
+          <button class="tool is-wide" type="button">构建</button>
+          <button class="tool" type="button" title="预览" aria-label="预览">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><rect x="1.8" y="2.6" width="12.4" height="9" rx="1.4"/><path d="M5.6 14h4.8M8 11.6V14"/></svg>
+          </button>
+          <button class="tool" type="button" title="终端" aria-label="终端">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><rect x="1.8" y="2.4" width="12.4" height="11.2" rx="1.6"/><path d="m4.6 6 2.2 2-2.2 2M8.4 10.2h3"/></svg>
+          </button>
+        </div>
+      </div>
+    </article>
+
+    <article class="card is-multi" data-multi>
+      <div class="card-top">
+        <span class="dot is-running"></span>
+        <span class="name">RuoYi-Cloud</span>
+        <span class="pill is-partial"><b data-count>3</b> / 7 运行</span>
+      </div>
+      <div class="path">D:\project\RuoYi-Cloud</div>
+      <div class="meta">
+        <span class="icon-fallback">R</span>
+        <span class="stack">Spring Boot 4.1.2 · Java 17</span>
+        <span class="port">:8080</span>
+      </div>
+      <div class="svc-summary" data-summary>
+        <span class="sum"><i class="dot is-running"></i><b data-running>3</b> 运行</span>
+        <span class="sum"><i class="dot is-starting"></i><b data-starting>1</b> 启动中</span>
+        <span class="sum"><i class="dot"></i><b data-stopped>3</b> 未启动</span>
+      </div>
+      <div class="svc-grid" data-svcs>
+        <div class="svc-chip" data-state="running"><i class="dot is-running"></i><span class="nm">gateway</span><code>:8080</code></div>
+        <div class="svc-chip" data-state="running"><i class="dot is-running"></i><span class="nm">auth</span><code>:9200</code></div>
+        <div class="svc-chip" data-state="running"><i class="dot is-running"></i><span class="nm">system</span><code>:9201</code></div>
+        <div class="svc-chip" data-state="starting"><i class="dot is-starting"></i><span class="nm">gen</span><code>:9202</code></div>
+      </div>
+      <div class="infra-line">Nacos · MySQL · Redis 正常</div>
+      <div class="multi-foot">
+        <button class="run is-start" type="button" data-bulk>全部启动</button>
+        <a class="expand" href="02-services-expanded.html">
+          展开服务
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="m6 4 4 4-4 4"/></svg>
+        </a>
+      </div>
+    </article>
+
+    <article class="card" data-single>
+      <div class="card-top">
+        <span class="dot" data-dot></span>
+        <span class="name">ruoyi-ui</span>
+        <span class="pill" data-pill>未启动</span>
+      </div>
+      <div class="path">ruoyi-ui</div>
+      <div class="meta">
+        <span class="icon-fallback">U</span>
+        <span class="stack">Vue 2.6 · Element UI</span>
+        <span class="port">:1024</span>
+      </div>
+      <div class="cmd">npm run dev -- --port 1024</div>
+      <div class="last"><span data-last>尚未启动</span><button class="record" type="button">开发记录</button></div>
+      <div class="actions">
+        <button class="run is-start" type="button" data-single-toggle>
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3.6 12 8l-7 4.4z" fill="currentColor"/></svg>
+          <span data-single-label>启动</span>
+        </button>
+        <div class="tools">
+          <button class="tool is-wide" type="button">构建</button>
+          <button class="tool" type="button" title="预览" aria-label="预览">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><rect x="1.8" y="2.6" width="12.4" height="9" rx="1.4"/><path d="M5.6 14h4.8M8 11.6V14"/></svg>
+          </button>
+        </div>
+      </div>
+    </article>
+
+    <article class="card" data-single>
+      <div class="card-top">
+        <span class="dot" data-dot></span>
+        <span class="name">blog-web</span>
+        <span class="pill" data-pill>未启动</span>
+      </div>
+      <div class="path">blog-web</div>
+      <div class="meta">
+        <span class="icon-fallback">B</span>
+        <span class="stack">Vue + Vite</span>
+        <span class="port">—</span>
+      </div>
+      <div class="cmd">pnpm dev</div>
+      <div class="last"><span data-last>尚未启动</span><button class="record" type="button">开发记录</button></div>
+      <div class="actions">
+        <button class="run is-start" type="button" data-single-toggle>
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3.6 12 8l-7 4.4z" fill="currentColor"/></svg>
+          <span data-single-label>启动</span>
+        </button>
+        <div class="tools">
+          <button class="tool is-wide" type="button">构建</button>
+          <button class="tool" type="button" title="预览" aria-label="预览">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><rect x="1.8" y="2.6" width="12.4" height="9" rx="1.4"/><path d="M5.6 14h4.8M8 11.6V14"/></svg>
+          </button>
+        </div>
+      </div>
+    </article>
+
+    <article class="card" data-single>
+      <div class="card-top">
+        <span class="dot is-error" data-dot></span>
+        <span class="name">design-system</span>
+        <span class="pill" data-pill>退出码 1</span>
+      </div>
+      <div class="path">design-system</div>
+      <div class="meta">
+        <span class="icon-fallback">D</span>
+        <span class="stack">VitePress</span>
+        <span class="port">—</span>
+      </div>
+      <div class="cmd">npm run docs:dev</div>
+      <div class="last"><span data-last>Error: Cannot find module 'vitepress'</span><button class="record" type="button">开发记录</button></div>
+      <div class="actions">
+        <button class="run is-stop" type="button" data-single-toggle>
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3.6 12 8l-7 4.4z" fill="currentColor"/></svg>
+          <span data-single-label>重试</span>
+        </button>
+        <div class="tools">
+          <button class="tool is-wide" type="button">构建</button>
+          <button class="tool" type="button" title="终端" aria-label="终端">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><rect x="1.8" y="2.4" width="12.4" height="11.2" rx="1.6"/><path d="m4.6 6 2.2 2-2.2 2M8.4 10.2h3"/></svg>
+          </button>
+        </div>
+      </div>
+    </article>
+
+    <article class="card" data-single>
+      <div class="card-top">
+        <span class="dot is-running" data-dot></span>
+        <span class="name">api-docs</span>
+        <span class="pill is-running" data-pill>运行中</span>
+      </div>
+      <div class="path">api-docs</div>
+      <div class="meta">
+        <span class="icon-fallback">A</span>
+        <span class="stack">Node + Docusaurus</span>
+        <span class="port">:4000</span>
+      </div>
+      <div class="cmd">npm run start</div>
+      <div class="last"><span data-last>compiled successfully in 1.2s</span><button class="record" type="button">开发记录</button></div>
+      <div class="actions">
+        <button class="run is-stop" type="button" data-single-toggle>
+          <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="4.5" y="4.5" width="7" height="7" rx="1" fill="currentColor"/></svg>
+          <span data-single-label>停止</span>
+        </button>
+        <div class="tools">
+          <button class="tool is-wide" type="button">构建</button>
+          <button class="tool" type="button" title="预览" aria-label="预览">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><rect x="1.8" y="2.6" width="12.4" height="9" rx="1.4"/><path d="M5.6 14h4.8M8 11.6V14"/></svg>
+          </button>
+        </div>
+      </div>
+    </article>
+
+    <article class="card" data-single>
+      <div class="card-top">
+        <span class="dot is-starting" data-dot></span>
+        <span class="name">data-sync</span>
+        <span class="pill is-partial" data-pill>启动中</span>
+      </div>
+      <div class="path">data-sync</div>
+      <div class="meta">
+        <span class="icon-fallback">S</span>
+        <span class="stack">Go 1.23</span>
+        <span class="port">—</span>
+      </div>
+      <div class="cmd">go run ./cmd/sync</div>
+      <div class="last"><span data-last>waiting for database connection…</span><button class="record" type="button">开发记录</button></div>
+      <div class="actions">
+        <button class="run is-stop" type="button" data-single-toggle>
+          <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="4.5" y="4.5" width="7" height="7" rx="1" fill="currentColor"/></svg>
+          <span data-single-label>停止</span>
+        </button>
+        <div class="tools">
+          <button class="tool is-wide" type="button">构建</button>
+          <button class="tool" type="button" title="终端" aria-label="终端">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><rect x="1.8" y="2.4" width="12.4" height="11.2" rx="1.6"/><path d="m4.6 6 2.2 2-2.2 2M8.4 10.2h3"/></svg>
+          </button>
+        </div>
+      </div>
+    </article>
+
+    <article class="card" data-single>
+      <div class="card-top">
+        <span class="dot" data-dot></span>
+        <span class="name">mini-shop</span>
+        <span class="pill" data-pill>未启动</span>
+      </div>
+      <div class="path">mini-shop</div>
+      <div class="meta">
+        <span class="icon-fallback">M</span>
+        <span class="stack">uni-app · Vue 3</span>
+        <span class="port">—</span>
+      </div>
+      <div class="cmd">pnpm dev:h5</div>
+      <div class="last"><span data-last>尚未启动</span><button class="record" type="button">开发记录</button></div>
+      <div class="actions">
+        <button class="run is-start" type="button" data-single-toggle>
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3.6 12 8l-7 4.4z" fill="currentColor"/></svg>
+          <span data-single-label>启动</span>
+        </button>
+        <div class="tools">
+          <button class="tool is-wide" type="button">构建</button>
+          <button class="tool" type="button" title="预览" aria-label="预览">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><rect x="1.8" y="2.6" width="12.4" height="9" rx="1.4"/><path d="M5.6 14h4.8M8 11.6V14"/></svg>
+          </button>
+        </div>
+      </div>
+    </article>
+
+    <article class="card" data-single>
+      <div class="card-top">
+        <span class="dot is-error" data-dot></span>
+        <span class="name">trade-beacon</span>
+        <span class="pill" data-pill>退出码 1</span>
+      </div>
+      <div class="path">trade-beacon</div>
+      <div class="meta">
+        <span class="icon-fallback">T</span>
+        <span class="stack">Rust + Axum</span>
+        <span class="port">—</span>
+      </div>
+      <div class="cmd">cargo run -p beacon</div>
+      <div class="last"><span data-last>error: could not compile `beacon`</span><button class="record" type="button">开发记录</button></div>
+      <div class="actions">
+        <button class="run is-stop" type="button" data-single-toggle>
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3.6 12 8l-7 4.4z" fill="currentColor"/></svg>
+          <span data-single-label>重试</span>
+        </button>
+        <div class="tools">
+          <button class="tool is-wide" type="button">构建</button>
+          <button class="tool" type="button" title="终端" aria-label="终端">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><rect x="1.8" y="2.4" width="12.4" height="11.2" rx="1.6"/><path d="m4.6 6 2.2 2-2.2 2M8.4 10.2h3"/></svg>
+          </button>
+        </div>
+      </div>
+    </article>
+  </div>
+</main>
+
+<script>
+  const multi = document.querySelector('[data-multi]')
+  const chips = [...multi.querySelectorAll('.svc-chip')]
+  const countEl = multi.querySelector('[data-count]')
+  const pillEl = multi.querySelector('.pill')
+  const bulk = multi.querySelector('[data-bulk]')
+  const out = {
+    running: multi.querySelector('[data-running]'),
+    starting: multi.querySelector('[data-starting]'),
+    stopped: multi.querySelector('[data-stopped]'),
+  }
+
+  function refresh() {
+    const counts = { running: 0, starting: 0, stopped: 0 }
+    chips.forEach((chip) => {
+      const state = chip.dataset.state
+      chip.querySelector('.dot').className =
+        'dot' + (state === 'running' ? ' is-running' : state === 'starting' ? ' is-starting' : state === 'error' ? ' is-error' : '')
+      counts[state === 'error' ? 'stopped' : state] += 1
+    })
+    // 省略未列出的 3 个服务，按初始状态折算
+    out.running.textContent = String(counts.running)
+    out.starting.textContent = String(counts.starting)
+    out.stopped.textContent = String(counts.stopped + 3)
+    countEl.textContent = String(counts.running)
+    const up = counts.running + counts.starting
+    pillEl.className = 'pill ' + (up === chips.length + 3 ? 'is-running' : up > 0 ? 'is-partial' : '')
+    bulk.textContent = up > 0 ? '全部停止' : '全部启动'
+    bulk.className = 'run ' + (up > 0 ? 'is-stop' : 'is-start')
+  }
+
+  bulk.addEventListener('click', () => {
+    const up = chips.some((chip) => chip.dataset.state === 'running' || chip.dataset.state === 'starting')
+    chips.forEach((chip) => { chip.dataset.state = up ? 'stopped' : 'running' })
+    refresh()
+  })
+
+  refresh()
+
+  document.querySelectorAll('[data-single]').forEach((card) => {
+    card.addEventListener('click', (event) => {
+      if (event.target.closest('button, a')) return
+      card.focus()
+    })
+    const toggle = card.querySelector('[data-single-toggle]')
+    toggle.addEventListener('click', () => {
+      const on = card.querySelector('.dot').classList.contains('is-running')
+      const dot = card.querySelector('[data-dot]')
+      const label = card.querySelector('[data-single-label]')
+      const pill = card.querySelector('[data-pill]')
+      const last = card.querySelector('[data-last]')
+      if (on) {
+        dot.className = 'dot'
+        pill.className = 'pill'
+        pill.textContent = '未启动'
+        last.textContent = '尚未启动'
+        toggle.className = 'run is-start'
+        label.textContent = '启动'
+        toggle.querySelector('svg').outerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3.6 12 8l-7 4.4z" fill="currentColor"/></svg>'
+      } else {
+        dot.className = 'dot is-running'
+        pill.className = 'pill is-running'
+        pill.textContent = '运行中'
+        last.textContent = 'ready in 640 ms'
+        toggle.className = 'run is-stop'
+        label.textContent = '停止'
+        toggle.querySelector('svg').outerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="4.5" y="4.5" width="7" height="7" rx="1" fill="currentColor"/></svg>'
+      }
+    })
+  })
+</script>
+</body>
+</html>
