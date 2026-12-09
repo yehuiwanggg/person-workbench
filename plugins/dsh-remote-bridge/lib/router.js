@@ -1,6 +1,7 @@
 // 调试用 REST 路由。网关接入后由网关做设备认证和 TLS，这里只允许本机回环，
 // 且只暴露最小切片：会话列表、时间线、审批待决项、模式切换。
 
+import { timingSafeEqual } from 'node:crypto'
 import {
   isJsonRequest,
   isLocalHost,
@@ -23,6 +24,9 @@ function invalid(res, error) {
   if (error?.code === 'payload_too_large') return sendError(res, 413, error.code, error.message)
   if (error?.code === 'invalid_json') return sendError(res, 400, error.code, error.message)
   if (error?.code === 'bad_query') return sendError(res, 400, error.code, error.message)
+  if (error?.code === 'bad_request' || error?.code === 'attachments_unsupported') {
+    return sendError(res, 400, error.code, error.message)
+  }
   return sendError(res, 500, 'internal_error', error instanceof Error ? error.message : String(error))
 }
 
@@ -58,11 +62,57 @@ function parseSeq(url, name) {
   return value
 }
 
+function bearer(req) {
+  const header = req.headers?.authorization
+  if (typeof header !== 'string') return ''
+  const match = /^Bearer\s+(.+)$/i.exec(header.trim())
+  return match ? match[1] : ''
+}
+
+function sameToken(left, right) {
+  const a = Buffer.from(left)
+  const b = Buffer.from(right)
+  return a.length === b.length && timingSafeEqual(a, b)
+}
+
+function requireBridgeToken(req, res, bridge) {
+  if (!bridge.controlToken) return true
+  if (sameToken(bearer(req), bridge.controlToken)) return true
+  sendError(res, 401, 'unauthorized', '桥访问令牌无效')
+  return false
+}
+
+function startSse(req, res) {
+  res.writeHead(200, {
+    'Content-Type': 'text/event-stream; charset=utf-8',
+    'Cache-Control': 'no-cache, no-transform',
+    Connection: 'keep-alive',
+    'X-Accel-Buffering': 'no',
+  })
+  res.write('retry: 2000\n\n')
+  const controller = new AbortController()
+  const abort = () => controller.abort(new Error('client disconnected'))
+  req.on('close', abort)
+  res.on('close', abort)
+  return {
+    signal: controller.signal,
+    send(event, data) {
+      res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`)
+    },
+    close() {
+      req.off('close', abort)
+      res.off('close', abort)
+      controller.abort(new Error('stream closed'))
+    },
+  }
+}
+
 export async function handleRequest(req, res, bridge) {
   const route = routeOf(req)
   if (route === null) return sendError(res, 404, 'not_found', '未知路径')
   if (!isLoopback(req)) return sendError(res, 403, 'loopback_only', '这个调试端点只接受本机连接')
   if (!isLocalHost(req)) return sendError(res, 403, 'host_denied', 'Host 不是本机地址')
+  if (!requireBridgeToken(req, res, bridge)) return
 
   const { url, pathname } = route
   const method = req.method || 'GET'
@@ -79,7 +129,12 @@ export async function handleRequest(req, res, bridge) {
         endpoints: [
           '/health',
           '/sessions',
+          '/sessions/:id/state',
           '/sessions/:id/timeline',
+          '/sessions/:id/follow',
+          '/sessions/:id/prompt',
+          '/sessions/:id/cancel',
+          '/models',
           '/attentions',
           '/attentions/:id/answer',
           '/questions',
@@ -109,6 +164,57 @@ export async function handleRequest(req, res, bridge) {
         throughSeq: parseSeq(url, 'throughSeq'),
       })
       return sendJson(res, 200, { ok: true, ...page })
+    }
+
+    const state = pathname.match(/^\/sessions\/([^/]+)\/state$/)
+    if (method === 'GET' && state) {
+      return sendJson(res, 200, { ok: true, state: await bridge.getSessionState(decodeURIComponent(state[1])) })
+    }
+
+    const follow = pathname.match(/^\/sessions\/([^/]+)\/follow$/)
+    if (method === 'GET' && follow) {
+      const sessionId = decodeURIComponent(follow[1])
+      const stream = startSse(req, res)
+      try {
+        for await (const frame of bridge.followSession(sessionId, {
+          maxMessages: parseSeq(url, 'maxMessages'),
+          activate: url.searchParams.get('activate') !== '0',
+        }, stream.signal)) {
+          stream.send(frame.type, frame)
+        }
+      } catch (error) {
+        if (!stream.signal.aborted) stream.send('error', {
+          message: error instanceof Error ? error.message : String(error),
+        })
+      } finally {
+        stream.close()
+        res.end()
+      }
+      return
+    }
+
+    const prompt = pathname.match(/^\/sessions\/([^/]+)\/prompt$/)
+    if (method === 'POST' && prompt) {
+      if (!isJsonRequest(req)) return sendError(res, 415, 'json_required', '只接受 application/json')
+      const body = await readJsonBody(req)
+      const requestId = typeof req.headers['idempotency-key'] === 'string'
+        ? req.headers['idempotency-key']
+        : body?.requestId
+      const result = await bridge.promptSession(decodeURIComponent(prompt[1]), {
+        content: body?.content,
+        mode: body?.mode,
+        requestId,
+      })
+      return sendJson(res, 202, { ok: true, ...result })
+    }
+
+    const cancel = pathname.match(/^\/sessions\/([^/]+)\/cancel$/)
+    if (method === 'POST' && cancel) {
+      return sendJson(res, 200, { ok: true, ...(await bridge.cancelSession(decodeURIComponent(cancel[1]))) })
+    }
+
+    if (method === 'GET' && pathname === '/models') {
+      return sendJson(res, 200, { ok: true, catalog: await bridge.modelCatalog() })
     }
 
     if (method === 'GET' && pathname === '/attentions') {

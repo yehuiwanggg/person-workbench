@@ -60,8 +60,6 @@ function preparePortableProfile(): void {
   if (!portableMode) return
   const dshHome = process.env.PERSON_WORKBENCH_DSH_HOME || join(portableData, 'dsh')
   const profile = join(dshHome, 'profiles', 'web')
-  const pluginSource = join(app.getAppPath(), 'plugins', 'dsh-dev-workbench')
-  const pluginTarget = join(profile, 'node_modules', 'dsh-dev-workbench')
   mkdirSync(profile, { recursive: true })
 
   if (!existsSync(join(profile, 'cordis.yml'))) {
@@ -83,8 +81,10 @@ function preparePortableProfile(): void {
     )
   }
 
-  if (existsSync(pluginSource)) {
-    cpSync(pluginSource, pluginTarget, { recursive: true, force: true })
+  // 内置插件都必须随便携包走；漏一个会出现“桌面能开、手机桥缺失”的半残状态。
+  for (const name of ['dsh-dev-workbench', 'dsh-remote-bridge', 'dsh-remote-gateway']) {
+    const source = join(app.getAppPath(), 'plugins', name)
+    if (existsSync(source)) cpSync(source, join(profile, 'node_modules', name), { recursive: true, force: true })
   }
 
   let packageJson: Record<string, unknown> = {}
@@ -98,11 +98,15 @@ function preparePortableProfile(): void {
   }
   const dependencies = { ...(packageJson.dependencies as Record<string, string> | undefined) }
   dependencies['dsh-dev-workbench'] = '0.35.2'
+  dependencies['dsh-remote-bridge'] = '0.2.0'
+  dependencies['dsh-remote-gateway'] = '0.1.0'
   const dsh = (packageJson.dsh as { profile?: { bundles?: string[] } } | undefined) ?? {}
   const bundles = new Set(dsh.profile?.bundles ?? [])
   bundles.add('@deepseek-ai/dsh-base')
   bundles.add('@deepseek-ai/dsh-web-app')
   bundles.add('dsh-dev-workbench')
+  bundles.add('dsh-remote-bridge')
+  bundles.add('dsh-remote-gateway')
   packageJson.name = packageJson.name ?? 'dsh-profile-web'
   packageJson.private = true
   packageJson.dependencies = dependencies

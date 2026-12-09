@@ -144,7 +144,10 @@ cpSync(join(root, 'out'), join(appDir, 'out'), { recursive: true })
 // 窗口/任务栏图标在运行时从 app/build/icon.ico 读取（见 src/main/index.ts resolveWindowIcon），
 // 所以 build 目录必须随 app 一起装进便携版，否则便携版窗口会回退到 Electron 默认图标。
 cpSync(join(root, 'build'), join(appDir, 'build'), { recursive: true })
-cpSync(join(root, 'plugins', 'dsh-dev-workbench'), join(appDir, 'plugins', 'dsh-dev-workbench'), { recursive: true })
+// 内置插件必须整体随便携包走；只复制其中一个是“桌面能开、手机功能缺失”的常见来源。
+for (const name of ['dsh-dev-workbench', 'dsh-remote-bridge', 'dsh-remote-gateway']) {
+  cpSync(join(root, 'plugins', name), join(appDir, 'plugins', name), { recursive: true })
+}
 // sql-studio 是资源页的运行依赖；二进制不进 git，干净环境先跑 fetch:sql-studio。
 const sqlStudioDir = join(root, 'resources', 'sql-studio')
 if (existsSync(sqlStudioDir)) {

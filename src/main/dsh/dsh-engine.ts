@@ -124,7 +124,13 @@ export class DshEngine {
       const port = await findFreePort(DEFAULT_PORT)
       const child = spawn(this.nodePath, [bin, 'web', '--no-open', '--port', String(port)], {
         cwd: process.env.PERSON_WORKBENCH_DSH_CWD || app.getAppPath(),
-        env: { ...process.env, DSH_HOME: this.dshHome, NO_COLOR: '1' },
+        env: {
+          ...process.env,
+          DSH_HOME: this.dshHome,
+          NO_COLOR: '1',
+          // 网关和桥都靠这个目录发现彼此；放在 userData 下，不随工作区变化。
+          PERSON_WORKBENCH_REMOTE_DIR: join(app.getPath('userData'), 'remote'),
+        },
         stdio: ['ignore', 'pipe', 'pipe'],
         windowsHide: true
       })

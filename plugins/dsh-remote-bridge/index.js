@@ -1,10 +1,16 @@
 import { RemoteBridge } from './lib/bridge.js'
+import { BridgeControlFile } from './lib/control-file.js'
 import { handleRequest, PREFIX } from './lib/router.js'
 
 export const name = 'dsh-remote-bridge'
 
 export function apply(ctx, config = {}) {
   const bridge = new RemoteBridge(ctx, config)
+  const remoteDir = typeof config.remoteDir === 'string' && config.remoteDir !== ''
+    ? config.remoteDir
+    : (typeof process.env.PERSON_WORKBENCH_REMOTE_DIR === 'string' ? process.env.PERSON_WORKBENCH_REMOTE_DIR : '')
+  const controlFile = remoteDir === '' ? null : new BridgeControlFile(remoteDir)
+  if (controlFile !== null) bridge.controlToken = controlFile.token
 
   // 审批监听必须随插件生命周期卸载；否则宿主退出时还会留下一个等待中的审批。
   ctx.effect(() => {
@@ -22,6 +28,14 @@ export function apply(ctx, config = {}) {
       handler: (req, res) => handleRequest(req, res, bridge),
     })
     inner.effect(() => disposer, 'remote-bridge: http routes')
+
+    if (controlFile !== null) {
+      inner.effect(() => {
+        const port = typeof webServer.port === 'number' ? webServer.port : 0
+        if (port > 0) controlFile.write(port)
+        return () => controlFile.dispose()
+      }, 'remote-bridge: control file')
+    }
   })
 
   return bridge

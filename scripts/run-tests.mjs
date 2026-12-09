@@ -14,6 +14,10 @@ const ROOTS = [
     dir: 'plugins/dsh-remote-bridge/test',
     match: (name) => name.endsWith('.test.mjs'),
   },
+  {
+    dir: 'plugins/dsh-remote-gateway/test',
+    match: (name) => name.endsWith('.test.mjs'),
+  },
 ]
 
 async function collect(dir, match) {

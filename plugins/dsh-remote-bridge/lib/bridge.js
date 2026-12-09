@@ -7,6 +7,7 @@
 // 项目/工作区、发消息、权限切换、模型切换、消息里的图片留给下一刀，避免把
 // 一个还没验证的协议一次写死。
 
+import { randomUUID } from 'node:crypto'
 import { AttentionQueue } from './attention.js'
 
 const DEFAULT_TIMEOUT_MS = 15_000
@@ -123,17 +124,59 @@ function imageCount(content) {
   return content.filter((block) => block && typeof block === 'object' && block.type === 'image').length
 }
 
+function badRequest(message, code = 'bad_request') {
+  const error = new Error(message)
+  error.code = code
+  return error
+}
+
+function normalizePromptContent(raw) {
+  if (!Array.isArray(raw) || raw.length === 0) throw badRequest('content 必须是非空数组')
+  const content = []
+  for (const part of raw) {
+    if (part === null || typeof part !== 'object') throw badRequest('content 每项必须是对象')
+    if (part.type === 'text' && typeof part.text === 'string' && part.text !== '') {
+      content.push({ type: 'text', text: part.text })
+      continue
+    }
+    // 图片/文件需要附件上传接口，先把边界写清楚，别让网关误以为已经支持。
+    if (part.type === 'image' || part.type === 'file') {
+      throw badRequest('当前桥版本还不支持图片或文件，请先发文字', 'attachments_unsupported')
+    }
+    throw badRequest('content 只支持非空 text')
+  }
+  if (content.length === 0) throw badRequest('content 至少有一段文字')
+  return content
+}
+
+// DSH 会把工作区说明、技能目录、Hindsight 提示和计时器作为 user/message 注入。
+// 这些是宿主内务，不该出现在手机时间线里，否则用户会看到整屏英文说明。
+function isHostInjectedUserText(text) {
+  const value = text.trimStart()
+  return (
+    value.startsWith('<system-reminder>') ||
+    value.startsWith('<hindsight_pages>') ||
+    value.startsWith('Time sampled while preparing turn')
+  )
+}
+
 function normalizeEvent(event) {
   if (event === null || typeof event !== 'object') return null
   const type = typeof event.type === 'string' ? event.type : 'unknown'
   const data = event.data && typeof event.data === 'object' ? event.data : {}
   const base = { seq: event.seq, time: event.time, type }
   if (type === 'user/message' || type === 'assistant/message') {
+    // DSH 的 user/message 事件把内容放在 data.content；assistant/message 事件是
+    // {turn,step,message,stream}，正文在 data.message.content。曾经统一读 data.content，
+    // 导致手机上所有助手回复都是空白，这里按事件类型取对应字段。
+    const content = type === 'assistant/message' ? data.message?.content : data.content
+    const text = textOf(content)
+    if (type === 'user/message' && isHostInjectedUserText(text)) return null
     return {
       ...base,
       kind: type === 'user/message' ? 'user' : 'assistant',
-      text: textOf(data.content),
-      images: imageCount(data.content),
+      text,
+      images: imageCount(content),
     }
   }
   if (type === 'approval/asked') {
@@ -163,6 +206,20 @@ function normalizeEvent(event) {
   return null
 }
 
+function modelSelectionOf(values) {
+  const state = values?.modelSelection
+  if (state === null || typeof state !== 'object') return null
+  // DSH 的 wire view 是 {lastUsed,next}；取 next 优先，才能在切模型后立刻回显。
+  const selection = state.next ?? state.lastUsed
+  if (selection === null || typeof selection !== 'object') return null
+  if (typeof selection.provider !== 'string' || typeof selection.model !== 'string') return null
+  return {
+    provider: selection.provider,
+    model: selection.model,
+    ...(typeof selection.reasoningEffort === 'string' ? { reasoningEffort: selection.reasoningEffort } : {}),
+  }
+}
+
 function sessionView(item) {
   const values = item?.projections?.values && typeof item.projections.values === 'object'
     ? item.projections.values
@@ -176,6 +233,7 @@ function sessionView(item) {
     agentAvailable: item?.agentAvailable === true,
     updatedAt: typeof item?.updatedAt === 'number' ? item.updatedAt : 0,
     parentSessionId: item?.parentSessionId ? String(item.parentSessionId) : undefined,
+    model: modelSelectionOf(values),
   }
 }
 
@@ -194,6 +252,7 @@ export class RemoteBridge {
     // 只有在 bridge 模式（调试接口或后续网关显式设置）才进入单归属等待。
     this.mode = MODES.has(this.config.mode) ? this.config.mode : 'passthrough'
     this.started = false
+    this.controlToken = ''
     this.disposers = []
     // timed 提问超时后会转成 DSH 的 continued 问题；保留 agent 和问题原文，
     // 供之后补答。这里只存内存，DSH 重启后由前端重新拉 projection。
@@ -248,13 +307,18 @@ export class RemoteBridge {
     return {
       ok: true,
       plugin: 'dsh-remote-bridge',
-      version: '0.1.0',
+      version: '0.2.0',
       mode: this.mode,
       attentionTimeoutMs: this.attentions.timeoutMs,
       pendingAttentions: this.attentions.pendingCount(),
       listenError: this.listenError ?? null,
+      authRequired: Boolean(this.controlToken),
       services: {
         sessionController: this.#hasService('sessionController', 'list'),
+        prompt: this.#hasService('sessionController', 'prompt'),
+        cancel: this.#hasService('sessionController', 'cancel'),
+        follow: this.#hasService('sessionController', 'follow'),
+        modelCatalog: this.#hasService('sessionController', 'modelCatalog'),
         approval: this.#hasService('approval', 'request'),
         userQuestions: this.#hasService('userQuestions', 'answer'),
         workspaceRegistry: this.#hasService('workspaceRegistry', 'list'),
@@ -309,6 +373,110 @@ export class RemoteBridge {
       cursor: typeof page?.cursor === 'number' ? page.cursor : null,
       hasMore: page?.hasMore === true,
       items,
+    }
+  }
+
+  async getSessionState(sessionId) {
+    if (typeof sessionId !== 'string' || sessionId.trim() === '') throw badRequest('sessionId 不能为空')
+    const controller = this.#service('sessionController', 'state')
+    const state = await controller.state({ sessionId }, requestSignal())
+    return {
+      sessionId,
+      cursor: typeof state?.cursor === 'number' ? state.cursor : 0,
+      active: state?.active === true,
+      running: state?.running === true,
+      queue: Array.isArray(state?.queue)
+        ? state.queue.map((item) => ({
+          id: String(item?.id ?? ''),
+          placement: String(item?.placement ?? 'queued'),
+          content: Array.isArray(item?.content) ? item.content : [],
+          ...(item?.rpcId ? { rpcId: String(item.rpcId) } : {}),
+        }))
+        : [],
+      pendingInput: Array.isArray(state?.pendingInput) ? state.pendingInput.map(String) : [],
+    }
+  }
+
+  async promptSession(sessionId, options = {}) {
+    if (typeof sessionId !== 'string' || sessionId.trim() === '') throw badRequest('sessionId 不能为空')
+    const content = normalizePromptContent(options.content)
+    const mode = options.mode === 'steer' ? 'steer' : 'queue'
+    const requestId = typeof options.requestId === 'string' && options.requestId !== '' ? options.requestId : randomUUID()
+    const controller = this.#service('sessionController', 'prompt')
+    await controller.prompt({ requestId, sessionId, mode, content }, requestSignal(30_000))
+    return { accepted: true, requestId, mode }
+  }
+
+  async cancelSession(sessionId) {
+    if (typeof sessionId !== 'string' || sessionId.trim() === '') throw badRequest('sessionId 不能为空')
+    const controller = this.#service('sessionController', 'cancel')
+    await controller.cancel({ sessionId })
+    return { accepted: true }
+  }
+
+  async modelCatalog() {
+    const controller = this.#service('sessionController', 'modelCatalog')
+    const catalog = await controller.modelCatalog()
+    return {
+      default: catalog?.default ?? null,
+      routableProviders: Array.isArray(catalog?.routableProviders) ? catalog.routableProviders : [],
+      groups: Array.isArray(catalog?.groups)
+        ? catalog.groups.map((group) => ({
+          id: String(group?.id ?? ''),
+          name: typeof group?.name === 'string' ? group.name : String(group?.id ?? ''),
+          models: Array.isArray(group?.models)
+            ? group.models.map((model) => ({
+              id: String(model?.id ?? ''),
+              name: typeof model?.name === 'string' ? model.name : String(model?.id ?? ''),
+              ...(model?.reasoning && typeof model.reasoning === 'object' ? { reasoning: model.reasoning } : {}),
+            }))
+            : [],
+        }))
+        : [],
+      failures: Array.isArray(catalog?.failures) ? catalog.failures : [],
+    }
+  }
+
+  /**
+   * 把 DSH 的 follow 流转成网关可消费的稳定帧。快照仍保留时间线 item 形状，
+   * 事件帧只转发 UI 能理解的消息/审批/工具；
+   * assistant-stream 是进程内增量，网关只透传不持久化。
+   */
+  async *followSession(sessionId, options = {}, signal) {
+    if (typeof sessionId !== 'string' || sessionId.trim() === '') throw badRequest('sessionId 不能为空')
+    const controller = this.#service('sessionController', 'follow')
+    const maxMessages = Number.isSafeInteger(options.maxMessages)
+      ? Math.max(1, Math.min(100, options.maxMessages))
+      : 30
+    const stream = controller.follow(
+      {
+        address: { kind: 'session', sessionId },
+        maxMessages,
+        activate: options.activate !== false,
+      },
+      signal,
+    )
+    for await (const frame of stream) {
+      if (frame?.type === 'snapshot') {
+        yield {
+          type: 'snapshot',
+          sessionId,
+          cursor: typeof frame.cursor === 'number' ? frame.cursor : 0,
+          hasMore: frame.hasMore === true,
+          items: (Array.isArray(frame.records) ? frame.records : [])
+            .map((record) => normalizeEvent(record?.event))
+            .filter((item) => item !== null),
+        }
+        continue
+      }
+      if (frame?.type === 'event') {
+        const item = normalizeEvent(frame.event)
+        if (item !== null) yield { type: 'event', sessionId, item }
+        continue
+      }
+      if (frame?.type === 'assistant-stream') {
+        yield { type: 'assistant-stream', sessionId, frame: frame.frame }
+      }
     }
   }
 

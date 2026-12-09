@@ -1,0 +1,157 @@
+import assert from 'node:assert/strict'
+import { createServer } from 'node:http'
+import test from 'node:test'
+import { handleRequest, PREFIX } from '../lib/router.js'
+import { GatewayError } from '../lib/errors.js'
+
+function fakeUpstream(overrides = {}) {
+  const calls = []
+  return {
+    calls,
+    health: async () => ({ ok: true, plugin: 'dsh-remote-bridge', version: '0.2.0' }),
+    listSessions: async () => ({ ok: true, items: [{ sessionId: 's1', title: '一个会话' }] }),
+    createSession: async (options) => ({ ok: true, sessionId: 's2', workspaceId: options.workspaceId }),
+    getSessionState: async (sessionId) => ({ ok: true, sessionId, running: false }),
+    readTimeline: async (sessionId, options) => ({ ok: true, sessionId, options, items: [] }),
+    promptSession: async (sessionId, options) => {
+      calls.push({ kind: 'prompt', sessionId, options })
+      return { ok: true, accepted: true, requestId: options.requestId }
+    },
+    cancelSession: async (sessionId) => ({ ok: true, sessionId, accepted: true }),
+    modelCatalog: async () => ({ ok: true, groups: [] }),
+    async *followSession(sessionId, options) {
+      calls.push({ kind: 'follow', sessionId, options })
+      yield { event: 'snapshot', data: JSON.stringify({ type: 'snapshot', sessionId }) }
+    },
+    async readBody(request) {
+      const chunks = []
+      for await (const chunk of request) chunks.push(chunk)
+      if (chunks.length === 0) return null
+      return JSON.parse(Buffer.concat(chunks).toString('utf8'))
+    },
+    ...overrides,
+  }
+}
+
+async function withServer(upstream, callback) {
+  const server = createServer((req, res) => {
+    void handleRequest(req, res, upstream)
+  })
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const { port } = server.address()
+  try {
+    await callback({ port })
+  } finally {
+    await new Promise((resolve) => server.close(resolve))
+  }
+}
+
+test('health 返回网关和桥的可用性', async () => {
+  await withServer(fakeUpstream(), async ({ port }) => {
+    const response = await fetch(`http://127.0.0.1:${port}${PREFIX}/health`)
+    assert.equal(response.status, 200)
+    const body = await response.json()
+    assert.equal(body.ok, true)
+    assert.equal(body.gateway, '0.1.0')
+    assert.equal(body.bridge.available, true)
+    assert.equal(body.bridge.health.version, '0.2.0')
+  })
+})
+
+test('只允许白名单浏览器来源', async () => {
+  await withServer(fakeUpstream(), async ({ port }) => {
+    const denied = await fetch(`http://127.0.0.1:${port}${PREFIX}/health`, {
+      headers: { Origin: 'https://evil.example' },
+    })
+    assert.equal(denied.status, 403)
+    const allowed = await fetch(`http://127.0.0.1:${port}${PREFIX}/health`, {
+      headers: { Origin: 'http://localhost:5173' },
+    })
+    assert.equal(allowed.status, 200)
+    assert.equal(allowed.headers.get('access-control-allow-origin'), 'http://localhost:5173')
+  })
+})
+
+test('OPTIONS 预检返回 204 和 CORS 头', async () => {
+  await withServer(fakeUpstream(), async ({ port }) => {
+    const response = await fetch(`http://127.0.0.1:${port}${PREFIX}/sessions/s1/prompt`, {
+      method: 'OPTIONS',
+      headers: {
+        Origin: 'http://localhost:5174',
+        'Access-Control-Request-Method': 'POST',
+        'Access-Control-Request-Headers': 'content-type,idempotency-key',
+      },
+    })
+    assert.equal(response.status, 204)
+    assert.equal(response.headers.get('access-control-allow-origin'), 'http://localhost:5174')
+    assert.match(response.headers.get('access-control-allow-headers') ?? '', /Idempotency-Key/i)
+  })
+})
+
+test('会话列表和状态代理到桥', async () => {
+  await withServer(fakeUpstream(), async ({ port }) => {
+    const list = await fetch(`http://127.0.0.1:${port}${PREFIX}/sessions`)
+    assert.equal(list.status, 200)
+    const listBody = await list.json()
+    assert.equal(listBody.items[0].sessionId, 's1')
+
+    const state = await fetch(`http://127.0.0.1:${port}${PREFIX}/sessions/s1/state`)
+    assert.equal(state.status, 200)
+    assert.equal((await state.json()).running, false)
+  })
+})
+
+test('prompt 透传 Idempotency-Key 并返回 202', async () => {
+  const upstream = fakeUpstream()
+  await withServer(upstream, async ({ port }) => {
+    const response = await fetch(`http://127.0.0.1:${port}${PREFIX}/sessions/s1/prompt`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Idempotency-Key': 'req-1' },
+      body: JSON.stringify({ content: [{ type: 'text', text: '你好' }], mode: 'queue' }),
+    })
+    assert.equal(response.status, 202)
+    const body = await response.json()
+    assert.equal(body.requestId, 'req-1')
+    assert.equal(upstream.calls[0].options.requestId, 'req-1')
+  })
+})
+
+test('prompt 拒绝非对象请求体', async () => {
+  await withServer(fakeUpstream(), async ({ port }) => {
+    const response = await fetch(`http://127.0.0.1:${port}${PREFIX}/sessions/s1/prompt`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(['not-an-object']),
+    })
+    assert.equal(response.status, 400)
+    assert.equal((await response.json()).error.code, 'bad_request')
+  })
+})
+
+test('follow 把桥的 SSE 帧转发给客户端', async () => {
+  const upstream = fakeUpstream()
+  await withServer(upstream, async ({ port }) => {
+    const response = await fetch(`http://127.0.0.1:${port}${PREFIX}/sessions/s1/follow?maxMessages=5`)
+    assert.equal(response.status, 200)
+    const text = await response.text()
+    assert.match(text, /event: snapshot/)
+    assert.match(text, /"sessionId":"s1"/)
+    assert.equal(upstream.calls.find((call) => call.kind === 'follow').options.maxMessages, 5)
+  })
+})
+
+test('桥不可用时 health 仍返回 200，业务接口返回 503', async () => {
+  const upstream = fakeUpstream({
+    health: async () => { throw new GatewayError(503, 'bridge_unavailable', '未就绪') },
+    listSessions: async () => { throw new GatewayError(503, 'bridge_unavailable', '未就绪') },
+  })
+  await withServer(upstream, async ({ port }) => {
+    const health = await fetch(`http://127.0.0.1:${port}${PREFIX}/health`)
+    assert.equal(health.status, 200)
+    assert.equal((await health.json()).bridge.available, false)
+
+    const sessions = await fetch(`http://127.0.0.1:${port}${PREFIX}/sessions`)
+    assert.equal(sessions.status, 503)
+    assert.equal((await sessions.json()).error.code, 'bridge_unavailable')
+  })
+})

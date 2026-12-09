@@ -18,6 +18,8 @@
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
     "test": "node scripts/run-tests.mjs",
     "link:dev-workbench": "node scripts/link-dev-workbench.mjs",
+    "link:remote-bridge": "node scripts/link-remote-bridge.mjs",
+    "link:remote-plugins": "node scripts/link-remote-bridge.mjs",
     "doctor": "node scripts/doctor.mjs",
     "fetch:sql-studio": "node scripts/fetch-sql-studio.mjs",
     "portable": "node scripts/build-portable.mjs",

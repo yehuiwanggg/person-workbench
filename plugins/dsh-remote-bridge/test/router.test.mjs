@@ -1,0 +1,94 @@
+import assert from 'node:assert/strict'
+import { createServer } from 'node:http'
+import test from 'node:test'
+
+import { handleRequest } from '../lib/router.js'
+
+function fakeBridge() {
+  const calls = []
+  return {
+    controlToken: 'test-token',
+    calls,
+    health: () => ({ ok: true, plugin: 'dsh-remote-bridge' }),
+    listSessions: async () => [],
+    getSessionState: async (sessionId) => ({ sessionId, running: false }),
+    promptSession: async (sessionId, options) => {
+      calls.push({ sessionId, options })
+      return { accepted: true, requestId: options.requestId }
+    },
+    cancelSession: async (sessionId) => {
+      calls.push({ sessionId, cancel: true })
+      return { accepted: true }
+    },
+    modelCatalog: async () => ({ default: null, groups: [] }),
+    async *followSession() {
+      yield { type: 'snapshot', sessionId: 's1', cursor: 1, hasMore: false, items: [] }
+      yield { type: 'event', sessionId: 's1', item: { seq: 1, kind: 'assistant', text: 'ok' } }
+    },
+    attentions: { list: () => [], decide: () => ({ ok: false, code: 'not_found' }), transfer: () => ({ ok: false, code: 'not_found' }) },
+  }
+}
+
+async function withServer(run) {
+  const bridge = fakeBridge()
+  const server = createServer((req, res) => handleRequest(req, res, bridge))
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const { port } = server.address()
+  try {
+    await run({ port, bridge })
+  } finally {
+    await new Promise((resolve) => server.close(resolve))
+  }
+}
+
+function auth(token) {
+  return { Authorization: `Bearer ${token}` }
+}
+
+test('控制文件 token 是硬门槛', async () => {
+  await withServer(async ({ port }) => {
+    const denied = await fetch(`http://127.0.0.1:${port}/remote-bridge/health`)
+    assert.equal(denied.status, 401)
+    const ok = await fetch(`http://127.0.0.1:${port}/remote-bridge/health`, { headers: auth('test-token') })
+    assert.equal(ok.status, 200)
+  })
+})
+
+test('prompt 使用幂等键并返回 202', async () => {
+  await withServer(async ({ port, bridge }) => {
+    const response = await fetch(`http://127.0.0.1:${port}/remote-bridge/sessions/s1/prompt`, {
+      method: 'POST',
+      headers: { ...auth('test-token'), 'Content-Type': 'application/json', 'Idempotency-Key': 'req-9' },
+      body: JSON.stringify({ content: [{ type: 'text', text: '继续' }], mode: 'steer' }),
+    })
+    assert.equal(response.status, 202)
+    assert.deepEqual(bridge.calls[0], {
+      sessionId: 's1',
+      options: { content: [{ type: 'text', text: '继续' }], mode: 'steer', requestId: 'req-9' },
+    })
+  })
+})
+
+test('follow 以 SSE 返回快照和事件帧', async () => {
+  await withServer(async ({ port }) => {
+    const controller = new AbortController()
+    const response = await fetch(`http://127.0.0.1:${port}/remote-bridge/sessions/s1/follow`, {
+      headers: auth('test-token'),
+      signal: controller.signal,
+    })
+    assert.equal(response.status, 200)
+    assert.match(response.headers.get('content-type') || '', /text\/event-stream/)
+    const reader = response.body.getReader()
+    const decoder = new TextDecoder()
+    let text = ''
+    while (!text.includes('event: event')) {
+      const { value, done } = await reader.read()
+      if (done) break
+      text += decoder.decode(value, { stream: true })
+    }
+    controller.abort()
+    assert.match(text, /event: snapshot/)
+    assert.match(text, /"kind":"assistant"/)
+  })
+})
+

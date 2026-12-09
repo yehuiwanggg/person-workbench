@@ -3,9 +3,11 @@ import test from 'node:test'
 
 import { RemoteBridge } from '../lib/bridge.js'
 
-function fakeHost({ sessions = [], records = [], onAnswer = async () => true } = {}) {
+function fakeHost({ sessions = [], records = [], frames = [], onAnswer = async () => true } = {}) {
   const listeners = new Map()
   const answerCalls = []
+  const promptCalls = []
+  const cancelCalls = []
   const services = {
     approval: { request: async () => 'unavailable' },
     userQuestions: {
@@ -18,6 +20,30 @@ function fakeHost({ sessions = [], records = [], onAnswer = async () => true } =
     sessionController: {
       list: async () => ({ items: sessions }),
       events: async () => ({ records, hasMore: false, cursor: 3 }),
+      state: async () => ({
+        cursor: 9,
+        active: true,
+        running: false,
+        queue: [{ id: 'q1', placement: 'queued', content: [{ type: 'text', text: '排队' }] }],
+        pendingInput: ['approval'],
+      }),
+      prompt: async (request) => {
+        promptCalls.push(request)
+        return { accepted: true }
+      },
+      cancel: async (request) => {
+        cancelCalls.push(request)
+        return { accepted: true }
+      },
+      modelCatalog: async () => ({
+        default: { provider: 'deepseek', model: 'chat' },
+        routableProviders: ['deepseek'],
+        groups: [{ id: 'deepseek', name: 'DeepSeek', models: [{ id: 'chat', name: 'Chat' }] }],
+        failures: [],
+      }),
+      follow: async function* () {
+        for (const frame of frames) yield frame
+      },
     },
   }
   const ctx = {
@@ -29,7 +55,7 @@ function fakeHost({ sessions = [], records = [], onAnswer = async () => true } =
       return services[name]
     },
   }
-  return { ctx, listeners, services, answerCalls }
+  return { ctx, listeners, services, answerCalls, promptCalls, cancelCalls }
 }
 
 test('health 报告服务和模式', () => {
@@ -70,6 +96,7 @@ test('listSessions 映射标题和运行态', async () => {
       agentAvailable: true,
       updatedAt: 123,
       parentSessionId: undefined,
+      model: null,
     },
   ])
   bridge.dispose()
@@ -82,14 +109,23 @@ test('readTimeline 把消息和审批归一成 item', async () => {
       {
         type: 'event',
         event: {
-          type: 'assistant/message',
+          type: 'user/message',
           seq: 2,
           time: 2,
-          data: { content: [{ type: 'text', text: '好' }, { type: 'image' }] },
+          data: { content: '<system-reminder>宿主注入</system-reminder>' },
         },
       },
-      { type: 'event', event: { type: 'approval/asked', seq: 3, time: 3, data: { toolName: 'bash' } } },
-      { type: 'gap', seq: 4 },
+      {
+        type: 'event',
+        event: {
+          type: 'assistant/message',
+          seq: 3,
+          time: 3,
+          data: { message: { content: [{ type: 'text', text: '好' }, { type: 'image' }] } },
+        },
+      },
+      { type: 'event', event: { type: 'approval/asked', seq: 4, time: 4, data: { toolName: 'bash' } } },
+      { type: 'gap', seq: 5 },
     ],
   })
   const bridge = new RemoteBridge(ctx)
@@ -98,6 +134,7 @@ test('readTimeline 把消息和审批归一成 item', async () => {
   assert.equal(page.cursor, 3)
   assert.equal(page.hasMore, false)
   assert.deepEqual(page.items.map((item) => item.kind), ['user', 'assistant', 'approval'])
+  assert.equal(page.items[1].text, '好\n[图片]')
   assert.equal(page.items[1].images, 1)
   assert.equal(page.items[2].status, 'pending')
   bridge.dispose()
@@ -325,5 +362,91 @@ test('多题/多选/自定义答案按 DSH 结构返回，缺题不结算', asyn
       { id: 'q2', selected: [], custom: '就这些' },
     ],
   })
+  bridge.dispose()
+})
+
+test('sessionView 带出模型选择，切模型后取 next', async () => {
+  const { ctx } = fakeHost({
+    sessions: [{
+      sessionId: 's1',
+      updatedAt: 1,
+      projections: { values: { title: 'T', modelSelection: { lastUsed: { provider: 'a', model: 'old' }, next: { provider: 'b', model: 'new', reasoningEffort: 'high' } } } },
+    }],
+  })
+  const bridge = new RemoteBridge(ctx)
+  const [item] = await bridge.listSessions()
+  assert.deepEqual(item.model, { provider: 'b', model: 'new', reasoningEffort: 'high' })
+  bridge.dispose()
+})
+
+test('getSessionState 归一队列表和 pendingInput', async () => {
+  const { ctx } = fakeHost()
+  const bridge = new RemoteBridge(ctx)
+  const state = await bridge.getSessionState('s1')
+  assert.equal(state.cursor, 9)
+  assert.equal(state.active, true)
+  assert.deepEqual(state.pendingInput, ['approval'])
+  assert.equal(state.queue[0].id, 'q1')
+  bridge.dispose()
+})
+
+test('promptSession 校验内容并传 requestId/mode', async () => {
+  const { ctx, promptCalls } = fakeHost()
+  const bridge = new RemoteBridge(ctx)
+  const result = await bridge.promptSession('s1', {
+    content: [{ type: 'text', text: '继续' }],
+    mode: 'steer',
+    requestId: 'req-1',
+  })
+  assert.equal(result.accepted, true)
+  assert.equal(promptCalls[0].requestId, 'req-1')
+  assert.equal(promptCalls[0].mode, 'steer')
+  assert.deepEqual(promptCalls[0].content, [{ type: 'text', text: '继续' }])
+  await assert.rejects(
+    bridge.promptSession('s1', { content: [{ type: 'image', data: 'x' }] }),
+    (error) => error.code === 'attachments_unsupported',
+  )
+  await assert.rejects(bridge.promptSession('s1', { content: [] }), /content 必须是非空数组/)
+  bridge.dispose()
+})
+
+test('cancelSession 转发到 DSH', async () => {
+  const { ctx, cancelCalls } = fakeHost()
+  const bridge = new RemoteBridge(ctx)
+  assert.deepEqual(await bridge.cancelSession('s1'), { accepted: true })
+  assert.deepEqual(cancelCalls, [{ sessionId: 's1' }])
+  bridge.dispose()
+})
+
+test('modelCatalog 归一 provider 分组', async () => {
+  const { ctx } = fakeHost()
+  const bridge = new RemoteBridge(ctx)
+  const catalog = await bridge.modelCatalog()
+  assert.deepEqual(catalog.default, { provider: 'deepseek', model: 'chat' })
+  assert.equal(catalog.groups[0].models[0].name, 'Chat')
+  bridge.dispose()
+})
+
+test('followSession 把快照记录和事件归一成稳定帧', async () => {
+  const { ctx } = fakeHost({
+    frames: [
+      {
+        type: 'snapshot',
+        cursor: 3,
+        hasMore: false,
+        records: [{ type: 'event', event: { type: 'user/message', seq: 1, time: 1, data: { content: '你好' } } }],
+      },
+      { type: 'event', event: { type: 'assistant/message', seq: 2, time: 2, data: { message: { content: [{ type: 'text', text: '收到' }] } } } },
+      { type: 'event', event: { type: 'context/injected', seq: 3, time: 3, data: {} } },
+    ],
+  })
+  const bridge = new RemoteBridge(ctx)
+  const frames = []
+  for await (const frame of bridge.followSession('s1', {})) frames.push(frame)
+  assert.equal(frames.length, 2)
+  assert.equal(frames[0].type, 'snapshot')
+  assert.equal(frames[0].items[0].kind, 'user')
+  assert.equal(frames[1].type, 'event')
+  assert.equal(frames[1].item.kind, 'assistant')
   bridge.dispose()
 })
