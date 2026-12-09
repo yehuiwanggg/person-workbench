@@ -3,6 +3,7 @@
 @import '../features/environment/env.css';
 @import '../features/ssh/ssh.css';
 @import '../features/settings/settings.css';
+@import '../features/settings/mobile-remote.css';
 @import '../features/sessions/session.css';
 @import '../features/memory/memory.css';
 @import '../features/preview/preview-launcher.css';

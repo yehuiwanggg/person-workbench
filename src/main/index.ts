@@ -13,6 +13,8 @@ import { registerDesignExportIpc } from './design/design-export'
 import { registerNetworkIpc } from './network'
 import { ScreenshotService, registerScreenshotIpc } from './screenshot/screenshot'
 import { SettingsService, registerSettingsIpc } from './settings/settings'
+import { MobileRemoteService } from './mobile-remote/service'
+import { registerMobileRemoteIpc } from './mobile-remote/ipc'
 import { NotificationSoundService, registerNotificationIpc } from './notifications/notifications'
 import { registerPreviewIpc } from './preview/preview-window'
 import { PreviewControlService } from './preview/preview-control'
@@ -111,6 +113,8 @@ let boot: BootTracker | null = null
 let sshService: SshService | null = null
 let hotReloadService: HotReloadService | null = null
 let settingsService: SettingsService | null = null
+let mobileRemoteService: MobileRemoteService | null = null
+let disposeMobileRemoteIpc: (() => void) | null = null
 let screenshotService: ScreenshotService | null = null
 let workbenchService: WorkbenchMemoryService | null = null
 
@@ -138,6 +142,8 @@ async function cleanupBeforeQuit(): Promise<void> {
   taskWatcher?.stop()
   notificationService?.dispose()
   settingsService?.dispose()
+  disposeMobileRemoteIpc?.()
+  mobileRemoteService?.dispose()
   screenshotService?.dispose()
 }
 
@@ -268,6 +274,10 @@ if (!gotLock) {
     settingsService = new SettingsService(app.getPath('userData'), startScreenshot)
     registerSettingsIpc(settingsService)
     settingsService.start()
+
+    // 手机远程：控制面账号与配对码。网关（WSS）后续接入，这里先保证配对链路可用。
+    mobileRemoteService = new MobileRemoteService(app.getPath('userData'), app.getVersion())
+    disposeMobileRemoteIpc = registerMobileRemoteIpc(mobileRemoteService)
 
     // 任务完成音：DSH 的 turn/end 由插件 SSE 广播，主进程订阅后直接播，
     // 不依赖渲染层是否在前台。设置里只改预设/音量，音频窗口按需创建。

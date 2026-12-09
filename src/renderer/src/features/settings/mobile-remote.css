@@ -1,0 +1,109 @@
+/* 手机远程：设置弹窗里的账号、配对码与设备列表。 */
+.mobile-remote {
+  display: flex;
+  flex-direction: column;
+}
+
+.settings-input {
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid #cfd8d1;
+  border-radius: 5px;
+  background: #fff;
+  color: #1f2a24;
+  font-size: 11px;
+}
+
+.settings-input:hover:not(:disabled) {
+  border-color: #afbeb5;
+}
+
+.settings-input:focus-visible {
+  outline: none;
+  border-color: #2f5d50;
+  box-shadow: 0 0 0 2px rgba(47, 93, 80, 0.16);
+}
+
+.settings-input:disabled {
+  background: #f4f6f4;
+  color: #98a29b;
+}
+
+.mobile-remote-url {
+  width: 210px;
+  flex: none;
+}
+
+.mobile-remote-name {
+  width: 150px;
+  flex: none;
+}
+
+.mobile-remote-auth {
+  display: flex;
+  flex-direction: column;
+}
+
+.mobile-remote-field {
+  display: grid;
+  grid-template-columns: 60px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  border-bottom: 1px solid #eef1ee;
+  color: #55635c;
+  font-size: 11px;
+}
+
+.mobile-remote-actions {
+  display: flex;
+  justify-content: flex-end;
+  padding: 12px 0 4px;
+}
+
+.mobile-remote-code {
+  flex: none;
+  padding: 4px 12px;
+  border-radius: 6px;
+  background: #eaf4ef;
+  color: #2f5d50;
+  font: 600 22px/1.2 "Cascadia Mono", "Consolas", "Courier New", monospace;
+  letter-spacing: 0.18em;
+  font-variant-numeric: tabular-nums;
+}
+
+.mobile-remote-devices {
+  display: flex;
+  flex-direction: column;
+}
+
+.mobile-remote-device {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  border-bottom: 1px solid #eef1ee;
+}
+
+.mobile-remote-device:last-child {
+  border-bottom: 0;
+}
+
+.mobile-remote-empty {
+  padding: 14px 0 10px;
+  color: #98a29b;
+  font-size: 11px;
+}
+
+.mobile-remote-badge {
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 3px;
+  font-size: 10px;
+  font-weight: 400;
+}
+
+.mobile-remote-badge.is-off {
+  background: #f3f1ec;
+  color: #7a6a55;
+}

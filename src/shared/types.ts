@@ -20,6 +20,7 @@ import type { SystemApi } from './system'
 import type { TaskApi } from './task'
 import type { LocalTerminalApi } from './terminal'
 import type { MemoryApi, WorkbenchApi } from './workbench'
+import type { MobileRemoteApi } from './mobile-remote'
 
 export type DshStatus = 'starting' | 'running' | 'error' | 'stopped'
 
@@ -65,6 +66,7 @@ export interface PersonWorkbenchApi {
   resources: ResourcesApi
   clipboard: ClipboardApi
   settings: SettingsApi
+  mobileRemote: MobileRemoteApi
   screenshot: ScreenshotApi
   task: TaskApi
   design: DesignApi

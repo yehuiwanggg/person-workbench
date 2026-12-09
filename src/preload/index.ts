@@ -40,6 +40,7 @@ import type { DevWorkbenchEvent, TreeChangeEvent } from '../shared/dev-workbench
 import type { LocalTerminalCreateInput, LocalTerminalSession } from '../shared/terminal'
 import type { DesignExportRequest, DesignExportResult, DesignSignal } from '../shared/design'
 import type { ChatAppearanceSettings, NotificationSettings, SettingsState } from '../shared/settings'
+import type { MobileRemoteApi, MobileRemoteDevice, MobileRemoteState } from '../shared/mobile-remote'
 import type { ShotActionReply, ShotOverlayPayload, ShotWindow } from '../shared/screenshot'
 import type { TaskTurnEndEvent } from '../shared/task'
 import type {
@@ -321,6 +322,31 @@ const api: PersonWorkbenchApi = {
       return () => ipcRenderer.removeListener('settings:open-requested', listener)
     },
   },
+  mobileRemote: {
+    getState: () => ipcRenderer.invoke('mobile-remote:state') as Promise<MobileRemoteState>,
+    setServerUrl: (url: string) =>
+      ipcRenderer.invoke('mobile-remote:set-server-url', url) as Promise<MobileRemoteState>,
+    register: (input) =>
+      ipcRenderer.invoke('mobile-remote:register', input) as Promise<MobileRemoteState>,
+    login: (input) => ipcRenderer.invoke('mobile-remote:login', input) as Promise<MobileRemoteState>,
+    logout: () => ipcRenderer.invoke('mobile-remote:logout') as Promise<MobileRemoteState>,
+    registerWorkbench: (name: string) =>
+      ipcRenderer.invoke('mobile-remote:register-workbench', name) as Promise<MobileRemoteState>,
+    removeWorkbench: () => ipcRenderer.invoke('mobile-remote:remove-workbench') as Promise<MobileRemoteState>,
+    startPairing: () => ipcRenderer.invoke('mobile-remote:start-pairing') as Promise<MobileRemoteState>,
+    cancelPairing: () => ipcRenderer.invoke('mobile-remote:cancel-pairing') as Promise<MobileRemoteState>,
+    listDevices: () =>
+      ipcRenderer.invoke('mobile-remote:list-devices') as Promise<MobileRemoteDevice[]>,
+    revokeDevice: (deviceId: string) =>
+      ipcRenderer.invoke('mobile-remote:revoke-device', deviceId) as Promise<MobileRemoteDevice[]>,
+    onChanged: (callback) => {
+      const listener = (_event: Electron.IpcRendererEvent, state: MobileRemoteState): void => {
+        callback(state)
+      }
+      ipcRenderer.on('mobile-remote:state', listener)
+      return () => ipcRenderer.removeListener('mobile-remote:state', listener)
+    },
+  } satisfies MobileRemoteApi,
   screenshot: {
     prewarm: () => ipcRenderer.invoke('shot:prewarm') as Promise<void>,
     start: () => ipcRenderer.invoke('shot:start') as Promise<ShotActionReply>,

@@ -13,6 +13,7 @@ import {
   type SettingsState,
   type ShortcutAction,
 } from '../../../../shared/settings'
+import { MobileRemoteSection } from './MobileRemoteSection'
 
 interface SettingsDialogProps {
   open: boolean
@@ -21,7 +22,7 @@ interface SettingsDialogProps {
   onClose: () => void
 }
 
-type SettingsTab = 'notice' | 'view' | 'keys'
+type SettingsTab = 'notice' | 'view' | 'keys' | 'mobile'
 
 function errorText(error: unknown): string {
   const text = error instanceof Error ? error.message : String(error)
@@ -275,6 +276,15 @@ export function SettingsDialog({ open, state, onState, onClose }: SettingsDialog
             >
               快捷键<span className="settings-nav-count">{shortcutCount}</span>
             </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === 'mobile'}
+              className={`settings-nav-row ${tab === 'mobile' ? 'is-on' : ''}`}
+              onClick={() => setTab('mobile')}
+            >
+              手机
+            </button>
           </nav>
 
           <div className="settings-main">
@@ -394,7 +404,7 @@ export function SettingsDialog({ open, state, onState, onClose }: SettingsDialog
 
                 {chatError ? <div className="settings-error">{chatError}</div> : null}
               </section>
-            ) : (
+            ) : tab === 'keys' ? (
               <section role="tabpanel" aria-label="快捷键">
                 {SHORTCUT_DEFINITIONS.map((definition) => {
                   const value = state?.shortcuts[definition.action] ?? ''
@@ -452,6 +462,10 @@ export function SettingsDialog({ open, state, onState, onClose }: SettingsDialog
                     </div>
                   )
                 })}
+              </section>
+            ) : (
+              <section role="tabpanel" aria-label="手机远程">
+                <MobileRemoteSection />
               </section>
             )}
 
