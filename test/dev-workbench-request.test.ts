@@ -3,7 +3,11 @@ import { createServer, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import type { Socket } from 'node:net'
 import { test } from 'node:test'
-import { isTransientNetworkError, requestWorkbench } from '../src/main/dev-workbench/dev-workbench-request'
+import {
+  isTransientNetworkError,
+  requestWorkbench,
+  stopWorkbenchServers,
+} from '../src/main/dev-workbench/dev-workbench-request'
 
 /** 记录收到的每个请求，方便断言重试次数与请求方法。 */
 interface Probe {
@@ -50,6 +54,28 @@ async function startProbe(
     },
   }
 }
+
+test('退出前通过插件 /server 停掉全部项目服务', async () => {
+  let seenBody = ''
+  const probe = await startProbe(({ method, body }, response) => {
+    assert.equal(method, 'POST')
+    seenBody = body
+    response.writeHead(200, { 'content-type': 'application/json' })
+    response.end('{"ok":true}')
+  })
+  try {
+    const port = Number(new URL(probe.url).port)
+    assert.equal(await stopWorkbenchServers(port, 1000), true)
+    assert.deepEqual(JSON.parse(seenBody), { action: 'stopAll' })
+    assert.equal(probe.methods.length, 1)
+  } finally {
+    await probe.close()
+  }
+})
+
+test('DSH 未启动时不发停止请求', async () => {
+  assert.equal(await stopWorkbenchServers(null), false)
+})
 
 test('不复用连接：每个请求都用新连接', async () => {
   const probe = await startProbe((_request, response) => {

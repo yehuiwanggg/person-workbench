@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path'
 import { BootTracker } from './boot'
 import { DshEngine } from './dsh/dsh-engine'
 import { disposeDevWorkbenchIpc, registerDevWorkbenchIpc } from './dev-workbench/dev-workbench'
+import { stopWorkbenchServers } from './dev-workbench/dev-workbench-request'
 import { EnvironmentService, registerEnvironmentIpc } from './environment/environment'
 import { HotReloadService } from './hot-reload/hot-reload'
 import { registerHotReloadIpc } from './hot-reload/hot-reload-ipc'
@@ -44,6 +45,8 @@ let localTerminalService: LocalTerminalService | null = null
 let previewControlService: PreviewControlService | null = null
 let resourcesService: SqlStudioManager | null = null
 let disposeResourcesIpc: (() => void) | null = null
+let quitStarted = false
+let quitCleanupDone = false
 
 /**
  * 便携版首次启动时准备一个干净 DSH profile。
@@ -111,6 +114,33 @@ let settingsService: SettingsService | null = null
 let screenshotService: ScreenshotService | null = null
 let workbenchService: WorkbenchMemoryService | null = null
 
+/**
+ * 退出前先收项目服务，再停 DSH。
+ *
+ * 顺序不能反：插件跑在 DSH 进程里，DSH 一死，插件的 /server 路由就没了；
+ * 项目服务如果经过 cmd/sh 包装，单靠对 DSH 的 taskkill /T 未必能收干净。
+ * 停服务失败不阻塞退出，后面 engine.stop 仍会做进程树兜底。
+ */
+async function cleanupBeforeQuit(): Promise<void> {
+  try {
+    await stopWorkbenchServers(engine?.state().port ?? null)
+  } catch (error) {
+    console.warn('[quit] 停止工作台服务失败', error)
+  }
+  disposeDevWorkbenchIpc()
+  engine?.stop(true)
+  hotReloadService?.dispose()
+  sshService?.dispose()
+  localTerminalService?.dispose()
+  previewControlService?.stop()
+  disposeResourcesIpc?.()
+  resourcesService?.dispose()
+  taskWatcher?.stop()
+  notificationService?.dispose()
+  settingsService?.dispose()
+  screenshotService?.dispose()
+}
+
 app.setName('Person Workbench')
 
 if (process.env.PERSON_WORKBENCH_DEBUG === '1') {
@@ -172,7 +202,8 @@ if (!gotLock) {
       (sessionId) => previewControlService?.sessionEnded(sessionId),
     )
     // 窗口关闭后目录监听没有意义，一起释放（单实例锁和进程都靠 before-quit 收尾）。
-    app.once('before-quit', () => disposeDevWorkbenchIpc())
+    // 不在 before-quit 里直接 dispose：退出流程要先经插件 /server 停项目服务，
+    // 提前关掉主进程事件流不影响 HTTP，但把顺序留给 cleanupBeforeQuit 更清楚。
     // 环境配置独立于 DSH 端口：即使引擎没起来，用户也能先选本地仓库/工具链。
     const environmentService = new EnvironmentService(app.getPath('userData'))
     registerEnvironmentIpc(environmentService, () => mainWindow)
@@ -315,37 +346,35 @@ if (!gotLock) {
     if (process.platform !== 'darwin') app.quit()
   })
 
-  app.on('before-quit', () => {
-    engine?.stop(true)
-    hotReloadService?.dispose()
-    sshService?.dispose()
-    localTerminalService?.dispose()
-    previewControlService?.stop()
-    disposeResourcesIpc?.()
-    resourcesService?.dispose()
-    taskWatcher?.stop()
-    notificationService?.dispose()
-    settingsService?.dispose()
-    screenshotService?.dispose()
+  app.on('before-quit', (event) => {
+    if (quitCleanupDone) return
+    // 先拦下退出，等插件把项目服务 terminate/taskkill 完；否则 DSH 一死，
+    // 插件路由和它记录的 pid 都没了，cmd 包装的孙进程会留成孤儿。
+    event.preventDefault()
+    if (quitStarted) return
+    quitStarted = true
+    void cleanupBeforeQuit()
+      .catch((error) => console.error('[quit] 清理失败', error))
+      .finally(() => {
+        quitCleanupDone = true
+        app.quit()
+      })
   })
 
   const shutdown = (): void => {
-    // 开发时 main 热重启会发 SIGTERM；这里不阻塞清理，正常退出由 dev wrapper 兜底。
-    if (isDev) {
+    if (quitCleanupDone) {
       app.exit(0)
       return
     }
-    engine?.stop(true)
-    hotReloadService?.dispose()
-    localTerminalService?.dispose()
-    previewControlService?.stop()
-    disposeResourcesIpc?.()
-    resourcesService?.dispose()
-    taskWatcher?.stop()
-    notificationService?.dispose()
-    settingsService?.dispose()
-    screenshotService?.dispose()
-    app.exit(0)
+    if (quitStarted) return
+    quitStarted = true
+    // SIGTERM/SIGINT 也走同一套清理；开发时最多等插件几秒，换来不留后台服务。
+    void cleanupBeforeQuit()
+      .catch((error) => console.error('[quit] 清理失败', error))
+      .finally(() => {
+        quitCleanupDone = true
+        app.exit(0)
+      })
   }
   process.on('SIGINT', shutdown)
   process.on('SIGTERM', shutdown)

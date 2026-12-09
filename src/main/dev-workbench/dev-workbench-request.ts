@@ -11,6 +11,7 @@ import { request as httpRequest } from 'node:http'
  * 单独成文件是因为它不依赖 electron，测试可以直接起一个本地服务验证。
  */
 const WORKBENCH_HOST = '127.0.0.1'
+const WORKBENCH_PREFIX = '/dsh-dev-workbench'
 
 /** 幂等 GET 的重试间隔：DSH 重启/换端口的瞬间仍可能 reset。 */
 const GET_RETRY_DELAYS = [150, 450]
@@ -80,6 +81,36 @@ function sendOnce(url: string, init: RequestInit, signal: AbortSignal): Promise<
  * 发请求；retryable（幂等 GET）遇到瞬时网络错误会退避重试，
  * POST 不重试——提交、启动服务之类的请求重复执行是有副作用的。
  */
+/**
+ * 退出前让插件先停掉它拉起的项目服务。
+ *
+ * 为什么不能只靠 engine.stop() 的 taskkill /T：项目服务可能经过 cmd/sh 包装，
+ * DSH 被强杀后孙进程会被重新挂到系统上，taskkill 已经找不到原进程树。
+ * 这里先走插件的 HTTP 路由，让插件按自己记录的 pid 逐个 /T /F，再停 DSH。
+ * 失败也不能阻塞退出，超时后继续走强杀兜底。
+ */
+export async function stopWorkbenchServers(
+  port: number | null,
+  timeoutMs = 5000,
+): Promise<boolean> {
+  if (!port) return false
+  try {
+    const response = await requestWorkbench(
+      `http://${WORKBENCH_HOST}:${port}${WORKBENCH_PREFIX}/server`,
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ action: 'stopAll' }),
+        signal: AbortSignal.timeout(timeoutMs),
+      },
+      false,
+    )
+    return response.ok
+  } catch {
+    return false
+  }
+}
+
 export async function requestWorkbench(
   url: string,
   init: RequestInit,

@@ -48,6 +48,12 @@ export async function handleServerRoute({ route, body, res, wb, deps }) {
       return sendJson(res, 200, { ok: true, mode })
     }
     case '/server': {
+      // 工作台退出前由壳调用：不等项目/路径，收掉本进程记录的所有服务。
+      // 直接复用 Workbench.stopAll，多服务工程和单服务工程走同一条终止逻辑。
+      if (body.action === 'stopAll') {
+        await wb.stopAll()
+        return sendJson(res, 200, { ok: true })
+      }
       // id 与 path 二选一：树里的行只有路径，旧调用方仍可以传 id。
       const wanted = str(body.path).trim()
       const resolvedProject = wanted ? await wb.ensureProject(wanted) : null

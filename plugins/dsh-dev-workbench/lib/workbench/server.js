@@ -419,20 +419,34 @@ export async function stopServer(id) {
     // 已经自己退出的条目没有进程可终止（handle 为 null）：只清掉记录。
     const handle = entry.handle
     if (handle) {
-      try {
-        handle.terminate()
-      } catch {
-        /* 已经退出的进程 terminate 会抛，忽略即可 */
-      }
-      // Windows 上命令被 cmd.exe 包了一层：句柄退掉后 vite/java 这些孙进程还在，
-      // 会一直占着端口。这里按 pid 把整棵树杀掉，避免端口被幽灵进程占住。
+      // Windows 上命令被 cmd.exe 包了一层：如果先 terminate 父进程，孙进程会被
+      // 重新挂到孤儿链上，`taskkill /T` 就找不到它们。必须先按 pid 杀整棵树，
+      // 并等 taskkill 真正结束；否则工作台退出时这条命令可能还没跑完就被带走。
       const pid = entry.pid || (handle && handle.pid) || 0
+      let treeKilled = false
       if (process.platform === 'win32' && pid) {
+        const killer = spawnOnce(['taskkill', '/PID', String(pid), '/T', '/F'])
+        if (killer) {
+          treeKilled = await new Promise((resolve) => {
+            const timer = setTimeout(() => resolve(false), 5000)
+            killer.once('exit', (code) => {
+              clearTimeout(timer)
+              resolve(code === 0)
+            })
+            killer.once('error', () => {
+              clearTimeout(timer)
+              resolve(false)
+            })
+          })
+        }
+      }
+      // taskkill 成功时句柄通常已被一起收掉；再 terminate 一次只是兜底。
+      // taskkill 失败（权限、进程已退出）时不能让主句柄继续留着。
+      if (!treeKilled) {
         try {
-          const killer = spawnOnce(['taskkill', '/PID', String(pid), '/T', '/F'])
-          void killer
+          handle.terminate()
         } catch {
-          /* taskkill 不可用就算了，主句柄已经终止 */
+          /* 已经退出的进程 terminate 会抛，忽略即可 */
         }
       }
       const exit = handle.waitForExit ? handle.waitForExit() : Promise.resolve(true)
