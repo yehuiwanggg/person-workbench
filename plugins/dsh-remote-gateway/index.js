@@ -3,6 +3,7 @@
 import { createServer } from 'node:http'
 import { BridgeControlReader } from './lib/control-reader.js'
 import { BridgeUpstream } from './lib/upstream.js'
+import { GatewayAccess } from './lib/access.js'
 import { handleRequest } from './lib/router.js'
 
 export const name = 'dsh-remote-gateway'
@@ -15,24 +16,35 @@ function resolvePort(config) {
   return DEFAULT_PORT
 }
 
+function resolveHost(config) {
+  // 默认只绑回环。需要真机/模拟器走局域网时显式设成 0.0.0.0；
+  // 是否真的允许远端访问仍由 gateway-access.json 的令牌策略决定。
+  const fromEnv = process.env.PERSON_WORKBENCH_GATEWAY_HOST
+  if (typeof fromEnv === 'string' && fromEnv.trim() !== '') return fromEnv.trim()
+  if (typeof config.host === 'string' && config.host.trim() !== '') return config.host.trim()
+  return '127.0.0.1'
+}
+
 export function apply(ctx, config = {}) {
   const remoteDir = typeof config.remoteDir === 'string' && config.remoteDir !== ''
     ? config.remoteDir
     : (typeof process.env.PERSON_WORKBENCH_REMOTE_DIR === 'string' ? process.env.PERSON_WORKBENCH_REMOTE_DIR : '')
   const reader = new BridgeControlReader(remoteDir, config)
   const upstream = new BridgeUpstream(reader, config)
+  const access = new GatewayAccess(remoteDir)
   const port = resolvePort(config)
-  const state = { port, listening: false, error: null }
+  const host = resolveHost(config)
+  const state = { port, host, listening: false, error: null }
   const server = createServer((req, res) => {
-    void handleRequest(req, res, upstream)
+    void handleRequest(req, res, upstream, access)
   })
   server.on('error', (error) => {
     state.error = error instanceof Error ? error.message : String(error)
-    console.warn(`[remote-gateway] 监听 ${port} 失败：${state.error}`)
+    console.warn(`[remote-gateway] 监听 ${host}:${port} 失败：${state.error}`)
   })
 
   ctx.effect(() => {
-    server.listen(port, '127.0.0.1', () => {
+    server.listen(port, host, () => {
       state.listening = true
       state.error = null
     })
@@ -42,7 +54,7 @@ export function apply(ctx, config = {}) {
     }
   }, 'remote-gateway: http server')
 
-  return { upstream, reader, state }
+  return { upstream, reader, access, state }
 }
 
-export { BridgeUpstream, BridgeControlReader }
+export { BridgeUpstream, BridgeControlReader, GatewayAccess }

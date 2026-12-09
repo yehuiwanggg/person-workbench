@@ -14,6 +14,7 @@ import {
   type ShortcutAction,
 } from '../../../../shared/settings'
 import { MobileRemoteSection } from './MobileRemoteSection'
+import { RemoteGatewaySection } from './RemoteGatewaySection'
 
 interface SettingsDialogProps {
   open: boolean
@@ -465,6 +466,7 @@ export function SettingsDialog({ open, state, onState, onClose }: SettingsDialog
               </section>
             ) : (
               <section role="tabpanel" aria-label="手机远程">
+                <RemoteGatewaySection />
                 <MobileRemoteSection />
               </section>
             )}

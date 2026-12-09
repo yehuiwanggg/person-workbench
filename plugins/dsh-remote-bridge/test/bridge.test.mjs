@@ -118,14 +118,32 @@ test('readTimeline 把消息和审批归一成 item', async () => {
       {
         type: 'event',
         event: {
-          type: 'assistant/message',
+          type: 'user/message',
           seq: 3,
           time: 3,
+          data: { content: '<hindsight_page_refresh>宿主记忆提示</hindsight_page_refresh>' },
+        },
+      },
+      {
+        type: 'event',
+        event: {
+          type: 'user/message',
+          seq: 4,
+          time: 4,
+          data: { content: '【工作台运行提示】宿主项目说明' },
+        },
+      },
+      {
+        type: 'event',
+        event: {
+          type: 'assistant/message',
+          seq: 5,
+          time: 5,
           data: { message: { content: [{ type: 'text', text: '好' }, { type: 'image' }] } },
         },
       },
-      { type: 'event', event: { type: 'approval/asked', seq: 4, time: 4, data: { toolName: 'bash' } } },
-      { type: 'gap', seq: 5 },
+      { type: 'event', event: { type: 'approval/asked', seq: 6, time: 6, data: { toolName: 'bash' } } },
+      { type: 'gap', seq: 7 },
     ],
   })
   const bridge = new RemoteBridge(ctx)

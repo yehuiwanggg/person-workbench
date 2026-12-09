@@ -156,6 +156,8 @@ function isHostInjectedUserText(text) {
   return (
     value.startsWith('<system-reminder>') ||
     value.startsWith('<hindsight_pages>') ||
+    value.startsWith('<hindsight_page_refresh>') ||
+    value.startsWith('【工作台运行提示】') ||
     value.startsWith('Time sampled while preparing turn')
   )
 }

@@ -4,6 +4,7 @@ dist/
 .dsh/
 .shots/
 .probe-*
+.tmp-*
 *.log
 *.tsbuildinfo
 .DS_Store

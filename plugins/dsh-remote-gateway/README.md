@@ -7,9 +7,12 @@
 ## 端点
 
 前缀 `/remote-gateway`，默认监听 `127.0.0.1:8791`（`PERSON_WORKBENCH_GATEWAY_PORT`
-可覆盖），只接受本机回环连接。默认允许的浏览器来源是
-`localhost:5173/5174` 和 `127.0.0.1:5173/5174`，可用
-`PERSON_WORKBENCH_GATEWAY_ORIGINS`（逗号分隔）覆盖。
+可覆盖）。需要真机/模拟器走局域网时设 `PERSON_WORKBENCH_GATEWAY_HOST=0.0.0.0`；
+是否允许远端访问由 `gateway-access.json`（桌面端设置页「局域网访问」写入）控制。
+局域网请求必须带 `Authorization: Bearer <访问令牌>`，令牌不对返回 401。
+默认允许的浏览器来源是 `localhost:5173/5174` 和 `127.0.0.1:5173/5174`，可用
+`PERSON_WORKBENCH_GATEWAY_ORIGINS`（逗号分隔）覆盖；开启局域网后不再限制浏览器来源，
+但仍受令牌校验。
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
@@ -26,6 +29,7 @@
 
 ## 边界
 
-- 这版没有设备认证和 TLS，只做本机开发联调；真机远程必须等后续网关的
-  设备令牌与传输层。
+- 这版没有 TLS，局域网只适合可信网络临时联调；正式版必须接网关设备令牌与
+  WSS/SPKI 传输层。
 - 不允许把 `control.json` 的 token 返回给客户端；客户端只看到网关错误。
+  `gateway-access.json` 的局域网令牌只用于网关入口，不等于桥 token。

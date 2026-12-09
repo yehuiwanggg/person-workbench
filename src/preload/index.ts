@@ -41,6 +41,7 @@ import type { LocalTerminalCreateInput, LocalTerminalSession } from '../shared/t
 import type { DesignExportRequest, DesignExportResult, DesignSignal } from '../shared/design'
 import type { ChatAppearanceSettings, NotificationSettings, SettingsState } from '../shared/settings'
 import type { MobileRemoteApi, MobileRemoteDevice, MobileRemoteState } from '../shared/mobile-remote'
+import type { RemoteGatewayApi, RemoteGatewayState } from '../shared/remote-gateway'
 import type { ShotActionReply, ShotOverlayPayload, ShotWindow } from '../shared/screenshot'
 import type { TaskTurnEndEvent } from '../shared/task'
 import type {
@@ -347,6 +348,13 @@ const api: PersonWorkbenchApi = {
       return () => ipcRenderer.removeListener('mobile-remote:state', listener)
     },
   } satisfies MobileRemoteApi,
+  remoteGateway: {
+    getState: () => ipcRenderer.invoke('remote-gateway:get-state') as Promise<RemoteGatewayState>,
+    setLanEnabled: (enabled: boolean) =>
+      ipcRenderer.invoke('remote-gateway:set-lan-enabled', enabled) as Promise<RemoteGatewayState>,
+    rotateToken: () =>
+      ipcRenderer.invoke('remote-gateway:rotate-token') as Promise<RemoteGatewayState>,
+  } satisfies RemoteGatewayApi,
   screenshot: {
     prewarm: () => ipcRenderer.invoke('shot:prewarm') as Promise<void>,
     start: () => ipcRenderer.invoke('shot:start') as Promise<ShotActionReply>,

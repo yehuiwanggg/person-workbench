@@ -1,0 +1,47 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { GatewayAccess } from '../lib/access.js'
+
+function accessWith(policy) {
+  return new GatewayAccess('C:\\remote', {
+    readFile: () => JSON.stringify(policy),
+  })
+}
+
+function request(address, authorization) {
+  return {
+    socket: { remoteAddress: address },
+    headers: authorization ? { authorization } : {},
+  }
+}
+
+test('本机回环不需要令牌', () => {
+  const access = accessWith({ lanEnabled: false, token: '' })
+  assert.equal(access.check(request('127.0.0.1')).ok, true)
+  assert.equal(access.check(request('::1')).ok, true)
+})
+
+test('未开启局域网时远端请求被拒绝', () => {
+  const access = accessWith({ lanEnabled: false, token: 'secret' })
+  const decision = access.check(request('192.168.1.20'))
+  assert.equal(decision.ok, false)
+  assert.equal(decision.status, 403)
+  assert.equal(decision.code, 'loopback_only')
+})
+
+test('开启局域网后必须带正确 Bearer 令牌', () => {
+  const access = accessWith({ lanEnabled: true, token: 'secret-token' })
+  assert.equal(access.check(request('192.168.1.20')).status, 401)
+  assert.equal(access.check(request('192.168.1.20', 'Bearer wrong')).status, 401)
+  assert.equal(access.check(request('192.168.1.20', 'Bearer secret-token')).ok, true)
+})
+
+test('配置文件不存在或损坏时按关闭处理', () => {
+  const access = new GatewayAccess('C:\\remote', {
+    readFile: () => {
+      throw new Error('ENOENT')
+    },
+  })
+  assert.equal(access.isLanEnabled(), false)
+  assert.equal(access.check(request('192.168.1.20')).status, 403)
+})

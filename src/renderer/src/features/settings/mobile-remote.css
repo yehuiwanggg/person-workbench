@@ -107,3 +107,29 @@
   background: #f3f1ec;
   color: #7a6a55;
 }
+
+/* 本机网关的局域网开关、地址与令牌。 */
+.remote-gateway {
+  display: flex;
+  flex-direction: column;
+  padding-bottom: 8px;
+}
+
+.remote-gateway-token-row {
+  align-items: flex-start;
+}
+
+.remote-gateway-token {
+  max-width: 220px;
+  padding: 3px 6px;
+  overflow-wrap: anywhere;
+  border-radius: 4px;
+  background: #f1f4f1;
+  color: #35453d;
+  font: 10px/1.5 "Cascadia Mono", "Consolas", "Courier New", monospace;
+}
+
+.remote-gateway-addresses {
+  display: flex;
+  flex-direction: column;
+}

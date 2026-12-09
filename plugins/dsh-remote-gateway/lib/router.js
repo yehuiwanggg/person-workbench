@@ -3,11 +3,11 @@
 // 设备认证与 TLS 在后续阶段接入，这版强制只接受本机回环来源。
 import { hostname } from 'node:os'
 import { GatewayError } from './errors.js'
+import { isLoopbackAddress } from './access.js'
 
 export const PREFIX = '/remote-gateway'
 const VERSION = '0.1.0'
 const MAX_BODY_BYTES = 1024 * 1024
-const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1'])
 
 function defaultOrigins() {
   const configured = process.env.PERSON_WORKBENCH_GATEWAY_ORIGINS
@@ -25,8 +25,7 @@ function defaultOrigins() {
 }
 
 function isLoopback(req) {
-  const address = req?.socket?.remoteAddress
-  return typeof address === 'string' && LOOPBACK.has(address)
+  return isLoopbackAddress(req?.socket?.remoteAddress)
 }
 
 function routeOf(req) {
@@ -114,23 +113,38 @@ async function readJson(req, upstream) {
   return body
 }
 
-export async function handleRequest(req, res, upstream) {
+export async function handleRequest(req, res, upstream, access = null) {
   const origin = req.headers?.origin
-  if (typeof origin === 'string' && origin !== '' && !defaultOrigins().includes(origin)) {
+  const lanEnabled = access ? access.isLanEnabled() : false
+  // 局域网模式下 App 的原生请求没有 Origin，H5 调试页可能带局域地址来源；
+  // 这里只做浏览器 CORS 兼容，真正的访问控制由 GatewayAccess 的令牌负责。
+  if (
+    typeof origin === 'string' &&
+    origin !== '' &&
+    !lanEnabled &&
+    !defaultOrigins().includes(origin)
+  ) {
     return sendError(req, res, 403, 'origin_denied', '这个来源不在网关允许列表')
   }
-  if (!isLoopback(req)) return sendError(req, res, 403, 'loopback_only', '网关只接受本机连接')
-
-  const route = routeOf(req)
-  if (route === null) return sendError(req, res, 404, 'not_found', '未知路径')
+  // CORS 预检必须在校验局域网令牌之前放行：浏览器发 OPTIONS 时不带 Authorization，
+  // 如果先要求令牌，H5/调试基座里的所有带自定义头的请求都会在预检阶段失败。
   const method = req.method || 'GET'
-  const { pathname, url } = route
-
   if (method === 'OPTIONS') {
     res.writeHead(204, corsHeaders(req))
     res.end()
     return
   }
+
+  if (access) {
+    const decision = access.check(req)
+    if (!decision.ok) return sendError(req, res, decision.status, decision.code, decision.message)
+  } else if (!isLoopback(req)) {
+    return sendError(req, res, 403, 'loopback_only', '网关只接受本机连接')
+  }
+
+  const route = routeOf(req)
+  if (route === null) return sendError(req, res, 404, 'not_found', '未知路径')
+  const { pathname, url } = route
 
   try {
     if (method === 'GET' && pathname === '/health') {

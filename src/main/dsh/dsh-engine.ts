@@ -130,6 +130,9 @@ export class DshEngine {
           NO_COLOR: '1',
           // 网关和桥都靠这个目录发现彼此；放在 userData 下，不随工作区变化。
           PERSON_WORKBENCH_REMOTE_DIR: join(app.getPath('userData'), 'remote'),
+          // 网关常驻监听所有网卡，但远端请求还要通过 gateway-access.json 的
+          // 局域网开关和令牌校验；这样设置页切换不需要重启 DSH。
+          PERSON_WORKBENCH_GATEWAY_HOST: process.env.PERSON_WORKBENCH_GATEWAY_HOST || '0.0.0.0',
         },
         stdio: ['ignore', 'pipe', 'pipe'],
         windowsHide: true

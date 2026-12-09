@@ -33,9 +33,9 @@ function fakeUpstream(overrides = {}) {
   }
 }
 
-async function withServer(upstream, callback) {
+async function withServer(upstream, callback, access = null) {
   const server = createServer((req, res) => {
-    void handleRequest(req, res, upstream)
+    void handleRequest(req, res, upstream, access)
   })
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
   const { port } = server.address()
@@ -86,6 +86,26 @@ test('OPTIONS 预检返回 204 和 CORS 头', async () => {
     assert.equal(response.headers.get('access-control-allow-origin'), 'http://localhost:5174')
     assert.match(response.headers.get('access-control-allow-headers') ?? '', /Idempotency-Key/i)
   })
+})
+
+test('局域网令牌缺失时仍放行 CORS 预检', async () => {
+  const access = {
+    isLanEnabled: () => true,
+    check: () => ({ ok: false, status: 401, code: 'unauthorized', message: '局域网访问令牌无效' }),
+  }
+  await withServer(fakeUpstream(), async ({ port }) => {
+    const response = await fetch(`http://127.0.0.1:${port}${PREFIX}/sessions/s1/prompt`, {
+      method: 'OPTIONS',
+      headers: {
+        Origin: 'http://localhost:5174',
+        'Access-Control-Request-Method': 'POST',
+        'Access-Control-Request-Headers': 'content-type,authorization',
+      },
+    })
+    assert.equal(response.status, 204)
+    assert.equal(response.headers.get('access-control-allow-origin'), 'http://localhost:5174')
+    assert.match(response.headers.get('access-control-allow-headers') ?? '', /Authorization/i)
+  }, access)
 })
 
 test('会话列表和状态代理到桥', async () => {
