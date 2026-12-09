@@ -1,6 +1,6 @@
 Option Explicit
 
-Dim shell, fso, root, logPath, cmd, focusScript, focusCmd
+Dim shell, fso, root, logPath, stamp, probe, cmd, focusScript, focusCmd, focusResult
 
 Set shell = CreateObject("WScript.Shell")
 Set fso = CreateObject("Scripting.FileSystemObject")
@@ -12,7 +12,8 @@ root = fso.GetParentFolderName(WScript.ScriptFullName)
 focusScript = root & "\scripts\focus-running.ps1"
 If fso.FileExists(focusScript) Then
   focusCmd = "powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File " & Chr(34) & focusScript & Chr(34)
-  If shell.Run(focusCmd, 0, True) = 0 Then
+  focusResult = shell.Run(focusCmd, 0, True)
+  If focusResult = 0 Then
     WScript.Quit 0
   End If
 End If
@@ -22,9 +23,27 @@ If Not fso.FolderExists(root & "\node_modules") Then
   WScript.Quit 1
 End If
 
+' A previous run can leave long-lived child processes holding launch.log open.
+' In that case cmd's `>> launch.log` fails before npm starts, so the app never
+' opens and there is no new log line. Pick a writable log instead.
 logPath = root & "\launch.log"
-shell.CurrentDirectory = root
+On Error Resume Next
+Set probe = fso.OpenTextFile(logPath, 8, True)
+If Err.Number <> 0 Then
+  Err.Clear
+  stamp = Year(Now) & Right("0" & Month(Now), 2) & Right("0" & Day(Now), 2) & "-" & _
+          Right("0" & Hour(Now), 2) & Right("0" & Minute(Now), 2) & Right("0" & Second(Now), 2)
+  logPath = root & "\launch-" & stamp & ".log"
+  Set probe = fso.OpenTextFile(logPath, 8, True)
+  If Err.Number <> 0 Then
+    Err.Clear
+    logPath = shell.ExpandEnvironmentStrings("%TEMP%") & "\person-workbench-launch.log"
+    Set probe = fso.OpenTextFile(logPath, 8, True)
+  End If
+End If
+On Error GoTo 0
+If IsObject(probe) Then probe.Close
 
-' Hidden launch: no terminal window. Startup output goes to launch.log.
+shell.CurrentDirectory = root
 cmd = "cmd /c npm start >> " & Chr(34) & logPath & Chr(34) & " 2>&1"
 shell.Run cmd, 0, False
