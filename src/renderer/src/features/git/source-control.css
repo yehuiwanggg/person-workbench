@@ -170,7 +170,10 @@
 .git-commit-row>span { display:flex;align-items:center;gap:6px;overflow:hidden;white-space:nowrap; }
 .git-commit-row em { overflow:hidden;text-overflow:ellipsis;font-style:normal; }.git-commit-row small { color:#2f6954;background:#e3f0e7;border-radius:4px;padding:0 5px; }
 .git-commit-row svg { flex:none; }.git-commit-row code { color:#62746a; }
-.git-detail { width:30%;border-left:1px solid var(--line);padding:8px;overflow:auto; }.git-detail strong { display:block;font-size:12px; }.git-detail button { display:block;overflow-wrap:anywhere;text-align:left;margin-top:5px; }
+.git-detail { width:30%;border-left:1px solid var(--line);padding:8px 10px;overflow:auto; }
+.git-detail strong { display:block;font-size:12px;margin-bottom:2px; }
+/* 提交详情里的路径按钮可能换成多行：全局 button 固定 28px 高会把文字挤出边框并与下一项重叠，这里恢复自适应高度。 */
+.git-detail button { display:block;width:100%;height:auto;min-height:28px;padding:4px 8px;margin-top:5px;line-height:1.5;text-align:left;white-space:normal;overflow-wrap:anywhere;word-break:break-word; }
 .git-statusbar,.git-draft { display:flex;align-items:center;gap:14px;padding:4px 12px;background:#f1f6f2;border-top:1px solid var(--line);color:#4b6657;font-size:11px; }
 .git-statusbar span:last-child { margin-left:auto; }.git-draft { font-size:13px; }
 @media (max-height:690px) { .git-main:has(.merge-editor) .git-history-pane { height:92px;min-height:92px; } }
