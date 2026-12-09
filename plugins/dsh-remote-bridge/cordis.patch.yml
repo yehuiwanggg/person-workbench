@@ -1,0 +1,7 @@
+# dsh-remote-bridge bundle patch
+#
+# 只插入宿主半边。手机网关和 RN 客户端都在这个包之外；先验证桥的
+# 审批单归属和最小时间线，再把网络层接上来。
+- insert:
+    - id: remote-bridge
+      name: './index.js'

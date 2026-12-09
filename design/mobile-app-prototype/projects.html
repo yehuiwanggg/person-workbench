@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="dsh-design" content="app" />
+    <title>项目</title>
+    <link rel="stylesheet" href="tokens.css" />
+    <link rel="stylesheet" href="app.css" />
+    <script src="app.js" defer></script>
+  </head>
+  <body>
+    <div class="screen">
+      <div class="statusbar" aria-hidden="true">
+        <span class="status-time">9:41</span>
+        <span class="status-icons">
+          <svg class="icon"><use href="#i-signal"></use></svg>
+          <svg class="icon"><use href="#i-wifi"></use></svg>
+          <svg class="icon"><use href="#i-battery"></use></svg>
+        </span>
+      </div>
+
+      <main class="page">
+        <header class="page-head">
+          <div>
+            <p class="eyebrow">个人空间</p>
+            <h1 class="page-title">项目</h1>
+          </div>
+          <button class="icon-btn surface" type="button" aria-label="通过 Git 地址添加项目" data-toast="通过 Git 地址添加项目">
+            <svg class="icon"><use href="#i-plus"></use></svg>
+          </button>
+        </header>
+
+        <p class="muted-note" style="margin: 0 2px 12px">3 个项目 · 2 台工作台</p>
+
+        <a class="project-card" href="sessions.html">
+          <div class="project-top">
+            <span class="project-icon" aria-hidden="true">
+              <svg class="icon"><use href="#i-folder"></use></svg>
+            </span>
+            <div style="flex: 1; min-width: 0">
+              <h2 class="project-name">yurun-zc-app</h2>
+              <p class="project-git">gitee.com/yyy/yurun-zc-app</p>
+            </div>
+            <span class="badge badge-ok">已克隆</span>
+          </div>
+          <div class="project-meta">
+            <span>3 个会话</span>
+            <span>main</span>
+            <span>公司电脑</span>
+            <svg class="icon chevron" aria-hidden="true"><use href="#i-chevron-right"></use></svg>
+          </div>
+        </a>
+
+        <a class="project-card" href="sessions.html">
+          <div class="project-top">
+            <span class="project-icon" aria-hidden="true">
+              <svg class="icon"><use href="#i-folder"></use></svg>
+            </span>
+            <div style="flex: 1; min-width: 0">
+              <h2 class="project-name">yurun-zc-server</h2>
+              <p class="project-git">gitlab.com/yyy/yurun-zc-server</p>
+            </div>
+            <span class="badge badge-warn">需要 Git 权限</span>
+          </div>
+          <div class="project-meta">
+            <span>1 个会话</span>
+            <span>develop</span>
+            <span>公司电脑</span>
+            <svg class="icon chevron" aria-hidden="true"><use href="#i-chevron-right"></use></svg>
+          </div>
+        </a>
+
+        <a class="project-card" href="sessions.html">
+          <div class="project-top">
+            <span class="project-icon" aria-hidden="true">
+              <svg class="icon"><use href="#i-folder"></use></svg>
+            </span>
+            <div style="flex: 1; min-width: 0">
+              <h2 class="project-name">person-workbench</h2>
+              <p class="project-git">github.com/yyy/person-workbench</p>
+            </div>
+            <span class="badge badge-ok">已克隆</span>
+          </div>
+          <div class="project-meta">
+            <span>5 个会话</span>
+            <span>main</span>
+            <span>2 台工作台</span>
+            <svg class="icon chevron" aria-hidden="true"><use href="#i-chevron-right"></use></svg>
+          </div>
+        </a>
+      </main>
+
+      <nav class="tabbar" aria-label="主导航">
+        <a class="tab" href="sessions.html">
+          <svg class="icon" aria-hidden="true"><use href="#i-message"></use></svg>
+          <span>会话</span>
+        </a>
+        <a class="tab active" href="projects.html" aria-current="page">
+          <svg class="icon" aria-hidden="true"><use href="#i-grid"></use></svg>
+          <span>项目</span>
+        </a>
+        <a class="tab" href="profile.html">
+          <svg class="icon" aria-hidden="true"><use href="#i-user"></use></svg>
+          <span>我的</span>
+        </a>
+      </nav>
+    </div>
+  </body>
+</html>

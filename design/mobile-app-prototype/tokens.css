@@ -1,0 +1,56 @@
+/* 手机端原型设计变量：颜色、字号、间距、圆角、阴影只从这里取 */
+:root {
+  --bg: #f3f4f0;
+  --surface: #ffffff;
+  --surface-2: #f8f9f6;
+  --surface-3: #eef0ea;
+
+  --ink: #171b17;
+  --ink-2: #3b423c;
+  --muted: #687168;
+  --faint: #97a097;
+
+  --line: #e2e5de;
+  --line-strong: #cfd5cc;
+
+  --primary: #171b17;
+  --primary-press: #2c332d;
+  --green: #2f6b4f;
+  --green-soft: #e7f0ea;
+  --orange: #975a1d;
+  --orange-soft: #f7ecdf;
+  --red: #b3403a;
+  --red-soft: #f8e9e6;
+
+  --r-28: 28px;
+  --r-24: 24px;
+  --r-20: 20px;
+  --r-18: 18px;
+  --r-12: 12px;
+  --r-pill: 999px;
+
+  --shadow-1: 0 1px 2px rgba(23, 27, 23, 0.04);
+  --shadow-2: 0 12px 32px rgba(23, 27, 23, 0.08);
+
+  --font: "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Microsoft YaHei",
+    system-ui, sans-serif;
+  --mono: "Cascadia Code", ui-monospace, "JetBrains Mono", Consolas, monospace;
+
+  --fs-12: 12px;
+  --fs-13: 13px;
+  --fs-15: 15px;
+  --fs-17: 17px;
+  --fs-22: 22px;
+  --fs-30: 30px;
+
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 20px;
+  --sp-6: 24px;
+  --sp-8: 32px;
+
+  --safe-top: 54px;
+  --safe-bottom: 32px;
+}

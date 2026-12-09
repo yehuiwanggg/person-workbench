@@ -1,0 +1,6 @@
+# 临时验证：同时加载产品桥插件和提问触发探针。
+- insert:
+    - id: remote-bridge
+      name: 'D:\project\person-workbench\plugins\dsh-remote-bridge\index.js'
+    - id: remote-bridge-probe
+      name: 'D:\project\person-workbench\test\remote-bridge-probe\index.js'

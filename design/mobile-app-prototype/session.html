@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="dsh-design" content="app" />
+    <title>会话详情</title>
+    <link rel="stylesheet" href="tokens.css" />
+    <link rel="stylesheet" href="app.css" />
+    <link rel="stylesheet" href="dsh.css" />
+    <script src="app.js" defer></script>
+  </head>
+  <body>
+    <div class="screen dsh-screen">
+      <div class="statusbar" aria-hidden="true">
+        <span class="status-time">9:41</span>
+        <span class="status-icons">
+          <svg class="icon"><use href="#i-signal"></use></svg>
+          <svg class="icon"><use href="#i-wifi"></use></svg>
+          <svg class="icon"><use href="#i-battery"></use></svg>
+        </span>
+      </div>
+
+      <header class="dsh-chat-head">
+        <a class="dsh-back" href="sessions.html" aria-label="返回会话">
+          <svg class="icon"><use href="#i-arrow-left"></use></svg>
+        </a>
+        <div class="dsh-chat-headtext">
+          <h1 class="dsh-chat-title">检查报修单滑动弹窗</h1>
+          <a class="dsh-chat-sub" href="device.html?from=session">
+            <span class="dsh-online" aria-hidden="true"></span>
+            公司电脑 · yurun-zc-app
+            <svg class="icon" aria-hidden="true"><use href="#i-chevron-down"></use></svg>
+          </a>
+        </div>
+        <button class="dsh-more" type="button" aria-label="更多" data-toast="会话操作">
+          <svg class="icon"><use href="#i-more"></use></svg>
+        </button>
+      </header>
+
+      <main class="dsh-chat-scroll">
+        <p class="dsh-date">今天 14:02</p>
+
+        <div class="dsh-user-row">
+          <div class="dsh-user-bubble">
+            报修单列表左滑删除时，第二次滑动弹窗会叠在一起，帮我看下。
+          </div>
+        </div>
+
+        <div class="dsh-assistant">
+          <p>
+            我先看了左滑删除的手势链，问题像是第二次
+            <span class="dsh-code-inline">openSwipe</span>
+            时没有先关闭上一个弹窗。
+          </p>
+          <p>要复现的话，需要在本机把前端开发服务跑起来。</p>
+        </div>
+      </main>
+
+      <div class="dsh-approval-seat">
+        <article class="dsh-approval-card" data-approval-card aria-labelledby="approval-title">
+          <div class="dsh-approval-strip">
+            <span class="dsh-state-dot" aria-hidden="true"></span>
+            <span data-approval-status>等待审批</span>
+          </div>
+
+          <div class="dsh-approval-body">
+            <div class="dsh-approval-heading">
+              <span class="dsh-approval-headline" id="approval-title">运行开发服务，复现滑动问题</span>
+            </div>
+            <p class="dsh-approval-desc">应用会占用 5173 端口，并在本机启动 Vite。</p>
+            <div class="dsh-approval-command">npm run dev -- --host 127.0.0.1</div>
+          </div>
+
+          <div class="dsh-approval-actions approval-actions">
+            <button class="dsh-btn dsh-btn-outline" type="button" data-approve="reject">拒绝</button>
+            <button class="dsh-btn dsh-btn-outline" type="button" data-approve="allow">允许一次</button>
+            <button class="dsh-btn dsh-btn-primary" type="button" data-approve="always">始终允许</button>
+          </div>
+          <div class="dsh-approval-resolved approval-resolved" hidden></div>
+        </article>
+      </div>
+
+      <div class="dsh-composer-seat">
+        <form class="dsh-input-card" data-dsh-composer autocomplete="off">
+          <div class="dsh-input-line">
+            <input type="text" placeholder="继续输入…" aria-label="继续输入" />
+          </div>
+          <div class="dsh-input-toolbar">
+            <button class="dsh-add" type="button" aria-label="添加附件" data-toast="添加附件">
+              <svg class="icon"><use href="#i-plus"></use></svg>
+            </button>
+            <a class="dsh-chip" href="run-settings.html">
+              默认权限
+              <svg class="icon" aria-hidden="true"><use href="#i-chevron-down"></use></svg>
+            </a>
+            <div class="dsh-toolbar-right">
+              <button class="dsh-chip" type="button" data-toast="模型：DeepSeek V4">
+                V4
+                <svg class="icon" aria-hidden="true"><use href="#i-chevron-down"></use></svg>
+              </button>
+              <button class="dsh-send" type="submit" aria-label="发送">
+                <svg class="icon"><use href="#i-arrow-up"></use></svg>
+              </button>
+            </div>
+          </div>
+        </form>
+      </div>
+    </div>
+  </body>
+</html>

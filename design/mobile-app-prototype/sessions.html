@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="dsh-design" content="app" />
+    <title>会话</title>
+    <link rel="stylesheet" href="tokens.css" />
+    <link rel="stylesheet" href="app.css" />
+    <script src="app.js" defer></script>
+  </head>
+  <body>
+    <div class="screen">
+      <div class="statusbar" aria-hidden="true">
+        <span class="status-time">9:41</span>
+        <span class="status-icons">
+          <svg class="icon"><use href="#i-signal"></use></svg>
+          <svg class="icon"><use href="#i-wifi"></use></svg>
+          <svg class="icon"><use href="#i-battery"></use></svg>
+        </span>
+      </div>
+
+      <main class="page">
+        <header class="page-head">
+          <div>
+            <p class="eyebrow">个人空间</p>
+            <h1 class="page-title">会话</h1>
+          </div>
+          <button class="icon-btn surface" type="button" aria-label="搜索会话" data-toast="搜索会话">
+            <svg class="icon"><use href="#i-search"></use></svg>
+          </button>
+        </header>
+
+        <a class="device-line" href="device.html">
+          <span class="online-dot" aria-hidden="true"></span>
+          <svg class="icon" aria-hidden="true"><use href="#i-monitor"></use></svg>
+          <span>公司电脑</span>
+          <span class="device-meta">在线 · 2 个项目</span>
+          <svg class="icon icon-sm" aria-hidden="true"><use href="#i-chevron-down"></use></svg>
+        </a>
+
+        <a class="new-session" href="session.html">
+          <span class="plus" aria-hidden="true"><svg class="icon"><use href="#i-plus"></use></svg></span>
+          新建会话
+        </a>
+
+        <div class="section-head">
+          <h2 class="section-title">最近</h2>
+          <span class="section-count">4</span>
+        </div>
+
+        <div class="list-card">
+          <a class="row" href="session.html">
+            <span class="row-main">
+              <span class="row-title">检查报修单滑动弹窗</span>
+              <span class="row-sub">yurun-zc-app · 12 分钟前</span>
+            </span>
+            <span class="pending-dot" aria-label="有待处理审批"></span>
+          </a>
+          <a class="row" href="session-running.html">
+            <span class="row-main">
+              <span class="row-title">给远程网关补设备鉴权</span>
+              <span class="row-sub">person-workbench · 刚刚</span>
+            </span>
+            <span class="row-state">运行中</span>
+          </a>
+          <a class="row" href="session.html">
+            <span class="row-main">
+              <span class="row-title">整理 M0 验证结论</span>
+              <span class="row-sub">person-workbench · 昨天 16:12</span>
+            </span>
+          </a>
+          <a class="row" href="session.html">
+            <span class="row-main">
+              <span class="row-title">复现 Maven 子模块依赖失败</span>
+              <span class="row-sub">yurun-zc-server · 12 月 7 日</span>
+            </span>
+          </a>
+        </div>
+
+        <div class="section-head">
+          <h2 class="section-title">项目</h2>
+          <a class="section-action" href="projects.html">全部</a>
+        </div>
+
+        <div class="list-card">
+          <a class="row" href="projects.html">
+            <span class="row-icon" aria-hidden="true"><svg class="icon"><use href="#i-folder"></use></svg></span>
+            <span class="row-main">
+              <span class="row-title">yurun-zc-app</span>
+              <span class="row-sub">3 个会话 · 已克隆</span>
+            </span>
+            <svg class="icon chevron" aria-hidden="true"><use href="#i-chevron-right"></use></svg>
+          </a>
+          <a class="row" href="projects.html">
+            <span class="row-icon" aria-hidden="true"><svg class="icon"><use href="#i-folder"></use></svg></span>
+            <span class="row-main">
+              <span class="row-title">yurun-zc-server</span>
+              <span class="row-sub">1 个会话 · 需要 Git 权限</span>
+            </span>
+            <svg class="icon chevron" aria-hidden="true"><use href="#i-chevron-right"></use></svg>
+          </a>
+          <a class="row" href="projects.html">
+            <span class="row-icon" aria-hidden="true"><svg class="icon"><use href="#i-folder"></use></svg></span>
+            <span class="row-main">
+              <span class="row-title">person-workbench</span>
+              <span class="row-sub">5 个会话 · 已克隆</span>
+            </span>
+            <svg class="icon chevron" aria-hidden="true"><use href="#i-chevron-right"></use></svg>
+          </a>
+        </div>
+      </main>
+
+      <nav class="tabbar" aria-label="主导航">
+        <a class="tab active" href="sessions.html" aria-current="page">
+          <svg class="icon" aria-hidden="true"><use href="#i-message"></use></svg>
+          <span>会话</span>
+        </a>
+        <a class="tab" href="projects.html">
+          <svg class="icon" aria-hidden="true"><use href="#i-grid"></use></svg>
+          <span>项目</span>
+        </a>
+        <a class="tab" href="profile.html">
+          <svg class="icon" aria-hidden="true"><use href="#i-user"></use></svg>
+          <span>我的</span>
+        </a>
+      </nav>
+    </div>
+  </body>
+</html>

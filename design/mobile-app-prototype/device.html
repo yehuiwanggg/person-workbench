@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="dsh-design" content="app" />
+    <title>选择工作台</title>
+    <link rel="stylesheet" href="tokens.css" />
+    <link rel="stylesheet" href="app.css" />
+    <script src="app.js" defer></script>
+  </head>
+  <body>
+    <div class="screen">
+      <div class="statusbar" aria-hidden="true">
+        <span class="status-time">9:41</span>
+        <span class="status-icons">
+          <svg class="icon"><use href="#i-signal"></use></svg>
+          <svg class="icon"><use href="#i-wifi"></use></svg>
+          <svg class="icon"><use href="#i-battery"></use></svg>
+        </span>
+      </div>
+
+      <main class="page">
+        <header class="page-head">
+          <a class="icon-btn surface" href="sessions.html" aria-label="返回" data-back>
+            <svg class="icon"><use href="#i-arrow-left"></use></svg>
+          </a>
+          <div style="flex: 1; padding-left: 4px">
+            <p class="eyebrow">切换设备</p>
+            <h1 class="page-title" style="font-size: var(--fs-22)">工作台</h1>
+          </div>
+        </header>
+
+        <button class="device-card current" type="button" data-toast="当前是 公司电脑">
+          <span class="device-icon" aria-hidden="true">
+            <svg class="icon"><use href="#i-monitor"></use></svg>
+          </span>
+          <span>
+            <span class="name">公司电脑</span>
+            <span class="meta">在线 · 2 分钟前 · 2 个项目</span>
+          </span>
+          <span class="check" aria-label="当前工作台">
+            <svg class="icon"><use href="#i-check"></use></svg>
+          </span>
+        </button>
+
+        <button class="device-card" type="button" data-toast="已切换到 家里 MacBook">
+          <span class="device-icon" aria-hidden="true">
+            <svg class="icon"><use href="#i-laptop"></use></svg>
+          </span>
+          <span>
+            <span class="name">家里 MacBook</span>
+            <span class="meta">2 小时前在线 · 1 个项目</span>
+          </span>
+          <span class="offline-dot" aria-label="离线"></span>
+        </button>
+
+        <button class="btn btn-ghost btn-block" type="button" style="margin-top: 16px" data-toast="添加工作台">
+          <svg class="icon" aria-hidden="true"><use href="#i-plus"></use></svg>
+          添加工作台
+        </button>
+      </main>
+    </div>
+  </body>
+</html>

@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="dsh-design" content="app" />
+    <title>会话进行中</title>
+    <link rel="stylesheet" href="tokens.css" />
+    <link rel="stylesheet" href="app.css" />
+    <link rel="stylesheet" href="dsh.css" />
+    <script src="app.js" defer></script>
+  </head>
+  <body>
+    <div class="screen dsh-screen">
+      <div class="statusbar" aria-hidden="true">
+        <span class="status-time">9:41</span>
+        <span class="status-icons">
+          <svg class="icon"><use href="#i-signal"></use></svg>
+          <svg class="icon"><use href="#i-wifi"></use></svg>
+          <svg class="icon"><use href="#i-battery"></use></svg>
+        </span>
+      </div>
+
+      <header class="dsh-chat-head">
+        <a class="dsh-back" href="sessions.html" aria-label="返回会话">
+          <svg class="icon"><use href="#i-arrow-left"></use></svg>
+        </a>
+        <div class="dsh-chat-headtext">
+          <h1 class="dsh-chat-title">给远程网关补设备鉴权</h1>
+          <a class="dsh-chat-sub" href="device.html?from=session-running">
+            <span class="dsh-online" aria-hidden="true"></span>
+            公司电脑 · person-workbench
+            <svg class="icon" aria-hidden="true"><use href="#i-chevron-down"></use></svg>
+          </a>
+        </div>
+        <button class="dsh-more" type="button" aria-label="更多" data-toast="会话操作">
+          <svg class="icon"><use href="#i-more"></use></svg>
+        </button>
+      </header>
+
+      <main class="dsh-chat-scroll">
+        <p class="dsh-date">今天 14:18</p>
+
+        <div class="dsh-user-row">
+          <div class="dsh-user-bubble">
+            先复核设备配对链路：refresh token 轮换之后，旧 token 是不是还能继续用。
+          </div>
+        </div>
+
+        <div class="dsh-assistant">
+          <p>我先看设备注册和 token 轮换的入口，确认旧 token 是在哪一层被放行的。</p>
+        </div>
+
+        <div class="dsh-tools" aria-label="工具调用">
+          <div class="dsh-tool">
+            <div class="dsh-tool-head">
+              <span class="dsh-tool-icon" aria-hidden="true">
+                <svg class="icon"><use href="#i-file"></use></svg>
+              </span>
+              <span class="dsh-tool-name">读取 lib/auth/device-token.ts</span>
+              <span class="dsh-tool-status is-done">
+                <svg class="icon" aria-hidden="true"><use href="#i-check"></use></svg>
+              </span>
+            </div>
+          </div>
+
+          <div class="dsh-tool">
+            <div class="dsh-tool-head">
+              <span class="dsh-tool-icon" aria-hidden="true">
+                <svg class="icon"><use href="#i-search"></use></svg>
+              </span>
+              <span class="dsh-tool-name">搜索 refreshToken.rotate</span>
+              <span class="dsh-tool-status">12 处</span>
+            </div>
+          </div>
+
+          <div class="dsh-tool is-open" data-tool>
+            <button
+              class="dsh-tool-head"
+              type="button"
+              data-tool-toggle
+              aria-expanded="true"
+            >
+              <span class="dsh-tool-icon" aria-hidden="true">
+                <svg class="icon"><use href="#i-terminal"></use></svg>
+              </span>
+              <span class="dsh-tool-name">运行 npm test -- device-auth</span>
+              <span class="dsh-tool-status is-running">
+                <span class="dsh-spinner dsh-spinner-sm" aria-hidden="true"></span>
+                运行中
+              </span>
+              <svg class="icon dsh-tool-chevron" aria-hidden="true">
+                <use href="#i-chevron-down"></use>
+              </svg>
+            </button>
+            <div class="dsh-tool-body">
+              <pre class="dsh-tool-output">$ npm test -- device-auth
+
+✓ rejects expired token
+✓ rotates refresh token
+⠙ concurrent rotation</pre>
+            </div>
+          </div>
+        </div>
+
+        <div class="dsh-assistant">
+          <p>
+            <span class="dsh-code-inline">rotate()</span>
+            先写新 token 再撤销旧 token。并发时旧 token 可能在新 token 落库前通过校验；下一步补原子替换。
+            <span class="dsh-caret" aria-hidden="true"></span>
+          </p>
+        </div>
+      </main>
+
+      <div class="dsh-run-status" data-run-status role="status" aria-live="polite">
+        <span class="dsh-spinner" aria-hidden="true"></span>
+        <span data-run-text>正在运行</span>
+        <span class="dsh-run-time" data-run-time>1:12</span>
+      </div>
+
+      <div class="dsh-composer-seat">
+        <form class="dsh-input-card" data-dsh-composer autocomplete="off">
+          <div class="dsh-input-line">
+            <input
+              type="text"
+              placeholder="运行中，可继续输入…"
+              aria-label="运行中，可继续输入"
+            />
+          </div>
+          <div class="dsh-input-toolbar">
+            <button class="dsh-add" type="button" aria-label="添加附件" data-toast="添加附件">
+              <svg class="icon"><use href="#i-plus"></use></svg>
+            </button>
+            <a class="dsh-chip" href="run-settings.html">
+              默认权限
+              <svg class="icon" aria-hidden="true"><use href="#i-chevron-down"></use></svg>
+            </a>
+            <div class="dsh-toolbar-right">
+              <button class="dsh-chip" type="button" data-toast="模型：DeepSeek V4">
+                V4
+                <svg class="icon" aria-hidden="true"><use href="#i-chevron-down"></use></svg>
+              </button>
+              <button
+                class="dsh-stop"
+                type="button"
+                data-stop-run
+                aria-label="停止运行"
+              >
+                <svg class="icon" aria-hidden="true"><use href="#i-stop"></use></svg>
+              </button>
+            </div>
+          </div>
+        </form>
+      </div>
+    </div>
+  </body>
+</html>

@@ -1,0 +1,7 @@
+# M0 前置验证探针：只在临时 profile 里加载，不属于产品插件。
+# 用 `--patch` 指向本文件，验证两件事：
+#   1. 根级 approval/request 监听器带 prepend 时，能否先于 Agent scope 的监听器拿到审批；
+#   2. 插件进程能否直接调用 SessionController。
+- insert:
+    - id: remote-bridge-probe
+      name: './index.js'

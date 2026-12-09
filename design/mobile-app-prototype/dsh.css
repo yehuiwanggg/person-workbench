@@ -1,0 +1,873 @@
+/* DSH Web 会话 / 审批 / 问题卡在 390px 手机上的还原样式。
+   对应 DSH 的 ChatView、InputBar、ApprovalPanel、QuestionComposer。 */
+
+.dsh-screen {
+  --dsh-ink: #0f1115;
+  --dsh-secondary: #61666b;
+  --dsh-tertiary: #6f747a;
+  --dsh-caption: #6f747a;
+  --dsh-border: rgba(0, 0, 0, 0.1);
+  --dsh-border-strong: rgba(0, 0, 0, 0.16);
+  --dsh-hover: rgba(38, 49, 72, 0.06);
+  --dsh-selected: #e4edfd;
+  --dsh-blue: #4176e6;
+  --dsh-warn: #f59e0b;
+  --dsh-warn-soft: #fef5e7;
+  --dsh-warn-line: #f7ad31;
+  --dsh-radius-xl: 20px;
+  background: #fff;
+  color: var(--dsh-ink);
+}
+
+.dsh-screen .statusbar {
+  color: var(--dsh-ink);
+}
+
+/* 会话页头：保持手机应用的返回入口，视觉退到 DSH 的白底灰字。 */
+.dsh-chat-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 12px 8px 8px;
+  border-bottom: 0.5px solid var(--dsh-border);
+  background: #fff;
+}
+
+.dsh-back {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  flex: none;
+  color: var(--dsh-ink);
+}
+
+.dsh-back .icon {
+  width: 20px;
+  height: 20px;
+  stroke-width: 1.9;
+}
+
+.dsh-chat-headtext {
+  flex: 1;
+  min-width: 0;
+}
+
+.dsh-chat-title {
+  margin: 0;
+  overflow: hidden;
+  color: var(--dsh-ink);
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 22px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dsh-chat-sub {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 24px;
+  margin-top: 1px;
+  padding: 3px 0;
+  color: var(--dsh-tertiary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.dsh-online {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #22a06b;
+  flex: none;
+}
+
+.dsh-chat-sub .icon {
+  width: 12px;
+  height: 12px;
+  stroke-width: 1.8;
+}
+
+.dsh-more {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  flex: none;
+  color: var(--dsh-tertiary);
+}
+
+.dsh-more .icon {
+  width: 20px;
+  height: 20px;
+}
+
+/* 会话流 */
+.dsh-chat-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 16px 16px 20px;
+  background: #fff;
+  scrollbar-width: none;
+}
+
+.dsh-chat-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.dsh-date {
+  margin: 0 0 16px;
+  color: var(--dsh-caption);
+  font-size: 12px;
+  line-height: 18px;
+  text-align: center;
+}
+
+.dsh-user-row {
+  display: flex;
+  justify-content: flex-end;
+  margin: 0 0 20px;
+}
+
+.dsh-user-bubble {
+  max-width: 82%;
+  padding: 8px 16px;
+  border-radius: 20px;
+  background: #edf3fe;
+  color: var(--dsh-ink);
+  font-size: 14px;
+  line-height: 22px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.dsh-assistant {
+  margin: 0 0 20px;
+  color: var(--dsh-ink);
+  font-size: 14px;
+  line-height: 22px;
+}
+
+.dsh-assistant p {
+  margin: 0;
+}
+
+.dsh-assistant p + p {
+  margin-top: 10px;
+}
+
+.dsh-code-inline {
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: #f1f2f4;
+  font-family: var(--mono);
+  font-size: 13px;
+}
+
+/* 审批：DSH 把审批卡放在输入框上方的 composer 座位，不放进消息流。 */
+.dsh-approval-seat {
+  flex: none;
+  padding: 8px 16px 12px;
+  background: #fff;
+}
+
+.dsh-approval-card {
+  overflow: hidden;
+  width: 100%;
+  border: 1px solid var(--dsh-warn-line);
+  border-radius: var(--dsh-radius-xl);
+  background: #fff;
+  box-shadow: 0 8px 24px rgba(15, 17, 21, 0.06);
+}
+
+.dsh-approval-strip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px;
+  background: var(--dsh-warn-soft);
+  color: var(--dsh-warn);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.dsh-state-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--dsh-warn);
+  flex: none;
+}
+
+.dsh-approval-card[data-resolved="true"] .dsh-state-dot {
+  background: #22a06b;
+}
+
+.dsh-approval-card[data-resolved="true"] .dsh-approval-strip {
+  color: #1f7a52;
+}
+
+.dsh-approval-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 16px 0;
+}
+
+.dsh-approval-heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+
+.dsh-approval-headline {
+  color: var(--dsh-ink);
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 24px;
+}
+
+.dsh-approval-desc {
+  margin: 0;
+  color: var(--dsh-secondary);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.dsh-approval-command {
+  color: var(--dsh-tertiary);
+  font-family: var(--mono);
+  font-size: 13px;
+  line-height: 20px;
+  word-break: break-all;
+}
+
+.dsh-approval-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 14px 16px;
+}
+
+.dsh-approval-actions[hidden] {
+  display: none;
+}
+
+.dsh-approval-resolved {
+  padding: 0 16px 14px;
+  color: var(--dsh-secondary);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.dsh-approval-resolved[hidden] {
+  display: none;
+}
+
+/* DSH 按钮：32px 高、10px 圆角，主按钮是墨色而不是主题绿。 */
+.dsh-btn {
+  min-height: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 12px;
+  border-radius: 10px;
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.dsh-btn:disabled {
+  cursor: default;
+  opacity: 0.42;
+}
+
+.dsh-btn-outline {
+  border: 0.5px solid var(--dsh-border-strong);
+  background: transparent;
+  color: var(--dsh-ink);
+}
+
+.dsh-btn-primary {
+  border: 0.5px solid var(--dsh-ink);
+  background: var(--dsh-ink);
+  color: #fff;
+}
+
+/* 输入框：DSH InputBar 的白卡 + 底部工具排。 */
+.dsh-composer-seat {
+  flex: none;
+  padding: 0 16px calc(10px + var(--safe-bottom));
+  background: #fff;
+}
+
+.dsh-input-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 8px;
+  border-radius: var(--dsh-radius-xl);
+  background: #fff;
+  box-shadow:
+    0 0 0 0.5px var(--dsh-border),
+    0 8px 24px rgba(15, 17, 21, 0.07);
+}
+
+.dsh-input-line {
+  display: flex;
+  align-items: flex-start;
+  padding: 0 8px 0 14px;
+}
+
+.dsh-input-line input {
+  width: 100%;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--dsh-ink);
+  font-size: 16px;
+  line-height: 24px;
+}
+
+.dsh-input-line input::placeholder {
+  color: var(--dsh-caption);
+}
+
+.dsh-input-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 0 8px 6px;
+}
+
+.dsh-add {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  flex: none;
+  background: #f1f2f4;
+  color: var(--dsh-ink);
+}
+
+.dsh-add .icon {
+  width: 15px;
+  height: 15px;
+  stroke-width: 2;
+}
+
+.dsh-chip {
+  min-height: 28px;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 0 6px;
+  border-radius: 8px;
+  color: var(--dsh-secondary);
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.dsh-chip .icon {
+  width: 12px;
+  height: 12px;
+  color: var(--dsh-tertiary);
+  stroke-width: 1.8;
+}
+
+.dsh-toolbar-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-left: auto;
+}
+
+.dsh-send {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  flex: none;
+  background: var(--dsh-blue);
+  color: #fff;
+  transform: translateY(-2px);
+}
+
+.dsh-send .icon {
+  width: 18px;
+  height: 18px;
+  stroke-width: 2.2;
+}
+
+/* 问题卡：DSH 的 composer takeover，不是全屏表单。 */
+.dsh-question-seat {
+  flex: none;
+  padding: 6px 16px 10px;
+  background: #fff;
+}
+
+.dsh-qcard {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-height: min(60vh, 520px);
+  padding: 0 0 10px;
+  overflow: hidden;
+  border-radius: var(--dsh-radius-xl);
+  background: #fff;
+  box-shadow:
+    0 0 0 0.5px var(--dsh-border),
+    0 12px 32px rgba(15, 17, 21, 0.08);
+}
+
+.dsh-qhead {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex: none;
+  padding: 10px 12px 0 18px;
+}
+
+.dsh-qheading {
+  flex: 1;
+  min-width: 0;
+}
+
+.dsh-qeyebrow {
+  margin-bottom: 3px;
+  color: var(--dsh-tertiary);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.dsh-qtitle {
+  margin: 0;
+  color: var(--dsh-ink);
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 21px;
+}
+
+.dsh-qhead-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  margin-left: auto;
+}
+
+.dsh-qicon {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  color: var(--dsh-tertiary);
+}
+
+.dsh-qicon .icon {
+  width: 16px;
+  height: 16px;
+  stroke-width: 1.8;
+}
+
+.dsh-qicon:disabled {
+  color: #d8dade;
+  cursor: default;
+}
+
+.dsh-qbody {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.dsh-qoptions {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin: 8px 0 0;
+  padding: 4px 8px;
+}
+
+.dsh-qoption {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 6px;
+  border: 0.5px solid transparent;
+  border-radius: 12px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+}
+
+.dsh-qoption.is-selected {
+  border-color: var(--dsh-border);
+  background: var(--dsh-hover);
+}
+
+.dsh-qnumber {
+  display: grid;
+  place-items: center;
+  flex: 0 0 20px;
+  width: 20px;
+  height: 20px;
+  margin-top: 2px;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.04);
+  color: var(--dsh-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 18px;
+}
+
+.dsh-qcopy {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.dsh-qline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 6px;
+}
+
+.dsh-qlabel {
+  color: var(--dsh-ink);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 24px;
+}
+
+.dsh-qbadge {
+  padding: 0 4px;
+  border-radius: 4px;
+  background: var(--dsh-selected);
+  color: var(--dsh-blue);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 18px;
+}
+
+.dsh-qdesc {
+  display: block;
+  color: var(--dsh-tertiary);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.dsh-custom-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-height: 40px;
+  margin: 4px 0 0;
+  padding: 8px 6px;
+  border: 0.5px solid transparent;
+  border-radius: 12px;
+}
+
+.dsh-custom-row:focus-within {
+  border-color: var(--dsh-border);
+  background: var(--dsh-hover);
+}
+
+.dsh-custom-icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 20px;
+  width: 20px;
+  height: 20px;
+  margin-top: 2px;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.04);
+  color: var(--dsh-tertiary);
+}
+
+.dsh-custom-icon .icon {
+  width: 13px;
+  height: 13px;
+  stroke-width: 2;
+}
+
+.dsh-custom-row input {
+  flex: 1;
+  min-width: 0;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--dsh-ink);
+  font-size: 14px;
+  line-height: 24px;
+}
+
+.dsh-custom-row input::placeholder {
+  color: var(--dsh-caption);
+}
+
+.dsh-qfooter {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  flex: none;
+  margin-top: 10px;
+  padding: 0 10px;
+}
+
+.dsh-pager {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+}
+
+.dsh-progress {
+  padding: 0 4px;
+  color: var(--dsh-secondary);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 24px;
+  white-space: nowrap;
+  word-spacing: -2px;
+}
+
+.dsh-qactions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+
+/* 会话进行中：工具调用行、运行状态和停止按钮。 */
+.dsh-tools {
+  margin: 0 0 20px;
+}
+
+.dsh-tool {
+  overflow: hidden;
+  border: 0.5px solid var(--dsh-border);
+  border-radius: 12px;
+  background: #fff;
+}
+
+.dsh-tool + .dsh-tool {
+  margin-top: 8px;
+}
+
+.dsh-tool-head {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+}
+
+.dsh-tool-head:active {
+  background: var(--dsh-hover);
+}
+
+.dsh-tool-icon {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  display: grid;
+  place-items: center;
+  flex: none;
+  background: #f1f2f4;
+  color: var(--dsh-secondary);
+}
+
+.dsh-tool-icon .icon {
+  width: 14px;
+  height: 14px;
+  stroke-width: 1.8;
+}
+
+.dsh-tool-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--dsh-ink);
+  font-size: 13px;
+  line-height: 20px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dsh-tool-status {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  color: var(--dsh-tertiary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.dsh-tool-status .icon {
+  width: 13px;
+  height: 13px;
+  stroke-width: 2;
+}
+
+.dsh-tool-status.is-running {
+  color: #2f5fd0;
+}
+
+.dsh-tool-chevron {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  color: var(--dsh-tertiary);
+  transition: transform 160ms ease;
+}
+
+.dsh-tool.is-open .dsh-tool-chevron {
+  transform: rotate(180deg);
+}
+
+.dsh-tool-body {
+  padding: 0 12px 12px 44px;
+}
+
+.dsh-tool-output {
+  margin: 0;
+  padding: 8px 12px;
+  overflow-wrap: anywhere;
+  border-radius: 8px;
+  background: #f6f7f8;
+  color: var(--dsh-secondary);
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 18px;
+  white-space: pre-wrap;
+}
+
+.dsh-caret {
+  display: inline-block;
+  width: 2px;
+  height: 15px;
+  margin-left: 2px;
+  border-radius: 1px;
+  background: var(--dsh-ink);
+  vertical-align: -2px;
+  animation: dsh-caret 1s steps(1) infinite;
+}
+
+@keyframes dsh-caret {
+  50% {
+    opacity: 0;
+  }
+}
+
+.dsh-run-status {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  padding: 0 20px 8px;
+  background: #fff;
+  color: var(--dsh-secondary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.dsh-run-status[data-stopped="true"] {
+  color: var(--dsh-tertiary);
+}
+
+.dsh-run-status[data-stopped="true"] .dsh-spinner {
+  display: none;
+}
+
+.dsh-run-time {
+  margin-left: auto;
+  color: var(--dsh-caption);
+  font-variant-numeric: tabular-nums;
+}
+
+.dsh-spinner {
+  width: 12px;
+  height: 12px;
+  flex: none;
+  border: 1.5px solid var(--dsh-border-strong);
+  border-top-color: var(--dsh-blue);
+  border-radius: 50%;
+  animation: dsh-spin 800ms linear infinite;
+}
+
+.dsh-spinner-sm {
+  width: 10px;
+  height: 10px;
+  border-width: 1.2px;
+}
+
+@keyframes dsh-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* 运行中把发送按钮换成停止：方角图标，和 DSH 的停止动作一致。 */
+.dsh-stop {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  flex: none;
+  background: var(--dsh-ink);
+  color: #fff;
+  transform: translateY(-2px);
+}
+
+.dsh-stop .icon {
+  width: 13px;
+  height: 13px;
+  fill: currentColor;
+  stroke: none;
+}
+
+.dsh-stop:disabled {
+  cursor: default;
+  opacity: 0.42;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dsh-spinner {
+    animation: none;
+  }
+}

@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="dsh-design" content="app" />
+    <title>回答问题</title>
+    <link rel="stylesheet" href="tokens.css" />
+    <link rel="stylesheet" href="app.css" />
+    <link rel="stylesheet" href="dsh.css" />
+    <script src="app.js" defer></script>
+  </head>
+  <body>
+    <div class="screen dsh-screen">
+      <div class="statusbar" aria-hidden="true">
+        <span class="status-time">9:41</span>
+        <span class="status-icons">
+          <svg class="icon"><use href="#i-signal"></use></svg>
+          <svg class="icon"><use href="#i-wifi"></use></svg>
+          <svg class="icon"><use href="#i-battery"></use></svg>
+        </span>
+      </div>
+
+      <header class="dsh-chat-head">
+        <a class="dsh-back" href="session.html" aria-label="返回会话">
+          <svg class="icon"><use href="#i-arrow-left"></use></svg>
+        </a>
+        <div class="dsh-chat-headtext">
+          <h1 class="dsh-chat-title">检查报修单滑动弹窗</h1>
+          <a class="dsh-chat-sub" href="device.html?from=session">
+            <span class="dsh-online" aria-hidden="true"></span>
+            公司电脑 · yurun-zc-app
+            <svg class="icon" aria-hidden="true"><use href="#i-chevron-down"></use></svg>
+          </a>
+        </div>
+        <button class="dsh-more" type="button" aria-label="更多" data-toast="会话操作">
+          <svg class="icon"><use href="#i-more"></use></svg>
+        </button>
+      </header>
+
+      <main class="dsh-chat-scroll">
+        <p class="dsh-date">今天 14:02</p>
+
+        <div class="dsh-user-row">
+          <div class="dsh-user-bubble">
+            报修单列表左滑删除时，第二次滑动弹窗会叠在一起，帮我看下。
+          </div>
+        </div>
+
+        <div class="dsh-assistant">
+          <p>
+            我先看了左滑删除的手势链，问题像是第二次
+            <span class="dsh-code-inline">openSwipe</span>
+            时没有先关闭上一个弹窗。
+          </p>
+          <p>复现前需要你定一下旧弹窗的处理方式。</p>
+        </div>
+      </main>
+
+      <div class="dsh-question-seat">
+        <section class="dsh-qcard" aria-labelledby="question-title">
+          <header class="dsh-qhead">
+            <div class="dsh-qheading">
+              <div class="dsh-qeyebrow">需要你确认</div>
+              <h2 class="dsh-qtitle" id="question-title">第二次左滑时，旧弹窗应该怎么处理？</h2>
+            </div>
+            <div class="dsh-qhead-actions">
+              <button class="dsh-qicon" type="button" aria-label="收起问题卡片" data-q-minimize>
+                <svg class="icon"><use href="#i-chevron-down"></use></svg>
+              </button>
+              <button class="dsh-qicon" type="button" aria-label="放弃整组问题" data-q-close>
+                <svg class="icon"><use href="#i-x"></use></svg>
+              </button>
+            </div>
+          </header>
+
+          <div class="dsh-qbody">
+            <div class="dsh-qoptions" role="radiogroup" aria-label="选择处理方式">
+              <button class="dsh-qoption is-selected" type="button" role="radio" aria-checked="true" data-q-option="close">
+                <span class="dsh-qnumber" aria-hidden="true">1</span>
+                <span class="dsh-qcopy">
+                  <span class="dsh-qline">
+                    <span class="dsh-qlabel">先关闭旧弹窗，再打开新的</span>
+                    <span class="dsh-qbadge">推荐</span>
+                  </span>
+                  <span class="dsh-qdesc">保持现有手势链，改动最小</span>
+                </span>
+              </button>
+
+              <button class="dsh-qoption" type="button" role="radio" aria-checked="false" data-q-option="stack">
+                <span class="dsh-qnumber" aria-hidden="true">2</span>
+                <span class="dsh-qcopy">
+                  <span class="dsh-qline">
+                    <span class="dsh-qlabel">保留两个弹窗，允许叠层</span>
+                  </span>
+                  <span class="dsh-qdesc">需要补 z-index 和点击穿透</span>
+                </span>
+              </button>
+
+              <button class="dsh-qoption" type="button" role="radio" aria-checked="false" data-q-option="both">
+                <span class="dsh-qnumber" aria-hidden="true">3</span>
+                <span class="dsh-qcopy">
+                  <span class="dsh-qline">
+                    <span class="dsh-qlabel">关闭旧弹窗，同时加防抖</span>
+                  </span>
+                  <span class="dsh-qdesc">两条改动一起做，避免再次触发</span>
+                </span>
+              </button>
+
+              <label class="dsh-custom-row">
+                <span class="dsh-custom-icon" aria-hidden="true">
+                  <svg class="icon"><use href="#i-plus"></use></svg>
+                </span>
+                <input type="text" placeholder="输入你的答案" aria-label="输入你的答案" data-q-custom />
+              </label>
+            </div>
+          </div>
+
+          <footer class="dsh-qfooter">
+            <div class="dsh-pager">
+              <button class="dsh-qicon" type="button" aria-label="上一题" disabled>
+                <svg class="icon"><use href="#i-chevron-left"></use></svg>
+              </button>
+              <span class="dsh-progress">1 / 2</span>
+              <button class="dsh-qicon" type="button" aria-label="下一题" data-q-pager-next>
+                <svg class="icon"><use href="#i-chevron-right"></use></svg>
+              </button>
+            </div>
+            <div class="dsh-qactions">
+              <button class="dsh-btn dsh-btn-outline" type="button" data-q-skip>跳过</button>
+              <button class="dsh-btn dsh-btn-primary" type="button" data-q-next>下一题</button>
+            </div>
+          </footer>
+        </section>
+      </div>
+    </div>
+  </body>
+</html>

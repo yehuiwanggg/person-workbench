@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="dsh-design" content="app" />
+    <title>任务运行设置</title>
+    <link rel="stylesheet" href="tokens.css" />
+    <link rel="stylesheet" href="app.css" />
+    <script src="app.js" defer></script>
+  </head>
+  <body>
+    <div class="screen sheet-screen">
+      <div class="statusbar" aria-hidden="true">
+        <span class="status-time">9:41</span>
+        <span class="status-icons">
+          <svg class="icon"><use href="#i-signal"></use></svg>
+          <svg class="icon"><use href="#i-wifi"></use></svg>
+          <svg class="icon"><use href="#i-battery"></use></svg>
+        </span>
+      </div>
+
+      <div class="sheet-bg" aria-hidden="true">
+        <div class="fake-head">
+          <span class="fake-circle"></span>
+          <span class="fake-head-lines">
+            <span class="skeleton-line" style="width: 148px"></span>
+            <span class="skeleton-line" style="width: 92px; margin-top: 8px"></span>
+          </span>
+        </div>
+        <div class="fake-body">
+          <span class="skeleton-line" style="width: 76%; margin-left: auto"></span>
+          <span class="skeleton-line" style="width: 88%; margin-top: 24px"></span>
+          <span class="skeleton-line" style="width: 62%; margin-top: 8px"></span>
+          <span class="fake-card"></span>
+        </div>
+      </div>
+      <div class="sheet-scrim" aria-hidden="true"></div>
+
+      <section class="sheet" aria-labelledby="sheet-title">
+        <div class="sheet-grab" aria-hidden="true"></div>
+        <div class="sheet-head">
+          <h2 id="sheet-title">任务运行设置</h2>
+          <a class="icon-btn" href="session.html" aria-label="关闭">
+            <svg class="icon"><use href="#i-x"></use></svg>
+          </a>
+        </div>
+
+        <a class="sheet-row" href="device.html?from=run-settings">
+          <span class="label">设备</span>
+          <span class="value">
+            <span class="online-dot" aria-hidden="true"></span>
+            公司电脑
+          </span>
+          <svg class="icon icon-sm" aria-hidden="true"><use href="#i-chevron-right"></use></svg>
+        </a>
+        <button class="sheet-row" type="button" data-toast="分组：yurun-zc-app">
+          <span class="label">分组</span>
+          <span class="value">yurun-zc-app</span>
+          <svg class="icon icon-sm" aria-hidden="true"><use href="#i-chevron-right"></use></svg>
+        </button>
+        <button class="sheet-row" type="button" data-toast="权限模式：默认权限">
+          <span class="label">权限模式</span>
+          <span class="value">默认权限</span>
+          <svg class="icon icon-sm" aria-hidden="true"><use href="#i-chevron-right"></use></svg>
+        </button>
+        <button class="sheet-row" type="button" data-toast="模型：DeepSeek V4">
+          <span class="label">模型</span>
+          <span class="value">DeepSeek V4</span>
+          <svg class="icon icon-sm" aria-hidden="true"><use href="#i-chevron-right"></use></svg>
+        </button>
+
+        <a class="btn btn-primary btn-block" href="session.html" style="margin-top: 16px">完成</a>
+      </section>
+    </div>
+  </body>
+</html>
