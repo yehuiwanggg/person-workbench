@@ -9,3 +9,5 @@ dist/
 .DS_Store
 # sql-studio 官方二进制（54MB）不进 git，用 npm run fetch:sql-studio 获取
 resources/sql-studio/
+# 从 DSH Web UI 解包出来的参考片段，只在本机比对用，不入库
+test/dsh-web-ui-ref/
