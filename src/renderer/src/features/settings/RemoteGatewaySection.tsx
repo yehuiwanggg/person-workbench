@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { ReactElement } from 'react'
 import type { RemoteGatewayState } from '../../../../shared/remote-gateway'
+import { DEFAULT_PUBLIC_GATEWAY_URL } from '../../../../shared/mobile-remote'
 
 function errorText(error: unknown): string {
   const text = error instanceof Error ? error.message : String(error)
@@ -69,7 +70,7 @@ export function RemoteGatewaySection(): ReactElement {
         <input
           className="settings-input mobile-remote-name"
           value={publicUrl}
-          placeholder="http://公网地址:8792/remote-gateway"
+          placeholder={DEFAULT_PUBLIC_GATEWAY_URL || 'http://公网地址:8792/remote-gateway'}
           aria-label="公网网关地址"
           onChange={(event) => setPublicUrl(event.target.value)}
         />

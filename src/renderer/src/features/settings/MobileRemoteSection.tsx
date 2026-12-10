@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent, ReactElement } from 'react'
 import type { MobileRemoteDevice, MobileRemoteState } from '../../../../shared/mobile-remote'
+import { DEFAULT_CONTROL_PLANE_URL } from '../../../../shared/mobile-remote'
 
 type AuthMode = 'login' | 'register'
 
@@ -142,7 +143,7 @@ export function MobileRemoteSection(): ReactElement {
           value={serverUrl}
           disabled={busy || state.signedIn}
           aria-label="控制面地址"
-          placeholder="http://127.0.0.1:8790"
+          placeholder={DEFAULT_CONTROL_PLANE_URL}
           onChange={(event) => setServerUrl(event.target.value)}
         />
         <button

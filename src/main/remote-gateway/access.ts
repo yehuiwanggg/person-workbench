@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync 
 import { networkInterfaces } from 'node:os'
 import { join, dirname } from 'node:path'
 import type { RemoteGatewayState } from '../../shared/remote-gateway'
+import { DEFAULT_PUBLIC_GATEWAY_URL } from '../../shared/mobile-remote'
 
 const DEFAULT_PORT = 8791
 
@@ -65,7 +66,11 @@ export class RemoteGatewayService {
       token: typeof raw.token === 'string' ? raw.token : '',
       workbenchId: typeof raw.workbenchId === 'string' ? raw.workbenchId : '',
       controlPlaneUrl: typeof raw.controlPlaneUrl === 'string' ? raw.controlPlaneUrl : '',
-      publicGatewayUrl: typeof raw.publicGatewayUrl === 'string' ? raw.publicGatewayUrl : '',
+      // 发行包写死了部署方的公网入口；用户没手动改过时直接用它，省掉一步配置。
+      publicGatewayUrl:
+        typeof raw.publicGatewayUrl === 'string' && raw.publicGatewayUrl.trim() !== ''
+          ? raw.publicGatewayUrl
+          : DEFAULT_PUBLIC_GATEWAY_URL,
       devices: Array.isArray(raw.devices) ? raw.devices : [],
     }
   }

@@ -9,7 +9,7 @@
     "esModuleInterop": true,
     "skipLibCheck": true,
     "resolveJsonModule": true,
-    "types": ["node", "electron"],
+    "types": ["node", "electron", "vite/client"],
     "lib": ["ES2022"]
   },
   "include": [

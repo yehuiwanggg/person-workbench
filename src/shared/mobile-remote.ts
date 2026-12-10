@@ -71,4 +71,18 @@ export interface MobileRemoteApi {
   onChanged: (callback: (state: MobileRemoteState) => void) => () => void
 }
 
-export const DEFAULT_CONTROL_PLANE_URL = 'http://127.0.0.1:8790'
+function envUrl(value: unknown, fallback: string): string {
+  return typeof value === 'string' && value.trim() !== '' ? value.trim() : fallback
+}
+
+/**
+ * 发行包通过 .env.production 注入正式的默认地址；开发态没有注入时回退本机控制面，
+ * 避免开发时误连线上环境，也避免发布后因为忘记改地址让用户连不上。
+ */
+export const DEFAULT_CONTROL_PLANE_URL = envUrl(
+  import.meta.env?.VITE_CONTROL_PLANE_URL,
+  'http://127.0.0.1:8790',
+)
+
+/** 公网网关地址（隧道入口）。未配置时为空，等用户在设置里显式填写。 */
+export const DEFAULT_PUBLIC_GATEWAY_URL = envUrl(import.meta.env?.VITE_PUBLIC_GATEWAY_URL, '')

@@ -32,6 +32,9 @@ function cspPlugin(): Plugin {
 export default defineConfig({
   main: {
     plugins: [externalizeDepsPlugin()],
+    // 三个进程都从项目根读 .env.*：发行包的控制面/公网网关地址写在 .env.production，
+    // 默认 envDir 是各自 root（renderer 是 src/renderer），不统一会漏读。
+    envDir: resolve(__dirname),
     build: {
       rollupOptions: {
         input: resolve(__dirname, 'src/main/index.ts')
@@ -40,6 +43,7 @@ export default defineConfig({
   },
   preload: {
     plugins: [externalizeDepsPlugin()],
+    envDir: resolve(__dirname),
     build: {
       rollupOptions: {
         input: resolve(__dirname, 'src/preload/index.ts')
@@ -48,6 +52,7 @@ export default defineConfig({
   },
   renderer: {
     root: resolve(__dirname, 'src/renderer'),
+    envDir: resolve(__dirname),
     // 显式绑定 IPv4：Windows 上 localhost 可能先解析到 ::1，而主窗口加载的是
     // http://127.0.0.1:5173，Vite 只监听 ::1 时会 ERR_CONNECTION_REFUSED。
     // 固定端口也避免端口漂移后主窗口仍指向旧地址。
