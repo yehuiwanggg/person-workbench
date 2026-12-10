@@ -22,6 +22,7 @@ export class WorkbenchHeartbeat {
     private readonly client: () => ControlPlaneClient,
     private readonly getWorkbench: () => StoredWorkbench | null,
     private readonly version: string,
+    private readonly getGatewayUrl: () => string,
     private readonly onChange: () => void,
   ) {}
 
@@ -56,7 +57,12 @@ export class WorkbenchHeartbeat {
     const workbench = this.getWorkbench()
     if (!workbench || this.disposed) return
     try {
-      const result = await this.client().heartbeat(workbench.id, workbench.secret, this.version)
+      const result = await this.client().heartbeat(
+        workbench.id,
+        workbench.secret,
+        this.version,
+        this.getGatewayUrl() || undefined,
+      )
       this.online = result.ok
       this.lastSeenAt = result.serverTime
     } catch {

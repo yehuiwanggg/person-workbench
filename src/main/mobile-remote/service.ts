@@ -17,6 +17,16 @@ const TOKEN_REFRESH_MARGIN_MS = 30_000
 
 type ChangeListener = (state: MobileRemoteState) => void
 
+/**
+ * 网关绑定端口：注册工作台后把 id 与控制面地址写进网关，解绑/登出时清掉。
+ * 单独抽成接口，避免 mobile-remote 与 remote-gateway 互相 import 具体实现。
+ */
+export interface GatewayBindingPort {
+  bindWorkbench(input: { workbenchId: string; controlPlaneUrl: string }): void
+  clearBinding(): void
+  publicUrl(): string
+}
+
 function toUser(session: SessionResponse): MobileRemoteUser {
   return { ...session.user }
 }
@@ -43,12 +53,14 @@ export class MobileRemoteService {
   constructor(
     userDataDir: string,
     private readonly version: string,
+    private readonly gateway: GatewayBindingPort,
   ) {
     this.store = new MobileRemoteStore(userDataDir)
     this.heartbeat = new WorkbenchHeartbeat(
       () => this.client(),
       () => this.store.snapshot().workbench,
       version,
+      () => this.gateway.publicUrl(),
       () => this.broadcast(),
     )
     this.pairing = new PairingController(
@@ -134,6 +146,7 @@ export class MobileRemoteService {
       }
     }
     this.store.clearSession()
+    this.gateway.clearBinding()
     this.resetRuntime()
     this.broadcast()
     return this.getState()
@@ -158,6 +171,7 @@ export class MobileRemoteService {
       }
     }
     this.store.clearWorkbench()
+    this.gateway.clearBinding()
     this.heartbeat.reset()
     this.broadcast()
     return this.getState()
@@ -198,6 +212,7 @@ export class MobileRemoteService {
     // 换账号时旧工作台属于上一个账号，服务端不会认这个凭据，必须先清掉再重新注册。
     if (previous.account && previous.account.id !== session.user.id) {
       this.store.clearWorkbench()
+      this.gateway.clearBinding()
     }
     this.store.setSession(toUser(session), toTokens(session))
     this.resetRuntime()
@@ -217,6 +232,7 @@ export class MobileRemoteService {
   private async ensureWorkbench(name: string): Promise<void> {
     const snapshot = this.store.snapshot()
     if (snapshot.workbench) {
+      this.syncGatewayBinding()
       this.heartbeat.start()
       return
     }
@@ -240,6 +256,7 @@ export class MobileRemoteService {
       privateJwk,
       secret,
     })
+    this.syncGatewayBinding()
     this.heartbeat.start()
   }
 
@@ -285,7 +302,24 @@ export class MobileRemoteService {
 
   private ensureHeartbeat(): void {
     const snapshot = this.store.snapshot()
-    if (snapshot.workbench && snapshot.tokens) this.heartbeat.start()
+    if (snapshot.workbench && snapshot.tokens) {
+      this.syncGatewayBinding()
+      this.heartbeat.start()
+    }
+  }
+
+  /**
+   * 把控制面里的工作台 id 同步给本机网关。
+   * 网关要靠 workbenchId 校验配对凭证的 aud、靠 controlPlaneUrl 拉 JWKS；
+   * 老版本升级上来的用户本地已有工作台但没有绑定，这里补写一次即可。
+   */
+  private syncGatewayBinding(): void {
+    const snapshot = this.store.snapshot()
+    if (!snapshot.workbench) return
+    this.gateway.bindWorkbench({
+      workbenchId: snapshot.workbench.id,
+      controlPlaneUrl: snapshot.serverUrl,
+    })
   }
 
   private resetRuntime(): void {

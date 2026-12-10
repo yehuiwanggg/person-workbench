@@ -33,10 +33,12 @@ export class PairingController {
   }
 
   async start(): Promise<void> {
+    console.log('[pairing-debug] start()', Boolean(this.pairing), Boolean(this.getWorkbench()))
     if (this.pairing) return
     const workbench = this.getWorkbench()
     if (!workbench) throw new Error('请先注册这台电脑')
     const result = await this.client().createPairing(workbench.id, workbench.secret)
+    console.log('[pairing-debug] created', result.code)
     this.pairing = {
       pairingId: result.pairingId,
       code: result.code,

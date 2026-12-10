@@ -126,11 +126,12 @@ export class ControlPlaneClient {
     workbenchId: string,
     secret: string,
     version: string,
+    gatewayUrl?: string,
   ): Promise<{ ok: boolean; serverTime: string }> {
     return this.request(`/cp/v1/workbenches/${workbenchId}/heartbeat`, {
       method: 'POST',
       workbenchSecret: secret,
-      body: { version },
+      body: { version, gatewayUrl },
     })
   }
 

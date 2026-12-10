@@ -281,11 +281,15 @@ if (!gotLock) {
     registerSettingsIpc(settingsService)
     settingsService.start()
 
-    // 手机远程：控制面账号与配对码。网关（WSS）后续接入，这里先保证配对链路可用。
-    mobileRemoteService = new MobileRemoteService(app.getPath('userData'), app.getVersion())
+    // 手机远程：控制面账号与配对码。网关要靠工作台绑定校验手机配对，所以先建网关服务再注入。
+    const remoteGatewayService = new RemoteGatewayService(app.getPath('userData'))
+    mobileRemoteService = new MobileRemoteService(
+      app.getPath('userData'),
+      app.getVersion(),
+      remoteGatewayService,
+    )
     disposeMobileRemoteIpc = registerMobileRemoteIpc(mobileRemoteService)
     // 网关局域网开关写用户目录下的 gateway-access.json，网关每个请求现读，无需重启 DSH。
-    const remoteGatewayService = new RemoteGatewayService(app.getPath('userData'))
     registerRemoteGatewayIpc(remoteGatewayService)
 
     // 任务完成音：DSH 的 turn/end 由插件 SSE 广播，主进程订阅后直接播，

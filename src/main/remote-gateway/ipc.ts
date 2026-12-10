@@ -8,4 +8,8 @@ export function registerRemoteGatewayIpc(service: RemoteGatewayService): void {
     return service.setLanEnabled(enabled)
   })
   ipcMain.handle('remote-gateway:rotate-token', () => service.rotateToken())
+  ipcMain.handle('remote-gateway:set-public-url', (_event, url: unknown) => {
+    if (typeof url !== 'string') throw new Error('参数无效')
+    return service.setPublicUrl(url)
+  })
 }

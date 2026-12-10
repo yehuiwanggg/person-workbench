@@ -355,6 +355,8 @@ const api: PersonWorkbenchApi = {
       ipcRenderer.invoke('remote-gateway:set-lan-enabled', enabled) as Promise<RemoteGatewayState>,
     rotateToken: () =>
       ipcRenderer.invoke('remote-gateway:rotate-token') as Promise<RemoteGatewayState>,
+    setPublicUrl: (url: string) =>
+      ipcRenderer.invoke('remote-gateway:set-public-url', url) as Promise<RemoteGatewayState>,
   } satisfies RemoteGatewayApi,
   screenshot: {
     prewarm: () => ipcRenderer.invoke('shot:prewarm') as Promise<void>,

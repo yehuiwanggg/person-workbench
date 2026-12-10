@@ -4,10 +4,13 @@
 import { hostname } from 'node:os'
 import { GatewayError } from './errors.js'
 import { isLoopbackAddress } from './access.js'
+import { ControlPlaneKeys, issueDeviceToken, saveDeviceToken } from './device-tokens.js'
 
 export const PREFIX = '/remote-gateway'
 const VERSION = '0.1.0'
 const MAX_BODY_BYTES = 1024 * 1024
+// 控制面公钥缓存跨请求共用，避免每次配对都去拉 JWKS。
+const controlPlaneKeys = new ControlPlaneKeys()
 
 function defaultOrigins() {
   const configured = process.env.PERSON_WORKBENCH_GATEWAY_ORIGINS
@@ -113,6 +116,58 @@ async function readJson(req, upstream) {
   return body
 }
 
+/**
+ * 配对换取设备令牌。
+ * 输入是控制面签发的短期 pairingGrant（Bearer），验签通过且 aud 是本机工作台时，
+ * 网关签一个长期设备令牌写进 gateway-access.json，并只在这次响应里回给手机（之后只存哈希）。
+ */
+async function handleDeviceSession(req, res, upstream, access) {
+  if (!access) return sendError(req, res, 409, 'not_bound', '网关没有绑定控制面，无法完成配对')
+  const policy = access.readPolicy()
+  if (!policy.workbenchId || !policy.controlPlaneUrl) {
+    return sendError(req, res, 409, 'not_bound', '请先在桌面端「手机远程」里登录控制面并注册工作台')
+  }
+  const header = req.headers?.authorization
+  const match = typeof header === 'string' ? /^Bearer\s+(.+)$/i.exec(header.trim()) : null
+  if (!match) return sendError(req, res, 401, 'unauthorized', '缺少配对凭证')
+  let payload
+  try {
+    const base = policy.controlPlaneUrl.replace(/\/+$/, '')
+    payload = await controlPlaneKeys.verify(`${base}/cp/v1/jwks`, match[1].trim())
+  } catch (error) {
+    return sendError(
+      req,
+      res,
+      401,
+      'grant_invalid',
+      error instanceof Error ? error.message : '配对凭证无效',
+    )
+  }
+  if (payload.aud !== policy.workbenchId) {
+    return sendError(req, res, 403, 'invalid_audience', '配对凭证不属于这台工作台')
+  }
+  const deviceId = typeof payload.sub === 'string' ? payload.sub : ''
+  if (deviceId === '') return sendError(req, res, 400, 'bad_grant', '配对凭证缺少设备标识')
+  let body = {}
+  try {
+    body = (await upstream.readBody(req)) ?? {}
+  } catch {
+    body = {}
+  }
+  const token = issueDeviceToken()
+  try {
+    saveDeviceToken({ file: access.file, deviceId, name: body?.name, token })
+  } catch {
+    return sendError(req, res, 500, 'store_failed', '保存设备令牌失败')
+  }
+  return sendJson(req, res, 200, {
+    ok: true,
+    deviceToken: token,
+    deviceId,
+    workbenchId: policy.workbenchId,
+  })
+}
+
 export async function handleRequest(req, res, upstream, access = null) {
   const origin = req.headers?.origin
   const lanEnabled = access ? access.isLanEnabled() : false
@@ -135,16 +190,24 @@ export async function handleRequest(req, res, upstream, access = null) {
     return
   }
 
-  if (access) {
-    const decision = access.check(req)
-    if (!decision.ok) return sendError(req, res, decision.status, decision.code, decision.message)
-  } else if (!isLoopback(req)) {
-    return sendError(req, res, 403, 'loopback_only', '网关只接受本机连接')
-  }
-
   const route = routeOf(req)
   if (route === null) return sendError(req, res, 404, 'not_found', '未知路径')
   const { pathname, url } = route
+
+  // 配对换设备令牌：这一步用的是控制面签发的短期 pairingGrant，
+  // 走完它就换成网关自己的长期设备令牌，之后手机不再依赖控制面在线。
+  if (method === 'POST' && pathname === '/device-session') {
+    return handleDeviceSession(req, res, upstream, access)
+  }
+
+  // 隧道/守护进程会把来源伪装成 127.0.0.1，必须靠它自己打的标记区分出「远端请求」。
+  const viaProxy = req.headers?.['x-pw-proxy'] === 'guard'
+  if (access) {
+    const decision = access.check(req, { remote: viaProxy })
+    if (!decision.ok) return sendError(req, res, decision.status, decision.code, decision.message)
+  } else if (!isLoopback(req) && !viaProxy) {
+    return sendError(req, res, 403, 'loopback_only', '网关只接受本机连接')
+  }
 
   try {
     if (method === 'GET' && pathname === '/health') {

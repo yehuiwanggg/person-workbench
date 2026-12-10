@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { FormEvent, ReactElement } from 'react'
 import type { MobileRemoteDevice, MobileRemoteState } from '../../../../shared/mobile-remote'
 
@@ -27,14 +27,26 @@ export function MobileRemoteSection(): ReactElement {
   const [displayName, setDisplayName] = useState('')
   const [workbenchName, setWorkbenchName] = useState('')
   const [remaining, setRemaining] = useState('')
+  // 配对成功是一个一次性事件：状态里的 pairing 变空时重拉设备列表，否则列表停在配对前的快照。
+  const hadPairing = useRef(false)
+
+  const reloadDevices = (): void => {
+    void window.personWorkbench.mobileRemote
+      .listDevices()
+      .then(setDevices)
+      .catch(() => undefined)
+  }
 
   useEffect(() => {
     let alive = true
     const apply = (next: MobileRemoteState): void => {
       if (!alive) return
+      const wasPairing = hadPairing.current
+      hadPairing.current = Boolean(next.pairing)
       setState(next)
       setServerUrl(next.serverUrl)
       setWorkbenchName((current) => current || next.workbench?.name || '')
+      if (wasPairing && !next.pairing) reloadDevices()
     }
     void window.personWorkbench.mobileRemote
       .getState()

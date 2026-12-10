@@ -1,8 +1,9 @@
-// 局域网访问策略：默认只允许回环；只有桌面端显式打开局域网开关并写入令牌后，
-// 才允许其他设备访问。令牌只存在用户目录 0600 文件里，不写进日志。
+// 访问策略：本机回环直连照旧；一旦开过局域网/隧道，远端请求必须带「设备令牌」或旧的静态令牌。
+// 设备令牌是配对时由网关签发的随机串，文件里只存 sha256，泄漏文件拿不到可用令牌。
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { timingSafeEqual } from 'node:crypto'
+import { hashToken } from './device-tokens.js'
 
 const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1'])
 
@@ -20,10 +21,28 @@ function tokenMatches(expected, actual) {
   return timingSafeEqual(left, right)
 }
 
+function hashMatches(expectedHash, actual) {
+  if (typeof expectedHash !== 'string' || expectedHash === '') return false
+  if (typeof actual !== 'string' || actual === '') return false
+  return timingSafeEqual(Buffer.from(hashToken(actual), 'hex'), Buffer.from(expectedHash, 'hex'))
+}
+
 function bearerToken(header) {
   if (typeof header !== 'string') return ''
   const match = /^Bearer\s+(.+)$/i.exec(header.trim())
   return match ? match[1].trim() : ''
+}
+
+function normalizeDevices(raw) {
+  if (!Array.isArray(raw)) return []
+  return raw.filter(
+    (item) =>
+      item &&
+      typeof item === 'object' &&
+      typeof item.id === 'string' &&
+      typeof item.tokenHash === 'string' &&
+      /^[0-9a-f]{64}$/i.test(item.tokenHash),
+  )
 }
 
 export class GatewayAccess {
@@ -38,10 +57,14 @@ export class GatewayAccess {
       return {
         lanEnabled: raw?.lanEnabled === true,
         token: typeof raw?.token === 'string' ? raw.token : '',
+        // 绑定到哪台控制面、哪台工作台：由桌面端注册成功后写入，配对凭证的 aud 必须与它一致。
+        workbenchId: typeof raw?.workbenchId === 'string' ? raw.workbenchId : '',
+        controlPlaneUrl: typeof raw?.controlPlaneUrl === 'string' ? raw.controlPlaneUrl : '',
+        devices: normalizeDevices(raw?.devices),
       }
     } catch {
-      // 文件不存在或损坏时按“未开启局域网”处理，不能因为读不到配置就放开访问。
-      return { lanEnabled: false, token: '' }
+      // 文件不存在或损坏时按「未开启局域网」处理，不能因为读不到配置就放开访问。
+      return { lanEnabled: false, token: '', workbenchId: '', controlPlaneUrl: '', devices: [] }
     }
   }
 
@@ -49,12 +72,27 @@ export class GatewayAccess {
     return this.readPolicy().lanEnabled
   }
 
-  check(req) {
-    if (isLoopbackAddress(req?.socket?.remoteAddress)) {
-      return { ok: true, lan: false, status: 200, code: null, message: '' }
-    }
+  /**
+   * @param {object} req Node 请求对象
+   * @param {{ remote?: boolean }} options remote=true 表示请求来自隧道/守护进程，
+   *   即使 socket 是回环也必须出示令牌（隧道会把来源伪装成 127.0.0.1）。
+   */
+  check(req, options = {}) {
+    const loopback = isLoopbackAddress(req?.socket?.remoteAddress)
     const policy = this.readPolicy()
-    if (!policy.lanEnabled) {
+    const provided = bearerToken(req?.headers?.authorization)
+
+    if (!options.remote && loopback && !policy.lanEnabled) {
+      return { ok: true, lan: false, status: 200, code: null, message: '', device: null }
+    }
+    const device = policy.devices.find((item) => hashMatches(item.tokenHash, provided))
+    if (device) {
+      return { ok: true, lan: !loopback, status: 200, code: null, message: '', device }
+    }
+    if (tokenMatches(policy.token, provided)) {
+      return { ok: true, lan: !loopback, status: 200, code: null, message: '', device: null }
+    }
+    if (!loopback && !policy.lanEnabled) {
       return {
         ok: false,
         lan: true,
@@ -63,16 +101,12 @@ export class GatewayAccess {
         message: '网关只接受本机连接；请先在桌面端开启局域网访问',
       }
     }
-    const provided = bearerToken(req?.headers?.authorization)
-    if (!tokenMatches(policy.token, provided)) {
-      return {
-        ok: false,
-        lan: true,
-        status: 401,
-        code: 'unauthorized',
-        message: '局域网访问令牌无效',
-      }
+    return {
+      ok: false,
+      lan: true,
+      status: 401,
+      code: 'unauthorized',
+      message: '设备未配对或令牌已失效',
     }
-    return { ok: true, lan: true, status: 200, code: null, message: '' }
   }
 }

@@ -6,17 +6,32 @@ import type { RemoteGatewayState } from '../../shared/remote-gateway'
 
 const DEFAULT_PORT = 8791
 
+interface StoredDevice {
+  id: string
+  name: string
+  tokenHash: string
+  pairedAt: string
+}
+
 interface StoredGatewayAccess {
   lanEnabled?: boolean
   token?: string
+  /** 绑定到控制面的工作台 id；网关用它校验配对凭证的 aud。 */
+  workbenchId?: string
+  /** 控制面地址，用于拉 JWKS 验签配对凭证。 */
+  controlPlaneUrl?: string
+  /** 手机远程使用的公网网关地址（隧道入口），心跳上报给控制面。 */
+  publicGatewayUrl?: string
+  /** 已配对设备，只存令牌哈希。 */
+  devices?: StoredDevice[]
 }
 
 /**
- * 本机网关的局域网开关。
+ * 本机网关的访问设置与工作台绑定。
  *
- * 网关插件每个请求都会重新读 gateway-access.json，所以切换不需要重启 DSH；
+ * 网关插件每个请求都会重新读 gateway-access.json，所以改配置不需要重启 DSH；
  * 但文件必须和网关同目录（PERSON_WORKBENCH_REMOTE_DIR 指向 userData/remote）。
- * 令牌只写本机 0600 文件，设置页展示它是为了让用户手输到 App。
+ * 写入必须保留未知字段（devices/workbenchId 等由插件也会写），因此统一先读后合并。
  */
 export class RemoteGatewayService {
   private readonly file: string
@@ -31,26 +46,38 @@ export class RemoteGatewayService {
       Number.isSafeInteger(fromEnv) && fromEnv > 0 && fromEnv < 65_536 ? fromEnv : DEFAULT_PORT
   }
 
-  private read(): StoredGatewayAccess {
+  private readRaw(): StoredGatewayAccess {
     if (!existsSync(this.file)) return {}
     try {
       const raw = JSON.parse(readFileSync(this.file, 'utf8')) as StoredGatewayAccess
-      return {
-        lanEnabled: raw.lanEnabled === true,
-        token: typeof raw.token === 'string' ? raw.token : '',
-      }
+      return raw !== null && typeof raw === 'object' ? raw : {}
     } catch {
       // 配置文件损坏时按关闭处理，宁可连不上也不放开局域网。
       return {}
     }
   }
 
-  private write(next: { lanEnabled: boolean; token: string }): void {
+  private read(): StoredGatewayAccess {
+    const raw = this.readRaw()
+    return {
+      ...raw,
+      lanEnabled: raw.lanEnabled === true,
+      token: typeof raw.token === 'string' ? raw.token : '',
+      workbenchId: typeof raw.workbenchId === 'string' ? raw.workbenchId : '',
+      controlPlaneUrl: typeof raw.controlPlaneUrl === 'string' ? raw.controlPlaneUrl : '',
+      publicGatewayUrl: typeof raw.publicGatewayUrl === 'string' ? raw.publicGatewayUrl : '',
+      devices: Array.isArray(raw.devices) ? raw.devices : [],
+    }
+  }
+
+  /** 读改写整个文件；next 里没提到的字段保持原样，避免冲掉网关插件写入的绑定与设备。 */
+  private patch(next: Partial<StoredGatewayAccess>): void {
+    const merged = { ...this.readRaw(), ...next }
     const dir = dirname(this.file)
     mkdirSync(dir, { recursive: true })
     const temp = `${this.file}.${randomUUID()}.tmp`
     try {
-      writeFileSync(temp, `${JSON.stringify(next, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 })
+      writeFileSync(temp, `${JSON.stringify(merged, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 })
       renameSync(temp, this.file)
     } catch (error) {
       try {
@@ -69,20 +96,54 @@ export class RemoteGatewayService {
       token: stored.token ?? '',
       port: this.port,
       urls: this.urls(),
+      workbenchId: stored.workbenchId ?? '',
+      controlPlaneUrl: stored.controlPlaneUrl ?? '',
+      publicUrl: stored.publicGatewayUrl ?? '',
+      pairedDevices: stored.devices?.length ?? 0,
     }
   }
 
   setLanEnabled(enabled: boolean): RemoteGatewayState {
     const stored = this.read()
     const token = stored.token || (enabled ? this.createToken() : '')
-    this.write({ lanEnabled: enabled, token })
+    this.patch({ lanEnabled: enabled, token })
     return this.getState()
   }
 
   rotateToken(): RemoteGatewayState {
     const stored = this.read()
-    this.write({ lanEnabled: stored.lanEnabled === true, token: this.createToken() })
+    this.patch({ lanEnabled: stored.lanEnabled === true, token: this.createToken() })
     return this.getState()
+  }
+
+  /** 注册工作台成功后调用：网关据此验配对凭证的 aud，并拉控制面 JWKS。 */
+  bindWorkbench(input: { workbenchId: string; controlPlaneUrl: string }): void {
+    this.patch({
+      workbenchId: input.workbenchId,
+      controlPlaneUrl: input.controlPlaneUrl.replace(/\/+$/, ''),
+    })
+  }
+
+  /** 解绑工作台：清掉绑定关系与设备令牌，手机必须重新配对。 */
+  clearBinding(): void {
+    this.patch({ workbenchId: '', controlPlaneUrl: '', devices: [] })
+  }
+
+  /** 手机远程的公网网关地址；留空表示只能在局域网内用。 */
+  setPublicUrl(url: string): RemoteGatewayState {
+    const trimmed = url.trim().replace(/\/+$/, '')
+    if (trimmed && !/^https?:\/\/[^\s]+$/i.test(trimmed)) {
+      throw new Error('请填写 http(s):// 开头的公网地址')
+    }
+    this.patch({ publicGatewayUrl: trimmed })
+    return this.getState()
+  }
+
+  /** 心跳上报用；没有设置公网地址时回退到第一个局域网地址。 */
+  publicUrl(): string {
+    const stored = this.read()
+    if (stored.publicGatewayUrl) return stored.publicGatewayUrl
+    return this.getState().urls[0] ?? ''
   }
 
   private createToken(): string {
