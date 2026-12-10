@@ -116,6 +116,26 @@ export class BridgeUpstream {
     return this.#json('/models')
   }
 
+  permissionCatalog() {
+    return this.#json('/permission-presets')
+  }
+
+  setSessionPermission(sessionId, preset) {
+    return this.#json(`/sessions/${encodeURIComponent(sessionId)}/permission`, {
+      method: 'POST',
+      headers: JSON_HEADERS,
+      body: JSON.stringify({ preset }),
+    })
+  }
+
+  selectSessionModel(sessionId, selection = {}) {
+    return this.#json(`/sessions/${encodeURIComponent(sessionId)}/model`, {
+      method: 'POST',
+      headers: JSON_HEADERS,
+      body: JSON.stringify(selection),
+    })
+  }
+
   async *followSession(sessionId, options = {}) {
     const query = new URLSearchParams()
     if (Number.isSafeInteger(options.maxMessages)) query.set('maxMessages', String(options.maxMessages))

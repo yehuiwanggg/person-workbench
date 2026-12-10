@@ -97,6 +97,7 @@ test('listSessions 映射标题和运行态', async () => {
       updatedAt: 123,
       parentSessionId: undefined,
       model: null,
+      permission: null,
     },
   ])
   bridge.dispose()
@@ -442,6 +443,63 @@ test('modelCatalog 归一 provider 分组', async () => {
   const catalog = await bridge.modelCatalog()
   assert.deepEqual(catalog.default, { provider: 'deepseek', model: 'chat' })
   assert.equal(catalog.groups[0].models[0].name, 'Chat')
+  bridge.dispose()
+})
+
+test('permissionCatalog 归一预设表', async () => {
+  const { ctx, services } = fakeHost()
+  services.permissionPresets = {
+    set: () => {},
+    catalog: async () => ({
+      options: [
+        { value: 'workspace-write', name: 'workspace-write', description: '写工作区' },
+        { value: 'danger-full-access', name: 'danger-full-access' },
+      ],
+      defaultPreset: 'workspace-write',
+    }),
+  }
+  const bridge = new RemoteBridge(ctx)
+  assert.deepEqual(await bridge.permissionCatalog(), {
+    options: [
+      { value: 'workspace-write', name: 'workspace-write', description: '写工作区' },
+      { value: 'danger-full-access', name: 'danger-full-access' },
+    ],
+    defaultPreset: 'workspace-write',
+  })
+  bridge.dispose()
+})
+
+test('setSessionPermission 把权限写进会话，并拒绝未知预设', async () => {
+  const { ctx, services } = fakeHost()
+  const session = { header: { id: 'session-a' } }
+  const calls = []
+  services.permissionPresets = {
+    names: ['workspace-write', 'danger-full-access'],
+    catalog: async () => ({ options: [], defaultPreset: 'workspace-write' }),
+    set: (target, preset) => {
+      calls.push({ target, preset })
+    },
+    current: () => 'danger-full-access',
+  }
+  services.sessionController.resolveAgent = async () => ({ agent: { session } })
+  const bridge = new RemoteBridge(ctx)
+  assert.deepEqual(await bridge.setSessionPermission('session-a', 'danger-full-access'), {
+    sessionId: 'session-a',
+    current: 'danger-full-access',
+  })
+  assert.equal(calls.length, 1)
+  assert.equal(calls[0].target, session)
+  assert.equal(calls[0].preset, 'danger-full-access')
+  await assert.rejects(bridge.setSessionPermission('session-a', 'read-only'), /没有这个权限选项/)
+  bridge.dispose()
+})
+
+test('setSessionPermission 在会话不存在时给出明确错误', async () => {
+  const { ctx, services } = fakeHost()
+  services.permissionPresets = { names: ['workspace-write'], catalog: async () => ({ options: [], defaultPreset: 'workspace-write' }), set: () => {}, current: () => 'workspace-write' }
+  services.sessionController.resolveAgent = async () => ({ error: { code: 'not_found' } })
+  const bridge = new RemoteBridge(ctx)
+  await assert.rejects(bridge.setSessionPermission('missing', 'workspace-write'), /会话不存在或不可用/)
   bridge.dispose()
 })
 

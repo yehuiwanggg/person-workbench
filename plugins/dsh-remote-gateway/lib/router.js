@@ -238,6 +238,28 @@ export async function handleRequest(req, res, upstream, access = null) {
       return sendJson(req, res, 200, await upstream.modelCatalog())
     }
 
+    if (method === 'GET' && pathname === '/permission-presets') {
+      return sendJson(req, res, 200, await upstream.permissionCatalog())
+    }
+
+    const permission = pathname.match(/^\/sessions\/([^/]+)\/permission$/)
+    if (method === 'POST' && permission) {
+      const body = await readJson(req, upstream)
+      return sendJson(req, res, 200, await upstream.setSessionPermission(
+        cleanSessionId(decodeURIComponent(permission[1])),
+        body.preset,
+      ))
+    }
+
+    const model = pathname.match(/^\/sessions\/([^/]+)\/model$/)
+    if (method === 'POST' && model) {
+      const body = await readJson(req, upstream)
+      return sendJson(req, res, 200, await upstream.selectSessionModel(
+        cleanSessionId(decodeURIComponent(model[1])),
+        { provider: body.provider, model: body.model, reasoningEffort: body.reasoningEffort },
+      ))
+    }
+
     return sendError(req, res, 404, 'not_found', '未知路径')
   } catch (error) {
     if (res.headersSent) return

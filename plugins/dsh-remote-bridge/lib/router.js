@@ -134,7 +134,10 @@ export async function handleRequest(req, res, bridge) {
           '/sessions/:id/follow',
           '/sessions/:id/prompt',
           '/sessions/:id/cancel',
+          '/sessions/:id/permission',
+          '/sessions/:id/model',
           '/models',
+          '/permission-presets',
           '/attentions',
           '/attentions/:id/answer',
           '/questions',
@@ -215,6 +218,26 @@ export async function handleRequest(req, res, bridge) {
 
     if (method === 'GET' && pathname === '/models') {
       return sendJson(res, 200, { ok: true, catalog: await bridge.modelCatalog() })
+    }
+
+    if (method === 'GET' && pathname === '/permission-presets') {
+      return sendJson(res, 200, { ok: true, ...(await bridge.permissionCatalog()) })
+    }
+
+    const permission = pathname.match(/^\/sessions\/([^/]+)\/permission$/)
+    if (method === 'POST' && permission) {
+      if (!isJsonRequest(req)) return sendError(res, 415, 'json_required', '只接受 application/json')
+      const body = await readJsonBody(req)
+      const result = await bridge.setSessionPermission(decodeURIComponent(permission[1]), body?.preset)
+      return sendJson(res, 200, { ok: true, ...result })
+    }
+
+    const model = pathname.match(/^\/sessions\/([^/]+)\/model$/)
+    if (method === 'POST' && model) {
+      if (!isJsonRequest(req)) return sendError(res, 415, 'json_required', '只接受 application/json')
+      const body = await readJsonBody(req)
+      const result = await bridge.selectSessionModel(decodeURIComponent(model[1]), body ?? {})
+      return sendJson(res, 200, { ok: true, ...result })
     }
 
     if (method === 'GET' && pathname === '/attentions') {

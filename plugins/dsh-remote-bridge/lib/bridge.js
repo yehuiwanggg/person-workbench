@@ -222,6 +222,14 @@ function modelSelectionOf(values) {
   }
 }
 
+/** DSH 的权限投影把当前预置折成 currentValue；没有覆盖时是 null。 */
+function permissionOf(values) {
+  const state = values?.permissions
+  if (state === null || typeof state !== 'object') return null
+  const value = state.currentValue
+  return typeof value === 'string' && value !== '' ? value : null
+}
+
 function sessionView(item) {
   const values = item?.projections?.values && typeof item.projections.values === 'object'
     ? item.projections.values
@@ -236,6 +244,7 @@ function sessionView(item) {
     updatedAt: typeof item?.updatedAt === 'number' ? item.updatedAt : 0,
     parentSessionId: item?.parentSessionId ? String(item.parentSessionId) : undefined,
     model: modelSelectionOf(values),
+    permission: permissionOf(values),
   }
 }
 
@@ -309,7 +318,7 @@ export class RemoteBridge {
     return {
       ok: true,
       plugin: 'dsh-remote-bridge',
-      version: '0.2.0',
+      version: '0.3.0',
       mode: this.mode,
       attentionTimeoutMs: this.attentions.timeoutMs,
       pendingAttentions: this.attentions.pendingCount(),
@@ -321,6 +330,8 @@ export class RemoteBridge {
         cancel: this.#hasService('sessionController', 'cancel'),
         follow: this.#hasService('sessionController', 'follow'),
         modelCatalog: this.#hasService('sessionController', 'modelCatalog'),
+        selectModel: this.#hasService('sessionController', 'selectModel'),
+        permissionPresets: this.#hasService('permissionPresets', 'catalog'),
         approval: this.#hasService('approval', 'request'),
         userQuestions: this.#hasService('userQuestions', 'answer'),
         workspaceRegistry: this.#hasService('workspaceRegistry', 'list'),
@@ -437,6 +448,63 @@ export class RemoteBridge {
         : [],
       failures: Array.isArray(catalog?.failures) ? catalog.failures : [],
     }
+  }
+
+  /** 权限预置目录：名字和描述来自 DSH 部署配置，手机端只负责展示和选择。 */
+  async permissionCatalog() {
+    const service = this.#permissionService()
+    const catalog = await service.catalog()
+    const options = (Array.isArray(catalog?.options) ? catalog.options : [])
+      .map((option) => ({
+        value: String(option?.value ?? ''),
+        name: typeof option?.name === 'string' && option.name !== '' ? option.name : String(option?.value ?? ''),
+        ...(typeof option?.description === 'string' && option.description !== ''
+          ? { description: option.description }
+          : {}),
+      }))
+      .filter((option) => option.value !== '')
+    return {
+      options,
+      defaultPreset: typeof catalog?.defaultPreset === 'string' ? catalog.defaultPreset : null,
+    }
+  }
+
+  /**
+   * 切换会话权限。DSH 把权限写成会话内事件（permission/preset 加沙箱/审批两个
+   * knob），必须拿到真实 Session 才能写；写完后桌面端读到的就是同一份状态。
+   */
+  async setSessionPermission(sessionId, preset) {
+    if (typeof sessionId !== 'string' || sessionId.trim() === '') throw badRequest('sessionId 不能为空')
+    if (typeof preset !== 'string' || preset.trim() === '') throw badRequest('preset 不能为空')
+    const service = this.#permissionService()
+    const names = Array.isArray(service.names) ? service.names.map(String) : []
+    if (!names.includes(preset)) {
+      // 手机上很可能点到一个桌面端已撤下的旧选项，明确拒绝而不是静默回退。
+      throw badRequest(`当前工作台没有这个权限选项：${preset}`, 'unknown_preset')
+    }
+    const controller = this.#service('sessionController', 'resolveAgent')
+    const found = await controller.resolveAgent(sessionId)
+    // resolveAgent 返回 { agent } 或 { error }；会话被删/未加载时不能继续写事件。
+    if (!found || 'error' in found || !found.agent) {
+      throw badRequest(`会话不存在或不可用：${sessionId}`, 'not_found')
+    }
+    service.set(found.agent.session, preset)
+    return { sessionId, current: String(service.current(found.agent.session)) }
+  }
+
+  /** 切换会话模型，写进会话的模型投影；原因文本交给下一次调模型时生效。 */
+  async selectSessionModel(sessionId, selection = {}) {
+    if (typeof sessionId !== 'string' || sessionId.trim() === '') throw badRequest('sessionId 不能为空')
+    const provider = typeof selection.provider === 'string' ? selection.provider.trim() : ''
+    const model = typeof selection.model === 'string' ? selection.model.trim() : ''
+    if (provider === '' || model === '') throw badRequest('provider 和 model 不能为空')
+    const request = { sessionId, provider, model }
+    if (typeof selection.reasoningEffort === 'string' && selection.reasoningEffort !== '') {
+      request.reasoningEffort = selection.reasoningEffort
+    }
+    const controller = this.#service('sessionController', 'selectModel')
+    const result = await controller.selectModel(request, requestSignal())
+    return { sessionId, selected: result?.selected ?? { provider, model } }
   }
 
   /**
@@ -604,6 +672,14 @@ export class RemoteBridge {
   #service(name, method) {
     const service = typeof this.ctx.get === 'function' ? this.ctx.get(name) : null
     if (!service || typeof service[method] !== 'function') throw new Error(`${name}.${method} 不可用`)
+    return service
+  }
+
+  #permissionService() {
+    const service = typeof this.ctx.get === 'function' ? this.ctx.get('permissionPresets') : null
+    if (!service || typeof service.catalog !== 'function' || typeof service.set !== 'function') {
+      throw new Error('permissionPresets 不可用，这个工作台没装权限预置插件')
+    }
     return service
   }
 
