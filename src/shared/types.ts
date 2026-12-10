@@ -37,6 +37,7 @@ export interface DshState {
 
 export interface ClipboardApi {
   writeText: (text: string) => Promise<void>
+  readText: () => Promise<string>
 }
 
 export interface SettingsApi {

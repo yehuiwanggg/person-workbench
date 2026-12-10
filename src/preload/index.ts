@@ -297,6 +297,7 @@ const api: PersonWorkbenchApi = {
   },
   clipboard: {
     writeText: (text: string) => ipcRenderer.invoke('clipboard:write', text) as Promise<void>,
+    readText: () => ipcRenderer.invoke('clipboard:read') as Promise<string>,
   },
   settings: {
     getState: () => ipcRenderer.invoke('settings:get') as Promise<SettingsState>,

@@ -69,6 +69,25 @@ function SshTerminal({ sessionId, visible }: { sessionId: string; visible: boole
   const fitRef = useRef<FitAddon | null>(null)
   const [error, setError] = useState('')
 
+  const copySelection = useCallback((): void => {
+    const text = termRef.current?.getSelection() ?? ''
+    if (text) void window.personWorkbench.clipboard.writeText(text)
+  }, [])
+
+  const pasteClipboard = useCallback((): void => {
+    void window.personWorkbench.clipboard
+      .readText()
+      .then((text) => {
+        const term = termRef.current
+        if (!term || !text) return
+        term.paste(text)
+        term.focus()
+      })
+      .catch(() => {
+        // 剪贴板被其他程序占用时读不到，静默放弃，不影响继续敲命令。
+      })
+  }, [])
+
   useEffect(() => {
     const host = hostRef.current
     if (!host) return
@@ -89,6 +108,26 @@ function SshTerminal({ sessionId, visible }: { sessionId: string; visible: boole
     term.open(host)
     termRef.current = term
     fitRef.current = fit
+    // 终端默认把 Ctrl+C 当 SIGINT、Ctrl+V 不处理：显式接管复制粘贴，
+    // 否则选中的输出拷不出来，外部的命令也粘不进去。
+    term.attachCustomKeyEventHandler((event) => {
+      if (event.type !== 'keydown' || !(event.ctrlKey || event.metaKey)) return true
+      // 用 key 而不是 code：合成输入与部分键盘布局下 event.code 为空，
+      // 只认 code 会让粘贴在快捷键路径上直接失效。
+      const key = event.key.toLowerCase()
+      if (key === 'v' && !event.altKey) {
+        // preventDefault：不拦掉浏览器默认的 paste，同一次 Ctrl+V 会插入两遍
+        event.preventDefault()
+        pasteClipboard()
+        return false
+      }
+      if (key === 'c' && term.hasSelection()) {
+        event.preventDefault()
+        copySelection()
+        return false
+      }
+      return true
+    })
     const resize = (): void => {
       try {
         fit.fit()
@@ -123,7 +162,7 @@ function SshTerminal({ sessionId, visible }: { sessionId: string; visible: boole
       termRef.current = null
       fitRef.current = null
     }
-  }, [sessionId])
+  }, [sessionId, copySelection, pasteClipboard])
 
   useEffect(() => {
     if (!visible) return
@@ -140,7 +179,15 @@ function SshTerminal({ sessionId, visible }: { sessionId: string; visible: boole
   }, [visible, sessionId])
 
   return (
-    <div className={`ssh-term-wrap${visible ? '' : ' is-hidden'}`}>
+    <div
+      className={`ssh-term-wrap${visible ? '' : ' is-hidden'}`}
+      title="选中后 Ctrl+C 复制 · Ctrl+V 粘贴 · 右键复制或粘贴"
+      onContextMenu={(event) => {
+        event.preventDefault()
+        if (termRef.current?.hasSelection()) copySelection()
+        else pasteClipboard()
+      }}
+    >
       <div className="ssh-term" ref={hostRef} />
       {error ? <div className="ssh-term-error">{error}</div> : null}
     </div>
@@ -276,7 +323,12 @@ export function SshPanel({ active }: { active: boolean }): ReactElement {
 
   const disconnect = useCallback(async (): Promise<void> => {
     if (!session) return
-    await ssh().disconnect(session.sessionId)
+    try {
+      await ssh().disconnect(session.sessionId)
+    } catch {
+      // 远端或主进程可能已经把会话关了；本地状态仍要清掉，
+      // 否则「断开」一直报错、面板卡在已连接状态里无法重连。
+    }
     setSession(null)
     resetRemote()
   }, [session])

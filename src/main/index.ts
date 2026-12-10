@@ -327,6 +327,9 @@ if (!gotLock) {
       if (typeof text !== 'string' || !text || text.length > 10_000) return
       clipboard.writeText(text)
     })
+    // 终端粘贴由主进程读剪贴板：渲染进程的 navigator.clipboard.readText()
+    // 在窗口未聚焦或权限收紧时会被直接拒绝，导致粘贴静默失败。
+    ipcMain.handle('clipboard:read', () => clipboard.readText())
 
     await ensureMainWindow()
     // 预览控制口要在 DSH 启动前写好，插件读取后面的控制文件；
