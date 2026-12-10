@@ -226,8 +226,42 @@
   flex: 1;
   min-height: 120px;
   flex-direction: column;
-  border-left: 1px solid #e3e7e4;
   background: #111614;
+}
+
+/* 文件与终端之间的分隔条：左右拖动改列宽，双击或方向键恢复/微调。 */
+.ssh-split-handle {
+  position: relative;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.ssh-split-handle::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 1px;
+  background: #e3e7e4;
+  transform: translateX(-50%);
+  transition: background-color 150ms ease, width 150ms ease;
+}
+
+.ssh-split-handle:hover::after,
+.ssh-split-handle:focus-visible::after {
+  width: 2px;
+  background: #2f5d50;
+}
+
+.ssh-split-handle:focus-visible {
+  outline: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ssh-split-handle::after {
+    transition: none;
+  }
 }
 
 .ssh-term-wrap {

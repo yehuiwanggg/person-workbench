@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { FitAddon } from '@xterm/addon-fit'
 import { Terminal } from '@xterm/xterm'
 import '@xterm/xterm/css/xterm.css'
-import type { ReactElement } from 'react'
+import type { PointerEvent as ReactPointerEvent, ReactElement } from 'react'
 import type {
   SshConnectSuccess,
   SshEntry,
@@ -23,6 +23,12 @@ const EMPTY_SERVER: SshServerInput = {
 }
 
 type UploadRow = SshUploadProgress & { key: string }
+
+/* 文件列占整个并排区域的比例；拖动分隔条时更新，下次打开沿用。 */
+const SPLIT_STORAGE_KEY = 'person-workbench:ssh-split-ratio'
+const SPLIT_MIN = 0.22
+const SPLIT_MAX = 0.78
+const SPLIT_DEFAULT = 0.52
 
 function ssh() {
   return window.personWorkbench.ssh
@@ -163,11 +169,59 @@ export function SshPanel({ active }: { active: boolean }): ReactElement {
   const [uploads, setUploads] = useState<UploadRow[]>([])
   const [uploading, setUploading] = useState(false)
   const progressAt = useRef<Record<string, number>>({})
+  const splitRef = useRef<HTMLDivElement | null>(null)
+  const draggingSplit = useRef(false)
+  const [splitRatio, setSplitRatio] = useState<number>(() => {
+    const stored = Number(window.localStorage.getItem(SPLIT_STORAGE_KEY))
+    // 记住上次拖出来的左右比例；夹在 22%–78%，保证文件列表和终端都不会被拖到看不见。
+    return Number.isFinite(stored) && stored >= SPLIT_MIN && stored <= SPLIT_MAX ? stored : SPLIT_DEFAULT
+  })
 
   const selected = useMemo(
     () => servers.find((item) => item.id === selectedId) ?? null,
     [servers, selectedId],
   )
+
+  function clampSplit(ratio: number): number {
+    return Math.min(SPLIT_MAX, Math.max(SPLIT_MIN, ratio))
+  }
+
+  function moveSplit(event: ReactPointerEvent<HTMLDivElement>): void {
+    if (!draggingSplit.current) return
+    const box = splitRef.current?.getBoundingClientRect()
+    if (!box || box.width === 0) return
+    setSplitRatio(clampSplit((event.clientX - box.left) / box.width))
+  }
+
+  function startSplit(event: ReactPointerEvent<HTMLDivElement>): void {
+    event.preventDefault()
+    event.currentTarget.setPointerCapture(event.pointerId)
+    draggingSplit.current = true
+  }
+
+  function endSplit(event: ReactPointerEvent<HTMLDivElement>): void {
+    if (!draggingSplit.current) return
+    draggingSplit.current = false
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId)
+    }
+    window.localStorage.setItem(SPLIT_STORAGE_KEY, String(splitRatio))
+  }
+
+  // 键盘也能调：左右方向键按 2% 步进，避免只能靠鼠标拖。
+  function nudgeSplit(delta: number): void {
+    setSplitRatio((value) => {
+      const next = clampSplit(value + delta)
+      window.localStorage.setItem(SPLIT_STORAGE_KEY, String(next))
+      return next
+    })
+  }
+
+  // 双击恢复默认比例，并同步写回存储，避免下次打开又回到拖过的宽度。
+  function resetSplit(): void {
+    window.localStorage.setItem(SPLIT_STORAGE_KEY, String(SPLIT_DEFAULT))
+    setSplitRatio(SPLIT_DEFAULT)
+  }
 
   const loadServers = useCallback(async (): Promise<void> => {
     try {
@@ -636,7 +690,11 @@ export function SshPanel({ active }: { active: boolean }): ReactElement {
               <span className="ssh-muted">{loading ? '读取中…' : `${entries.length} 项`}</span>
             </div>
           </div>
-          <div className="ssh-split">
+          <div
+            className="ssh-split"
+            ref={splitRef}
+            style={{ gridTemplateColumns: `${(splitRatio * 100).toFixed(2)}% 6px minmax(0, 1fr)` }}
+          >
             <div className="ssh-files">
             {folderOpen ? (
               <div className="ssh-folder-form">
@@ -695,6 +753,24 @@ export function SshPanel({ active }: { active: boolean }): ReactElement {
               </div>
             ) : null}
           </div>
+
+          <div
+            className="ssh-split-handle"
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="拖动调整文件与终端宽度"
+            tabIndex={0}
+            onPointerDown={startSplit}
+            onPointerMove={moveSplit}
+            onPointerUp={endSplit}
+            onPointerCancel={endSplit}
+            onDoubleClick={resetSplit}
+            onKeyDown={(event) => {
+              if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+              event.preventDefault()
+              nudgeSplit(event.key === 'ArrowLeft' ? -0.02 : 0.02)
+            }}
+          />
 
           <div className="ssh-terminal-pane">
               <div className="ssh-pane-head">
