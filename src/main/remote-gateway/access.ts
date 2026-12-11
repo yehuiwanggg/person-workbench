@@ -36,14 +36,14 @@ interface StoredGatewayAccess {
  */
 export class RemoteGatewayService {
   private readonly file: string
-  private readonly port: number
+  private readonly listenPort: number
 
   constructor(userData: string) {
     const remoteDir =
       process.env.PERSON_WORKBENCH_REMOTE_DIR || join(userData, 'remote')
     this.file = join(remoteDir, 'gateway-access.json')
     const fromEnv = Number(process.env.PERSON_WORKBENCH_GATEWAY_PORT)
-    this.port =
+    this.listenPort =
       Number.isSafeInteger(fromEnv) && fromEnv > 0 && fromEnv < 65_536 ? fromEnv : DEFAULT_PORT
   }
 
@@ -99,7 +99,7 @@ export class RemoteGatewayService {
     return {
       lanEnabled: stored.lanEnabled === true,
       token: stored.token ?? '',
-      port: this.port,
+      port: this.listenPort,
       urls: this.urls(),
       workbenchId: stored.workbenchId ?? '',
       controlPlaneUrl: stored.controlPlaneUrl ?? '',
@@ -151,6 +151,11 @@ export class RemoteGatewayService {
     return this.getState().urls[0] ?? ''
   }
 
+  /** 手机中继代理转发请求用：网关监听的 loopback 端口。 */
+  port(): number {
+    return this.listenPort
+  }
+
   private createToken(): string {
     return randomBytes(24).toString('base64url')
   }
@@ -163,9 +168,10 @@ export class RemoteGatewayService {
         // networkInterfaces 的 family 在当前 Node 类型里是字符串。
         const isIpv4 = address.family === 'IPv4'
         if (!isIpv4 || address.internal) continue
-        result.push(`http://${address.address}:${this.port}/remote-gateway`)
+        result.push(`http://${address.address}:${this.listenPort}/remote-gateway`)
       }
     }
     return [...new Set(result)]
   }
 }
+

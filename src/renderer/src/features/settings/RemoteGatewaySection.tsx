@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { ReactElement } from 'react'
 import type { RemoteGatewayState } from '../../../../shared/remote-gateway'
-import { DEFAULT_PUBLIC_GATEWAY_URL } from '../../../../shared/mobile-remote'
 
 function errorText(error: unknown): string {
   const text = error instanceof Error ? error.message : String(error)
@@ -13,17 +12,13 @@ export function RemoteGatewaySection(): ReactElement {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [copied, setCopied] = useState<string | null>(null)
-  const [publicUrl, setPublicUrl] = useState('')
 
   useEffect(() => {
     let alive = true
     void window.personWorkbench.remoteGateway
       .getState()
       .then((next) => {
-        if (alive) {
-          setState(next)
-          setPublicUrl((current) => current || next.publicUrl)
-        }
+        if (alive) setState(next)
       })
       .catch((caught) => {
         if (alive) setError(errorText(caught))
@@ -60,29 +55,6 @@ export function RemoteGatewaySection(): ReactElement {
   return (
     <div className="remote-gateway">
       <div className="settings-group">本机网关</div>
-      <div className="settings-row">
-        <div className="settings-label">
-          <span className="settings-label-title">公网网关地址</span>
-          <span className="settings-label-desc">
-            {state.publicUrl || '手机远程经隧道访问时填这个地址'}
-          </span>
-        </div>
-        <input
-          className="settings-input mobile-remote-name"
-          value={publicUrl}
-          placeholder={DEFAULT_PUBLIC_GATEWAY_URL || 'http://公网地址:8792/remote-gateway'}
-          aria-label="公网网关地址"
-          onChange={(event) => setPublicUrl(event.target.value)}
-        />
-        <button
-          type="button"
-          className="settings-mini is-ghost"
-          disabled={busy || publicUrl.trim() === state.publicUrl}
-          onClick={() => void run(() => window.personWorkbench.remoteGateway.setPublicUrl(publicUrl))}
-        >
-          保存
-        </button>
-      </div>
       <div className="settings-row">
         <div className="settings-label">
           <span className="settings-label-title">手机绑定</span>

@@ -200,8 +200,9 @@ export async function handleRequest(req, res, upstream, access = null) {
     return handleDeviceSession(req, res, upstream, access)
   }
 
-  // 隧道/守护进程会把来源伪装成 127.0.0.1，必须靠它自己打的标记区分出「远端请求」。
-  const viaProxy = req.headers?.['x-pw-proxy'] === 'guard'
+  // 隧道、公网守护进程和控制面中继都会把来源伪装成 127.0.0.1，必须靠它们打的标记区分出「远端请求」，
+  // 否则关闭局域网访问时，回环地址会绕过设备令牌校验。
+  const viaProxy = ['guard', 'relay'].includes(req.headers?.['x-pw-proxy'])
   if (access) {
     const decision = access.check(req, { remote: viaProxy })
     if (!decision.ok) return sendError(req, res, decision.status, decision.code, decision.message)
@@ -332,3 +333,4 @@ export async function handleRequest(req, res, upstream, access = null) {
 }
 
 export { MAX_BODY_BYTES }
+

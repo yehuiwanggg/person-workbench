@@ -10,6 +10,7 @@ import type {
 import { ControlPlaneClient, ControlPlaneError, type SessionResponse } from './client'
 import { WorkbenchHeartbeat } from './heartbeat'
 import { PairingController } from './pairing'
+import { WorkbenchRelayAgent } from './relay'
 import { MobileRemoteStore, type StoredTokens } from './store'
 import { normalizeServerUrl } from './url'
 
@@ -25,6 +26,8 @@ export interface GatewayBindingPort {
   bindWorkbench(input: { workbenchId: string; controlPlaneUrl: string }): void
   clearBinding(): void
   publicUrl(): string
+  /** 网关在本机监听的端口，中继代理把手机的请求转发到这里。 */
+  port(): number
 }
 
 function toUser(session: SessionResponse): MobileRemoteUser {
@@ -48,6 +51,8 @@ export class MobileRemoteService {
   private readonly store: MobileRemoteStore
   private readonly heartbeat: WorkbenchHeartbeat
   private readonly pairing: PairingController
+  /** 登录并绑定后，主动长轮询控制面，把手机请求转给本机网关。 */
+  private readonly relay: WorkbenchRelayAgent
   private readonly listeners = new Set<ChangeListener>()
 
   constructor(
@@ -68,7 +73,13 @@ export class MobileRemoteService {
       () => this.store.snapshot().workbench,
       () => this.broadcast(),
     )
+    this.relay = new WorkbenchRelayAgent(
+      this.store,
+      () => this.gateway.port(),
+      (message) => console.info(`[mobile-remote] ${message}`),
+    )
     void this.ensureHeartbeat()
+    this.relay.sync()
   }
 
   getState(): MobileRemoteState {
@@ -200,6 +211,7 @@ export class MobileRemoteService {
   dispose(): void {
     this.heartbeat.dispose()
     this.pairing.dispose()
+    this.relay.stop()
     this.listeners.clear()
   }
 
@@ -328,6 +340,8 @@ export class MobileRemoteService {
   }
 
   private broadcast(): void {
+    // 登录、注册工作台、换账号、退出都会触发状态变化；中继按新状态自己启停。
+    this.relay.sync()
     const state = this.getState()
     for (const listener of this.listeners) listener(state)
   }

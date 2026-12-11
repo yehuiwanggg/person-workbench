@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
+import { mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import test from 'node:test'
 import { handleRequest, PREFIX } from '../lib/router.js'
+import { GatewayAccess } from '../lib/access.js'
 import { GatewayError } from '../lib/errors.js'
 
 function fakeUpstream(overrides = {}) {
@@ -174,4 +178,22 @@ test('桥不可用时 health 仍返回 200，业务接口返回 503', async () =
     assert.equal(sessions.status, 503)
     assert.equal((await sessions.json()).error.code, 'bridge_unavailable')
   })
+})
+
+test('中继转发的请求按远端校验，关闭局域网也不能靠回环绕过令牌', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'gw-access-'))
+  const access = new GatewayAccess(dir)
+  await withServer(
+    fakeUpstream(),
+    async ({ port }) => {
+      const local = await fetch(`http://127.0.0.1:${port}${PREFIX}/sessions`)
+      assert.equal(local.status, 200)
+
+      const relayed = await fetch(`http://127.0.0.1:${port}${PREFIX}/sessions`, {
+        headers: { 'x-pw-proxy': 'relay' },
+      })
+      assert.equal(relayed.status, 401)
+    },
+    access,
+  )
 })
