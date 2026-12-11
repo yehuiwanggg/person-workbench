@@ -1,3 +1,4 @@
+import { createConnection } from 'node:net'
 import type { MobileRemoteStore } from './store'
 
 /** 同时挂几条长轮询：一条连接挂了，其余请求不用等下一次轮询。 */
@@ -6,6 +7,8 @@ const POLL_LANES = 4
 const POLL_WAIT_MS = 25_000
 /** 转发给本机网关的超时；网关的 SSE 长连接也走这里，不能设太短。 */
 const FORWARD_TIMEOUT_MS = 25_000
+/** 探测本机网关是否在监听；工作台刚启动时网关可能还在起，靠重试兜住。 */
+const GATEWAY_PROBE_TIMEOUT_MS = 1_200
 /** 网络抖动后的重试间隔，避免断网时疯狂重连。 */
 const RETRY_DELAY_MS = 2_000
 /** 工作台密钥失效时退避更久：继续猛敲只会刷满控制面日志。 */
@@ -36,6 +39,8 @@ export class WorkbenchRelayAgent {
   private credentials: Credentials | null = null
   private controller: AbortController | null = null
   private generation = 0
+  /** null 表示还没探测过；避免网关没起来时每轮都打一条日志。 */
+  private gatewayDown: boolean | null = null
 
   constructor(
     private readonly store: MobileRemoteStore,
@@ -96,6 +101,14 @@ export class WorkbenchRelayAgent {
   private async pollLoop(credentials: Credentials, signal: AbortSignal, generation: number): Promise<void> {
     while (!signal.aborted && this.generation === generation) {
       try {
+        // 网关没起来时继续长轮询没有意义：手机请求只会转发失败。
+        // 先停在这里，让控制面判定工作台离线，App 拿到的是“工作台不在线”，而不是含糊的“没有响应”。
+        if (!(await this.probeGateway(signal))) {
+          this.noteGatewayState(false)
+          await delay(RETRY_DELAY_MS, signal)
+          continue
+        }
+        this.noteGatewayState(true)
         const requests = await this.poll(credentials, signal)
         // 一条长轮询可能带回多条请求，逐个转发；失败的请求也要回传结果，不能让手机等到超时。
         await Promise.all(requests.map((request) => this.forward(credentials, request)))
@@ -114,6 +127,41 @@ export class WorkbenchRelayAgent {
         await delay(unauthorized ? AUTH_FAILURE_DELAY_MS : RETRY_DELAY_MS, signal)
       }
     }
+  }
+
+  /**
+   * 只做 TCP 连接探测：网关可能还没绑定控制面，要求它通过鉴权会误判成未就绪。
+   * 端口来自 RemoteGatewayService，和工作台设置页显示的一致。
+   */
+  private probeGateway(signal?: AbortSignal): Promise<boolean> {
+    const port = this.gatewayPort()
+    if (!Number.isSafeInteger(port) || port <= 0 || port > 65_535) return Promise.resolve(false)
+    return new Promise<boolean>((resolve) => {
+      const socket = createConnection({ host: '127.0.0.1', port })
+      let settled = false
+      const finish = (ok: boolean): void => {
+        if (settled) return
+        settled = true
+        socket.destroy()
+        resolve(ok)
+      }
+      socket.setTimeout(GATEWAY_PROBE_TIMEOUT_MS, () => finish(false))
+      socket.once('connect', () => finish(true))
+      socket.once('error', () => finish(false))
+      // 中继停掉时立刻打断探测，避免旧账号的循环还挂在这里。
+      signal?.addEventListener('abort', () => finish(false), { once: true })
+    })
+  }
+
+  /** 只在状态翻转时记日志；否则每 2 秒一条会把日志刷满。 */
+  private noteGatewayState(up: boolean): void {
+    if (this.gatewayDown === !up) return
+    this.gatewayDown = !up
+    this.logger(
+      up
+        ? '本机网关已就绪，中继恢复'
+        : `本机网关未在 127.0.0.1:${this.gatewayPort()} 监听，中继暂停，等待网关启动`,
+    )
   }
 
   private async poll(credentials: Credentials, signal: AbortSignal): Promise<RelayRequest[]> {
@@ -154,7 +202,7 @@ export class WorkbenchRelayAgent {
         status: 502,
         headers: { 'content-type': 'application/json' },
         body: Buffer.from(
-          JSON.stringify({ error: { code: 'relay_forward_failed', message: '本机网关没有响应' } }),
+          JSON.stringify({ error: { code: 'relay_forward_failed', message: '桌面端网关没有响应，请确认那台电脑上的工作台正在运行' } }),
         ).toString('base64'),
       }
     }
