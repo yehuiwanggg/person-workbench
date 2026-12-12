@@ -821,6 +821,25 @@ export class RemoteBridge {
     tasks.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0) || (b.createdAt || 0) - (a.createdAt || 0))
     return { sessionId, tasks }
   }
+  async updateQueue(sessionId, itemId, input = {}) {
+    if (typeof sessionId !== 'string' || sessionId.trim() === '') throw badRequest('sessionId 不能为空')
+    if (typeof itemId !== 'string' || itemId.trim() === '') throw badRequest('itemId 不能为空')
+    const action = input.action
+    const controller = this.#service('sessionController', 'updateQueue')
+    let request
+    if (action === 'edit') {
+      const text = typeof input.text === 'string' ? input.text.trim() : ''
+      if (text === '') throw badRequest('编辑内容不能为空')
+      request = { kind: 'edit', content: [{ type: 'text', text }] }
+    } else if (action === 'remove' || action === 'steer') {
+      request = { kind: action }
+    } else {
+      throw badRequest('action 必须是 edit / remove / steer')
+    }
+    await controller.updateQueue({ sessionId, itemId, action: request }, requestSignal())
+    return { accepted: true, action }
+  }
+
   async promptSession(sessionId, options = {}) {
     if (typeof sessionId !== 'string' || sessionId.trim() === '') throw badRequest('sessionId 不能为空')
     const content = normalizePromptContent(options.content)

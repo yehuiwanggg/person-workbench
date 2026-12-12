@@ -273,6 +273,16 @@ export async function handleRequest(req, res, upstream, access = null) {
       return sendJson(req, res, 200, await upstream.getSessionTodos(cleanSessionId(decodeURIComponent(todos[1]))))
     }
 
+    const queueItem = pathname.match(/^\/sessions\/([^/]+)\/queue\/([^/]+)$/)
+    if (method === 'POST' && queueItem) {
+      const body = await readJson(req, upstream)
+      return sendJson(req, res, 200, await upstream.updateQueue(
+        cleanSessionId(decodeURIComponent(queueItem[1])),
+        decodeURIComponent(queueItem[2]),
+        body,
+      ))
+    }
+
     const timeline = pathname.match(/^\/sessions\/([^/]+)\/timeline$/)
     if (method === 'GET' && timeline) {
       return sendJson(req, res, 200, await upstream.readTimeline(decodeURIComponent(timeline[1]), {

@@ -108,6 +108,14 @@ export class BridgeUpstream {
     return this.#json(`/sessions/${encodeURIComponent(sessionId)}/todos`)
   }
 
+  updateQueue(sessionId, itemId, body = {}) {
+    return this.#json(`/sessions/${encodeURIComponent(sessionId)}/queue/${encodeURIComponent(itemId)}`, {
+      method: 'POST',
+      headers: JSON_HEADERS,
+      body: JSON.stringify(body),
+    })
+  }
+
   readTimeline(sessionId, options = {}) {
     const query = new URLSearchParams()
     if (Number.isSafeInteger(options.maxMessages)) query.set('maxMessages', String(options.maxMessages))

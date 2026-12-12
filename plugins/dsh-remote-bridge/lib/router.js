@@ -201,6 +201,16 @@ export async function handleRequest(req, res, bridge) {
       return sendJson(res, 200, { ok: true, ...(await bridge.getSessionTodos(decodeURIComponent(todos[1]))) })
     }
 
+    const queueItem = pathname.match(/^\/sessions\/([^/]+)\/queue\/([^/]+)$/)
+    if (method === 'POST' && queueItem) {
+      if (!isJsonRequest(req)) return sendError(res, 415, 'json_required', '只接受 application/json')
+      const body = await readJsonBody(req)
+      return sendJson(res, 200, {
+        ok: true,
+        ...(await bridge.updateQueue(decodeURIComponent(queueItem[1]), decodeURIComponent(queueItem[2]), body)),
+      })
+    }
+
     const follow = pathname.match(/^\/sessions\/([^/]+)\/follow$/)
     if (method === 'GET' && follow) {
       const sessionId = decodeURIComponent(follow[1])

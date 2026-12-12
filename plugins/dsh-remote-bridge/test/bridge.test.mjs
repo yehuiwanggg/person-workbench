@@ -8,6 +8,7 @@ function fakeHost({ sessions = [], records = [], frames = [], descendants = [], 
   const answerCalls = []
   const promptCalls = []
   const cancelCalls = []
+  const updateQueueCalls = []
   // listSessions 补 lastReplyAt 会调 events；记下每次请求，断言缓存/上限用。
   const eventCalls = []
   const services = {
@@ -54,6 +55,10 @@ function fakeHost({ sessions = [], records = [], frames = [], descendants = [], 
         cancelCalls.push(request)
         return { accepted: true }
       },
+      updateQueue: async (request) => {
+        updateQueueCalls.push(request)
+        return { accepted: true }
+      },
       modelCatalog: async () => ({
         default: { provider: 'deepseek', model: 'chat' },
         routableProviders: ['deepseek'],
@@ -74,7 +79,7 @@ function fakeHost({ sessions = [], records = [], frames = [], descendants = [], 
       return services[name]
     },
   }
-  return { ctx, listeners, services, answerCalls, promptCalls, cancelCalls, eventCalls }
+  return { ctx, listeners, services, answerCalls, promptCalls, cancelCalls, updateQueueCalls, eventCalls }
 }
 
 test('health 报告服务和模式', () => {
@@ -889,5 +894,23 @@ test('getSessionTodos 读取 todos projection 并归一状态', async () => {
     { content: '正在做的事', status: 'in_progress' },
     { content: '还没开始的事', status: 'pending' },
   ])
+  bridge.dispose()
+})
+
+test('updateQueue 支持编辑、删除、插队三种动作', async () => {
+  const { ctx, updateQueueCalls } = fakeHost()
+  const bridge = new RemoteBridge(ctx)
+  await bridge.updateQueue('session-root', 'q1', { action: 'edit', text: ' 改过的排队 ' })
+  await bridge.updateQueue('session-root', 'q1', { action: 'remove' })
+  await bridge.updateQueue('session-root', 'q1', { action: 'steer' })
+  assert.equal(updateQueueCalls.length, 3)
+  assert.deepEqual(updateQueueCalls[0], {
+    sessionId: 'session-root',
+    itemId: 'q1',
+    action: { kind: 'edit', content: [{ type: 'text', text: '改过的排队' }] },
+  })
+  assert.deepEqual(updateQueueCalls[1].action, { kind: 'remove' })
+  assert.deepEqual(updateQueueCalls[2].action, { kind: 'steer' })
+  await assert.rejects(() => bridge.updateQueue('session-root', 'q1', { action: 'edit', text: '  ' }))
   bridge.dispose()
 })
