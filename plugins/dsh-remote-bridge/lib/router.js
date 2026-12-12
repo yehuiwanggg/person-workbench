@@ -52,6 +52,14 @@ function answerError(res, result) {
   return sendError(res, 400, result.code || 'invalid_answer', result.message || '答案不合法')
 }
 
+function addressOptions(url) {
+  const parentSessionId = (url.searchParams.get('parent') ?? '').trim()
+  const mode = (url.searchParams.get('mode') ?? '').trim()
+  return parentSessionId === ''
+    ? {}
+    : { parentSessionId, ...(mode === 'one-shot' || mode === 'continuable' ? { mode } : {}) }
+}
+
 function parseSeq(url, name) {
   const raw = url.searchParams.get(name)
   if (raw === null || raw === '') return undefined
@@ -137,6 +145,8 @@ export async function handleRequest(req, res, bridge) {
           '/sessions/:id/prompt',
           '/sessions/:id/attachments',
           '/sessions/:id/cancel',
+          '/sessions/:id/stop',
+          '/sessions/:id/subagents',
           '/sessions/:id/permission',
           '/sessions/:id/model',
           '/models',
@@ -182,6 +192,7 @@ export async function handleRequest(req, res, bridge) {
         maxMessages: parseSeq(url, 'maxMessages'),
         beforeSeq: parseSeq(url, 'beforeSeq'),
         throughSeq: parseSeq(url, 'throughSeq'),
+        ...addressOptions(url),
       })
       return sendJson(res, 200, { ok: true, ...page })
     }
@@ -194,6 +205,11 @@ export async function handleRequest(req, res, bridge) {
     const tasks = pathname.match(/^\/sessions\/([^/]+)\/tasks$/)
     if (method === 'GET' && tasks) {
       return sendJson(res, 200, { ok: true, ...(await bridge.listTasks(decodeURIComponent(tasks[1]))) })
+    }
+
+    const subagents = pathname.match(/^\/sessions\/([^/]+)\/subagents$/)
+    if (method === 'GET' && subagents) {
+      return sendJson(res, 200, { ok: true, ...(await bridge.listSubagents(decodeURIComponent(subagents[1]))) })
     }
 
     const todos = pathname.match(/^\/sessions\/([^/]+)\/todos$/)
@@ -219,6 +235,7 @@ export async function handleRequest(req, res, bridge) {
         for await (const frame of bridge.followSession(sessionId, {
           maxMessages: parseSeq(url, 'maxMessages'),
           activate: url.searchParams.get('activate') !== '0',
+          ...addressOptions(url),
         }, stream.signal)) {
           stream.send(frame.type, frame)
         }

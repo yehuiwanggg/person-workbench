@@ -228,6 +228,14 @@ function isHostInjectedUserText(text) {
   )
 }
 
+/** 子代理会话必须带 durable 父地址，普通会话直接用 sessionId。 */
+function sessionAddress(sessionId, options = {}) {
+  const parentSessionId = typeof options.parentSessionId === 'string' ? options.parentSessionId.trim() : ''
+  if (parentSessionId === '') return { kind: 'session', sessionId }
+  const mode = options.mode === 'one-shot' || options.mode === 'continuable' ? options.mode : 'unknown'
+  return { kind: 'subagent', parentSessionId, childSessionId: sessionId, mode }
+}
+
 function normalizeEvent(event) {
   if (event === null || typeof event !== 'object') return null
   const type = typeof event.type === 'string' ? event.type : 'unknown'
@@ -514,6 +522,8 @@ export class RemoteBridge {
     const result = await controller.list({}, requestSignal())
     const archived = this.#archivedSessionIds()
     const views = (Array.isArray(result?.items) ? result.items : [])
+      // 子智能体会话不进主列表：它们只出现在父会话头部的子智能体入口里。
+      .filter((item) => !(typeof item?.parentSessionId === 'string' && item.parentSessionId !== ''))
       .map(sessionView)
       .filter((item) => !archived.has(item.id))
     await this.#fillReplyTimes(views)
@@ -659,7 +669,7 @@ export class RemoteBridge {
       ? Math.max(1, Math.min(100, options.maxMessages))
       : 30
     const request = {
-      address: { kind: 'session', sessionId },
+      address: sessionAddress(sessionId, options),
       maxMessages,
     }
     if (Number.isSafeInteger(options.beforeSeq) && options.beforeSeq >= 0) request.beforeSeq = options.beforeSeq
@@ -693,6 +703,51 @@ export class RemoteBridge {
             : 'pending',
       }))
     return { sessionId, todos }
+  }
+
+  /**
+   * 头部子智能体入口的数据源：父会话的直接子代理目录 + 每个子会话的计时投影。
+   * 状态口径：active → 运行中；lastTurnCompleted true → 已完成；false → 失败；
+   * 两者都没有（没跑完一轮就没了）→ 已取消。
+   */
+  async listSubagents(sessionId) {
+    if (typeof sessionId !== 'string' || sessionId.trim() === '') throw badRequest('sessionId 不能为空')
+    const controller = this.#service('sessionController', 'projections')
+    const parent = await controller.projections({ sessionId }, requestSignal())
+    const catalog = parent && parent.values && Array.isArray(parent.values.subagentCatalog)
+      ? parent.values.subagentCatalog
+      : []
+    const now = Date.now()
+    const children = []
+    for (const entry of catalog) {
+      if (!entry || typeof entry.id !== 'string' || entry.id === '') continue
+      let timing = null
+      try {
+        const value = await controller.projections({ sessionId: entry.id }, requestSignal(5_000))
+        timing = value && value.values ? value.values.subagentTiming : null
+      } catch {
+        // 单个子会话投影读不到不影响整个列表。
+      }
+      const active = timing && timing.active && Number.isFinite(timing.active.since) && timing.active.since > 0
+      let status = 'cancelled'
+      if (active) status = 'running'
+      else if (timing && timing.lastTurnCompleted === true) status = 'completed'
+      else if (timing && timing.lastTurnCompleted === false) status = 'failed'
+      const durationMs = active
+        ? Math.max(0, now - timing.active.since)
+        : (typeof timing?.settledMs === 'number' && timing.settledMs > 0 ? timing.settledMs : 0)
+      children.push({
+        id: entry.id,
+        label: typeof entry.label === 'string' ? entry.label : '',
+        name: typeof entry.name === 'string' ? entry.name : '',
+        mode: entry.mode === 'continuable' || entry.mode === 'one-shot' ? entry.mode : 'unknown',
+        createdAt: Number.isFinite(entry.createdAt) ? entry.createdAt : 0,
+        status,
+        durationMs,
+      })
+    }
+    children.sort((left, right) => left.createdAt - right.createdAt)
+    return { sessionId, children }
   }
 
   async getSessionState(sessionId) {
@@ -857,6 +912,33 @@ export class RemoteBridge {
     return { accepted: true }
   }
 
+  /**
+   * 停止语义 B：先中断该会话所有仍在跑的子代理，再取消父轮。
+   * 子代理被中断后卡片保留（waiting/已暂停），用户说「继续」时由模型自己唤醒。
+   */
+  async stopSession(sessionId) {
+    if (typeof sessionId !== 'string' || sessionId.trim() === '') throw badRequest('sessionId 不能为空')
+    const controller = this.#service('sessionController', 'cancel')
+    const interrupted = []
+    if (this.#hasService('subagents', 'interruptByUser') && this.#hasService('subagents', 'listDescendants')) {
+      const subagents = this.#service('subagents', 'listDescendants')
+      try {
+        const entries = await subagents.listDescendants(sessionId, requestSignal(5_000))
+        for (const entry of Array.isArray(entries) ? entries : []) {
+          // 只处理直接子代理且仍在运行；已结束的子会话不重复中断。
+          if (entry?.kind !== 'child' || entry.depth !== 1) continue
+          if (entry.activity !== 'running') continue
+          const receipt = subagents.interruptByUser(entry.id)
+          interrupted.push({ childSessionId: entry.id, accepted: receipt?.accepted !== false })
+        }
+      } catch {
+        // 列不出子代理时仍然停父轮，不能因为枚举失败卡住停止。
+      }
+    }
+    await controller.cancel({ sessionId })
+    return { accepted: true, interrupted: interrupted.length, children: interrupted }
+  }
+
   async modelCatalog() {
     const controller = this.#service('sessionController', 'modelCatalog')
     const catalog = await controller.modelCatalog()
@@ -950,7 +1032,7 @@ export class RemoteBridge {
       : 30
     const stream = controller.follow(
       {
-        address: { kind: 'session', sessionId },
+        address: sessionAddress(sessionId, options),
         maxMessages,
         activate: options.activate !== false,
       },

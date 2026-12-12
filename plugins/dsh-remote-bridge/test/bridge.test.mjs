@@ -8,6 +8,7 @@ function fakeHost({ sessions = [], records = [], frames = [], descendants = [], 
   const answerCalls = []
   const promptCalls = []
   const cancelCalls = []
+  const interruptCalls = []
   const updateQueueCalls = []
   // listSessions 补 lastReplyAt 会调 events；记下每次请求，断言缓存/上限用。
   const eventCalls = []
@@ -22,6 +23,10 @@ function fakeHost({ sessions = [], records = [], frames = [], descendants = [], 
     workspaceRegistry: { list: () => [] },
     subagents: {
       listDescendants: async () => descendants,
+      interruptByUser: (childSessionId) => {
+        interruptCalls.push(childSessionId)
+        return { accepted: true }
+      },
     },
     sessionController: {
       list: async () => ({ items: sessions }),
@@ -36,16 +41,21 @@ function fakeHost({ sessions = [], records = [], frames = [], descendants = [], 
         queue: [{ id: 'q1', placement: 'queued', content: [{ type: 'text', text: '排队' }] }],
         pendingInput: ['approval'],
       }),
-      projections: async () => ({
+      projections: async (request) => ({
         kind: 'sequenced',
         asOfSeq: 1,
-        values: {
-          todos: [
-            { content: '已完成的事', status: 'completed' },
-            { content: '正在做的事', status: 'in_progress' },
-            { content: '还没开始的事', status: 'pending' },
-          ],
-        },
+        values: request.sessionId === 'child-1'
+          ? { subagentTiming: { settledMs: 3000, lastTurnCompleted: true } }
+          : {
+            todos: [
+              { content: '已完成的事', status: 'completed' },
+              { content: '正在做的事', status: 'in_progress' },
+              { content: '还没开始的事', status: 'pending' },
+            ],
+            subagentCatalog: [
+              { id: 'child-1', createdAt: 1000, mode: 'continuable', label: '探索', name: 'explore' },
+            ],
+          },
       }),
       prompt: async (request) => {
         promptCalls.push(request)
@@ -79,7 +89,7 @@ function fakeHost({ sessions = [], records = [], frames = [], descendants = [], 
       return services[name]
     },
   }
-  return { ctx, listeners, services, answerCalls, promptCalls, cancelCalls, updateQueueCalls, eventCalls }
+  return { ctx, listeners, services, answerCalls, promptCalls, cancelCalls, interruptCalls, updateQueueCalls, eventCalls }
 }
 
 test('health 报告服务和模式', () => {
@@ -912,5 +922,50 @@ test('updateQueue 支持编辑、删除、插队三种动作', async () => {
   assert.deepEqual(updateQueueCalls[1].action, { kind: 'remove' })
   assert.deepEqual(updateQueueCalls[2].action, { kind: 'steer' })
   await assert.rejects(() => bridge.updateQueue('session-root', 'q1', { action: 'edit', text: '  ' }))
+  bridge.dispose()
+})
+
+test('stopSession 先中断运行中的直接子代理再取消父轮', async () => {
+  const { ctx, cancelCalls, interruptCalls } = fakeHost({
+    descendants: [
+      { kind: 'child', id: 'c1', depth: 1, activity: 'running' },
+      { kind: 'child', id: 'c2', depth: 1, activity: 'inactive' },
+      { kind: 'child', id: 'c3', depth: 2, activity: 'running' },
+    ],
+  })
+  const bridge = new RemoteBridge(ctx)
+  const result = await bridge.stopSession('s1')
+  assert.deepEqual(interruptCalls, ['c1'])
+  assert.deepEqual(cancelCalls, [{ sessionId: 's1' }])
+  assert.equal(result.interrupted, 1)
+  bridge.dispose()
+})
+
+test('listSubagents 返回直接子代理状态与耗时', async () => {
+  const { ctx } = fakeHost()
+  const bridge = new RemoteBridge(ctx)
+  const result = await bridge.listSubagents('session-root')
+  assert.deepEqual(result.children, [{
+    id: 'child-1',
+    label: '探索',
+    name: 'explore',
+    mode: 'continuable',
+    createdAt: 1000,
+    status: 'completed',
+    durationMs: 3000,
+  }])
+  bridge.dispose()
+})
+
+test('readTimeline 子会话使用 durable 父地址', async () => {
+  const { ctx, eventCalls } = fakeHost()
+  const bridge = new RemoteBridge(ctx)
+  await bridge.readTimeline('child-1', { parentSessionId: 'parent-1', mode: 'continuable', maxMessages: 5 })
+  assert.deepEqual(eventCalls.at(-1).address, {
+    kind: 'subagent',
+    parentSessionId: 'parent-1',
+    childSessionId: 'child-1',
+    mode: 'continuable',
+  })
   bridge.dispose()
 })

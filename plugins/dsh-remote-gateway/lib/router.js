@@ -73,6 +73,14 @@ function sendError(req, res, status, code, message) {
   sendJson(req, res, status, { ok: false, error: { code, message } })
 }
 
+function addressOptions(url) {
+  const parentSessionId = (url.searchParams.get('parent') ?? '').trim()
+  const mode = (url.searchParams.get('mode') ?? '').trim()
+  return parentSessionId === ''
+    ? {}
+    : { parentSessionId, ...(mode === 'one-shot' || mode === 'continuable' ? { mode } : {}) }
+}
+
 function parseSeq(url, name) {
   const raw = url.searchParams.get(name)
   if (raw === null || raw === '') return undefined
@@ -268,6 +276,11 @@ export async function handleRequest(req, res, upstream, access = null) {
       return sendJson(req, res, 200, await upstream.getSessionTasks(cleanSessionId(decodeURIComponent(tasks[1]))))
     }
 
+    const subagents = pathname.match(/^\/sessions\/([^/]+)\/subagents$/)
+    if (method === 'GET' && subagents) {
+      return sendJson(req, res, 200, await upstream.getSessionSubagents(cleanSessionId(decodeURIComponent(subagents[1]))))
+    }
+
     const todos = pathname.match(/^\/sessions\/([^/]+)\/todos$/)
     if (method === 'GET' && todos) {
       return sendJson(req, res, 200, await upstream.getSessionTodos(cleanSessionId(decodeURIComponent(todos[1]))))
@@ -289,6 +302,7 @@ export async function handleRequest(req, res, upstream, access = null) {
         maxMessages: parseSeq(url, 'maxMessages'),
         beforeSeq: parseSeq(url, 'beforeSeq'),
         throughSeq: parseSeq(url, 'throughSeq'),
+        ...addressOptions(url),
       }))
     }
 
@@ -301,6 +315,7 @@ export async function handleRequest(req, res, upstream, access = null) {
           maxMessages: parseSeq(url, 'maxMessages'),
           activate: url.searchParams.get('activate') !== '0',
           signal: stream.signal,
+          ...addressOptions(url),
         })) {
           stream.send(frame.event, frame.data)
         }

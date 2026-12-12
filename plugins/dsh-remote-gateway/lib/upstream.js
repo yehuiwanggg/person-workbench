@@ -104,6 +104,10 @@ export class BridgeUpstream {
     return this.#json(`/sessions/${encodeURIComponent(sessionId)}/tasks`)
   }
 
+  getSessionSubagents(sessionId) {
+    return this.#json(/sessions//subagents)
+  }
+
   getSessionTodos(sessionId) {
     return this.#json(`/sessions/${encodeURIComponent(sessionId)}/todos`)
   }
@@ -121,6 +125,8 @@ export class BridgeUpstream {
     if (Number.isSafeInteger(options.maxMessages)) query.set('maxMessages', String(options.maxMessages))
     if (Number.isSafeInteger(options.beforeSeq)) query.set('beforeSeq', String(options.beforeSeq))
     if (Number.isSafeInteger(options.throughSeq)) query.set('throughSeq', String(options.throughSeq))
+    if (typeof options.parentSessionId === 'string' && options.parentSessionId !== '') query.set('parent', options.parentSessionId)
+    if (typeof options.mode === 'string' && options.mode !== '') query.set('mode', options.mode)
     const suffix = query.size > 0 ? `?${query}` : ''
     return this.#json(`/sessions/${encodeURIComponent(sessionId)}/timeline${suffix}`)
   }
@@ -208,6 +214,8 @@ export class BridgeUpstream {
     const query = new URLSearchParams()
     if (Number.isSafeInteger(options.maxMessages)) query.set('maxMessages', String(options.maxMessages))
     if (options.activate === false) query.set('activate', '0')
+    if (typeof options.parentSessionId === 'string' && options.parentSessionId !== '') query.set('parent', options.parentSessionId)
+    if (typeof options.mode === 'string' && options.mode !== '') query.set('mode', options.mode)
     const suffix = query.size > 0 ? `?${query}` : ''
     const response = await this.#request(
       `/sessions/${encodeURIComponent(sessionId)}/follow${suffix}`,
