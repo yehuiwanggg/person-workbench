@@ -2,6 +2,8 @@
 // 关键约束：只信任本机连接 + 本机 Host；POST 只收 JSON；请求体有硬上限。
 
 const MAX_BODY_BYTES = 256 * 1024
+// 文件上传是 base64 JSON，20 MB 原文件约 27 MB；这里给 32 MB 上限。
+const MAX_UPLOAD_BODY_BYTES = 32 * 1024 * 1024
 const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1'])
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '::1', '[::1]'])
 
@@ -66,4 +68,4 @@ export async function readJsonBody(req, limit = MAX_BODY_BYTES) {
   }
 }
 
-export { MAX_BODY_BYTES }
+export { MAX_BODY_BYTES, MAX_UPLOAD_BODY_BYTES }
