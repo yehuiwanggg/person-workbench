@@ -730,9 +730,13 @@ export class RemoteBridge {
           : {}
         tasks.push({
           id,
-          title: typeof values.title === 'string' && values.title !== ''
-            ? values.title
-            : String(entry.label ?? entry.name ?? '子任务'),
+          title: typeof entry.label === 'string' && entry.label !== ''
+            ? entry.label
+            : typeof entry.name === 'string' && entry.name !== ''
+              ? entry.name
+              : typeof values.title === 'string' && values.title !== ''
+                ? values.title
+                : '子任务',
           label: typeof entry.label === 'string' ? entry.label : '',
           name: typeof entry.name === 'string' ? entry.name : '',
           running,
