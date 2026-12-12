@@ -45,6 +45,25 @@ export async function handleSessionRoute({ route, body, res, wb, ctx }) {
       try {
         const existing = await registry.resolveByPath(target)
         const workspace = existing ?? (await registry.create(target))
+        // 打开该 workspace 下最近更新的一条根会话（跳过子代理会话）；
+        // 只有一条都没有时才新建，避免每次切项目都堆一个空会话。
+        const page = await sessions.list({})
+        const candidates = (Array.isArray(page?.items) ? page.items : [])
+          .filter((item) => item && typeof item.sessionId === 'string')
+          .filter((item) => typeof item.cwd === 'string' && resolve(item.cwd) === target)
+          .filter((item) => !(typeof item.parentSessionId === 'string' && item.parentSessionId !== ''))
+          .filter((item) => item.archived !== true)
+          .sort((left, right) => (Number(right.updatedAt) || 0) - (Number(left.updatedAt) || 0))
+        const latest = candidates[0]
+        if (latest) {
+          return sendJson(res, 200, {
+            ok: true,
+            sessionId: latest.sessionId,
+            workspaceId: workspace.id,
+            cwd: workspace.path,
+            reused: true,
+          })
+        }
         // 传 workspaceId 让会话进入该 workspace；cwd 由 workspace.path 决定，
         // 与左栏选中的目录一致，但 UI 能正常打开它。
         const created = await sessions.create({ workspaceId: workspace.id })

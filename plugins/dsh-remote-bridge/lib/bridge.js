@@ -676,6 +676,24 @@ export class RemoteBridge {
     if (size === 0) throw badRequest('文件内容为空')
     if (size > MAX_ATTACHMENT_BYTES) throw badRequest('文件超过 20 MB 上限', 'payload_too_large')
     const name = typeof file?.name === 'string' && file.name.trim() !== '' ? file.name.trim() : undefined
+    // 图片走 DSH 的 image 上传：校验/归一化后成为持久图片，prompt 里仍按 file receipt 引用，
+    // 宿主会把它还原成 image part；普通文件继续走通用 upload。
+    const mediaType = typeof file?.mediaType === 'string' ? file.mediaType.trim().toLowerCase() : ''
+    if (mediaType.startsWith('image/')) {
+      const uploads = this.#service('fileUploads', 'uploadImageStream')
+      const bytes = Buffer.from(data, 'base64')
+      const value = await uploads.uploadImageStream({
+        sessionId,
+        data: (async function* () { yield bytes })(),
+        mediaType,
+        ...(name === undefined ? {} : { name }),
+        signal: requestSignal(120_000),
+      })
+      if (!value || typeof value.receiptId !== 'string' || value.receiptId === '') {
+        throw new Error('图片上传没有返回 receiptId')
+      }
+      return { sessionId, receiptId: value.receiptId }
+    }
     const controller = this.#service('sessionController', 'resolveAgent')
     const found = await controller.resolveAgent(sessionId)
     if (!found || 'error' in found || !found.agent) {
