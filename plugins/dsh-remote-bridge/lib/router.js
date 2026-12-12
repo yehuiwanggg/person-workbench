@@ -196,6 +196,11 @@ export async function handleRequest(req, res, bridge) {
       return sendJson(res, 200, { ok: true, ...(await bridge.listTasks(decodeURIComponent(tasks[1]))) })
     }
 
+    const todos = pathname.match(/^\/sessions\/([^/]+)\/todos$/)
+    if (method === 'GET' && todos) {
+      return sendJson(res, 200, { ok: true, ...(await bridge.getSessionTodos(decodeURIComponent(todos[1]))) })
+    }
+
     const follow = pathname.match(/^\/sessions\/([^/]+)\/follow$/)
     if (method === 'GET' && follow) {
       const sessionId = decodeURIComponent(follow[1])

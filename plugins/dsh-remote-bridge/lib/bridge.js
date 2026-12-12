@@ -503,6 +503,7 @@ export class RemoteBridge {
         archiveSession: this.#hasService('workspaceRegistry', 'archiveSession'),
         fileUploads: this.#hasService('fileUploads', 'upload'),
         tasks: this.#hasService('subagents', 'listDescendants'),
+        todos: this.#hasService('sessionController', 'projections'),
       },
       pid: process.pid,
     }
@@ -674,6 +675,24 @@ export class RemoteBridge {
       hasMore: page?.hasMore === true,
       items,
     }
+  }
+
+  async getSessionTodos(sessionId) {
+    if (typeof sessionId !== 'string' || sessionId.trim() === '') throw badRequest('sessionId 不能为空')
+    const controller = this.#service('sessionController', 'projections')
+    const value = await controller.projections({ sessionId }, requestSignal())
+    const raw = value && value.values && Array.isArray(value.values.todos) ? value.values.todos : []
+    const todos = raw
+      .filter((item) => item && typeof item.content === 'string' && item.content.trim() !== '')
+      .map((item) => ({
+        content: item.content.trim(),
+        status: item.status === 'completed'
+          ? 'completed'
+          : item.status === 'in_progress'
+            ? 'in_progress'
+            : 'pending',
+      }))
+    return { sessionId, todos }
   }
 
   async getSessionState(sessionId) {

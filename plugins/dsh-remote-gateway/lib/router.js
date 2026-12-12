@@ -268,6 +268,11 @@ export async function handleRequest(req, res, upstream, access = null) {
       return sendJson(req, res, 200, await upstream.getSessionTasks(cleanSessionId(decodeURIComponent(tasks[1]))))
     }
 
+    const todos = pathname.match(/^\/sessions\/([^/]+)\/todos$/)
+    if (method === 'GET' && todos) {
+      return sendJson(req, res, 200, await upstream.getSessionTodos(cleanSessionId(decodeURIComponent(todos[1]))))
+    }
+
     const timeline = pathname.match(/^\/sessions\/([^/]+)\/timeline$/)
     if (method === 'GET' && timeline) {
       return sendJson(req, res, 200, await upstream.readTimeline(decodeURIComponent(timeline[1]), {

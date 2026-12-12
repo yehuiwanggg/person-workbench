@@ -104,6 +104,10 @@ export class BridgeUpstream {
     return this.#json(`/sessions/${encodeURIComponent(sessionId)}/tasks`)
   }
 
+  getSessionTodos(sessionId) {
+    return this.#json(`/sessions/${encodeURIComponent(sessionId)}/todos`)
+  }
+
   readTimeline(sessionId, options = {}) {
     const query = new URLSearchParams()
     if (Number.isSafeInteger(options.maxMessages)) query.set('maxMessages', String(options.maxMessages))

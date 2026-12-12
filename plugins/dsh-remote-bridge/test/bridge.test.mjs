@@ -35,6 +35,17 @@ function fakeHost({ sessions = [], records = [], frames = [], descendants = [], 
         queue: [{ id: 'q1', placement: 'queued', content: [{ type: 'text', text: '排队' }] }],
         pendingInput: ['approval'],
       }),
+      projections: async () => ({
+        kind: 'sequenced',
+        asOfSeq: 1,
+        values: {
+          todos: [
+            { content: '已完成的事', status: 'completed' },
+            { content: '正在做的事', status: 'in_progress' },
+            { content: '还没开始的事', status: 'pending' },
+          ],
+        },
+      }),
       prompt: async (request) => {
         promptCalls.push(request)
         return { accepted: true }
@@ -865,5 +876,18 @@ test('listTasks 只返回直接子任务且过滤已结束项', async () => {
   assert.equal(result.tasks[0].title, '修复附件读取')
   assert.equal(result.tasks[0].running, true)
   assert.equal(result.tasks[0].createdAt, 1_700_000_000_000)
+  bridge.dispose()
+})
+
+test('getSessionTodos 读取 todos projection 并归一状态', async () => {
+  const { ctx } = fakeHost()
+  const bridge = new RemoteBridge(ctx)
+  const result = await bridge.getSessionTodos('session-root')
+  assert.equal(result.sessionId, 'session-root')
+  assert.deepEqual(result.todos, [
+    { content: '已完成的事', status: 'completed' },
+    { content: '正在做的事', status: 'in_progress' },
+    { content: '还没开始的事', status: 'pending' },
+  ])
   bridge.dispose()
 })
