@@ -63,8 +63,8 @@ export class BridgeUpstream {
     }
   }
 
-  async #json(pathname, init = {}) {
-    const response = await this.#request(pathname, init)
+  async #json(pathname, init = {}, timeoutMs = this.timeoutMs) {
+    const response = await this.#request(pathname, init, timeoutMs)
     return response.json()
   }
 
@@ -84,8 +84,24 @@ export class BridgeUpstream {
     })
   }
 
+  archiveSession(sessionId) {
+    return this.#json(`/sessions/${encodeURIComponent(sessionId)}`, { method: 'DELETE' })
+  }
+
+  uploadAttachment(sessionId, file = {}) {
+    return this.#json(`/sessions/${encodeURIComponent(sessionId)}/attachments`, {
+      method: 'POST',
+      headers: JSON_HEADERS,
+      body: JSON.stringify({ name: file.name, data: file.data }),
+    }, 120_000)
+  }
+
   getSessionState(sessionId) {
     return this.#json(`/sessions/${encodeURIComponent(sessionId)}/state`)
+  }
+
+  getSessionTasks(sessionId) {
+    return this.#json(`/sessions/${encodeURIComponent(sessionId)}/tasks`)
   }
 
   readTimeline(sessionId, options = {}) {
@@ -190,12 +206,12 @@ export class BridgeUpstream {
     yield* parseSse(response.body)
   }
 
-  async readBody(request) {
+  async readBody(request, limit = MAX_BODY_BYTES) {
     let size = 0
     const chunks = []
     for await (const chunk of request) {
       size += chunk.length
-      if (size > MAX_BODY_BYTES) throw new GatewayError(413, 'payload_too_large', '请求体超过 1 MB')
+      if (size > limit) throw new GatewayError(413, 'payload_too_large', `请求体超过 ${Math.floor(limit / 1024 / 1024)} MB`)
       chunks.push(chunk)
     }
     if (size === 0) return null

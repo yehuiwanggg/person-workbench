@@ -9,6 +9,8 @@ import { ControlPlaneKeys, issueDeviceToken, saveDeviceToken } from './device-to
 export const PREFIX = '/remote-gateway'
 const VERSION = '0.1.0'
 const MAX_BODY_BYTES = 1024 * 1024
+// 20 MB 原文件转 base64 约 27 MB；给文件上传单独放宽，其他接口仍保持 1 MB。
+const MAX_UPLOAD_BODY_BYTES = 32 * 1024 * 1024
 // 控制面公钥缓存跨请求共用，避免每次配对都去拉 JWKS。
 const controlPlaneKeys = new ControlPlaneKeys()
 
@@ -46,7 +48,7 @@ function corsHeaders(req) {
   if (typeof origin !== 'string' || origin === '') return {}
   return {
     'Access-Control-Allow-Origin': origin,
-    'Access-Control-Allow-Methods': 'GET,POST,OPTIONS',
+    'Access-Control-Allow-Methods': 'GET,POST,DELETE,OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type,Authorization,Idempotency-Key,X-Request-Id',
     'Access-Control-Expose-Headers': 'X-Request-Id',
     'Access-Control-Max-Age': '600',
@@ -108,8 +110,8 @@ function cleanSessionId(value) {
   return value
 }
 
-async function readJson(req, upstream) {
-  const body = await upstream.readBody(req)
+async function readJson(req, upstream, limit = MAX_BODY_BYTES) {
+  const body = await upstream.readBody(req, limit)
   if (body === null || typeof body !== 'object' || Array.isArray(body)) {
     throw new GatewayError(400, 'bad_request', '请求体必须是 JSON 对象')
   }
@@ -242,9 +244,28 @@ export async function handleRequest(req, res, upstream, access = null) {
       return sendJson(req, res, 201, await upstream.createSession({ workspaceId: body.workspaceId }))
     }
 
+    const archive = pathname.match(/^\/sessions\/([^/]+)$/)
+    if (method === 'DELETE' && archive) {
+      return sendJson(req, res, 200, await upstream.archiveSession(decodeURIComponent(archive[1])))
+    }
+
+    const attachment = pathname.match(/^\/sessions\/([^/]+)\/attachments$/)
+    if (method === 'POST' && attachment) {
+      const body = await readJson(req, upstream, MAX_UPLOAD_BODY_BYTES)
+      return sendJson(req, res, 201, await upstream.uploadAttachment(
+        decodeURIComponent(attachment[1]),
+        { name: body.name, data: body.data },
+      ))
+    }
+
     const state = pathname.match(/^\/sessions\/([^/]+)\/state$/)
     if (method === 'GET' && state) {
       return sendJson(req, res, 200, await upstream.getSessionState(cleanSessionId(decodeURIComponent(state[1]))))
+    }
+
+    const tasks = pathname.match(/^\/sessions\/([^/]+)\/tasks$/)
+    if (method === 'GET' && tasks) {
+      return sendJson(req, res, 200, await upstream.getSessionTasks(cleanSessionId(decodeURIComponent(tasks[1]))))
     }
 
     const timeline = pathname.match(/^\/sessions\/([^/]+)\/timeline$/)
