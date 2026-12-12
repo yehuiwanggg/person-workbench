@@ -276,6 +276,24 @@ export async function handleRequest(req, res, upstream, access = null) {
       return sendJson(req, res, 200, await upstream.getSessionTasks(cleanSessionId(decodeURIComponent(tasks[1]))))
     }
 
+    const image = pathname.match(/^\/sessions\/([^/]+)\/images\/([^/]+)$/)
+    if (method === 'GET' && image) {
+      return sendJson(req, res, 200, await upstream.getSessionImage(
+        cleanSessionId(decodeURIComponent(image[1])),
+        decodeURIComponent(image[2]),
+      ))
+    }
+
+    const changes = pathname.match(/^\/sessions\/([^/]+)\/changes\/([^/]+)$/)
+    if (method === 'GET' && changes) {
+      const seq = Number(decodeURIComponent(changes[2]))
+      if (!Number.isSafeInteger(seq) || seq < 0) return sendError(req, res, 400, 'bad_query', 'seq 必须是非负整数')
+      return sendJson(req, res, 200, await upstream.getSessionChanges(
+        cleanSessionId(decodeURIComponent(changes[1])),
+        seq,
+      ))
+    }
+
     const subagents = pathname.match(/^\/sessions\/([^/]+)\/subagents$/)
     if (method === 'GET' && subagents) {
       return sendJson(req, res, 200, await upstream.getSessionSubagents(cleanSessionId(decodeURIComponent(subagents[1]))))

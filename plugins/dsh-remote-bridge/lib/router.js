@@ -147,6 +147,8 @@ export async function handleRequest(req, res, bridge) {
           '/sessions/:id/cancel',
           '/sessions/:id/stop',
           '/sessions/:id/subagents',
+          '/sessions/:id/images/:attachmentId',
+          '/sessions/:id/changes/:seq',
           '/sessions/:id/permission',
           '/sessions/:id/model',
           '/models',
@@ -205,6 +207,18 @@ export async function handleRequest(req, res, bridge) {
     const tasks = pathname.match(/^\/sessions\/([^/]+)\/tasks$/)
     if (method === 'GET' && tasks) {
       return sendJson(res, 200, { ok: true, ...(await bridge.listTasks(decodeURIComponent(tasks[1]))) })
+    }
+
+    const image = pathname.match(/^\/sessions\/([^/]+)\/images\/([^/]+)$/)
+    if (method === 'GET' && image) {
+      return sendJson(res, 200, { ok: true, ...(await bridge.readSessionImage(decodeURIComponent(image[1]), decodeURIComponent(image[2]))) })
+    }
+
+    const changes = pathname.match(/^\/sessions\/([^/]+)\/changes\/([^/]+)$/)
+    if (method === 'GET' && changes) {
+      const seq = Number(decodeURIComponent(changes[2]))
+      if (!Number.isSafeInteger(seq) || seq < 0) return sendError(res, 400, 'bad_query', 'seq 必须是非负整数')
+      return sendJson(res, 200, { ok: true, ...(await bridge.getSessionChanges(decodeURIComponent(changes[1]), seq)) })
     }
 
     const subagents = pathname.match(/^\/sessions\/([^/]+)\/subagents$/)

@@ -21,6 +21,22 @@ function fakeHost({ sessions = [], records = [], frames = [], descendants = [], 
       },
     },
     workspaceRegistry: { list: () => [] },
+    attachments: {
+      readImage: async (ref) => ({ ref, data: Uint8Array.from([1, 2, 3]) }),
+    },
+    workspaceChanges: {
+      summary: (sessionId, seq) => ({
+        turn: 1,
+        cwd: 'D:\\\\work\\\\a',
+        total: 2,
+        added: 5,
+        deleted: 2,
+        files: [
+          { path: 'src/a.ts', display: 'src/a.ts', added: 3, deleted: 1 },
+          { path: 'src/b.ts', display: 'src/b.ts', added: 2, deleted: 1 },
+        ],
+      }),
+    },
     subagents: {
       listDescendants: async () => descendants,
       interruptByUser: (childSessionId) => {
@@ -967,5 +983,34 @@ test('readTimeline 子会话使用 durable 父地址', async () => {
     childSessionId: 'child-1',
     mode: 'continuable',
   })
+  bridge.dispose()
+})
+
+test('readSessionImage 用时间线缓存引用读字节', async () => {
+  const { ctx } = fakeHost({
+    records: [{
+      type: 'event',
+      event: {
+        type: 'assistant/message',
+        seq: 1,
+        time: 1,
+        data: { message: { content: [{ type: 'image', attachment: { attachmentId: 'img-1', mediaType: 'image/png', width: 2, height: 3 } }] } },
+      },
+    }],
+  })
+  const bridge = new RemoteBridge(ctx)
+  await bridge.readTimeline('session-a', { maxMessages: 10 })
+  const result = await bridge.readSessionImage('session-a', 'img-1')
+  assert.equal(result.mediaType, 'image/png')
+  assert.equal(result.data, 'AQID')
+  bridge.dispose()
+})
+
+test('getSessionChanges 返回一轮的改动清单', async () => {
+  const { ctx } = fakeHost()
+  const bridge = new RemoteBridge(ctx)
+  const result = await bridge.getSessionChanges('session-a', 7)
+  assert.equal(result.total, 2)
+  assert.deepEqual(result.files.map((file) => file.display), ['src/a.ts', 'src/b.ts'])
   bridge.dispose()
 })

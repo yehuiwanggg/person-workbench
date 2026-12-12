@@ -104,8 +104,16 @@ export class BridgeUpstream {
     return this.#json(`/sessions/${encodeURIComponent(sessionId)}/tasks`)
   }
 
+  getSessionImage(sessionId, attachmentId) {
+    return this.#json(`/sessions/${encodeURIComponent(sessionId)}/images/${encodeURIComponent(attachmentId)}`, {}, 60_000)
+  }
+
+  getSessionChanges(sessionId, seq) {
+    return this.#json(`/sessions/${encodeURIComponent(sessionId)}/changes/${seq}`)
+  }
+
   getSessionSubagents(sessionId) {
-    return this.#json(/sessions//subagents)
+    return this.#json(`/sessions/${encodeURIComponent(sessionId)}/subagents`)
   }
 
   getSessionTodos(sessionId) {

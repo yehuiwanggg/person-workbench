@@ -141,9 +141,41 @@ function textOf(content) {
   return parts.join('\n')
 }
 
+/** 图片块数量（包含没有可渲染引用的占位图块，供旧占位文案使用）。 */
 function imageCount(content) {
   if (!Array.isArray(content)) return 0
   return content.filter((block) => block && typeof block === 'object' && block.type === 'image').length
+}
+
+/** 归一化一张图片引用；attachmentId 缺失时直接跳过。 */
+function imageRefsOf(content) {
+  if (!Array.isArray(content)) return []
+  const refs = []
+  for (const block of content) {
+    if (!block || typeof block !== 'object' || block.type !== 'image') continue
+    const attachment = block.attachment && typeof block.attachment === 'object' ? block.attachment : null
+    const attachmentId = attachment && typeof attachment.attachmentId === 'string' ? attachment.attachmentId : ''
+    if (attachmentId === '') continue
+    const ref = {
+      attachmentId,
+      mediaType: typeof attachment.mediaType === 'string' ? attachment.mediaType : 'image/png',
+      ...(Number.isFinite(attachment.width) ? { width: attachment.width } : {}),
+      ...(Number.isFinite(attachment.height) ? { height: attachment.height } : {}),
+      ...(typeof attachment.name === 'string' && attachment.name !== '' ? { name: attachment.name } : {}),
+    }
+    imageRefCache.set(attachmentId, ref)
+    refs.push(ref)
+  }
+  return refs
+}
+
+/** 时间线正文里的图片引用缓存：App 请求图片字节时按 attachmentId 找回完整引用。 */
+const imageRefCache = new Map()
+
+/** 工具结果/思考正文截断：手机上展开再长也没意义，还占内存和流量。 */
+function truncateText(text, limit) {
+  if (typeof text !== 'string') return ''
+  return text.length > limit ? `${text.slice(0, limit)}\n…（已截断）` : text
 }
 
 /** 推理块可能带 `<signature>` 包裹；时间线只展示签名之外的可读正文。 */
@@ -247,6 +279,7 @@ function normalizeEvent(event) {
     // 导致手机上所有助手回复都是空白，这里按事件类型取对应字段。
     const content = type === 'assistant/message' ? data.message?.content : data.content
     const text = textOf(content)
+    const imageRefs = imageRefsOf(content)
     if (type === 'user/message') {
       // 只有 source.kind === 'user' 才是真人在输入框里发的话。DSH 会把项目记忆、
       // 时间上下文、技能目录、后台任务结果等都以 user/message 注入，桌面端按
@@ -262,6 +295,7 @@ function normalizeEvent(event) {
       kind: type === 'user/message' ? 'user' : 'assistant',
       text,
       images: imageCount(content),
+      ...(imageRefs.length > 0 ? { imageRefs } : {}),
       ...(reasoning !== '' ? { reasoning } : {}),
     }
   }
@@ -322,6 +356,10 @@ function normalizeEvent(event) {
     const callId = String(message.toolCallId ?? data.callId ?? '')
     const name = toolNamesByCallId.get(callId) || String(data.name || data.toolName || 'tool')
     const failed = message.isError === true || (data.error !== undefined && data.error !== null && data.error !== false)
+    const content = Array.isArray(message.content) ? message.content : []
+    const imageRefs = imageRefsOf(content)
+    // 结果正文给 App 的步骤卡展开用；过长截断，避免时间线变大。
+    const result = truncateText(textOf(content), 4_000)
     return {
       ...base,
       kind: 'tool',
@@ -329,6 +367,17 @@ function normalizeEvent(event) {
       text: `${failed ? '失败' : '完成'} ${name}`,
       toolName: name,
       ...(callId !== '' ? { callId } : {}),
+      ...(result !== '' ? { result } : {}),
+      images: imageCount(content),
+      ...(imageRefs.length > 0 ? { imageRefs } : {}),
+      ...(typeof data.turn === 'number' ? { turn: data.turn } : {}),
+    }
+  }
+  if (type === 'workspace/changes') {
+    return {
+      ...base,
+      kind: 'changes',
+      text: '文件改动',
       ...(typeof data.turn === 'number' ? { turn: data.turn } : {}),
     }
   }
@@ -748,6 +797,50 @@ export class RemoteBridge {
     }
     children.sort((left, right) => left.createdAt - right.createdAt)
     return { sessionId, children }
+  }
+
+  /** 按 attachmentId 读出图片字节（base64）：引用来自时间线归一化时的缓存。 */
+  async readSessionImage(sessionId, attachmentId) {
+    if (typeof sessionId !== 'string' || sessionId.trim() === '') throw badRequest('sessionId 不能为空')
+    if (typeof attachmentId !== 'string' || attachmentId.trim() === '') throw badRequest('attachmentId 不能为空')
+    const ref = imageRefCache.get(attachmentId)
+    if (!ref) throw badRequest('图片引用不存在或时间线尚未加载', 'image_not_cached')
+    const store = this.#service('attachments', 'readImage')
+    const stored = await store.readImage(ref, requestSignal(30_000))
+    const bytes = stored?.data
+    if (!bytes || typeof bytes.length !== 'number') throw new Error('读取图片失败')
+    return {
+      sessionId,
+      attachmentId,
+      mediaType: ref.mediaType,
+      data: Buffer.from(bytes).toString('base64'),
+    }
+  }
+
+  /** 一轮结束后的文件改动清单：DSH 把摘要留在 Host，按 event seq 取。 */
+  async getSessionChanges(sessionId, seq) {
+    if (typeof sessionId !== 'string' || sessionId.trim() === '') throw badRequest('sessionId 不能为空')
+    if (!Number.isSafeInteger(seq) || seq < 0) throw badRequest('seq 必须是非负整数')
+    const service = this.#service('workspaceChanges', 'summary')
+    const summary = service.summary(sessionId, seq)
+    if (!summary) throw badRequest('这一轮的改动记录已不可用', 'not_found')
+    return {
+      sessionId,
+      seq,
+      turn: summary.turn,
+      cwd: summary.cwd,
+      total: summary.total,
+      added: summary.added,
+      deleted: summary.deleted,
+      files: (Array.isArray(summary.files) ? summary.files : []).slice(0, 200).map((file) => ({
+        path: file.path,
+        display: file.display,
+        added: file.added,
+        deleted: file.deleted,
+        ...(file.binary === true ? { binary: true } : {}),
+        ...(file.oversized === true ? { oversized: true } : {}),
+      })),
+    }
   }
 
   async getSessionState(sessionId) {
