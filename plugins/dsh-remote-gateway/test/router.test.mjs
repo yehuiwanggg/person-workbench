@@ -23,6 +23,12 @@ function fakeUpstream(overrides = {}) {
     },
     cancelSession: async (sessionId) => ({ ok: true, sessionId, accepted: true }),
     modelCatalog: async () => ({ ok: true, groups: [] }),
+    listAttentions: async () => ({ ok: true, items: [{ id: 'a1', kind: 'question', status: 'pending' }] }),
+    answerAttention: async (attentionId, answers) => ({ ok: true, attentionId, answers }),
+    decideAttention: async (attentionId, decision) => ({ ok: true, attentionId, decision }),
+    listQuestions: async () => ({ ok: true, items: [] }),
+    answerQuestion: async (callId, answers) => ({ ok: true, callId, answers }),
+    setMode: async (mode) => ({ ok: true, mode }),
     async *followSession(sessionId, options) {
       calls.push({ kind: 'follow', sessionId, options })
       yield { event: 'snapshot', data: JSON.stringify({ type: 'snapshot', sessionId }) }
@@ -161,6 +167,40 @@ test('follow 把桥的 SSE 帧转发给客户端', async () => {
     assert.match(text, /event: snapshot/)
     assert.match(text, /"sessionId":"s1"/)
     assert.equal(upstream.calls.find((call) => call.kind === 'follow').options.maxMessages, 5)
+  })
+})
+
+test('问题队列、答案和 bridge 模式都代理到本地桥', async () => {
+  const upstream = fakeUpstream()
+  await withServer(upstream, async ({ port }) => {
+    const attentions = await fetch(`http://127.0.0.1:${port}${PREFIX}/attentions`)
+    assert.equal(attentions.status, 200)
+    assert.equal((await attentions.json()).items[0].id, 'a1')
+
+    const answers = [{ id: 'q1', selected: ['先出设计稿'] }]
+    const answered = await fetch(`http://127.0.0.1:${port}${PREFIX}/attentions/a1/answer`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ answers }),
+    })
+    assert.equal(answered.status, 200)
+    assert.deepEqual((await answered.json()).answers, answers)
+
+    const decided = await fetch(`http://127.0.0.1:${port}${PREFIX}/attentions/a1/decide`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ decision: 'allow' }),
+    })
+    assert.equal(decided.status, 200)
+    assert.equal((await decided.json()).decision, 'allow')
+
+    const mode = await fetch(`http://127.0.0.1:${port}${PREFIX}/mode`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mode: 'bridge' }),
+    })
+    assert.equal(mode.status, 200)
+    assert.equal((await mode.json()).mode, 'bridge')
   })
 })
 

@@ -26,6 +26,12 @@
 | POST | `/sessions/:id/prompt` | 发消息，透传 `Idempotency-Key` |
 | POST | `/sessions/:id/cancel` | 停止当前轮 |
 | GET | `/models` | 模型目录 |
+| GET | `/attentions` | 待决审批/提问队列 |
+| POST | `/attentions/:id/answer` | 回答提问，body `{answers}` |
+| POST | `/attentions/:id/decide` | 审批决定，body `{decision:'allow'\|'reject'\|'cancel'}` |
+| GET | `/questions` | 超时后仍可补答的提问 |
+| POST | `/questions/:callId/answer` | 补答提问，body `{answers}` |
+| POST | `/mode` | 切换桥模式 `{mode:'passthrough'|'bridge'}` |
 
 ## 边界
 

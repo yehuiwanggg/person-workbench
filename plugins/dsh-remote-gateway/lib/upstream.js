@@ -136,6 +136,46 @@ export class BridgeUpstream {
     })
   }
 
+  listAttentions() {
+    return this.#json('/attentions')
+  }
+
+  answerAttention(attentionId, answers) {
+    return this.#json(`/attentions/${encodeURIComponent(attentionId)}/answer`, {
+      method: 'POST',
+      headers: JSON_HEADERS,
+      body: JSON.stringify({ answers }),
+    })
+  }
+
+  decideAttention(attentionId, decision) {
+    return this.#json(`/attentions/${encodeURIComponent(attentionId)}/decide`, {
+      method: 'POST',
+      headers: JSON_HEADERS,
+      body: JSON.stringify({ decision }),
+    })
+  }
+
+  listQuestions() {
+    return this.#json('/questions')
+  }
+
+  answerQuestion(callId, answers) {
+    return this.#json(`/questions/${encodeURIComponent(callId)}/answer`, {
+      method: 'POST',
+      headers: JSON_HEADERS,
+      body: JSON.stringify({ answers }),
+    })
+  }
+
+  setMode(mode) {
+    return this.#json('/mode', {
+      method: 'POST',
+      headers: JSON_HEADERS,
+      body: JSON.stringify({ mode }),
+    })
+  }
+
   async *followSession(sessionId, options = {}) {
     const query = new URLSearchParams()
     if (Number.isSafeInteger(options.maxMessages)) query.set('maxMessages', String(options.maxMessages))

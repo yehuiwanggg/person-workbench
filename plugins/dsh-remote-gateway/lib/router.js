@@ -324,6 +324,46 @@ export async function handleRequest(req, res, upstream, access = null) {
       ))
     }
 
+    if (method === 'GET' && pathname === '/attentions') {
+      return sendJson(req, res, 200, await upstream.listAttentions())
+    }
+
+    const attentionAnswer = pathname.match(/^\/attentions\/([^/]+)\/answer$/)
+    if (method === 'POST' && attentionAnswer) {
+      const body = await readJson(req, upstream)
+      return sendJson(req, res, 200, await upstream.answerAttention(
+        decodeURIComponent(attentionAnswer[1]),
+        body.answers,
+      ))
+    }
+
+    const attentionDecide = pathname.match(/^\/attentions\/([^/]+)\/decide$/)
+    if (method === 'POST' && attentionDecide) {
+      const body = await readJson(req, upstream)
+      return sendJson(req, res, 200, await upstream.decideAttention(
+        decodeURIComponent(attentionDecide[1]),
+        body.decision,
+      ))
+    }
+
+    if (method === 'GET' && pathname === '/questions') {
+      return sendJson(req, res, 200, await upstream.listQuestions())
+    }
+
+    const questionAnswer = pathname.match(/^\/questions\/([^/]+)\/answer$/)
+    if (method === 'POST' && questionAnswer) {
+      const body = await readJson(req, upstream)
+      return sendJson(req, res, 200, await upstream.answerQuestion(
+        decodeURIComponent(questionAnswer[1]),
+        body.answers,
+      ))
+    }
+
+    if (method === 'POST' && pathname === '/mode') {
+      const body = await readJson(req, upstream)
+      return sendJson(req, res, 200, await upstream.setMode(body.mode))
+    }
+
     return sendError(req, res, 404, 'not_found', '未知路径')
   } catch (error) {
     if (res.headersSent) return
