@@ -12,7 +12,14 @@ import { AttentionQueue } from './attention.js'
 
 const DEFAULT_TIMEOUT_MS = 15_000
 const REQUEST_TIMEOUT_MS = 8_000
+const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024
 const MODES = new Set(['passthrough', 'bridge'])
+// 会话列表补 lastReplyAt 时的尾部事件窗口：一个 turn 的 user/assistant/tool 事件
+// 远少于 20 条，够覆盖最近一轮且不会把整条时间线拖回来。
+const REPLY_PROBE_MAX_MESSAGES = 20
+const REPLY_PROBE_TIMEOUT_MS = 10_000
+// 单次 listSessions 最多补算多少个会话，避免列表接口被打成几十次 events 往返。
+const MAX_REPLY_PROBES = 40
 
 function answerError(message, code = 'invalid_answer') {
   const error = new Error(message)
@@ -111,10 +118,25 @@ function textOf(content) {
   if (typeof content === 'string') return content
   if (!Array.isArray(content)) return ''
   const parts = []
+  let hasFileLabel = false
   for (const block of content) {
     if (block === null || typeof block !== 'object') continue
-    if (block.type === 'text' && typeof block.text === 'string') parts.push(block.text)
-    else if (block.type === 'image') parts.push('[图片]')
+    if (block.type === 'text' && typeof block.text === 'string') {
+      parts.push(block.text)
+      if (/(^|\n)\[文件\] /.test(block.text)) hasFileLabel = true
+    } else if (block.type === 'image') {
+      parts.push('[图片]')
+    } else if (block.type === 'file') {
+      // 文件消息通常带一段「[文件] 名称」文本；有这段时不再追加裸 [文件]，
+      // 避免手机时间线在刷新后出现重复的附件行。
+      if (!hasFileLabel) {
+        const name = typeof block.name === 'string' && block.name.trim() !== ''
+          ? `[文件] ${block.name.trim()}`
+          : '[文件]'
+        parts.push(name)
+        hasFileLabel = true
+      }
+    }
   }
   return parts.join('\n')
 }
@@ -122,6 +144,44 @@ function textOf(content) {
 function imageCount(content) {
   if (!Array.isArray(content)) return 0
   return content.filter((block) => block && typeof block === 'object' && block.type === 'image').length
+}
+
+/** 推理块可能带 `<signature>` 包裹；时间线只展示签名之外的可读正文。 */
+function reasoningText(text) {
+  if (typeof text !== 'string' || text.trim() === '') return ''
+  let value = text.trim()
+  if (value.startsWith('<')) {
+    const close = value.indexOf('</signature>')
+    if (close >= 0) value = value.slice(close + '</signature>'.length)
+    const open = value.indexOf('<signature>')
+    if (open >= 0) value = value.slice(0, open)
+  }
+  return value.trim()
+}
+
+function reasoningOf(content) {
+  if (!Array.isArray(content)) return ''
+  const parts = []
+  for (const block of content) {
+    if (block === null || typeof block !== 'object') continue
+    if (block.type === 'reasoning') {
+      const text = reasoningText(block.text)
+      if (text !== '') parts.push(text)
+    }
+  }
+  return parts.join('\n\n')
+}
+
+// tool/result 事件只带 callId，不带 name；用调用事件记一下，手机端才能显示「完成 bash」。
+const toolNamesByCallId = new Map()
+
+function rememberToolName(callId, name) {
+  if (callId === '' || name === '') return
+  toolNamesByCallId.set(callId, name)
+  if (toolNamesByCallId.size > 2000) {
+    const oldest = toolNamesByCallId.keys().next().value
+    if (typeof oldest === 'string') toolNamesByCallId.delete(oldest)
+  }
 }
 
 function badRequest(message, code = 'bad_request') {
@@ -139,13 +199,19 @@ function normalizePromptContent(raw) {
       content.push({ type: 'text', text: part.text })
       continue
     }
-    // 图片/文件需要附件上传接口，先把边界写清楚，别让网关误以为已经支持。
-    if (part.type === 'image' || part.type === 'file') {
-      throw badRequest('当前桥版本还不支持图片或文件，请先发文字', 'attachments_unsupported')
+    // 文件先走网关的 attachments 接口换成 receipt，prompt 里只携带 receiptId；
+    // 绝不把 base64 留在这层，prompt 请求体必须保持轻量。
+    if (part.type === 'file' && typeof part.receiptId === 'string' && part.receiptId !== '') {
+      content.push({ type: 'file', receiptId: part.receiptId })
+      continue
     }
-    throw badRequest('content 只支持非空 text')
+    // 图片上传还没接，先明确拒绝，避免网关误以为已经支持。
+    if (part.type === 'image') {
+      throw badRequest('当前桥版本还不支持图片，请先发文字或文件', 'attachments_unsupported')
+    }
+    throw badRequest('content 只支持非空 text 或 file receipt')
   }
-  if (content.length === 0) throw badRequest('content 至少有一段文字')
+  if (content.length === 0) throw badRequest('content 至少有一段文字或文件')
   return content
 }
 
@@ -173,12 +239,22 @@ function normalizeEvent(event) {
     // 导致手机上所有助手回复都是空白，这里按事件类型取对应字段。
     const content = type === 'assistant/message' ? data.message?.content : data.content
     const text = textOf(content)
-    if (type === 'user/message' && isHostInjectedUserText(text)) return null
+    if (type === 'user/message') {
+      // 只有 source.kind === 'user' 才是真人在输入框里发的话。DSH 会把项目记忆、
+      // 时间上下文、技能目录、后台任务结果等都以 user/message 注入，桌面端按
+      // source 区分显示；桥如果不区分，手机端会把这些内容画成用户气泡，而且
+      // 它们还会把「思考/工具」切到错误的一轮里。
+      const sourceKind = data.source && typeof data.source === 'object' ? data.source.kind : 'user'
+      if (sourceKind !== 'user') return null
+      if (isHostInjectedUserText(text)) return null
+    }
+    const reasoning = type === 'assistant/message' ? reasoningOf(content) : ''
     return {
       ...base,
       kind: type === 'user/message' ? 'user' : 'assistant',
       text,
       images: imageCount(content),
+      ...(reasoning !== '' ? { reasoning } : {}),
     }
   }
   if (type === 'approval/asked') {
@@ -197,11 +273,69 @@ function normalizeEvent(event) {
       text: `审批结果：${String(data.outcome || '已处理')}`,
     }
   }
-  if (type === 'turn/start') return { ...base, kind: 'status', text: '开始处理' }
-  if (type === 'turn/end') return { ...base, kind: 'status', text: '本轮结束' }
+  if (type === 'turn/start') {
+    return {
+      ...base,
+      kind: 'status',
+      text: '开始处理',
+      ...(typeof data.turn === 'number' ? { turn: data.turn } : {}),
+    }
+  }
+  if (type === 'turn/end') {
+    return {
+      ...base,
+      kind: 'status',
+      text: '本轮结束',
+      ...(typeof data.turn === 'number' ? { turn: data.turn } : {}),
+    }
+  }
+  if (type === 'tool/call') {
+    const callId = String(data.callId ?? '')
+    const name = String(data.name || data.toolName || 'tool')
+    rememberToolName(callId, name)
+    const args = typeof data.arguments === 'string'
+      ? data.arguments
+      : data.arguments === undefined || data.arguments === null
+        ? ''
+        : JSON.stringify(data.arguments)
+    return {
+      ...base,
+      kind: 'tool',
+      status: 'running',
+      text: `调用 ${name}`,
+      toolName: name,
+      ...(callId !== '' ? { callId } : {}),
+      ...(args !== '' ? { arguments: args } : {}),
+      ...(typeof data.turn === 'number' ? { turn: data.turn } : {}),
+    }
+  }
+  if (type === 'tool/result') {
+    const message = data.message && typeof data.message === 'object' ? data.message : {}
+    const callId = String(message.toolCallId ?? data.callId ?? '')
+    const name = toolNamesByCallId.get(callId) || String(data.name || data.toolName || 'tool')
+    const failed = message.isError === true || (data.error !== undefined && data.error !== null && data.error !== false)
+    return {
+      ...base,
+      kind: 'tool',
+      status: failed ? 'error' : 'ok',
+      text: `${failed ? '失败' : '完成'} ${name}`,
+      toolName: name,
+      ...(callId !== '' ? { callId } : {}),
+      ...(typeof data.turn === 'number' ? { turn: data.turn } : {}),
+    }
+  }
   if (type === 'tool/start' || type === 'tool/end') {
     const name = String(data.toolName || data.name || 'tool')
-    return { ...base, kind: 'tool', text: `${type === 'tool/start' ? '调用' : '完成'} ${name}` }
+    const callId = String(data.callId ?? '')
+    if (type === 'tool/start') rememberToolName(callId, name)
+    return {
+      ...base,
+      kind: 'tool',
+      status: type === 'tool/start' ? 'running' : 'ok',
+      text: `${type === 'tool/start' ? '调用' : '完成'} ${name}`,
+      toolName: name,
+      ...(callId !== '' ? { callId } : {}),
+    }
   }
   // 权限/沙箱策略、上下文注入这类宿主内务事件对手机时间线没有阅读价值；
   // 返回 null 让路由层直接过滤，避免界面上出现一排空白行。
@@ -228,6 +362,31 @@ function permissionOf(values) {
   if (state === null || typeof state !== 'object') return null
   const value = state.currentValue
   return typeof value === 'string' && value !== '' ? value : null
+}
+
+/**
+ * 从会话尾部事件里取「最后一轮 AI 回复完成时间」。
+ *
+ * DSH 的 updatedAt 是 lastPromptAt（用户最后发话的时间），不是回复完成时间，
+ * 手机端要按回复完成时间排序/显示“X 分钟前”，只能读事件：
+ *   - turn/end 是本轮结束的权威信号，取最新一条；
+ *   - 进程中断/老会话可能没有 turn/end，退回最新一条 assistant/message；
+ *   - 两者都没有就返回 null，调用方不设字段，避免给出假时间。
+ */
+function lastReplyTimeOf(records) {
+  let turnEnd = null
+  let assistant = null
+  for (const record of Array.isArray(records) ? records : []) {
+    const event = record?.event
+    if (event === null || typeof event !== 'object') continue
+    if (typeof event.time !== 'number' || !Number.isFinite(event.time)) continue
+    if (event.type === 'turn/end') {
+      if (turnEnd === null || event.time > turnEnd) turnEnd = event.time
+    } else if (event.type === 'assistant/message') {
+      if (assistant === null || event.time > assistant) assistant = event.time
+    }
+  }
+  return turnEnd === null ? assistant : turnEnd
 }
 
 function sessionView(item) {
@@ -268,6 +427,9 @@ export class RemoteBridge {
     // timed 提问超时后会转成 DSH 的 continued 问题；保留 agent 和问题原文，
     // 供之后补答。这里只存内存，DSH 重启后由前端重新拉 projection。
     this.continuedQuestions = new Map()
+    // 会话列表用的 lastReplyAt 缓存：sessionId -> { promptAt, running, lastReplyAt }。
+    // promptAt 记的是算这个值时的 updatedAt，用来判断缓存是否还对得上当前这一轮。
+    this.replyTimes = new Map()
   }
 
   start() {
@@ -335,6 +497,9 @@ export class RemoteBridge {
         approval: this.#hasService('approval', 'request'),
         userQuestions: this.#hasService('userQuestions', 'answer'),
         workspaceRegistry: this.#hasService('workspaceRegistry', 'list'),
+        archiveSession: this.#hasService('workspaceRegistry', 'archiveSession'),
+        fileUploads: this.#hasService('fileUploads', 'upload'),
+        tasks: this.#hasService('subagents', 'listDescendants'),
       },
       pid: process.pid,
     }
@@ -343,7 +508,126 @@ export class RemoteBridge {
   async listSessions() {
     const controller = this.#service('sessionController', 'list')
     const result = await controller.list({}, requestSignal())
-    return (Array.isArray(result?.items) ? result.items : []).map(sessionView)
+    const archived = this.#archivedSessionIds()
+    const views = (Array.isArray(result?.items) ? result.items : [])
+      .map(sessionView)
+      .filter((item) => !archived.has(item.id))
+    await this.#fillReplyTimes(views)
+    return views
+  }
+
+  /**
+   * 给会话列表补 lastReplyAt（最后一轮 AI 回复完成时间，epoch ms）。
+   *
+   * 为什么不放在 sessionView 里：读会话尾部事件是异步 IO，而且是按条缓存才有
+   * 意义的。缓存策略（按 sessionId 存 { promptAt, running, lastReplyAt }）：
+   *   - 运行中：不读事件（事件还在写，此刻算出来的不是“完成”时间），沿用缓存
+   *     里的 lastReplyAt，并把缓存标记为 running=true，等跑完下一次强制重算；
+   *   - 不在运行，且缓存存在、promptAt === updatedAt、上次不是运行中：直接用缓存，
+   *     不读事件。updatedAt 就是 lastPromptAt，没变化说明还是同一轮；
+   *   - 其余情况读一次尾部事件；单条失败只影响这一个会话，下次再试。
+   * 单次最多补算 MAX_REPLY_PROBES 个会话，超出的沿用缓存/不设字段，避免会话
+   * 很多时把一个列表请求拖成几十次 events 往返。
+   */
+  async #fillReplyTimes(views) {
+    // 缓存只保留当前列表里还在的会话，归档/删除的会话不会一直占着内存。
+    const live = new Set(views.map((view) => view.id))
+    for (const id of this.replyTimes.keys()) {
+      if (!live.has(id)) this.replyTimes.delete(id)
+    }
+    const events = this.#eventsService()
+    const limit = this.#replyProbeLimit()
+    let probes = 0
+    for (const view of views) {
+      const cached = this.replyTimes.get(view.id)
+      if (view.running === true) {
+        this.replyTimes.set(view.id, { ...(cached ?? { promptAt: view.updatedAt }), running: true })
+        this.#applyCachedReplyTime(view, cached)
+        continue
+      }
+      const cacheValid = cached !== undefined && cached.promptAt === view.updatedAt && cached.running !== true
+      if (cacheValid) {
+        // 不算 running 的旧值：写回一次把 running 归一成 false，语义更明确。
+        this.replyTimes.set(view.id, { ...cached, running: false })
+        this.#applyCachedReplyTime(view, cached)
+        continue
+      }
+      if (events === null || probes >= limit) {
+        // 没有 events 服务（裁剪版 DSH）或超出本次补算上限：沿用缓存里可能过期的
+        // 值，不设也不报错。缓存保持原样，下次还在预算内时再补算。
+        this.#applyCachedReplyTime(view, cached)
+        continue
+      }
+      probes += 1
+      try {
+        const page = await events.events(
+          { address: { kind: 'session', sessionId: view.id }, maxMessages: REPLY_PROBE_MAX_MESSAGES },
+          requestSignal(REPLY_PROBE_TIMEOUT_MS),
+        )
+        const lastReplyAt = lastReplyTimeOf(page?.records)
+        this.replyTimes.set(view.id, {
+          promptAt: view.updatedAt,
+          running: false,
+          ...(lastReplyAt === null ? {} : { lastReplyAt }),
+        })
+        if (lastReplyAt !== null) view.lastReplyAt = lastReplyAt
+      } catch {
+        // 单条会话读失败不能让整个列表失败：清缓存等下次重试，本次不设字段。
+        this.replyTimes.delete(view.id)
+      }
+    }
+  }
+
+  #applyCachedReplyTime(view, cached) {
+    if (typeof cached?.lastReplyAt === 'number') view.lastReplyAt = cached.lastReplyAt
+  }
+
+  #replyProbeLimit() {
+    const configured = this.config.maxReplyProbes
+    return Number.isSafeInteger(configured) && configured >= 0 ? configured : MAX_REPLY_PROBES
+  }
+
+  /** events 是可选服务：老版本/裁剪版 DSH 没有它时，会话列表照常返回。 */
+  #eventsService() {
+    try {
+      const controller = typeof this.ctx.get === 'function' ? this.ctx.get('sessionController') : null
+      return controller && typeof controller.events === 'function' ? controller : null
+    } catch {
+      return null
+    }
+  }
+
+  /** DSH 没有物理删除会话的公开接口；手机端“删除聊天”对应工作区归档，聊天记录仍保留。 */
+  async archiveSession(sessionId) {
+    if (typeof sessionId !== 'string' || sessionId.trim() === '') throw badRequest('sessionId 不能为空')
+    const registry = this.#service('workspaceRegistry', 'archiveSession')
+    await registry.archiveSession(sessionId, { stopActivity: true })
+    return { sessionId, archived: this.#archivedSessionIds().has(sessionId) }
+  }
+
+  async uploadAttachment(sessionId, file) {
+    if (typeof sessionId !== 'string' || sessionId.trim() === '') throw badRequest('sessionId 不能为空')
+    const data = typeof file?.data === 'string' ? file.data : ''
+    if (data === '') throw badRequest('缺少文件内容')
+    const size = Buffer.from(data, 'base64').length
+    if (size === 0) throw badRequest('文件内容为空')
+    if (size > MAX_ATTACHMENT_BYTES) throw badRequest('文件超过 20 MB 上限', 'payload_too_large')
+    const name = typeof file?.name === 'string' && file.name.trim() !== '' ? file.name.trim() : undefined
+    const controller = this.#service('sessionController', 'resolveAgent')
+    const found = await controller.resolveAgent(sessionId)
+    if (!found || 'error' in found || !found.agent) {
+      throw badRequest(`会话不存在或不可用：${sessionId}`, 'not_found')
+    }
+    const uploads = this.#service('fileUploads', 'upload')
+    const value = await uploads.upload(
+      found.agent,
+      { data, ...(name === undefined ? {} : { name }) },
+      requestSignal(120_000),
+    )
+    if (!value || typeof value.receiptId !== 'string' || value.receiptId === '') {
+      throw new Error('文件上传没有返回 receiptId')
+    }
+    return { sessionId, receiptId: value.receiptId }
   }
 
   async createSession(options = {}) {
@@ -410,6 +694,73 @@ export class RemoteBridge {
     }
   }
 
+  /**
+   * 会话底部任务卡片的数据源：当前会话直接发起的子代理任务。
+   * 只返回还在运行的任务（结束的卡片应该消失），状态以子代理目录与会话摘要为准。
+   */
+  async listTasks(sessionId) {
+    if (typeof sessionId !== 'string' || sessionId.trim() === '') throw badRequest('sessionId 不能为空')
+    const controller = this.#service('sessionController', 'list')
+    const archived = this.#archivedSessionIds()
+    const page = await controller.list({}, requestSignal())
+    const summaries = []
+    for (const item of Array.isArray(page?.items) ? page.items : []) {
+      if (item && typeof item.sessionId === 'string') summaries.push(item)
+    }
+    const byId = new Map(summaries.map((item) => [item.sessionId, item]))
+    let entries = null
+    try {
+      const subagents = this.#service('subagents', 'listDescendants')
+      entries = await subagents.listDescendants(sessionId, requestSignal())
+    } catch {
+      // 老版本 DSH 或没装 subagents 服务时，退回会话摘要：父会话下仍在运行的子会话。
+      entries = null
+    }
+    const tasks = []
+    if (Array.isArray(entries)) {
+      for (const entry of entries) {
+        if (entry?.kind !== 'child' || entry.depth !== 1) continue
+        const id = String(entry.id ?? '')
+        if (id === '' || archived.has(id)) continue
+        const summary = byId.get(id)
+        const running = entry.activity === 'running' || summary?.running === true
+        if (!running) continue
+        const values = summary?.projections?.values && typeof summary.projections.values === 'object'
+          ? summary.projections.values
+          : {}
+        tasks.push({
+          id,
+          title: typeof values.title === 'string' && values.title !== ''
+            ? values.title
+            : String(entry.label ?? entry.name ?? '子任务'),
+          label: typeof entry.label === 'string' ? entry.label : '',
+          name: typeof entry.name === 'string' ? entry.name : '',
+          running,
+          createdAt: Number.isSafeInteger(entry.createdAt) && entry.createdAt > 0 ? entry.createdAt : 0,
+          updatedAt: typeof summary?.updatedAt === 'number' ? summary.updatedAt : 0,
+        })
+      }
+    } else {
+      for (const summary of summaries) {
+        if (summary.parentSessionId !== sessionId || summary.running !== true) continue
+        if (archived.has(summary.sessionId)) continue
+        const values = summary?.projections?.values && typeof summary.projections.values === 'object'
+          ? summary.projections.values
+          : {}
+        tasks.push({
+          id: summary.sessionId,
+          title: typeof values.title === 'string' && values.title !== '' ? values.title : '子任务',
+          label: '',
+          name: '',
+          running: true,
+          createdAt: 0,
+          updatedAt: typeof summary.updatedAt === 'number' ? summary.updatedAt : 0,
+        })
+      }
+    }
+    tasks.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0) || (b.createdAt || 0) - (a.createdAt || 0))
+    return { sessionId, tasks }
+  }
   async promptSession(sessionId, options = {}) {
     if (typeof sessionId !== 'string' || sessionId.trim() === '') throw badRequest('sessionId 不能为空')
     const content = normalizePromptContent(options.content)
@@ -690,6 +1041,18 @@ export class RemoteBridge {
     } catch {
       return false
     }
+  }
+
+  #archivedSessionIds() {
+    try {
+      const registry = typeof this.ctx.get === 'function' ? this.ctx.get('workspaceRegistry') : null
+      const ids = registry?.archivedSessionIds
+      if (ids instanceof Set) return new Set(Array.from(ids, String))
+      if (Array.isArray(ids)) return new Set(ids.map(String))
+    } catch {
+      // 老版本 DSH 没有 workspaceRegistry 时不影响会话列表。
+    }
+    return new Set()
   }
 }
 

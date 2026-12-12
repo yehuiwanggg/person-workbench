@@ -1,13 +1,15 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { RemoteBridge } from '../lib/bridge.js'
+import { normalizeEvent, RemoteBridge, textOf } from '../lib/bridge.js'
 
-function fakeHost({ sessions = [], records = [], frames = [], onAnswer = async () => true } = {}) {
+function fakeHost({ sessions = [], records = [], frames = [], descendants = [], onAnswer = async () => true } = {}) {
   const listeners = new Map()
   const answerCalls = []
   const promptCalls = []
   const cancelCalls = []
+  // listSessions 补 lastReplyAt 会调 events；记下每次请求，断言缓存/上限用。
+  const eventCalls = []
   const services = {
     approval: { request: async () => 'unavailable' },
     userQuestions: {
@@ -17,9 +19,15 @@ function fakeHost({ sessions = [], records = [], frames = [], onAnswer = async (
       },
     },
     workspaceRegistry: { list: () => [] },
+    subagents: {
+      listDescendants: async () => descendants,
+    },
     sessionController: {
       list: async () => ({ items: sessions }),
-      events: async () => ({ records, hasMore: false, cursor: 3 }),
+      events: async (request) => {
+        eventCalls.push(request)
+        return { records, hasMore: false, cursor: 3 }
+      },
       state: async () => ({
         cursor: 9,
         active: true,
@@ -55,7 +63,7 @@ function fakeHost({ sessions = [], records = [], frames = [], onAnswer = async (
       return services[name]
     },
   }
-  return { ctx, listeners, services, answerCalls, promptCalls, cancelCalls }
+  return { ctx, listeners, services, answerCalls, promptCalls, cancelCalls, eventCalls }
 }
 
 test('health 报告服务和模式', () => {
@@ -503,6 +511,296 @@ test('setSessionPermission 在会话不存在时给出明确错误', async () =>
   bridge.dispose()
 })
 
+test('listSessions 隐藏已归档会话', async () => {
+  const { ctx, services } = fakeHost({
+    sessions: [
+      { sessionId: 'session-live', projections: { values: { title: '正常' } } },
+      { sessionId: 'session-archived', projections: { values: { title: '已删' } } },
+    ],
+  })
+  services.workspaceRegistry.archivedSessionIds = ['session-archived']
+  const bridge = new RemoteBridge(ctx)
+  const items = await bridge.listSessions()
+  assert.deepEqual(items.map((item) => item.id), ['session-live'])
+  bridge.dispose()
+})
+
+// lastReplyAt：手机端按「最后一轮 AI 回复完成时间」排序，但 DSH 的 updatedAt 是
+// lastPromptAt（用户最后发话的时间）。桥只能读会话尾部事件补这个字段，下面覆盖
+// turn/end、assistant/message 回退、缓存、运行中和失败隔离几条路径。
+
+test('listSessions 用最新 turn/end 时间补 lastReplyAt', async () => {
+  const { ctx, eventCalls } = fakeHost({
+    sessions: [{ sessionId: 'session-a', updatedAt: 500, projections: { values: { title: '修登录' } } }],
+    records: [
+      { type: 'event', event: { type: 'user/message', seq: 1, time: 450, data: { content: '继续' } } },
+      {
+        type: 'event',
+        event: {
+          type: 'assistant/message',
+          seq: 2,
+          time: 460,
+          data: { message: { content: [{ type: 'text', text: '好' }] } },
+        },
+      },
+      { type: 'event', event: { type: 'turn/end', seq: 3, time: 470, data: { turn: 1 } } },
+      { type: 'event', event: { type: 'turn/end', seq: 4, time: 490, data: { turn: 2 } } },
+    ],
+  })
+  const bridge = new RemoteBridge(ctx)
+  const [item] = await bridge.listSessions()
+  // updatedAt 语义不变，lastReplyAt 是额外字段。
+  assert.equal(item.updatedAt, 500)
+  assert.equal(item.lastReplyAt, 490)
+  assert.equal(eventCalls.length, 1)
+  assert.equal(eventCalls[0].address.kind, 'session')
+  assert.equal(eventCalls[0].address.sessionId, 'session-a')
+  assert.equal(eventCalls[0].maxMessages, 20)
+  bridge.dispose()
+})
+
+test('listSessions 在 updatedAt 不变时复用缓存，不再读事件', async () => {
+  const { ctx, eventCalls } = fakeHost({
+    sessions: [{ sessionId: 'session-a', updatedAt: 500 }],
+    records: [{ type: 'event', event: { type: 'turn/end', seq: 1, time: 490, data: { turn: 1 } } }],
+  })
+  const bridge = new RemoteBridge(ctx)
+  const [first] = await bridge.listSessions()
+  const [second] = await bridge.listSessions()
+  assert.equal(first.lastReplyAt, 490)
+  assert.equal(second.lastReplyAt, 490)
+  assert.equal(eventCalls.length, 1)
+  bridge.dispose()
+})
+
+test('updatedAt 变化后重新读事件，拿到新的回复时间', async () => {
+  const sessions = [{ sessionId: 's1', updatedAt: 100 }]
+  const { ctx, services, eventCalls } = fakeHost({ sessions })
+  services.sessionController.events = async (request) => {
+    eventCalls.push(request)
+    return {
+      records: [
+        { type: 'event', event: { type: 'turn/end', seq: 1, time: 200 + eventCalls.length, data: {} } },
+      ],
+      hasMore: false,
+    }
+  }
+  const bridge = new RemoteBridge(ctx)
+  assert.equal((await bridge.listSessions())[0].lastReplyAt, 201)
+  assert.equal((await bridge.listSessions())[0].lastReplyAt, 201)
+  assert.equal(eventCalls.length, 1)
+  // 用户又发了一条消息：updatedAt 变了，缓存失效，必须重算。
+  sessions[0] = { sessionId: 's1', updatedAt: 150 }
+  assert.equal((await bridge.listSessions())[0].lastReplyAt, 202)
+  assert.equal(eventCalls.length, 2)
+  bridge.dispose()
+})
+
+test('运行中的会话不读事件也不带 lastReplyAt，跑完后强制重算', async () => {
+  const sessions = [{ sessionId: 's-run', updatedAt: 10, running: true }]
+  const { ctx, eventCalls } = fakeHost({
+    sessions,
+    records: [{ type: 'event', event: { type: 'turn/end', seq: 1, time: 99, data: {} } }],
+  })
+  const bridge = new RemoteBridge(ctx)
+  const [running] = await bridge.listSessions()
+  assert.equal(eventCalls.length, 0)
+  assert.equal('lastReplyAt' in running, false)
+  // 同一轮里 running 从 true 变 false：缓存里记着 running=true，必须重算。
+  sessions[0] = { sessionId: 's-run', updatedAt: 10, running: false }
+  const [done] = await bridge.listSessions()
+  assert.equal(eventCalls.length, 1)
+  assert.equal(done.lastReplyAt, 99)
+  bridge.dispose()
+})
+
+test('没有 turn/end 时退回最新 assistant/message 时间', async () => {
+  const { ctx } = fakeHost({
+    sessions: [{ sessionId: 's2', updatedAt: 10 }],
+    records: [
+      {
+        type: 'event',
+        event: { type: 'assistant/message', seq: 1, time: 7, data: { message: { content: [{ type: 'text', text: 'a' }] } } },
+      },
+      {
+        type: 'event',
+        event: { type: 'assistant/message', seq: 2, time: 9, data: { message: { content: [{ type: 'text', text: 'b' }] } } },
+      },
+      { type: 'event', event: { type: 'tool/end', seq: 3, time: 11, data: { toolName: 'bash' } } },
+    ],
+  })
+  const bridge = new RemoteBridge(ctx)
+  const [item] = await bridge.listSessions()
+  assert.equal(item.lastReplyAt, 9)
+  bridge.dispose()
+})
+
+test('没有任何回复事件时不设 lastReplyAt', async () => {
+  const { ctx, eventCalls } = fakeHost({ sessions: [{ sessionId: 's3', updatedAt: 10 }] })
+  const bridge = new RemoteBridge(ctx)
+  const [item] = await bridge.listSessions()
+  assert.equal(eventCalls.length, 1)
+  assert.equal('lastReplyAt' in item, false)
+  bridge.dispose()
+})
+
+test('单个会话读事件失败不影响列表，其他会话照常返回', async () => {
+  const { ctx, services, eventCalls } = fakeHost({
+    sessions: [
+      { sessionId: 'bad', updatedAt: 1 },
+      { sessionId: 'good', updatedAt: 2 },
+    ],
+  })
+  services.sessionController.events = async (request) => {
+    eventCalls.push(request)
+    if (request.address.sessionId === 'bad') throw new Error('events boom')
+    return { records: [{ type: 'event', event: { type: 'turn/end', seq: 1, time: 42, data: {} } }] }
+  }
+  const bridge = new RemoteBridge(ctx)
+  const items = await bridge.listSessions()
+  assert.equal(items.length, 2)
+  assert.equal('lastReplyAt' in items[0], false)
+  assert.equal(items[1].lastReplyAt, 42)
+  bridge.dispose()
+})
+
+test('一次 listSessions 最多补算 40 个会话，超出的不设字段', async () => {
+  const sessions = Array.from({ length: 45 }, (_, index) => ({ sessionId: `s-${index}`, updatedAt: index + 1 }))
+  const { ctx, services, eventCalls } = fakeHost({ sessions })
+  services.sessionController.events = async (request) => {
+    eventCalls.push(request)
+    return { records: [{ type: 'event', event: { type: 'turn/end', seq: 1, time: 777, data: {} } }] }
+  }
+  const bridge = new RemoteBridge(ctx)
+  const items = await bridge.listSessions()
+  assert.equal(items.length, 45)
+  assert.equal(eventCalls.length, 40)
+  assert.equal(items.filter((item) => item.lastReplyAt === 777).length, 40)
+  assert.equal('lastReplyAt' in items[44], false)
+  bridge.dispose()
+
+  // 上限可配置，方便测试和小机器。
+  const tiny = new RemoteBridge(ctx, { maxReplyProbes: 2 })
+  const before = eventCalls.length
+  const limited = await tiny.listSessions()
+  assert.equal(eventCalls.length - before, 2)
+  assert.equal(limited.filter((item) => item.lastReplyAt === 777).length, 2)
+  tiny.dispose()
+})
+
+test('archiveSession 调 workspaceRegistry 并返回归档状态', async () => {
+  const { ctx, services } = fakeHost()
+  const calls = []
+  services.workspaceRegistry.archivedSessionIds = []
+  services.workspaceRegistry.archiveSession = async (sessionId, options) => {
+    calls.push({ sessionId, options })
+    services.workspaceRegistry.archivedSessionIds.push(sessionId)
+  }
+  const bridge = new RemoteBridge(ctx)
+  assert.deepEqual(await bridge.archiveSession('session-a'), { sessionId: 'session-a', archived: true })
+  assert.deepEqual(calls, [{ sessionId: 'session-a', options: { stopActivity: true } }])
+  bridge.dispose()
+})
+
+test('uploadAttachment 通过 fileUploads 上传并返回 receipt', async () => {
+  const { ctx, services } = fakeHost()
+  const calls = []
+  services.sessionController.resolveAgent = async () => ({ agent: { session: { header: { id: 's1' } } } })
+  services.fileUploads = {
+    upload: async (agent, request, signal) => {
+      calls.push({ agent, request, signal })
+      return { receiptId: 'receipt-1' }
+    },
+  }
+  const bridge = new RemoteBridge(ctx)
+  assert.deepEqual(await bridge.uploadAttachment('s1', { name: 'a.txt', data: Buffer.from('hello').toString('base64') }), {
+    sessionId: 's1',
+    receiptId: 'receipt-1',
+  })
+  assert.equal(calls.length, 1)
+  assert.equal(calls[0].request.name, 'a.txt')
+  bridge.dispose()
+})
+
+test('textOf 文件消息保留名称且不重复补附件标记', () => {
+  assert.equal(
+    textOf([{ type: 'text', text: '看一下\n[文件] report.pdf' }, { type: 'file', receiptId: 'r1' }]),
+    '看一下\n[文件] report.pdf',
+  )
+  assert.equal(
+    textOf([{ type: 'text', text: '看一下' }, { type: 'file', receiptId: 'r1' }]),
+    '看一下\n[文件]',
+  )
+})
+
+test('normalizeEvent 只把真实用户输入当作 user 消息', () => {
+  const injected = normalizeEvent({
+    type: 'user/message',
+    seq: 1,
+    data: {
+      content: [{ type: 'text', text: '项目记忆（自动注入）：…' }],
+      source: { kind: 'project-memory' },
+    },
+  })
+  assert.equal(injected, null)
+
+  const jobNotice = normalizeEvent({
+    type: 'user/message',
+    seq: 2,
+    data: {
+      content: [{ type: 'text', text: 'background job pwsh-1 finished [status: completed].' }],
+      source: { kind: 'tool-jobs' },
+    },
+  })
+  assert.equal(jobNotice, null)
+
+  const user = normalizeEvent({
+    type: 'user/message',
+    seq: 3,
+    data: {
+      content: [{ type: 'text', text: '帮我改一下' }],
+      source: { kind: 'user' },
+    },
+  })
+  assert.equal(user.kind, 'user')
+  assert.equal(user.text, '帮我改一下')
+})
+
+test('normalizeEvent 提取思考正文和工具调用/结果', () => {
+  const assistant = normalizeEvent({
+    type: 'assistant/message',
+    seq: 1,
+    data: {
+      message: {
+        content: [
+          { type: 'reasoning', text: '<signature>sig</signature>先分析一下' },
+          { type: 'text', text: '答案' },
+        ],
+      },
+    },
+  })
+  assert.equal(assistant.text, '答案')
+  assert.equal(assistant.reasoning, '先分析一下')
+
+  const call = normalizeEvent({
+    type: 'tool/call',
+    seq: 2,
+    data: { turn: 1, callId: 'call-1', name: 'bash', arguments: '{"command":"npm test"}' },
+  })
+  assert.equal(call.kind, 'tool')
+  assert.equal(call.status, 'running')
+  assert.equal(call.toolName, 'bash')
+  assert.equal(call.callId, 'call-1')
+
+  const result = normalizeEvent({
+    type: 'tool/result',
+    seq: 3,
+    data: { turn: 1, message: { toolCallId: 'call-1', isError: false, content: [{ type: 'text', text: 'ok' }] } },
+  })
+  assert.equal(result.status, 'ok')
+  assert.equal(result.toolName, 'bash')
+})
+
 test('followSession 把快照记录和事件归一成稳定帧', async () => {
   const { ctx } = fakeHost({
     frames: [
@@ -524,5 +822,47 @@ test('followSession 把快照记录和事件归一成稳定帧', async () => {
   assert.equal(frames[0].items[0].kind, 'user')
   assert.equal(frames[1].type, 'event')
   assert.equal(frames[1].item.kind, 'assistant')
+  bridge.dispose()
+})
+test('listTasks 只返回直接子任务且过滤已结束项', async () => {
+  const { ctx } = fakeHost({
+    sessions: [
+      {
+        sessionId: 'session-root',
+        running: true,
+        updatedAt: 200,
+        projections: { values: { title: '主会话' } },
+      },
+      {
+        sessionId: 'session-running',
+        running: true,
+        updatedAt: 120,
+        parentSessionId: 'session-root',
+        origin: 'subagent',
+        projections: { values: { title: '修复附件读取' } },
+      },
+      {
+        sessionId: 'session-done',
+        running: false,
+        updatedAt: 110,
+        parentSessionId: 'session-root',
+        origin: 'subagent',
+        projections: { values: { title: '已结束任务' } },
+      },
+    ],
+    descendants: [
+      { kind: 'child', id: 'session-running', depth: 1, parentId: 'session-root', activity: 'running', createdAt: 1000, mode: 'continuable', label: '修复附件读取' },
+      { kind: 'child', id: 'session-done', depth: 1, parentId: 'session-root', activity: 'inactive', createdAt: 900, mode: 'continuable', label: '已结束任务' },
+      { kind: 'child', id: 'session-grandchild', depth: 2, parentId: 'session-running', activity: 'running', createdAt: 800, mode: 'one-shot', label: '孙任务' },
+    ],
+  })
+  const bridge = new RemoteBridge(ctx)
+  const result = await bridge.listTasks('session-root')
+  assert.equal(result.sessionId, 'session-root')
+  assert.equal(result.tasks.length, 1)
+  assert.equal(result.tasks[0].id, 'session-running')
+  assert.equal(result.tasks[0].title, '修复附件读取')
+  assert.equal(result.tasks[0].running, true)
+  assert.equal(result.tasks[0].createdAt, 1000)
   bridge.dispose()
 })

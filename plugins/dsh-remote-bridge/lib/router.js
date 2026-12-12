@@ -6,6 +6,7 @@ import {
   isJsonRequest,
   isLocalHost,
   isLoopback,
+  MAX_UPLOAD_BODY_BYTES,
   readJsonBody,
   sendError,
   sendJson,
@@ -24,6 +25,7 @@ function invalid(res, error) {
   if (error?.code === 'payload_too_large') return sendError(res, 413, error.code, error.message)
   if (error?.code === 'invalid_json') return sendError(res, 400, error.code, error.message)
   if (error?.code === 'bad_query') return sendError(res, 400, error.code, error.message)
+  if (error?.code === 'not_found') return sendError(res, 404, error.code, error.message)
   if (error?.code === 'bad_request' || error?.code === 'attachments_unsupported') {
     return sendError(res, 400, error.code, error.message)
   }
@@ -133,6 +135,7 @@ export async function handleRequest(req, res, bridge) {
           '/sessions/:id/timeline',
           '/sessions/:id/follow',
           '/sessions/:id/prompt',
+          '/sessions/:id/attachments',
           '/sessions/:id/cancel',
           '/sessions/:id/permission',
           '/sessions/:id/model',
@@ -158,6 +161,20 @@ export async function handleRequest(req, res, bridge) {
       return sendJson(res, 201, { ok: true, session })
     }
 
+    const archive = pathname.match(/^\/sessions\/([^/]+)$/)
+    if (method === 'DELETE' && archive) {
+      const result = await bridge.archiveSession(decodeURIComponent(archive[1]))
+      return sendJson(res, 200, { ok: true, ...result })
+    }
+
+    const attachment = pathname.match(/^\/sessions\/([^/]+)\/attachments$/)
+    if (method === 'POST' && attachment) {
+      if (!isJsonRequest(req)) return sendError(res, 415, 'json_required', '只接受 application/json')
+      const body = await readJsonBody(req, MAX_UPLOAD_BODY_BYTES)
+      const result = await bridge.uploadAttachment(decodeURIComponent(attachment[1]), body ?? {})
+      return sendJson(res, 201, { ok: true, ...result })
+    }
+
     const timeline = pathname.match(/^\/sessions\/([^/]+)\/timeline$/)
     if (method === 'GET' && timeline) {
       const sessionId = decodeURIComponent(timeline[1])
@@ -172,6 +189,11 @@ export async function handleRequest(req, res, bridge) {
     const state = pathname.match(/^\/sessions\/([^/]+)\/state$/)
     if (method === 'GET' && state) {
       return sendJson(res, 200, { ok: true, state: await bridge.getSessionState(decodeURIComponent(state[1])) })
+    }
+
+    const tasks = pathname.match(/^\/sessions\/([^/]+)\/tasks$/)
+    if (method === 'GET' && tasks) {
+      return sendJson(res, 200, { ok: true, ...(await bridge.listTasks(decodeURIComponent(tasks[1]))) })
     }
 
     const follow = pathname.match(/^\/sessions\/([^/]+)\/follow$/)
