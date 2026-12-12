@@ -826,6 +826,7 @@ test('followSession 把快照记录和事件归一成稳定帧', async () => {
 })
 test('listTasks 只返回直接子任务且过滤已结束项', async () => {
   const { ctx } = fakeHost({
+    records: [{ type: 'turn/start', time: 1_700_000_000_000, seq: 1 }],
     sessions: [
       {
         sessionId: 'session-root',
@@ -863,6 +864,6 @@ test('listTasks 只返回直接子任务且过滤已结束项', async () => {
   assert.equal(result.tasks[0].id, 'session-running')
   assert.equal(result.tasks[0].title, '修复附件读取')
   assert.equal(result.tasks[0].running, true)
-  assert.equal(result.tasks[0].createdAt, 1000)
+  assert.equal(result.tasks[0].createdAt, 1_700_000_000_000)
   bridge.dispose()
 })

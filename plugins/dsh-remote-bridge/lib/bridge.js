@@ -411,6 +411,9 @@ export class RemoteBridge {
   constructor(ctx, config = {}) {
     this.ctx = ctx
     this.config = config && typeof config === 'object' ? config : {}
+    // 子任务卡片计时缓存：childSessionId → { startedAt, checkedAt }。
+    // listDescendants 不返回 createdAt，只能从子会话事件里取本轮 turn/start。
+    this.taskStarts = new Map()
     this.attentions = new AttentionQueue({
       timeoutMs: Number.isSafeInteger(this.config.attentionTimeoutMs) && this.config.attentionTimeoutMs > 0
         ? this.config.attentionTimeoutMs
@@ -698,6 +701,35 @@ export class RemoteBridge {
    * 会话底部任务卡片的数据源：当前会话直接发起的子代理任务。
    * 只返回还在运行的任务（结束的卡片应该消失），状态以子代理目录与会话摘要为准。
    */
+  /**
+   * 子任务本轮的实际开始时间：listDescendants 不返回 createdAt，
+   * 只能从子会话最近事件里找最后一次 turn/start；缓存 8 秒，避免每次轮询都读日志。
+   */
+  async taskStartTime(controller, childId) {
+    const now = Date.now()
+    const cached = this.taskStarts.get(childId)
+    if (cached && now - cached.checkedAt < 8_000) return cached.startedAt
+    let startedAt = 0
+    try {
+      const page = await controller.events({
+        address: { kind: 'session', sessionId: childId },
+        maxMessages: 100,
+      }, requestSignal())
+      const records = Array.isArray(page?.records) ? page.records : []
+      for (const record of records) {
+        if (record?.type !== 'turn/start') continue
+        const time = Number(record.time)
+        if (Number.isFinite(time) && time > 0) {
+          startedAt = time < 1_000_000_000_000 ? time * 1000 : time
+        }
+      }
+    } catch {
+      startedAt = 0
+    }
+    this.taskStarts.set(childId, { startedAt, checkedAt: now })
+    return startedAt
+  }
+
   async listTasks(sessionId) {
     if (typeof sessionId !== 'string' || sessionId.trim() === '') throw badRequest('sessionId 不能为空')
     const controller = this.#service('sessionController', 'list')
@@ -740,7 +772,7 @@ export class RemoteBridge {
           label: typeof entry.label === 'string' ? entry.label : '',
           name: typeof entry.name === 'string' ? entry.name : '',
           running,
-          createdAt: Number.isSafeInteger(entry.createdAt) && entry.createdAt > 0 ? entry.createdAt : 0,
+          createdAt: await this.taskStartTime(controller, id),
           updatedAt: typeof summary?.updatedAt === 'number' ? summary.updatedAt : 0,
         })
       }
@@ -757,10 +789,15 @@ export class RemoteBridge {
           label: '',
           name: '',
           running: true,
-          createdAt: 0,
+          createdAt: await this.taskStartTime(controller, summary.sessionId),
           updatedAt: typeof summary.updatedAt === 'number' ? summary.updatedAt : 0,
         })
       }
+    }
+    // 缓存只留还在跑的任务，避免 DSH 长跑后 Map 一直长。
+    const runningIds = new Set(tasks.map((task) => task.id))
+    for (const key of this.taskStarts.keys()) {
+      if (!runningIds.has(key)) this.taskStarts.delete(key)
     }
     tasks.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0) || (b.createdAt || 0) - (a.createdAt || 0))
     return { sessionId, tasks }
