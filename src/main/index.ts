@@ -22,7 +22,7 @@ import { NotificationSoundService, registerNotificationIpc } from './notificatio
 import { registerPreviewIpc } from './preview/preview-window'
 import { PreviewControlService } from './preview/preview-control'
 import { SqlStudioManager, registerResourcesIpc } from './resources/sql-studio'
-import { PREVIEW_PARTITION, isLoopbackHttpUrl } from '../shared/preview'
+import { PREVIEW_PARTITION, isEngineHttpUrl, isLoopbackHttpUrl } from '../shared/preview'
 import { TaskNotificationWatcher } from './notifications/task-notifications'
 import { SshService } from './ssh/ssh'
 import { registerSshIpc } from './ssh/ssh-ipc'
@@ -567,10 +567,12 @@ async function createWindow(): Promise<void> {
       }
       return { action: 'deny' }
     })
-    // 页面内导航也只允许回环地址：预览页里的外部链接交给系统浏览器，
-    // 避免内嵌页被导航到任意站点后仍留在应用窗口里。
+    // 页面内导航：预览页只允许回环地址；DSH 引擎页额外收紧到本次引擎端口，
+    // 避免内嵌页被导航到本机其他服务后仍留在应用窗口里。
+    const isPreview = contents.session === session.fromPartition(PREVIEW_PARTITION)
     contents.on('will-navigate', (event, url) => {
-      if (isLoopbackHttpUrl(url)) return
+      const allowed = isPreview ? isLoopbackHttpUrl(url) : isEngineHttpUrl(url, engine?.state().port ?? null)
+      if (allowed) return
       event.preventDefault()
       if (/^https?:\/\//i.test(url)) void shell.openExternal(url)
     })
@@ -595,20 +597,22 @@ async function createWindow(): Promise<void> {
   })
 
   mainWindow.webContents.on('will-attach-webview', (event, webPreferences, params) => {
+    // 内嵌页一律按最小权限初始化：即使页面自己写了 webpreferences，也不允许打开 Node/关闭同源策略。
     delete webPreferences.preload
     webPreferences.nodeIntegration = false
     webPreferences.contextIsolation = true
     webPreferences.sandbox = true
+    webPreferences.webSecurity = true
+    webPreferences.allowRunningInsecureContent = false
+    webPreferences.navigateOnDragDrop = false
     // DSH 只允许嵌本次拉起的引擎端口；项目预览 webview 用独立 partition，
     // 额外放行回环 http(s)，仍然拒绝外部站点和带凭据的地址。
     const port = engine?.state().port ?? null
     const source = params.src ?? ''
+    // 引擎 webview 必须使用默认 session：自定义 partition 会绕开默认会话里的权限/代理设置。
     const engineAllowed =
-      port !== null &&
-      (source.startsWith(`http://127.0.0.1:${port}/`) ||
-        source === `http://127.0.0.1:${port}` ||
-        source.startsWith(`http://localhost:${port}/`) ||
-        source === `http://localhost:${port}`)
+      isEngineHttpUrl(source, port) &&
+      (params.partition === undefined || params.partition === '')
     const previewAllowed = params.partition === PREVIEW_PARTITION && isLoopbackHttpUrl(source)
     if (!engineAllowed && !previewAllowed) event.preventDefault()
   })

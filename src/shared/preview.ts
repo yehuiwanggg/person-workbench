@@ -25,6 +25,21 @@ export function isLoopbackHttpUrl(raw: string): boolean {
   }
 }
 
+/** 只允许本次拉起的 DSH 引擎端口，防止内嵌页被导航到别的本机服务。 */
+export function isEngineHttpUrl(raw: string, port: number | null): boolean {
+  if (port === null || !Number.isSafeInteger(port) || port <= 0) return false
+  try {
+    const url = new URL(raw)
+    if (url.protocol !== 'http:') return false
+    if (url.username || url.password) return false
+    const host = url.hostname.replace(/^\[|\]$/g, '').toLowerCase()
+    if (host !== '127.0.0.1' && host !== 'localhost' && host !== '::1') return false
+    return Number(url.port) === port
+  } catch {
+    return false
+  }
+}
+
 export type PreviewMode = 'web' | 'h5'
 
 export interface PreviewOpenRequest {
