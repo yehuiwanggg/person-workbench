@@ -81,8 +81,13 @@ export class GatewayAccess {
     const loopback = isLoopbackAddress(req?.socket?.remoteAddress)
     const policy = this.readPolicy()
     const provided = bearerToken(req?.headers?.authorization)
+    // 浏览器请求都带 Origin 或 Sec-Fetch-*。本机网页（含预览 webview）与原生 App
+    // 共用回环地址，不能靠来源地址免令牌，否则任意本机页面都能驱动 Agent。
+    const browserRequest =
+      (typeof req?.headers?.origin === 'string' && req.headers.origin !== '') ||
+      typeof req?.headers?.['sec-fetch-mode'] === 'string'
 
-    if (!options.remote && loopback && !policy.lanEnabled) {
+    if (!options.remote && loopback && !policy.lanEnabled && !browserRequest) {
       return { ok: true, lan: false, status: 200, code: null, message: '', device: null }
     }
     const device = policy.devices.find((item) => hashMatches(item.tokenHash, provided))

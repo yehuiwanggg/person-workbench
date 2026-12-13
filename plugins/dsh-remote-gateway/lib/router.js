@@ -19,14 +19,10 @@ function defaultOrigins() {
   if (typeof configured === 'string' && configured.trim() !== '') {
     return configured.split(',').map((item) => item.trim()).filter(Boolean)
   }
-  return [
-    'http://localhost:5173',
-    'http://127.0.0.1:5173',
-    'http://localhost:5174',
-    'http://127.0.0.1:5174',
-    'capacitor://localhost',
-    'ionic://localhost',
-  ]
+  // 默认不放行任何 localhost 页面：本机任意 dev 页面都能访问网关会变成 Agent 控制台。
+  // 需要 H5 调试时用 PERSON_WORKBENCH_GATEWAY_ORIGINS 显式列出来源，并配设备令牌。
+  // 打包进原生 WebView 的页面来源固定，保留；它们同样要带设备令牌。
+  return ['capacitor://localhost', 'ionic://localhost']
 }
 
 function isLoopback(req) {
@@ -181,6 +177,13 @@ async function handleDeviceSession(req, res, upstream, access) {
 export async function handleRequest(req, res, upstream, access = null) {
   const origin = req.headers?.origin
   const lanEnabled = access ? access.isLanEnabled() : false
+  const method = req.method || 'GET'
+  // CORS 预检先返回：浏览器发 OPTIONS 不带 Authorization，真正的访问控制在下面按令牌判定。
+  if (method === 'OPTIONS') {
+    res.writeHead(204, corsHeaders(req))
+    res.end()
+    return
+  }
   // 局域网模式下 App 的原生请求没有 Origin，H5 调试页可能带局域地址来源；
   // 这里只做浏览器 CORS 兼容，真正的访问控制由 GatewayAccess 的令牌负责。
   if (
@@ -190,14 +193,6 @@ export async function handleRequest(req, res, upstream, access = null) {
     !defaultOrigins().includes(origin)
   ) {
     return sendError(req, res, 403, 'origin_denied', '这个来源不在网关允许列表')
-  }
-  // CORS 预检必须在校验局域网令牌之前放行：浏览器发 OPTIONS 时不带 Authorization，
-  // 如果先要求令牌，H5/调试基座里的所有带自定义头的请求都会在预检阶段失败。
-  const method = req.method || 'GET'
-  if (method === 'OPTIONS') {
-    res.writeHead(204, corsHeaders(req))
-    res.end()
-    return
   }
 
   const route = routeOf(req)

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
+import { request as httpRequest } from 'node:http'
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -75,11 +76,16 @@ test('只允许白名单浏览器来源', async () => {
       headers: { Origin: 'https://evil.example' },
     })
     assert.equal(denied.status, 403)
-    const allowed = await fetch(`http://127.0.0.1:${port}${PREFIX}/health`, {
+    // 默认不再放行任意 localhost dev 端口：本机页面不能直接驱动 Agent。
+    const devOrigin = await fetch(`http://127.0.0.1:${port}${PREFIX}/health`, {
       headers: { Origin: 'http://localhost:5173' },
     })
+    assert.equal(devOrigin.status, 403)
+    const allowed = await fetch(`http://127.0.0.1:${port}${PREFIX}/health`, {
+      headers: { Origin: 'capacitor://localhost' },
+    })
     assert.equal(allowed.status, 200)
-    assert.equal(allowed.headers.get('access-control-allow-origin'), 'http://localhost:5173')
+    assert.equal(allowed.headers.get('access-control-allow-origin'), 'capacitor://localhost')
   })
 })
 
@@ -221,14 +227,25 @@ test('桥不可用时 health 仍返回 200，业务接口返回 503', async () =
   })
 })
 
+/** 原生客户端没有 Origin/Sec-Fetch，用裸 http 请求模拟（fetch 会自动带 sec-fetch-mode）。 */
+function nativeGet(port, path) {
+  return new Promise((resolve, reject) => {
+    const request = httpRequest({ host: '127.0.0.1', port, path, method: 'GET' }, (response) => {
+      response.resume()
+      response.on('end', () => resolve(response.statusCode))
+    })
+    request.on('error', reject)
+    request.end()
+  })
+}
+
 test('中继转发的请求按远端校验，关闭局域网也不能靠回环绕过令牌', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'gw-access-'))
   const access = new GatewayAccess(dir)
   await withServer(
     fakeUpstream(),
     async ({ port }) => {
-      const local = await fetch(`http://127.0.0.1:${port}${PREFIX}/sessions`)
-      assert.equal(local.status, 200)
+      assert.equal(await nativeGet(port, `${PREFIX}/sessions`), 200)
 
       const relayed = await fetch(`http://127.0.0.1:${port}${PREFIX}/sessions`, {
         headers: { 'x-pw-proxy': 'relay' },

@@ -21,6 +21,25 @@ test('本机回环不需要令牌', () => {
   assert.equal(access.check(request('::1')).ok, true)
 })
 
+test('带浏览器头的回环请求不再免令牌', () => {
+  const access = accessWith({ lanEnabled: false, token: 'secret-token' })
+  const withOrigin = {
+    socket: { remoteAddress: '127.0.0.1' },
+    headers: { origin: 'http://127.0.0.1:5173' },
+  }
+  assert.equal(access.check(withOrigin).status, 401)
+  const withFetchMetadata = {
+    socket: { remoteAddress: '127.0.0.1' },
+    headers: { 'sec-fetch-mode': 'same-origin' },
+  }
+  assert.equal(access.check(withFetchMetadata).status, 401)
+  const authorized = {
+    socket: { remoteAddress: '127.0.0.1' },
+    headers: { origin: 'http://127.0.0.1:5173', authorization: 'Bearer secret-token' },
+  }
+  assert.equal(access.check(authorized).ok, true)
+})
+
 test('未开启局域网时远端请求被拒绝', () => {
   const access = accessWith({ lanEnabled: false, token: 'secret' })
   const decision = access.check(request('192.168.1.20'))
