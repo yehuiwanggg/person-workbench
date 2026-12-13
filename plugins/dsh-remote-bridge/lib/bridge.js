@@ -159,6 +159,8 @@ function imageRefsOf(content) {
     const ref = {
       attachmentId,
       mediaType: typeof attachment.mediaType === 'string' ? attachment.mediaType : 'image/png',
+      // 读取时 DSH 会校验 bytes/宽高，丢字段会被判定为附件损坏（ATTACHMENT_CORRUPT）。
+      ...(Number.isFinite(attachment.bytes) ? { bytes: attachment.bytes } : {}),
       ...(Number.isFinite(attachment.width) ? { width: attachment.width } : {}),
       ...(Number.isFinite(attachment.height) ? { height: attachment.height } : {}),
       ...(typeof attachment.name === 'string' && attachment.name !== '' ? { name: attachment.name } : {}),
