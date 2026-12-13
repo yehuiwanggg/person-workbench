@@ -122,6 +122,21 @@ async function readJson(req, upstream, limit = MAX_BODY_BYTES) {
   return body
 }
 
+// 控制面签发的配对凭证是一次性的：记录已换过令牌的 pairId，
+// 抓包重放同一张 grant 不能反复换设备令牌、也不能顶掉手机当前 token。
+const consumedPairings = new Map()
+
+function consumePairing(pairId, expSeconds) {
+  const now = Date.now()
+  for (const [id, expiresAt] of consumedPairings) {
+    if (expiresAt <= now) consumedPairings.delete(id)
+  }
+  if (consumedPairings.has(pairId)) return false
+  const expiresAt = Number.isFinite(expSeconds) ? expSeconds * 1000 : now + 5 * 60_000
+  consumedPairings.set(pairId, Math.max(expiresAt, now + 60_000))
+  return true
+}
+
 /**
  * 配对换取设备令牌。
  * 输入是控制面签发的短期 pairingGrant（Bearer），验签通过且 aud 是本机工作台时，
@@ -154,6 +169,10 @@ async function handleDeviceSession(req, res, upstream, access) {
   }
   const deviceId = typeof payload.sub === 'string' ? payload.sub : ''
   if (deviceId === '') return sendError(req, res, 400, 'bad_grant', '配对凭证缺少设备标识')
+  const pairId = typeof payload.pairId === 'string' ? payload.pairId : ''
+  if (pairId !== '' && !consumePairing(pairId, payload.exp)) {
+    return sendError(req, res, 409, 'pair_already_used', '配对凭证已被使用，请重新发起配对')
+  }
   let body = {}
   try {
     body = (await upstream.readBody(req)) ?? {}

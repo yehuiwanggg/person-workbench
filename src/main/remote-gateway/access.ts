@@ -134,6 +134,15 @@ export class RemoteGatewayService {
     this.patch({ workbenchId: '', controlPlaneUrl: '', devices: [] })
   }
 
+  /** 吊销单台设备：控制面删记录后同步删除本地令牌，旧 token 立即失效。 */
+  removeDevice(deviceId: string): void {
+    const stored = this.readRaw()
+    const devices = (Array.isArray(stored.devices) ? stored.devices : []).filter(
+      (item) => item.id !== deviceId,
+    )
+    this.patch({ devices })
+  }
+
   /** 手机远程的公网网关地址；留空表示只能在局域网内用。 */
   setPublicUrl(url: string): RemoteGatewayState {
     const trimmed = url.trim().replace(/\/+$/, '')

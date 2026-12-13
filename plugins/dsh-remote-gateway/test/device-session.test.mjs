@@ -25,11 +25,13 @@ function signGrant(payload) {
   return `${header}.${body}.${signature.toString('base64url')}`
 }
 
+let pairSeq = 0
 function upToDatePayload(overrides = {}) {
+  pairSeq += 1
   return {
     sub: 'dev_phone1',
     aud: 'wb_test',
-    pairId: 'pair_1',
+    pairId: `pair_${pairSeq}`,
     iat: Math.floor(Date.now() / 1000),
     exp: Math.floor(Date.now() / 1000) + 120,
     ...overrides,
@@ -103,6 +105,23 @@ test('配对凭证换成设备令牌，文件里只存哈希', async () => {
     assert.equal(policy.devices[0].name, '我的手机')
     assert.equal(policy.devices[0].tokenHash, hashToken(body.deviceToken))
     assert.equal(JSON.stringify(policy).includes(body.deviceToken), false)
+  })
+})
+
+test('同一张配对凭证不能重复兑换', async () => {
+  await withServers({}, async ({ port }) => {
+    const grant = signGrant(upToDatePayload({ pairId: 'pair_replay' }))
+    const first = await fetch(`http://127.0.0.1:${port}${PREFIX}/device-session`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${grant}` },
+    })
+    assert.equal(first.status, 200)
+    const second = await fetch(`http://127.0.0.1:${port}${PREFIX}/device-session`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${grant}` },
+    })
+    assert.equal(second.status, 409)
+    assert.equal((await second.json()).error.code, 'pair_already_used')
   })
 })
 

@@ -25,6 +25,8 @@ type ChangeListener = (state: MobileRemoteState) => void
 export interface GatewayBindingPort {
   bindWorkbench(input: { workbenchId: string; controlPlaneUrl: string }): void
   clearBinding(): void
+  /** 控制面吊销设备后，同步清掉网关本地这台设备的令牌。 */
+  removeDevice(deviceId: string): void
   publicUrl(): string
   /** 网关在本机监听的端口，中继代理把手机的请求转发到这里。 */
   port(): number
@@ -205,6 +207,8 @@ export class MobileRemoteService {
 
   async revokeDevice(deviceId: string): Promise<MobileRemoteDevice[]> {
     await this.authed((token) => this.client().revokeDevice(token, deviceId))
+    // 控制面只改数据库；网关本地还存着这台设备的令牌哈希，不同步清掉旧 token 仍可用。
+    this.gateway.removeDevice(deviceId)
     return this.listDevices()
   }
 

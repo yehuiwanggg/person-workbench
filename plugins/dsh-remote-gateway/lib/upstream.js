@@ -73,7 +73,9 @@ export class BridgeUpstream {
   }
 
   listSessions() {
-    return this.#json('/sessions')
+    // 桥会给最多 40 条会话串行补「最后回复时间」，首屏可能超过默认 10 秒；
+    // 这里单独放宽，避免引擎刚启动时列表必 504。
+    return this.#json('/sessions', {}, 60_000)
   }
 
   createSession(options = {}) {
@@ -155,7 +157,7 @@ export class BridgeUpstream {
       method: 'POST',
       headers,
       body: JSON.stringify({ content: options.content, mode: options.mode, requestId }),
-    })
+    }, 35_000)
   }
 
   cancelSession(sessionId) {

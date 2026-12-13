@@ -1291,6 +1291,13 @@ export class RemoteBridge {
       callId: request?.callId,
       detail: request?.reason ? String(request.reason) : '',
       owner: 'bridge',
+      // 手机接管后用户可能正停在别的会话，15 秒太短；默认给 2 分钟找入口。
+      // 显式配置的 attentionTimeoutMs 仍然优先（测试用它验证超时语义）。
+      timeoutMs: Number.isSafeInteger(this.config.approvalTimeoutMs) && this.config.approvalTimeoutMs > 0
+        ? this.config.approvalTimeoutMs
+        : Number.isSafeInteger(this.config.attentionTimeoutMs) && this.config.attentionTimeoutMs > 0
+          ? this.config.attentionTimeoutMs
+          : 120_000,
     })
     const onAbort = () => {
       this.attentions.cancel(attention.id, 'cancelled')
