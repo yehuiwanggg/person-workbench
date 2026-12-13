@@ -85,6 +85,9 @@ function parseSeq(url, name) {
   return value
 }
 
+// 手机到网关这一段同样需要心跳，避免运营商/NAT 静默断流后客户端一直等。
+const SSE_HEARTBEAT_MS = 15_000
+
 function startSse(req, res) {
   res.writeHead(200, {
     'Content-Type': 'text/event-stream; charset=utf-8',
@@ -94,8 +97,16 @@ function startSse(req, res) {
     ...corsHeaders(req),
   })
   res.write('retry: 2000\n\n')
+  const heartbeat = setInterval(() => {
+    if (!res.writableEnded) res.write(': ping\n\n')
+  }, SSE_HEARTBEAT_MS)
+  heartbeat.unref?.()
   const controller = new AbortController()
-  const abort = () => controller.abort(new Error('client disconnected'))
+  const stopHeartbeat = () => clearInterval(heartbeat)
+  const abort = () => {
+    stopHeartbeat()
+    controller.abort(new Error('client disconnected'))
+  }
   res.on('close', abort)
   return {
     signal: controller.signal,
@@ -103,6 +114,7 @@ function startSse(req, res) {
       res.write(`event: ${event}\ndata: ${data}\n\n`)
     },
     close() {
+      stopHeartbeat()
       res.off('close', abort)
       controller.abort(new Error('stream closed'))
     },

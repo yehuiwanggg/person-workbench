@@ -92,6 +92,10 @@ function requireBridgeToken(req, res, bridge) {
   return false
 }
 
+// SSE 注释心跳：连接空闲时定期写一行注释，避免中间代理/NAT 把长连接当死连接回收，
+// 客户端也能据此判断连接是否还活着。
+const SSE_HEARTBEAT_MS = 15_000
+
 function startSse(req, res) {
   res.writeHead(200, {
     'Content-Type': 'text/event-stream; charset=utf-8',
@@ -100,8 +104,16 @@ function startSse(req, res) {
     'X-Accel-Buffering': 'no',
   })
   res.write('retry: 2000\n\n')
+  const heartbeat = setInterval(() => {
+    if (!res.writableEnded) res.write(': ping\n\n')
+  }, SSE_HEARTBEAT_MS)
+  heartbeat.unref?.()
   const controller = new AbortController()
-  const abort = () => controller.abort(new Error('client disconnected'))
+  const stopHeartbeat = () => clearInterval(heartbeat)
+  const abort = () => {
+    stopHeartbeat()
+    controller.abort(new Error('client disconnected'))
+  }
   req.on('close', abort)
   res.on('close', abort)
   return {
@@ -110,6 +122,7 @@ function startSse(req, res) {
       res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`)
     },
     close() {
+      stopHeartbeat()
       req.off('close', abort)
       res.off('close', abort)
       controller.abort(new Error('stream closed'))
