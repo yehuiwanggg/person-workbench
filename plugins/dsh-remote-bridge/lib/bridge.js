@@ -668,6 +668,17 @@ export class RemoteBridge {
     return { sessionId, archived: this.#archivedSessionIds().has(sessionId) }
   }
 
+  /** 重命名会话：DSH 会把新标题钉住，不再跟随自动标题。 */
+  async renameSession(sessionId, title) {
+    if (typeof sessionId !== 'string' || sessionId.trim() === '') throw badRequest('sessionId 不能为空')
+    const text = typeof title === 'string' ? title.trim() : ''
+    if (text === '') throw badRequest('标题不能为空')
+    if (text.length > 80) throw badRequest('标题不能超过 80 个字符')
+    const controller = this.#service('sessionController', 'rename')
+    const result = await controller.rename({ sessionId, title: text })
+    return { sessionId, title: result.title, seq: result.seq }
+  }
+
   async uploadAttachment(sessionId, file) {
     if (typeof sessionId !== 'string' || sessionId.trim() === '') throw badRequest('sessionId 不能为空')
     const data = typeof file?.data === 'string' ? file.data : ''

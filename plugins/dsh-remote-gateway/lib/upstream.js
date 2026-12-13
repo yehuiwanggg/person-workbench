@@ -88,6 +88,14 @@ export class BridgeUpstream {
     return this.#json(`/sessions/${encodeURIComponent(sessionId)}`, { method: 'DELETE' })
   }
 
+  renameSession(sessionId, title) {
+    return this.#json(`/sessions/${encodeURIComponent(sessionId)}/rename`, {
+      method: 'POST',
+      headers: JSON_HEADERS,
+      body: JSON.stringify({ title }),
+    })
+  }
+
   uploadAttachment(sessionId, file = {}) {
     return this.#json(`/sessions/${encodeURIComponent(sessionId)}/attachments`, {
       method: 'POST',

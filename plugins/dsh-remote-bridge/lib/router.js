@@ -179,6 +179,14 @@ export async function handleRequest(req, res, bridge) {
       return sendJson(res, 200, { ok: true, ...result })
     }
 
+    const rename = pathname.match(/^\/sessions\/([^/]+)\/rename$/)
+    if (method === 'POST' && rename) {
+      if (!isJsonRequest(req)) return sendError(res, 415, 'json_required', '只接受 application/json')
+      const body = await readJsonBody(req)
+      const result = await bridge.renameSession(decodeURIComponent(rename[1]), body?.title)
+      return sendJson(res, 200, { ok: true, ...result })
+    }
+
     const attachment = pathname.match(/^\/sessions\/([^/]+)\/attachments$/)
     if (method === 'POST' && attachment) {
       if (!isJsonRequest(req)) return sendError(res, 415, 'json_required', '只接受 application/json')

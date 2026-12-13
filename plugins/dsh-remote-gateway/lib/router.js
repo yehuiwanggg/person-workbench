@@ -257,6 +257,15 @@ export async function handleRequest(req, res, upstream, access = null) {
       return sendJson(req, res, 200, await upstream.archiveSession(decodeURIComponent(archive[1])))
     }
 
+    const rename = pathname.match(/^\/sessions\/([^/]+)\/rename$/)
+    if (method === 'POST' && rename) {
+      const body = await readJson(req, upstream)
+      return sendJson(req, res, 200, await upstream.renameSession(
+        decodeURIComponent(rename[1]),
+        body.title,
+      ))
+    }
+
     const attachment = pathname.match(/^\/sessions\/([^/]+)\/attachments$/)
     if (method === 'POST' && attachment) {
       const body = await readJson(req, upstream, MAX_UPLOAD_BODY_BYTES)
