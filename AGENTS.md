@@ -16,4 +16,3 @@
 - Git 不随应用打包；检测要兼容“装完 Git 但当前进程 PATH 未刷新”，至少查 `where git` 和常见 `Git\cmd\git.exe` 位置，不能只依赖 PATH。
 - 文件树写操作只走 `files:*` IPC：名称/父目录/目标必须经 realpath 边界校验；根目录不能重命名/删除；删除只用 `shell.trashItem`（回收站），不做永久删除；运行目标目录保护在渲染层先拦。
 - 交付前跑 `npm run check`、插件 `node --check index.js lib/client.js`、`test/find.mjs`、`test/memory.test.mjs`、`test/reliability.test.mjs`、`test/session-status.test.mjs`、`npm run doctor`，并真实启动确认 DSH 页面加载、左侧切项目时右侧 DSH 会话仍会切换。
-- 回复格式：改动文件清单统一放在回复最底部（正文先讲结果/说明），不先列文件。
