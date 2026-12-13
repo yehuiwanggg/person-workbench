@@ -100,7 +100,7 @@ export class BridgeUpstream {
     return this.#json(`/sessions/${encodeURIComponent(sessionId)}/attachments`, {
       method: 'POST',
       headers: JSON_HEADERS,
-      body: JSON.stringify({ name: file.name, data: file.data }),
+      body: JSON.stringify({ name: file.name, data: file.data, mediaType: file.mediaType }),
     }, 120_000)
   }
 

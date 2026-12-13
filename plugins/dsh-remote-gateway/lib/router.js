@@ -271,7 +271,7 @@ export async function handleRequest(req, res, upstream, access = null) {
       const body = await readJson(req, upstream, MAX_UPLOAD_BODY_BYTES)
       return sendJson(req, res, 201, await upstream.uploadAttachment(
         decodeURIComponent(attachment[1]),
-        { name: body.name, data: body.data },
+        { name: body.name, data: body.data, mediaType: body.mediaType },
       ))
     }
 

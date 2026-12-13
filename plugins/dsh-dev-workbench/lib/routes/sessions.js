@@ -1,7 +1,7 @@
 // /session /select：会话创建与“当前会话切目录”。只做宿主服务查询，不缓存状态。
 import { stat } from 'node:fs/promises'
 import { isAbsolute, resolve } from 'node:path'
-import { str } from '../shared.js'
+import { samePath, str } from '../shared.js'
 import { sendError, sendJson } from '../http.js'
 
 export async function handleSessionRoute({ route, body, res, wb, ctx }) {
@@ -48,11 +48,16 @@ export async function handleSessionRoute({ route, body, res, wb, ctx }) {
         // 打开该 workspace 下最近更新的一条根会话（跳过子代理会话）；
         // 只有一条都没有时才新建，避免每次切项目都堆一个空会话。
         const page = await sessions.list({})
+        // list() 的条目没有 archived 字段，得用工作区的归档集合排除；
+        // 否则手机/桌面归档过的会话仍会被当成“最近会话”重新打开。
+        const archived = registry.archivedSessionIds instanceof Set
+          ? registry.archivedSessionIds
+          : new Set(Array.isArray(registry.archivedSessionIds) ? registry.archivedSessionIds : [])
         const candidates = (Array.isArray(page?.items) ? page.items : [])
           .filter((item) => item && typeof item.sessionId === 'string')
-          .filter((item) => typeof item.cwd === 'string' && resolve(item.cwd) === target)
+          .filter((item) => typeof item.cwd === 'string' && samePath(item.cwd, target))
           .filter((item) => !(typeof item.parentSessionId === 'string' && item.parentSessionId !== ''))
-          .filter((item) => item.archived !== true)
+          .filter((item) => !archived.has(item.sessionId))
           .sort((left, right) => (Number(right.updatedAt) || 0) - (Number(left.updatedAt) || 0))
         const latest = candidates[0]
         if (latest) {
