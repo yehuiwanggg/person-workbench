@@ -22,6 +22,7 @@ function fakeUpstream(overrides = {}) {
       return { ok: true, accepted: true, requestId: options.requestId }
     },
     cancelSession: async (sessionId) => ({ ok: true, sessionId, accepted: true }),
+    stopSession: async (sessionId) => ({ ok: true, sessionId, accepted: true, interrupted: 0 }),
     modelCatalog: async () => ({ ok: true, groups: [] }),
     listAttentions: async () => ({ ok: true, items: [{ id: 'a1', kind: 'question', status: 'pending' }] }),
     answerAttention: async (attentionId, answers) => ({ ok: true, attentionId, answers }),
@@ -237,3 +238,13 @@ test('中继转发的请求按远端校验，关闭局域网也不能靠回环�
     access,
   )
 })
+
+test('stop 转发到桥的停止路由', async () => {
+  await withServer(fakeUpstream(), async ({ port }) => {
+    const response = await fetch(`http://127.0.0.1:${port}${PREFIX}/sessions/s1/stop`, { method: 'POST' })
+    assert.equal(response.status, 200)
+    const body = await response.json()
+    assert.equal(body.accepted, true)
+  })
+})
+

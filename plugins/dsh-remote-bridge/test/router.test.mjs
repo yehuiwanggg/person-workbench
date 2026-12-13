@@ -20,6 +20,10 @@ function fakeBridge() {
       calls.push({ sessionId, cancel: true })
       return { accepted: true }
     },
+    stopSession: async (sessionId) => {
+      calls.push({ sessionId, stop: true })
+      return { accepted: true, interrupted: 0 }
+    },
     modelCatalog: async () => ({ default: null, groups: [] }),
     async *followSession() {
       yield { type: 'snapshot', sessionId: 's1', cursor: 1, hasMore: false, items: [] }
@@ -89,6 +93,21 @@ test('follow 以 SSE 返回快照和事件帧', async () => {
     controller.abort()
     assert.match(text, /event: snapshot/)
     assert.match(text, /"kind":"assistant"/)
+  })
+})
+
+
+test('stop 走停止语义 B 的路由', async () => {
+  await withServer(async ({ port, bridge }) => {
+    const response = await fetch(`http://127.0.0.1:${port}/remote-bridge/sessions/s1/stop`, {
+      method: 'POST',
+      headers: auth('test-token'),
+    })
+    assert.equal(response.status, 200)
+    const body = await response.json()
+    assert.equal(body.ok, true)
+    assert.equal(body.accepted, true)
+    assert.deepEqual(bridge.calls.at(-1), { sessionId: 's1', stop: true })
   })
 })
 

@@ -162,6 +162,10 @@ export class BridgeUpstream {
     return this.#json(`/sessions/${encodeURIComponent(sessionId)}/cancel`, { method: 'POST' })
   }
 
+  stopSession(sessionId) {
+    return this.#json(`/sessions/${encodeURIComponent(sessionId)}/stop`, { method: 'POST' })
+  }
+
   modelCatalog() {
     return this.#json('/models')
   }

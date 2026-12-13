@@ -376,6 +376,14 @@ export async function handleRequest(req, res, upstream, access = null) {
       return sendJson(req, res, 200, await upstream.cancelSession(decodeURIComponent(cancel[1])))
     }
 
+    // 停止语义 B：bridge 先中断子代理再取消父轮。
+    const stop = pathname.match(/^\/sessions\/([^/]+)\/stop$/)
+    if (method === 'POST' && stop) {
+      return sendJson(req, res, 200, await upstream.stopSession(
+        cleanSessionId(decodeURIComponent(stop[1])),
+      ))
+    }
+
     if (method === 'GET' && pathname === '/models') {
       return sendJson(req, res, 200, await upstream.modelCatalog())
     }

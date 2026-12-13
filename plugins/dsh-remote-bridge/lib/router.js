@@ -292,6 +292,12 @@ export async function handleRequest(req, res, bridge) {
       return sendJson(res, 200, { ok: true, ...(await bridge.cancelSession(decodeURIComponent(cancel[1]))) })
     }
 
+    // 停止语义 B：先中断运行中的直接子代理，再取消父轮。
+    const stop = pathname.match(/^\/sessions\/([^/]+)\/stop$/)
+    if (method === 'POST' && stop) {
+      return sendJson(res, 200, { ok: true, ...(await bridge.stopSession(decodeURIComponent(stop[1]))) })
+    }
+
     if (method === 'GET' && pathname === '/models') {
       return sendJson(res, 200, { ok: true, catalog: await bridge.modelCatalog() })
     }
