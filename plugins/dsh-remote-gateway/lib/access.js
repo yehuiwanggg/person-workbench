@@ -60,6 +60,7 @@ export class GatewayAccess {
         // 绑定到哪台控制面、哪台工作台：由桌面端注册成功后写入，配对凭证的 aud 必须与它一致。
         workbenchId: typeof raw?.workbenchId === 'string' ? raw.workbenchId : '',
         controlPlaneUrl: typeof raw?.controlPlaneUrl === 'string' ? raw.controlPlaneUrl : '',
+        revokedDeviceIds: Array.isArray(raw?.revokedDeviceIds) ? raw.revokedDeviceIds : [],
         devices: normalizeDevices(raw?.devices),
       }
     } catch {
@@ -91,7 +92,7 @@ export class GatewayAccess {
       return { ok: true, lan: false, status: 200, code: null, message: '', device: null }
     }
     const device = policy.devices.find((item) => hashMatches(item.tokenHash, provided))
-    if (device) {
+    if (device && !policy.revokedDeviceIds?.includes(device.id)) {
       return { ok: true, lan: !loopback, status: 200, code: null, message: '', device }
     }
     if (tokenMatches(policy.token, provided)) {

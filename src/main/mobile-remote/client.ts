@@ -113,7 +113,7 @@ export class ControlPlaneClient {
 
   createWorkbench(
     token: string,
-    input: { name: string; publicKey: { kty: 'EC'; crv: 'P-256'; x: string; y: string }; secret: string; version?: string },
+    input: { installationId?: string; name: string; publicKey: { kty: 'EC'; crv: 'P-256'; x: string; y: string }; secret: string; version?: string },
   ): Promise<{ workbench: WorkbenchResponse }> {
     return this.request('/cp/v1/workbenches', { method: 'POST', token, body: input })
   }
@@ -127,7 +127,7 @@ export class ControlPlaneClient {
     secret: string,
     version: string,
     gatewayUrl?: string,
-  ): Promise<{ ok: boolean; serverTime: string }> {
+  ): Promise<{ ok: boolean; serverTime: string; revokedDeviceIds?: string[] }> {
     return this.request(`/cp/v1/workbenches/${workbenchId}/heartbeat`, {
       method: 'POST',
       workbenchSecret: secret,

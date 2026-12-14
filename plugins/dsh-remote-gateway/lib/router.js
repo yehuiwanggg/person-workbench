@@ -191,6 +191,12 @@ async function handleDeviceSession(req, res, upstream, access) {
   } catch {
     body = {}
   }
+  // 验签和读取请求体期间可能已经退出账号或同步了撤销记录。
+  const current = access.readPolicy()
+  if (current.workbenchId !== policy.workbenchId || current.controlPlaneUrl !== policy.controlPlaneUrl ||
+      current.revokedDeviceIds?.includes(deviceId)) {
+    return sendError(req, res, 403, 'grant_invalid', '设备授权已失效，请重新配对')
+  }
   const token = issueDeviceToken()
   try {
     saveDeviceToken({ file: access.file, deviceId, name: body?.name, token })
@@ -363,6 +369,14 @@ export async function handleRequest(req, res, upstream, access = null) {
     if (method === 'GET' && follow) {
       const sessionId = decodeURIComponent(follow[1])
       const stream = startSse(req, res)
+      // 长连接也必须响应退出、令牌轮换和心跳同步的设备撤销。
+      const recheck = access && setInterval(() => {
+        if (!access.check(req, { remote: viaProxy }).ok) {
+          stream.close()
+          res.end()
+        }
+      }, 5_000)
+      recheck?.unref()
       try {
         for await (const frame of upstream.followSession(sessionId, {
           maxMessages: parseSeq(url, 'maxMessages'),
@@ -378,6 +392,7 @@ export async function handleRequest(req, res, upstream, access = null) {
           message: error instanceof Error ? error.message : String(error),
         }))
       } finally {
+        if (recheck) clearInterval(recheck)
         stream.close()
         res.end()
       }

@@ -25,6 +25,7 @@ interface StoredGatewayAccess {
   publicGatewayUrl?: string
   /** 已配对设备，只存令牌哈希。 */
   devices?: StoredDevice[]
+  revokedDeviceIds?: string[]
 }
 
 /**
@@ -38,9 +39,7 @@ export class RemoteGatewayService {
   private readonly file: string
   private readonly listenPort: number
 
-  constructor(userData: string) {
-    const remoteDir =
-      process.env.PERSON_WORKBENCH_REMOTE_DIR || join(userData, 'remote')
+  constructor(userData: string, remoteDir = process.env.PERSON_WORKBENCH_REMOTE_DIR || join(userData, 'remote')) {
     this.file = join(remoteDir, 'gateway-access.json')
     const fromEnv = Number(process.env.PERSON_WORKBENCH_GATEWAY_PORT)
     this.listenPort =
@@ -123,7 +122,11 @@ export class RemoteGatewayService {
 
   /** 注册工作台成功后调用：网关据此验配对凭证的 aud，并拉控制面 JWKS。 */
   bindWorkbench(input: { workbenchId: string; controlPlaneUrl: string }): void {
+    const previous = this.read()
+    const changed = previous.workbenchId !== input.workbenchId ||
+      previous.controlPlaneUrl !== input.controlPlaneUrl.replace(/\/+$/, '')
     this.patch({
+      ...(changed ? { devices: [], revokedDeviceIds: [] } : {}),
       workbenchId: input.workbenchId,
       controlPlaneUrl: input.controlPlaneUrl.replace(/\/+$/, ''),
     })
@@ -131,16 +134,21 @@ export class RemoteGatewayService {
 
   /** 解绑工作台：清掉绑定关系与设备令牌，手机必须重新配对。 */
   clearBinding(): void {
-    this.patch({ workbenchId: '', controlPlaneUrl: '', devices: [] })
+    this.patch({ workbenchId: '', controlPlaneUrl: '', devices: [], revokedDeviceIds: [] })
   }
 
-  /** 吊销单台设备：控制面删记录后同步删除本地令牌，旧 token 立即失效。 */
-  removeDevice(deviceId: string): void {
-    const stored = this.readRaw()
-    const devices = (Array.isArray(stored.devices) ? stored.devices : []).filter(
-      (item) => item.id !== deviceId,
-    )
-    this.patch({ devices })
+  /** 合并控制面撤销记录，避免尚未过期的配对凭证重新签发令牌。 */
+  removeDevices(deviceIds: string[]): void {
+    if (!deviceIds.length) return
+    const stored = this.read()
+    const revoked = new Set(stored.revokedDeviceIds ?? [])
+    const before = revoked.size
+    for (const id of deviceIds) revoked.add(id)
+    const previous = stored.devices ?? []
+    const devices = previous.filter(item => !revoked.has(item.id))
+    if (devices.length !== previous.length || before !== revoked.size) {
+      this.patch({ devices, revokedDeviceIds: [...revoked] })
+    }
   }
 
   /** 手机远程的公网网关地址；留空表示只能在局域网内用。 */

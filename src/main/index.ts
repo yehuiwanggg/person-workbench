@@ -555,6 +555,12 @@ async function createWindow(): Promise<void> {
   }
 
   mainWindow.webContents.on('did-attach-webview', (_event, contents) => {
+    if (contents.session !== session.fromPartition(PREVIEW_PARTITION)) {
+      contents.on('did-fail-load', (_event, code, _description, _url, main) => {
+        if (main) console.warn('[dsh-view] load failed', code)
+      })
+      contents.on('render-process-gone', (_event, details) => console.warn('[dsh-view]', details.reason))
+    }
     contents.setWindowOpenHandler(({ url }) => {
       const isPreview = contents.session === session.fromPartition(PREVIEW_PARTITION)
       if (isLoopbackHttpUrl(url)) {

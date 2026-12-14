@@ -25,6 +25,7 @@ interface SecretBlob {
 }
 
 interface PersistedShape {
+  installationId: string
   version: 1
   serverUrl: string
   account: MobileRemoteUser | null
@@ -63,6 +64,7 @@ export class MobileRemoteStore {
       const parsed = JSON.parse(readFileSync(this.file, 'utf8')) as Partial<PersistedShape>
       return {
         version: 1,
+        installationId: parsed.installationId ?? randomUUID(),
         serverUrl: typeof parsed.serverUrl === 'string' ? parsed.serverUrl : DEFAULT_CONTROL_PLANE_URL,
         account: parsed.account ?? null,
         workbench: parsed.workbench ?? null,
@@ -71,6 +73,7 @@ export class MobileRemoteStore {
     } catch {
       return {
         version: 1,
+        installationId: randomUUID(),
         serverUrl: DEFAULT_CONTROL_PLANE_URL,
         account: null,
         workbench: null,
@@ -92,6 +95,10 @@ export class MobileRemoteStore {
     } catch {
       return { ...EMPTY_SECRETS }
     }
+  }
+
+  get installationId(): string {
+    return this.data.installationId
   }
 
   snapshot(): StoreSnapshot {

@@ -1,4 +1,4 @@
-import type { ControlPlaneClient } from './client'
+import { ControlPlaneError, type ControlPlaneClient } from './client'
 import type { StoredWorkbench } from './store'
 
 const HEARTBEAT_INTERVAL_MS = 45_000
@@ -17,6 +17,7 @@ export class WorkbenchHeartbeat {
   private online = false
   private lastSeenAt: string | null = null
   private disposed = false
+  private generation = 0
 
   constructor(
     private readonly client: () => ControlPlaneClient,
@@ -24,6 +25,8 @@ export class WorkbenchHeartbeat {
     private readonly version: string,
     private readonly getGatewayUrl: () => string,
     private readonly onChange: () => void,
+    private readonly onRevoked: (ids: string[]) => void,
+    private readonly onInvalid: () => void,
   ) {}
 
   get status(): HeartbeatStatus {
@@ -38,6 +41,7 @@ export class WorkbenchHeartbeat {
   }
 
   stop(): void {
+    this.generation++
     if (this.timer) clearInterval(this.timer)
     this.timer = null
   }
@@ -54,6 +58,7 @@ export class WorkbenchHeartbeat {
   }
 
   private async pulse(): Promise<void> {
+    const generation = this.generation
     const workbench = this.getWorkbench()
     if (!workbench || this.disposed) return
     try {
@@ -63,9 +68,13 @@ export class WorkbenchHeartbeat {
         this.version,
         this.getGatewayUrl() || undefined,
       )
+      if (generation !== this.generation) return
+      if (Array.isArray(result.revokedDeviceIds)) this.onRevoked(result.revokedDeviceIds)
       this.online = result.ok
       this.lastSeenAt = result.serverTime
-    } catch {
+    } catch (error) {
+      if (generation !== this.generation) return
+      if (error instanceof ControlPlaneError && error.status === 401) this.onInvalid()
       this.online = false
     }
     this.onChange()

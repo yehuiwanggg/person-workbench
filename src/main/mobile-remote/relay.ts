@@ -70,6 +70,7 @@ export class WorkbenchRelayAgent {
       this.credentials &&
       next &&
       this.credentials.serverUrl === next.serverUrl &&
+      this.credentials.secret === next.secret &&
       this.credentials.workbenchId === next.workbenchId
     ) {
       return
@@ -110,6 +111,7 @@ export class WorkbenchRelayAgent {
         }
         this.noteGatewayState(true)
         const requests = await this.poll(credentials, signal)
+        if (signal.aborted || this.generation !== generation) return
         // 一条长轮询可能带回多条请求，逐个转发；失败的请求也要回传结果，不能让手机等到超时。
         await Promise.all(requests.map((request) => this.forward(credentials, request)))
         if (requests.length === 0) {
@@ -207,14 +209,27 @@ export class WorkbenchRelayAgent {
       }
     }
     try {
-      await fetch(`${credentials.serverUrl}/cp/v1/relay/result`, {
+      const submit = (payload: typeof result) => fetch(`${credentials.serverUrl}/cp/v1/relay/result`, {
+        signal: AbortSignal.timeout(FORWARD_TIMEOUT_MS),
         method: 'POST',
         headers: {
           'content-type': 'application/json',
           ...this.authHeaders(credentials),
         },
-        body: JSON.stringify({ id: request.id, ...result }),
+        body: JSON.stringify({ id: request.id, ...payload }),
       })
+      let response = await submit(result)
+      if (response.status === 413) {
+        // 旧版控制面或反向代理仍可能使用较小的上限，回送小错误体让手机立即结束等待。
+        response = await submit({
+          status: 413,
+          headers: { 'content-type': 'application/json' },
+          body: Buffer.from(JSON.stringify({ error: { code: 'relay_too_large', message: '响应超过中继大小限制' } })).toString('base64'),
+        })
+      }
+      if (!response.ok) throw new RelayHttpError(response.status)
+      const ack = await response.json() as { accepted?: boolean }
+      if (!ack.accepted) this.logger(`中继请求已过期 ${request.id}`)
     } catch (error) {
       // 回传失败只能让手机侧超时；这里记一行日志即可，不影响轮询继续。
       this.logger(`回传中继结果失败 ${request.id}: ${errorText(error)}`)

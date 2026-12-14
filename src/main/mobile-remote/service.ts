@@ -26,7 +26,7 @@ export interface GatewayBindingPort {
   bindWorkbench(input: { workbenchId: string; controlPlaneUrl: string }): void
   clearBinding(): void
   /** 控制面吊销设备后，同步清掉网关本地这台设备的令牌。 */
-  removeDevice(deviceId: string): void
+  removeDevices(deviceIds: string[]): void
   publicUrl(): string
   /** 网关在本机监听的端口，中继代理把手机的请求转发到这里。 */
   port(): number
@@ -50,6 +50,7 @@ function toTokens(session: SessionResponse): StoredTokens {
  * 真正的手机会话网关在后续里程碑接入。
  */
 export class MobileRemoteService {
+  private refreshing: { token: string; task: Promise<StoredTokens> } | null = null
   private readonly store: MobileRemoteStore
   private readonly heartbeat: WorkbenchHeartbeat
   private readonly pairing: PairingController
@@ -69,6 +70,12 @@ export class MobileRemoteService {
       version,
       () => this.gateway.publicUrl(),
       () => this.broadcast(),
+      (ids) => this.gateway.removeDevices(ids),
+      () => {
+        this.gateway.clearBinding()
+        this.store.clearWorkbench()
+        this.heartbeat.reset()
+      },
     )
     this.pairing = new PairingController(
       () => this.client(),
@@ -143,26 +150,23 @@ export class MobileRemoteService {
 
   async logout(): Promise<MobileRemoteState> {
     const snapshot = this.store.snapshot()
+    const client = this.client()
+    this.clearLogin()
+    // 先断开本机访问，再用退出前的凭据清理服务端，不让网络延迟影响授权边界。
     if (snapshot.tokens) {
-      try {
-        await this.client().logout(snapshot.tokens.refreshToken)
-      } catch {
-        // 退出登录以本地清理为准：服务端令牌可能已过期或网络不可用。
-      }
+      const { accessToken, refreshToken } = snapshot.tokens
+      const requests: Promise<void>[] = [client.logout(refreshToken)]
+      if (snapshot.workbench) requests.push(client.deleteWorkbench(accessToken, snapshot.workbench.id))
+      await Promise.allSettled(requests)
     }
-    // 工作台绑定在账号下；退出时一并删掉，避免服务端堆积只属于这台电脑的孤儿记录。
-    if (snapshot.workbench && snapshot.tokens) {
-      try {
-        await this.authed((token) => this.client().deleteWorkbench(token, snapshot.workbench!.id))
-      } catch {
-        // 删除失败不影响退出，下次登录会重新注册当前电脑。
-      }
-    }
-    this.store.clearSession()
+    return this.getState()
+  }
+
+  private clearLogin(): void {
     this.gateway.clearBinding()
+    this.store.clearSession()
     this.resetRuntime()
     this.broadcast()
-    return this.getState()
   }
 
   registerWorkbench(name: string): Promise<MobileRemoteState> {
@@ -208,7 +212,7 @@ export class MobileRemoteService {
   async revokeDevice(deviceId: string): Promise<MobileRemoteDevice[]> {
     await this.authed((token) => this.client().revokeDevice(token, deviceId))
     // 控制面只改数据库；网关本地还存着这台设备的令牌哈希，不同步清掉旧 token 仍可用。
-    this.gateway.removeDevice(deviceId)
+    this.gateway.removeDevices([deviceId])
     return this.listDevices()
   }
 
@@ -226,7 +230,7 @@ export class MobileRemoteService {
   private async applySession(session: SessionResponse): Promise<MobileRemoteState> {
     const previous = this.store.snapshot()
     // 换账号时旧工作台属于上一个账号，服务端不会认这个凭据，必须先清掉再重新注册。
-    if (previous.account && previous.account.id !== session.user.id) {
+    if (previous.account?.id !== session.user.id) {
       this.store.clearWorkbench()
       this.gateway.clearBinding()
     }
@@ -260,11 +264,15 @@ export class MobileRemoteService {
     const result = await this.authed((token) =>
       this.client().createWorkbench(token, {
         name,
+        installationId: this.store.installationId,
         version: this.version,
         secret,
         publicKey: { kty: 'EC', crv: 'P-256', x: publicJwk.x!, y: publicJwk.y! },
       }),
     )
+    if (snapshot.account !== this.store.snapshot().account || snapshot.serverUrl !== this.store.snapshot().serverUrl) {
+      throw new Error('登录状态已变更')
+    }
     this.store.setWorkbench({
       id: result.workbench.id,
       name: result.workbench.name,
@@ -278,6 +286,7 @@ export class MobileRemoteService {
 
   /** 带自动刷新的账号请求：过期前主动刷新，401 时再刷新重试一次。 */
   private async authed<T>(run: (token: string) => Promise<T>): Promise<T> {
+    const owner = this.store.snapshot().account
     let tokens = this.store.snapshot().tokens
     if (!tokens) throw new Error('请先登录')
     if (tokens.accessExpiresAt - TOKEN_REFRESH_MARGIN_MS <= Date.now()) {
@@ -287,12 +296,26 @@ export class MobileRemoteService {
       return await run(tokens.accessToken)
     } catch (error) {
       if (!(error instanceof ControlPlaneError) || error.status !== 401) throw error
+      if (owner !== this.store.snapshot().account) throw error
       const next = await this.refreshTokens(tokens.refreshToken)
       return run(next.accessToken)
     }
   }
 
-  private async refreshTokens(refreshToken: string): Promise<StoredTokens> {
+  private refreshTokens(refreshToken: string): Promise<StoredTokens> {
+    const current = this.store.snapshot().tokens
+    if (!current) return Promise.reject(new Error('请先登录'))
+    // 迟到的 401 复用已经轮换好的令牌。
+    if (current.refreshToken !== refreshToken) return Promise.resolve(current)
+    if (this.refreshing?.token === refreshToken) return this.refreshing.task
+    const task = this.rotateTokens(refreshToken).finally(() => {
+      if (this.refreshing?.task === task) this.refreshing = null
+    })
+    this.refreshing = { token: refreshToken, task }
+    return task
+  }
+
+  private async rotateTokens(refreshToken: string): Promise<StoredTokens> {
     try {
       const result = await this.client().refresh(refreshToken)
       const next: StoredTokens = {
@@ -300,14 +323,14 @@ export class MobileRemoteService {
         refreshToken: result.refreshToken,
         accessExpiresAt: Date.now() + result.expiresIn * 1000,
       }
+      if (this.store.snapshot().tokens?.refreshToken !== refreshToken) throw new Error('登录状态已变更')
       this.store.setTokens(next)
       return next
     } catch (error) {
       // 只有服务端明确拒绝刷新令牌时才清登录态；网络抖动应保留会话，恢复后还能继续用。
       if (error instanceof ControlPlaneError && (error.status === 401 || error.status === 403)) {
-        this.store.clearSession()
-        this.resetRuntime()
-        this.broadcast()
+        if (this.store.snapshot().tokens?.refreshToken !== refreshToken) throw error
+        this.clearLogin()
         throw new Error(`登录已过期：${error.message}`)
       }
       throw error instanceof ControlPlaneError

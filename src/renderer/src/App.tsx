@@ -38,7 +38,6 @@ interface WebviewFailEvent extends Event {
 interface PaneProps {
   label: string
   url: string
-  partition: string
   className: string
   onReady: () => void
   onFail: (message: string) => void
@@ -48,7 +47,7 @@ interface PaneProps {
 
 function Pane(props: PaneProps): ReactElement {
   const ref = useRef<HTMLElement | null>(null)
-  const { label, url, partition, className, onReady, onFail, register, error } = props
+  const { label, url, className, onReady, onFail, register, error } = props
 
   useEffect(() => {
     const element = ref.current as WebviewElement | null
@@ -78,7 +77,6 @@ function Pane(props: PaneProps): ReactElement {
           ref={ref as unknown as RefObject<WebviewElement>}
           className="dsh-frame"
           src={url}
-          partition={partition}
           allowpopups=""
           webpreferences="contextIsolation=yes,sandbox=yes"
         />
@@ -90,6 +88,7 @@ function Pane(props: PaneProps): ReactElement {
 
 export function App(): ReactElement {
   const [state, setState] = useState<DshState | null>(null)
+  const [chatAttempt, setChatAttempt] = useState(0)
   const [chatPage, setChatPage] = useState<'idle' | 'loading' | 'ready' | 'failed'>('idle')
   const [chatError, setChatError] = useState<string | null>(null)
   const {
@@ -291,6 +290,13 @@ export function App(): ReactElement {
     setChatError(message)
   }, [])
 
+  // 主进程拒绝挂载时不会触发 did-fail-load，给用户保留重启入口。
+  useEffect(() => {
+    if (!url || chatPage !== 'loading') return
+    const timeout = window.setTimeout(() => chatFail('DSH 页面加载超时，请重试'), 30_000)
+    return () => window.clearTimeout(timeout)
+  }, [url, chatPage, chatFail])
+
   // 设置里的「显示 DSH 侧边栏」改动后立刻对当前页面生效，不必重载或重启。
   useEffect(() => {
     if (chatReadyRef.current) hideChatChrome()
@@ -338,7 +344,8 @@ export function App(): ReactElement {
 
   const reload = (): void => {
     chatReadyRef.current = false
-    chatRef.current?.reload?.()
+    if (chatPage === 'failed') setChatAttempt(value => value + 1)
+    else chatRef.current?.reload?.()
     setChatPage('loading')
     setChatError(null)
   }
@@ -641,9 +648,9 @@ export function App(): ReactElement {
               <div className="publish-splitter" {...publishDivider} />
               <dialog open className="chat-slot" aria-label="DSH 对话">
                 <Pane
+                  key={chatAttempt}
                   label="DSH"
                   url={url}
-                  partition="persist:person-workbench-dsh"
                   className="pane-chat-inner"
                   onReady={chatReady}
                   onFail={chatFail}
