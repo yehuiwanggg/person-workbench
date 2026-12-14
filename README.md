@@ -25,7 +25,7 @@ npm run doctor
 npm run dev
 ```
 
-源码方式日常启动不用开命令行：双击根目录的 `启动.vbs`，它会隐藏窗口执行 `node scripts\start-app.mjs`（先补插件链接、再构建、最后以生产形态启动），输出写到 `launch.log`。需要看启动日志时用 `启动.cmd`。首次仍要先完成上面的 `npm install` 和右侧 DSH 登录；插件链接启动器会自动补。免安装分发见下面的「便携版」。
+源码方式日常启动不用开命令行：双击根目录的 `启动.vbs`，它会隐藏窗口执行 `node scripts\start-app.mjs`（先补插件链接，再由 `electron-vite preview` 构建并启动），输出写到 `launch.log`。需要看启动日志时用 `启动.cmd`。首次仍要先完成上面的 `npm install` 和右侧 DSH 登录；插件链接启动器会自动补。免安装分发见下面的「便携版」。
 
 右侧 DSH 首次启动需要登录一次，登录态在独立 profile：
 
