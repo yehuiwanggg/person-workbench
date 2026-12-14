@@ -25,6 +25,7 @@ test('中继首段即时到达，普通请求并行返回，取消 SSE 后释放
       res.write('data: 第一段\n\n')
       return
     }
+    res.writeHead(200, { 'content-type': 'application/json' })
     res.end('{"ok":true}')
   })
   gateway.listen(0, '127.0.0.1')
@@ -40,8 +41,10 @@ test('中继首段即时到达，普通请求并行返回，取消 SSE 后释放
     assert.equal(upgrade.headers['x-workbench-id'], 'wb_a')
     const first = deferred<string>()
     const normal = deferred<string>()
+    const normalType = deferred<string>()
     ;(socket as WebSocket).on('message', (raw) => {
       const frame = JSON.parse(raw.toString())
+      if (frame.type === 'head' && frame.id === 'normal') normalType.resolve(frame.contentType)
       if (frame.type === 'data') {
         const text = Buffer.from(frame.body, 'base64').toString()
         if (frame.id === 'stream') first.resolve(text)
@@ -55,6 +58,7 @@ test('中继首段即时到达，普通请求并行返回，取消 SSE 后释放
     assert.equal(await first.promise, 'data: 第一段\n\n')
     request('normal', '/remote-gateway/health')
     assert.equal(await normal.promise, '{"ok":true}')
+    assert.equal(await normalType.promise, 'application/json')
     socket.send(JSON.stringify({ type: 'cancel', id: 'stream' }))
     await closed.promise
     controller.abort()

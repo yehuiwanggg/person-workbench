@@ -79,9 +79,11 @@ async function forward(socket: WebSocket, request: RelayRequest, port: number, w
       signal,
     })
     const sse = response.headers.get('content-type')?.startsWith('text/event-stream') === true
+    // 附件、下载也要走中继：把真实内容类型带过去，不能一律当 JSON。
+    const contentType = (response.headers.get('content-type') ?? '').slice(0, 200)
     // SSE 由网关心跳及服务器端的逐请求空闲计时保护，不能套用普通请求总时限。
     if (sse) clearTimeout(timeout)
-    send('head', { status: response.status, sse })
+    send('head', { status: response.status, sse, contentType })
     reader = response.body?.getReader()
     while (reader) {
       const { done, value } = await reader.read()
