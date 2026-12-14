@@ -1,6 +1,7 @@
-import { copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { linkPlugin } from './link-plugin.mjs'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const plugins = ['dsh-remote-bridge', 'dsh-remote-gateway']
@@ -24,26 +25,7 @@ const modules = join(profile, 'node_modules')
 mkdirSync(modules, { recursive: true })
 
 for (const name of plugins) {
-  const source = resolve(root, 'plugins', name)
-  const target = join(modules, name)
-  if (existsSync(target)) {
-    const stat = lstatSync(target)
-    if (!stat.isSymbolicLink()) {
-      console.error(`目标已存在但不是指向插件的链接：${target}`)
-      process.exit(1)
-    }
-    const current = realpathSync(target)
-    if (current.toLowerCase() !== realpathSync(source).toLowerCase()) {
-      unlinkSync(target)
-      symlinkSync(source, target, 'junction')
-      console.log(`已切换：${target} -> ${source}`)
-    } else {
-      console.log(`已链接：${target}`)
-    }
-  } else {
-    symlinkSync(source, target, 'junction')
-    console.log(`已链接：${target} -> ${source}`)
-  }
+  linkPlugin({ modules, name, source: resolve(root, 'plugins', name) })
 }
 
 const packagePath = join(profile, 'package.json')
