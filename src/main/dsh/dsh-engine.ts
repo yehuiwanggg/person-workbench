@@ -1,11 +1,12 @@
 import { app } from 'electron'
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { DshModelSync } from './dsh-model-sync'
 import { parseDshUrl } from '../../shared/dsh-url'
+import { dshTempEnvironment, sanitizeGitEnvironment } from '../../shared/environment'
 import type { BootEvent } from '../../shared/boot'
 import type { DshState, DshStatus } from '../../shared/types'
 
@@ -121,11 +122,21 @@ export class DshEngine {
       this.nodePath = resolveDshNode()
       const bin = resolveDshBin()
       mkdirSync(this.dshHome, { recursive: true })
+      // 解析数据目录的 junction，让长任务的输出、变更记录和工具子进程使用数据盘。
+      let inherited = process.env
+      if (process.platform === 'win32') {
+        const temp = join(realpathSync.native(app.getPath('userData')), 'engine-temp')
+        mkdirSync(temp, { recursive: true })
+        inherited = dshTempEnvironment(process.env, temp)
+      }
+      // 启动器注入的 GIT_CONFIG_* 可能不完整；原样继承会让引擎里所有 git 调用
+      // 在读取配置阶段就失败（工作台 Git、终端、agent 的 shell 都受影响）。
+      inherited = sanitizeGitEnvironment(inherited)
       const port = await findFreePort(DEFAULT_PORT)
       const child = spawn(this.nodePath, [bin, 'web', '--no-open', '--port', String(port)], {
         cwd: process.env.PERSON_WORKBENCH_DSH_CWD || app.getAppPath(),
         env: {
-          ...process.env,
+          ...inherited,
           DSH_HOME: this.dshHome,
           NO_COLOR: '1',
           // 网关和桥都靠这个目录发现彼此；放在 userData 下，不随工作区变化。
@@ -306,6 +317,7 @@ function waitForUrl(child: ChildProcess): Promise<string> {
 function resolveDshNode(): string {
   const candidates = [
     process.env.PERSON_WORKBENCH_DSH_NODE,
+    process.env.PERSON_WORKBENCH_NODE,
     process.env.DSH_NODE,
     process.resourcesPath ? join(process.resourcesPath, 'node', process.platform === 'win32' ? 'node.exe' : 'node') : null,
     process.env.ProgramFiles ? join(process.env.ProgramFiles, 'nodejs', 'node.exe') : null,

@@ -1,4 +1,4 @@
-import { ipcMain, shell } from 'electron'
+import { ipcMain, shell, type IpcMainInvokeEvent } from 'electron'
 import { randomUUID } from 'node:crypto'
 import {
   lstat,
@@ -10,7 +10,7 @@ import {
   unlink,
   writeFile,
 } from 'node:fs/promises'
-import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path'
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import type {
   FilePreviewResult,
   FileWriteResult,
@@ -65,6 +65,33 @@ interface CachedText {
 // 大文件只缓存最近 3 个：索引和原始字节都留在主进程，渲染层只拿行窗口。
 const textCache = new Map<string, CachedText>()
 
+type AllowedRootsProvider = () => Promise<readonly string[]> | readonly string[]
+let getAllowedRoots: AllowedRootsProvider = () => []
+
+function comparablePath(path: string): string {
+  const resolved = resolve(path)
+  return process.platform === 'win32' ? resolved.toLowerCase() : resolved
+}
+
+/**
+ * 文件 IPC 的可信入口。主窗口一旦被导航到外部页面，preload 仍然在同一个
+ * webContents 上可用；只校验 root 不够，还要确认调用来自应用自己的页面。
+ */
+function assertTrustedSender(event: IpcMainInvokeEvent): void {
+  const frameUrl = event.senderFrame?.url ?? ''
+  if (!frameUrl) throw new Error('非法调用来源')
+  const devUrl = process.env.ELECTRON_RENDERER_URL
+  try {
+    if (devUrl) {
+      if (new URL(frameUrl).origin !== new URL(devUrl).origin) throw new Error('非法调用来源')
+      return
+    }
+    if (!frameUrl.startsWith('file://')) throw new Error('非法调用来源')
+  } catch {
+    throw new Error('非法调用来源')
+  }
+}
+
 async function rootOf(value: unknown): Promise<string> {
   const path = typeof value === 'string' ? value.trim() : ''
   if (!path || !isAbsolute(path)) throw new Error('工作区路径无效')
@@ -72,6 +99,18 @@ async function rootOf(value: unknown): Promise<string> {
   if (!real) throw new Error('工作区不存在')
   const info = await lstat(real)
   if (!info.isDirectory()) throw new Error('工作区不是文件夹')
+
+  // root 必须等于开发工作台已登记的项目根；子目录仍由 existingInside 再校验。
+  const roots = await Promise.resolve(getAllowedRoots()).catch(() => [])
+  let allowed = false
+  for (const item of roots) {
+    const realRoot = await realpath(item).catch(() => '')
+    if (realRoot && comparablePath(realRoot) === comparablePath(real)) {
+      allowed = true
+      break
+    }
+  }
+  if (!allowed) throw new Error('工作区未登记')
   return real
 }
 
@@ -409,14 +448,24 @@ async function writePreview(value: unknown): Promise<FileWriteResult> {
   }
 }
 
-export function registerFilesIpc(): void {
-  ipcMain.handle('files:create', (_event, value: unknown) => createEntry(value, false))
-  ipcMain.handle('files:mkdir', (_event, value: unknown) => createEntry(value, true))
-  ipcMain.handle('files:rename', (_event, value: unknown) => renameEntry(value))
-  ipcMain.handle('files:trash', (_event, value: unknown) => trashEntry(value))
-  ipcMain.handle('files:reveal', (_event, value: unknown) => revealEntry(value))
-  ipcMain.handle('files:read', (_event, value: unknown) => readPreview(value))
-  ipcMain.handle('files:read-text', (_event, value: unknown) => readTextWindow(value))
-  ipcMain.handle('files:read-hex', (_event, value: unknown) => readHexWindow(value))
-  ipcMain.handle('files:write', (_event, value: unknown) => writePreview(value))
+export function registerFilesIpc(provider: AllowedRootsProvider = () => []): void {
+  getAllowedRoots = provider
+  const handle = <T>(
+    channel: string,
+    run: (value: unknown) => Promise<T>,
+  ): void => {
+    ipcMain.handle(channel, (event, value: unknown) => {
+      assertTrustedSender(event)
+      return run(value)
+    })
+  }
+  handle('files:create', (value) => createEntry(value, false))
+  handle('files:mkdir', (value) => createEntry(value, true))
+  handle('files:rename', (value) => renameEntry(value))
+  handle('files:trash', (value) => trashEntry(value))
+  handle('files:reveal', (value) => revealEntry(value))
+  handle('files:read', (value) => readPreview(value))
+  handle('files:read-text', (value) => readTextWindow(value))
+  handle('files:read-hex', (value) => readHexWindow(value))
+  handle('files:write', (value) => writePreview(value))
 }

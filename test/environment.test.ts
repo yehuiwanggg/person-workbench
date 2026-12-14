@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
   emptySettings,
+  dshTempEnvironment,
   environmentLabel,
   inspectProjectFiles,
   parsePomXml,
@@ -9,6 +10,13 @@ import {
   toolchainId,
 } from '../src/shared/environment'
 import type { EnvironmentSettings, Toolchain } from '../src/shared/environment'
+
+test('DSH 临时目录仅覆盖子进程，清除 Windows 大小写重复项', () => {
+  const source = Object.freeze({ Temp: 'old', TMP: 'old', tmpdir: 'old', Path: 'tools' })
+  const dir = 'D:\\DevData\\person-workbench\\data\\engine-temp'
+  assert.deepEqual(dshTempEnvironment(source, dir), { Path: 'tools', TEMP: dir, TMP: dir, TMPDIR: dir })
+  assert.equal(source.Temp, 'old')
+})
 
 const jdk17: Toolchain = {
   id: toolchainId('jdk', 'C:\\Java\\17'),

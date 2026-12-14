@@ -1,10 +1,11 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain, session, shell } from 'electron'
 import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { BootTracker } from './boot'
 import { DshEngine } from './dsh/dsh-engine'
 import { disposeDevWorkbenchIpc, registerDevWorkbenchIpc } from './dev-workbench/dev-workbench'
-import { stopWorkbenchServers } from './dev-workbench/dev-workbench-request'
+import { requestWorkbench, stopWorkbenchServers } from './dev-workbench/dev-workbench-request'
 import { EnvironmentService, registerEnvironmentIpc } from './environment/environment'
 import { HotReloadService } from './hot-reload/hot-reload'
 import { registerHotReloadIpc } from './hot-reload/hot-reload-ipc'
@@ -85,9 +86,22 @@ function preparePortableProfile(): void {
   }
 
   // 内置插件都必须随便携包走；漏一个会出现“桌面能开、手机桥缺失”的半残状态。
+  // 依赖版本必须从被复制插件的 package.json 读取，不能再硬编码：源码升级后
+  // profile 仍会指向旧版本，DSH 首次准备/升级时可能把插件退回旧包。
+  const pluginVersions: Record<string, string> = {}
   for (const name of ['dsh-dev-workbench', 'dsh-remote-bridge', 'dsh-remote-gateway']) {
     const source = join(app.getAppPath(), 'plugins', name)
-    if (existsSync(source)) cpSync(source, join(profile, 'node_modules', name), { recursive: true, force: true })
+    if (!existsSync(source)) throw new Error(`便携包缺少内置插件：${name}`)
+    let version = ''
+    try {
+      const manifest = JSON.parse(readFileSync(join(source, 'package.json'), 'utf8')) as { version?: unknown }
+      if (typeof manifest.version === 'string') version = manifest.version
+    } catch {
+      // 下方统一报错，避免把坏版本写进 profile。
+    }
+    if (!version) throw new Error(`内置插件缺少合法 version：${name}`)
+    pluginVersions[name] = version
+    cpSync(source, join(profile, 'node_modules', name), { recursive: true, force: true })
   }
 
   let packageJson: Record<string, unknown> = {}
@@ -100,9 +114,7 @@ function preparePortableProfile(): void {
     }
   }
   const dependencies = { ...(packageJson.dependencies as Record<string, string> | undefined) }
-  dependencies['dsh-dev-workbench'] = '0.35.2'
-  dependencies['dsh-remote-bridge'] = '0.2.0'
-  dependencies['dsh-remote-gateway'] = '0.1.0'
+  Object.assign(dependencies, pluginVersions)
   const dsh = (packageJson.dsh as { profile?: { bundles?: string[] } } | undefined) ?? {}
   const bundles = new Set(dsh.profile?.bundles ?? [])
   bundles.add('@deepseek-ai/dsh-base')
@@ -245,7 +257,21 @@ if (!gotLock) {
     registerLocalTerminalIpc(localTerminalService, () => mainWindow)
     registerSystemIpc(new SystemService())
     registerNetworkIpc()
-    registerFilesIpc()
+    // 文件树只允许访问开发工作台已登记的项目根目录，避免任意绝对路径读写。
+    registerFilesIpc(async () => {
+      const port = engine?.state().port
+      if (!port) return []
+      const response = await requestWorkbench(
+        `http://127.0.0.1:${port}/dsh-dev-workbench/state`,
+        { method: 'GET', signal: AbortSignal.timeout(5000) },
+        true,
+      )
+      if (!response.ok) return []
+      const state = JSON.parse(response.text) as { projects?: Array<{ path?: unknown }> }
+      return (state.projects ?? [])
+        .map((project) => (typeof project.path === 'string' ? project.path : ''))
+        .filter((path) => path.length > 0)
+    })
     // 设计稿导出：主进程用隐藏窗口渲染设计服务器页面再截图，渲染层只拿结果路径。
     registerDesignExportIpc(() => mainWindow)
 
@@ -476,6 +502,29 @@ function resolveWindowIcon(): string | undefined {
   return candidates.find((candidate) => candidate && existsSync(candidate))
 }
 
+/**
+ * 主窗口只允许停留在应用自己的入口。开发态是 Vite dev server 的 origin，
+ * 打包态是 index.html 的 file 路径；任何其他导航都交给系统浏览器。
+ *
+ * 这不是可选的体验优化：preload 按 BrowserWindow 注入，主窗口一旦被
+ * 工作区里的恶意 Markdown 导航到外部页面，外部页面同样能拿到
+ * window.personWorkbench，从而越过本机文件/IPC 边界。
+ */
+function isAppNavigation(url: string): boolean {
+  try {
+    const target = new URL(url)
+    const entry = process.env.ELECTRON_RENDERER_URL
+      ? new URL(process.env.ELECTRON_RENDERER_URL)
+      : new URL(pathToFileURL(join(__dirname, '../renderer/index.html')).toString())
+    if (entry.protocol === 'file:') {
+      return target.protocol === 'file:' && target.pathname === entry.pathname
+    }
+    return target.origin === entry.origin
+  } catch {
+    return false
+  }
+}
+
 async function createWindow(): Promise<void> {
   mainWindow = new BrowserWindow({
     width: 1440,
@@ -521,6 +570,16 @@ async function createWindow(): Promise<void> {
     }
     return { action: 'deny' }
   })
+
+  // 主窗口自身的页面导航也必须白名单；否则工作区里的 Markdown 链接
+  // 可以把带 preload 的窗口导航到外部 HTTPS 页面。
+  const guardMainWindowNavigation = (event: Electron.Event, url: string): void => {
+    if (isAppNavigation(url)) return
+    event.preventDefault()
+    if (/^https?:\/\//i.test(url)) void shell.openExternal(url)
+  }
+  mainWindow.webContents.on('will-navigate', guardMainWindowNavigation)
+  mainWindow.webContents.on('will-redirect', guardMainWindowNavigation)
 
   // DSH 在 webview 里时，快捷键事件不会冒泡到壳页面；设置键由主进程转给壳一次。
   // 只监听 guest，不监听主窗口，避免录制快捷键时被主进程提前拦截。

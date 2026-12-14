@@ -308,6 +308,9 @@ export function registerDevelopmentRecord(
     connected(): void {
       for (const id of archive().sessions()) {
         clearRetry(id)
+        // 上次进程退出/崩溃可能停在 turn/start 没有 turn/end：先标成
+        // 「上次会话中断」，等宿主补发真实事件后会清掉覆盖状态。
+        archive().markIdle(id, '上次会话中断')
         queued.add(id)
       }
       if (queued.size) schedule()

@@ -5,6 +5,43 @@
 
 export type ToolchainKind = 'jdk' | 'maven' | 'node' | 'git'
 
+/** Windows 的环境变量名不区分大小写。仅为引擎进程构造副本，避免旧的 Temp/Tmp 抢先生效。 */
+export function dshTempEnvironment(
+  inherited: Readonly<Record<string, string | undefined>>,
+  directory: string,
+): Record<string, string | undefined> {
+  const env = { ...inherited }
+  for (const name of Object.keys(env)) {
+    if (/^(temp|tmp|tmpdir)$/i.test(name)) delete env[name]
+  }
+  return { ...env, TEMP: directory, TMP: directory, TMPDIR: directory }
+}
+
+/**
+ * 丢掉启动器注入却不完整的 GIT_CONFIG_* 配置。
+ *
+ * IDE/代理工具会用 GIT_CONFIG_COUNT + GIT_CONFIG_KEY_n/VALUE_n 给子进程塞临时配置；
+ * 只要某一对 key/value 缺失，git 在读配置阶段就会直接退出
+ * （error: missing config key GIT_CONFIG_KEY_0），工作台的 Git、终端、agent 全部不可用。
+ * 这种整组不完整的注入直接丢掉，回退到用户自己的 git 配置；完整的注入原样保留。
+ */
+export function sanitizeGitEnvironment(
+  inherited: Readonly<Record<string, string | undefined>>,
+): Record<string, string | undefined> {
+  const count = Number.parseInt(inherited.GIT_CONFIG_COUNT ?? '', 10)
+  if (!Number.isFinite(count) || count <= 0) return { ...inherited }
+  for (let index = 0; index < count; index += 1) {
+    if (inherited[`GIT_CONFIG_KEY_${index}`] === undefined || inherited[`GIT_CONFIG_VALUE_${index}`] === undefined) {
+      const env = { ...inherited }
+      for (const name of Object.keys(env)) {
+        if (/^GIT_CONFIG_(?:COUNT|KEY_\d+|VALUE_\d+)$/.test(name)) delete env[name]
+      }
+      return env
+    }
+  }
+  return { ...inherited }
+}
+
 export interface Toolchain {
   id: string
   kind: ToolchainKind
@@ -118,7 +155,11 @@ export function emptySettings(): EnvironmentSettings {
 
 /** Windows 路径大小写不敏感、尾斜杠可有可无；绑定表的 key 统一用它。 */
 export function normalizeProjectKey(path: string): string {
-  return path.replace(/[\\/]+$/, '').toLowerCase()
+  const trimmed = path.replace(/[\\/]+$/, '')
+  // POSIX 路径区分大小写：在 macOS/Linux 上把 /Work 和 /work 折成同一个 key
+  // 会让两个不同项目共享工具链与覆盖配置。
+  const windowsStyle = /^[A-Za-z]:[\\/]/.test(trimmed) || trimmed.includes('\\')
+  return windowsStyle ? trimmed.toLowerCase() : trimmed
 }
 
 export function toolchainId(kind: ToolchainKind, path: string): string {

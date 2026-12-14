@@ -124,7 +124,9 @@ export async function readTree(target, depth) {
  */
 const FIND_MAX_DIRS = 6000
 const FIND_MAX_SCAN = 40000
-const FIND_MAX_MS = 1500
+// 1.5s 在机械盘/并行测试下会在读到深层目录前 cutoff，导致完整的深层文件名
+// 排在大量浅层前缀命中之后；3s 仍是有界扫描，但让 BFS 有机会走完主要目录。
+const FIND_MAX_MS = 3000
 const FIND_MAX_DEPTH = 12
 const FIND_DEFAULT_LIMIT = 40
 

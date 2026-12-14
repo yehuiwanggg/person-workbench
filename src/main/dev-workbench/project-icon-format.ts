@@ -61,7 +61,7 @@ export function safeSvgDataUrl(buffer: Buffer): string | null {
   // DTD/实体、javascript: 和 CSS @import 直接整体拒绝；剩下的做定向清理。
   if (/<!DOCTYPE|<!ENTITY|javascript:|@import/i.test(source)) return null
 
-  let clean = source
+  const clean = source
     .replace(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi, '')
     .replace(/<script\b[^>]*\/\s*>/gi, '')
     .replace(/<foreignObject\b[^>]*>[\s\S]*?<\/foreignObject\s*>/gi, '')

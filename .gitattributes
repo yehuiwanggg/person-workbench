@@ -1,0 +1,29 @@
+# 源码统一按 LF 入库并保持 LF；Windows 上不会再每次 diff 都提示
+# 「LF will be replaced by CRLF」。批处理/脚本仍用 CRLF，避免 cmd 解析异常。
+* text=auto eol=lf
+
+# Windows 批处理和 PowerShell 脚本保留 CRLF。
+*.cmd text eol=crlf
+*.bat text eol=crlf
+*.ps1 text eol=crlf
+*.vbs text eol=crlf
+
+# 二进制不做换行转换，也不按文本 diff。
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.webp binary
+*.ico binary
+*.pdf binary
+*.zip binary
+*.7z binary
+*.exe binary
+*.dll binary
+*.node binary
+*.woff binary
+*.woff2 binary
+*.ttf binary
+*.sqlite binary
+*.sqlite-shm binary
+*.sqlite-wal binary

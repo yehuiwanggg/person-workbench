@@ -20,7 +20,7 @@ export class BridgeControlFile {
       port,
       token: this.token,
       pid: process.pid,
-      version: '0.2.0',
+      version: '0.3.0',
     }
     // 先写临时文件再 rename，网关轮询时不会读到半截 JSON。
     const temp = `${this.filePath}.${process.pid}.tmp`

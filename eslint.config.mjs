@@ -13,6 +13,9 @@ export default tseslint.config(
       'node_modules/**',
       '.shots/**',
       'native/screenshot-capture/bin/**',
+      // 只在本地比对用的参考代码（.gitignore 里同样排除），不参与 lint。
+      '.tmp-dsh-src/**',
+      'test/dsh-web-ui-ref/**',
       '*.tgz',
     ],
   },
@@ -44,6 +47,18 @@ export default tseslint.config(
     },
   },
   {
+    // design/ 下的原型脚本是直接给浏览器打开的静态页，不是 Node 模块。
+    // 原型里常见 `cond && render()` 这类表达式语句，不是真实逻辑错误。
+    files: ['design/**/*.js'],
+    languageOptions: {
+      globals: { ...globals.browser },
+    },
+    rules: {
+      'no-unused-expressions': 'off',
+      '@typescript-eslint/no-unused-expressions': 'off',
+    },
+  },
+  {
     files: ['plugins/**/*.js', 'scripts/**/*.mjs', '**/*.mjs', 'test/**/*.{ts,mjs}'],
     languageOptions: {
       globals: { ...globals.node },
@@ -71,6 +86,7 @@ export default tseslint.config(
       'src/main/files/file-path.ts',
       'src/main/hot-reload/hot-reload.ts',
       'src/main/ssh/ssh.ts',
+      'src/shared/design.ts',
       'src/shared/dsh-url.ts',
     ],
     rules: { 'no-control-regex': 'off' },

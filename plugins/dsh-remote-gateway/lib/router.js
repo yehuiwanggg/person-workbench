@@ -7,7 +7,7 @@ import { isLoopbackAddress } from './access.js'
 import { ControlPlaneKeys, issueDeviceToken, saveDeviceToken } from './device-tokens.js'
 
 export const PREFIX = '/remote-gateway'
-const VERSION = '0.1.0'
+const VERSION = '0.1.1'
 const MAX_BODY_BYTES = 1024 * 1024
 // 20 MB 原文件转 base64 约 27 MB；给文件上传单独放宽，其他接口仍保持 1 MB。
 const MAX_UPLOAD_BODY_BYTES = 32 * 1024 * 1024

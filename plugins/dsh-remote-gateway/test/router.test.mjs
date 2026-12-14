@@ -64,7 +64,7 @@ test('health 返回网关和桥的可用性', async () => {
     assert.equal(response.status, 200)
     const body = await response.json()
     assert.equal(body.ok, true)
-    assert.equal(body.gateway, '0.1.0')
+    assert.equal(body.gateway, '0.1.1')
     assert.equal(body.bridge.available, true)
     assert.equal(body.bridge.health.version, '0.2.0')
   })

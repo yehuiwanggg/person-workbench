@@ -8,6 +8,7 @@ import { projectIcon } from './project-icon'
 import { WorkbenchTreeWatcher } from '../files/tree-watch'
 import { join } from 'node:path'
 import { registerDevelopmentRecord } from '../development-record/service'
+import { assertMainWindowSender, isMainWindowSender } from '../ipc-trust'
 
 const PREFIX = '/dsh-dev-workbench'
 
@@ -195,6 +196,7 @@ export function registerDevWorkbenchIpc(
 ): void {
   const record = registerDevelopmentRecord(join(app.getPath('userData'), 'development-record.sqlite'), getPort, getWindow)
   const events = new WorkbenchEventStream(getPort, record, onSessionIdle)
+  const assertSender = (sender: Electron.WebContents): void => assertMainWindowSender(sender, getWindow)
   // 文件树实时刷新：每个渲染层只能监听自己当前打开的根目录，
   // 所以按 sender 记录根目录，只有最后一个订阅者离开才停掉监听。
   const treeWatcher = new WorkbenchTreeWatcher()
@@ -206,6 +208,7 @@ export function registerDevWorkbenchIpc(
   }
 
   ipcMain.on('devwb:tree-watch', (event, input: unknown) => {
+    if (!isMainWindowSender(event.sender, getWindow)) return
     const root = (input as { root?: unknown } | null)?.root
     if (typeof root === 'string' && root) {
       treeRoots.set(event.sender, root)
@@ -221,21 +224,25 @@ export function registerDevWorkbenchIpc(
   })
 
   ipcMain.handle('devwb:events:subscribe', (event) => {
+    assertSender(event.sender)
     events.add(event.sender)
     return null
   })
 
   ipcMain.handle('devwb:events:unsubscribe', (event) => {
+    assertSender(event.sender)
     events.remove(event.sender)
     return null
   })
 
   const searches = new Map<string, AbortController>()
   ipcMain.on('devwb:cancel-search', (event, searchId: unknown) => {
+    if (!isMainWindowSender(event.sender, getWindow)) return
     if (typeof searchId === 'string') searches.get(`${event.sender.id}:${searchId}`)?.abort()
   })
 
   ipcMain.handle('devwb:request', async (event, input: unknown) => {
+    assertSender(event.sender)
     const request = (input ?? {}) as RequestInput
     const route = typeof request.path === 'string' ? request.path : ''
     // 路由校验集中在纯函数里，测试覆盖误杀与双重编码穿越。
@@ -283,7 +290,8 @@ export function registerDevWorkbenchIpc(
     return data
   })
 
-  ipcMain.handle('devwb:openPath', async (_event, input: unknown) => {
+  ipcMain.handle('devwb:openPath', async (event, input: unknown) => {
+    assertSender(event.sender)
     const request = (input ?? {}) as RequestInput
     const path = await resolveOpenTarget(request.path, request.root)
     const error = await shell.openPath(path)
@@ -292,7 +300,8 @@ export function registerDevWorkbenchIpc(
   })
 
   // 「打开目录」以前复用 openPath，目录会被「只能打开文件」拦掉；这里单独走目录校验。
-  ipcMain.handle('devwb:openFolder', async (_event, input: unknown) => {
+  ipcMain.handle('devwb:openFolder', async (event, input: unknown) => {
+    assertSender(event.sender)
     const request = (input ?? {}) as RequestInput
     const path = await resolveFolderTarget(request.path, request.root)
     const error = await shell.openPath(path)
@@ -300,13 +309,15 @@ export function registerDevWorkbenchIpc(
     return null
   })
 
-  ipcMain.handle('devwb:projectIcon', async (_event, input: unknown) => {
+  ipcMain.handle('devwb:projectIcon', async (event, input: unknown) => {
+    assertSender(event.sender)
     const path = (input as { path?: unknown } | null)?.path
     if (typeof path !== 'string' || !path) return null
     return projectIcon(path)
   })
 
-  ipcMain.handle('devwb:pickFolder', async () => {
+  ipcMain.handle('devwb:pickFolder', async (event) => {
+    assertSender(event.sender)
     const window = getWindow()
     const options: Electron.OpenDialogOptions = { properties: ['openDirectory'] }
     const result = window

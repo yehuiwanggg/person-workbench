@@ -5,6 +5,10 @@ dist/
 .shots/
 .probe-*
 .tmp-*
+# 本机环境变量不进 git；.env.production 是发行包默认配置，仍入库
+.env
+.env.*
+!.env.production
 *.log
 *.tsbuildinfo
 .DS_Store
