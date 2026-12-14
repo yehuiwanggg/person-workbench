@@ -44,6 +44,8 @@ End If
 On Error GoTo 0
 If IsObject(probe) Then probe.Close
 
+' node 入口会先补插件链接、再构建，最后以生产形态启动；
+' 单靠 npm start 不会重新构建，改过代码后会跑旧产物。
 shell.CurrentDirectory = root
-cmd = "cmd /c npm start >> " & Chr(34) & logPath & Chr(34) & " 2>&1"
+cmd = "cmd /c node " & Chr(34) & root & "\scripts\start-app.mjs" & Chr(34) & " >> " & Chr(34) & logPath & Chr(34) & " 2>&1"
 shell.Run cmd, 0, False

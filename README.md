@@ -12,11 +12,12 @@ Electron 桌面壳，内嵌官方 DeepSeek Harness Web UI。左侧是原生开�
 npm install
 npm run dev        # 先启动一次，创建独立 DSH profile；右侧登录后退出
 npm run link:dev-workbench
-npm run dev        # 重启后左栏插件才生效
+npm run link:remote-plugins
+npm run dev        # 重启后插件才生效
 npm run doctor
 ```
 
-`npm run link:dev-workbench` 把仓库内的 `plugins\dsh-dev-workbench` 链进 `%APPDATA%\Person Workbench\dsh\profiles\web`；插件源码随仓库提交，不需要另外安装。link 之后必须重启应用。
+`npm run link:dev-workbench` 把仓库内的 `plugins\dsh-dev-workbench` 链进 `%APPDATA%\Person Workbench\dsh\profiles\web`；`npm run link:remote-plugins` 把 `dsh-remote-bridge` 和 `dsh-remote-gateway` 链进去（网关插件负责监听 8791，缺链接时手机端会一直显示「中继离线」而 8791 没人监听）。插件源码随仓库提交，不需要另外安装。link 之后必须重启应用。
 
 已经 link 过时只需：
 
@@ -24,7 +25,7 @@ npm run doctor
 npm run dev
 ```
 
-源码方式日常启动不用开命令行：双击根目录的 `启动.vbs`，它会隐藏窗口执行 `npm start`（构建后启动生产形态），输出写到 `launch.log`。需要看启动日志时用 `启动.cmd`。首次仍要先完成上面的 `npm install`、`link:dev-workbench` 和右侧 DSH 登录。免安装分发见下面的「便携版」。
+源码方式日常启动不用开命令行：双击根目录的 `启动.vbs`，它会隐藏窗口执行 `node scripts\start-app.mjs`（先补插件链接、再构建、最后以生产形态启动），输出写到 `launch.log`。需要看启动日志时用 `启动.cmd`。首次仍要先完成上面的 `npm install` 和右侧 DSH 登录；插件链接启动器会自动补。免安装分发见下面的「便携版」。
 
 右侧 DSH 首次启动需要登录一次，登录态在独立 profile：
 
