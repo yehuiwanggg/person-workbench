@@ -83,6 +83,3 @@ export const DEFAULT_CONTROL_PLANE_URL = envUrl(
   import.meta.env?.VITE_CONTROL_PLANE_URL,
   'http://127.0.0.1:8790',
 )
-
-/** 公网网关地址（隧道入口）。未配置时为空，等用户在设置里显式填写。 */
-export const DEFAULT_PUBLIC_GATEWAY_URL = envUrl(import.meta.env?.VITE_PUBLIC_GATEWAY_URL, '')

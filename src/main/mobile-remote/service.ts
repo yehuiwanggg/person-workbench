@@ -68,7 +68,10 @@ export class MobileRemoteService {
       () => this.client(),
       () => this.store.snapshot().workbench,
       version,
-      () => this.gateway.publicUrl(),
+      () => {
+        const { serverUrl, workbench } = this.store.snapshot()
+        return workbench ? `${serverUrl.replace(/\/+$/, '')}/cp/v1/gateway/${encodeURIComponent(workbench.id)}/remote-gateway` : ''
+      },
       () => this.broadcast(),
       (ids) => this.gateway.removeDevices(ids),
       () => {

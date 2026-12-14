@@ -238,6 +238,11 @@ export async function handleRequest(req, res, upstream, access = null) {
 
   // 配对换设备令牌：这一步用的是控制面签发的短期 pairingGrant，
   // 走完它就换成网关自己的长期设备令牌，之后手机不再依赖控制面在线。
+  const workbenchId = access?.readPolicy?.().workbenchId
+  const target = req.headers?.['x-pw-workbench-id']
+  if (target && target !== workbenchId) {
+    return sendError(req, res, 409, 'workbench_mismatch', '工作台身份不匹配，请检查桌面端绑定')
+  }
   if (method === 'POST' && pathname === '/device-session') {
     return handleDeviceSession(req, res, upstream, access)
   }
@@ -263,7 +268,7 @@ export async function handleRequest(req, res, upstream, access = null) {
       return sendJson(req, res, 200, {
         ok: true,
         gateway: VERSION,
-        workbench: { id: hostname(), name: hostname(), platform: process.platform },
+        workbench: { id: workbenchId || hostname(), name: hostname(), platform: process.platform },
         bridge,
       })
     }
@@ -271,7 +276,7 @@ export async function handleRequest(req, res, upstream, access = null) {
     if (method === 'GET' && pathname === '/workbench') {
       return sendJson(req, res, 200, {
         ok: true,
-        workbench: { id: hostname(), name: hostname(), platform: process.platform, gateway: VERSION },
+        workbench: { id: workbenchId || hostname(), name: hostname(), platform: process.platform, gateway: VERSION },
       })
     }
 

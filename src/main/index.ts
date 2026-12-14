@@ -321,15 +321,17 @@ if (!gotLock) {
     // 网关局域网开关写用户目录下的 gateway-access.json，网关每个请求现读，无需重启 DSH。
     registerRemoteGatewayIpc(remoteGatewayService)
 
-    // 反向隧道守护：手机配对拿到隧道地址后直连网关走 SSE；guard 已可达（手动隧道）时不再起进程。
-    remoteTunnelAgent = new RemoteTunnelAgent({
-      serverUrl: () => mobileRemoteService?.getState().serverUrl ?? '',
-      gatewayPort: () => remoteGatewayService.port(),
-      guardBaseUrl: () => remoteGatewayService.publicUrl(),
-      remoteDir: process.env.PERSON_WORKBENCH_REMOTE_DIR || join(app.getPath('userData'), 'remote'),
-      log: (message) => console.log(`[tunnel] ${message}`),
-    })
-    remoteTunnelAgent.start()
+    // 默认仅运行按工作台隔离的中继。旧 SSH 隧道仅供显式启用的部署使用。
+    if (process.env.PERSON_WORKBENCH_TUNNEL_ENABLED === '1') {
+      remoteTunnelAgent = new RemoteTunnelAgent({
+        serverUrl: () => mobileRemoteService?.getState().serverUrl ?? '',
+        gatewayPort: () => remoteGatewayService.port(),
+        guardBaseUrl: () => remoteGatewayService.publicUrl(),
+        remoteDir: process.env.PERSON_WORKBENCH_REMOTE_DIR || join(app.getPath('userData'), 'remote'),
+        log: (message) => console.log(`[tunnel] ${message}`),
+      })
+      remoteTunnelAgent.start()
+    }
 
     // 任务完成音：DSH 的 turn/end 由插件 SSE 广播，主进程订阅后直接播，
     // 不依赖渲染层是否在前台。设置里只改预设/音量，音频窗口按需创建。

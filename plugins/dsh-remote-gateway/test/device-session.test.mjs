@@ -98,6 +98,14 @@ test('配对凭证换成设备令牌，文件里只存哈希', async () => {
     assert.equal(body.ok, true)
     assert.equal(body.workbenchId, 'wb_test')
     assert.ok(body.deviceToken.length >= 32)
+    const headers = { authorization: `Bearer ${body.deviceToken}`, 'x-pw-proxy': 'relay' }
+    for (const path of ['/health', '/workbench']) {
+      const url = `http://127.0.0.1:${port}${PREFIX}${path}`
+      const health = await fetch(url, { headers: { ...headers, 'x-pw-workbench-id': 'wb_test' } })
+      assert.equal((await health.json()).workbench.id, 'wb_test')
+      const wrong = await fetch(url, { headers: { ...headers, 'x-pw-workbench-id': 'wb_other' } })
+      assert.equal(wrong.status, 409)
+    }
 
     const policy = JSON.parse(readFileSync(join(dir, 'gateway-access.json'), 'utf8'))
     assert.equal(policy.devices.length, 1)

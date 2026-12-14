@@ -1,3 +1,4 @@
+import { connectRelay } from './socket-relay'
 import { createConnection } from 'node:net'
 import type { MobileRemoteStore } from './store'
 
@@ -5,7 +6,7 @@ import type { MobileRemoteStore } from './store'
 const POLL_LANES = 4
 /** 每次长轮询最多挂 25 秒，控制面侧最多等 30 秒。 */
 const POLL_WAIT_MS = 25_000
-/** 转发给本机网关的超时；网关的 SSE 长连接也走这里，不能设太短。 */
+/** 转发给本机网关的超时；旧版 HTTP 轮询只承载普通请求。 */
 const FORWARD_TIMEOUT_MS = 25_000
 /** 探测本机网关是否在监听；工作台刚启动时网关可能还在起，靠重试兜住。 */
 const GATEWAY_PROBE_TIMEOUT_MS = 1_200
@@ -14,13 +15,13 @@ const RETRY_DELAY_MS = 2_000
 /** 工作台密钥失效时退避更久：继续猛敲只会刷满控制面日志。 */
 const AUTH_FAILURE_DELAY_MS = 30_000
 
-interface Credentials {
+export interface Credentials {
   serverUrl: string
   workbenchId: string
   secret: string
 }
 
-interface RelayRequest {
+export interface RelayRequest {
   id: string
   method: string
   path: string
@@ -29,7 +30,7 @@ interface RelayRequest {
 }
 
 /**
- * 桌面端中继代理：主动长轮询控制面，取到手机请求后转发给本机网关，再把响应回传。
+ * 桌面端中继代理：优先使用 WebSocket，断线降级长轮询，取到手机请求后转发给本机网关，再把响应回传。
  *
  * 之所以不做 SSH 隧道/端口映射，是因为用户不该理解这些：登录并配对后，
  * 中继代理按工作台身份自己连控制面，手机所有网关请求都由控制面转进来。
@@ -94,9 +95,44 @@ export class WorkbenchRelayAgent {
     this.controller = controller
     const generation = ++this.generation
     this.logger(`中继已启动: ${credentials.workbenchId}`)
-    for (let lane = 0; lane < POLL_LANES; lane += 1) {
-      void this.pollLoop(credentials, controller.signal, generation)
+    void this.connectLoop(credentials, controller.signal, generation)
+  }
+
+  private async connectLoop(credentials: Credentials, signal: AbortSignal, generation: number): Promise<void> {
+    let retryMs = 1000
+    let fallback: AbortController | undefined
+    const stopPolling = () => fallback?.abort()
+    signal.addEventListener('abort', stopPolling, { once: true })
+    while (!signal.aborted && generation === this.generation) {
+      if (!(await this.probeGateway(signal))) {
+        this.noteGatewayState(false)
+        await delay(RETRY_DELAY_MS, signal)
+        continue
+      }
+      this.noteGatewayState(true)
+      try {
+        await connectRelay(credentials, this.gatewayPort(), signal, () => {
+          stopPolling()
+          fallback = undefined
+          this.logger('WebSocket 中继已连接')
+          retryMs = 1000
+        })
+      } catch {
+        // 地址错误或握手失败时继续使用旧版 HTTP 中继。
+      }
+      if (signal.aborted || generation !== this.generation) break
+      if (!fallback) {
+        this.logger('WebSocket 中继不可用，启用长轮询并重试连接')
+        fallback = new AbortController()
+        for (let lane = 0; lane < POLL_LANES; lane += 1) {
+          void this.pollLoop(credentials, fallback.signal, generation)
+        }
+      }
+      await delay(retryMs, signal)
+      retryMs = Math.min(retryMs * 2, 30_000)
     }
+    stopPolling()
+    signal.removeEventListener('abort', stopPolling)
   }
 
   private async pollLoop(credentials: Credentials, signal: AbortSignal, generation: number): Promise<void> {
@@ -111,7 +147,8 @@ export class WorkbenchRelayAgent {
         }
         this.noteGatewayState(true)
         const requests = await this.poll(credentials, signal)
-        if (signal.aborted || this.generation !== generation) return
+        // 升级为 WebSocket 时仍要处理已取出的请求，只有退出或换账号才作废。
+        if (this.generation !== generation) return
         // 一条长轮询可能带回多条请求，逐个转发；失败的请求也要回传结果，不能让手机等到超时。
         await Promise.all(requests.map((request) => this.forward(credentials, request)))
         if (requests.length === 0) {
@@ -141,9 +178,11 @@ export class WorkbenchRelayAgent {
     return new Promise<boolean>((resolve) => {
       const socket = createConnection({ host: '127.0.0.1', port })
       let settled = false
+      const abort = () => finish(false)
       const finish = (ok: boolean): void => {
         if (settled) return
         settled = true
+        signal?.removeEventListener('abort', abort)
         socket.destroy()
         resolve(ok)
       }
@@ -151,7 +190,7 @@ export class WorkbenchRelayAgent {
       socket.once('connect', () => finish(true))
       socket.once('error', () => finish(false))
       // 中继停掉时立刻打断探测，避免旧账号的循环还挂在这里。
-      signal?.addEventListener('abort', () => finish(false), { once: true })
+      signal?.addEventListener('abort', abort, { once: true })
     })
   }
 
@@ -192,7 +231,7 @@ export class WorkbenchRelayAgent {
         method: request.method,
         // 中继请求来自手机而不是本机工具：打标记让网关按远端请求校验设备令牌，
         // 否则本机回环地址在关闭局域网访问时会绕过令牌。
-        headers: { ...request.headers, 'x-pw-proxy': 'relay' },
+        headers: { ...request.headers, 'x-pw-proxy': 'relay', 'x-pw-workbench-id': credentials.workbenchId },
         body: request.body === null ? undefined : Buffer.from(request.body, 'base64'),
         signal: AbortSignal.timeout(FORWARD_TIMEOUT_MS),
       })

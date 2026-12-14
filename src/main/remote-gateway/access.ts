@@ -3,7 +3,6 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync 
 import { networkInterfaces } from 'node:os'
 import { join, dirname } from 'node:path'
 import type { RemoteGatewayState } from '../../shared/remote-gateway'
-import { DEFAULT_PUBLIC_GATEWAY_URL } from '../../shared/mobile-remote'
 
 const DEFAULT_PORT = 8791
 
@@ -21,7 +20,7 @@ interface StoredGatewayAccess {
   workbenchId?: string
   /** 控制面地址，用于拉 JWKS 验签配对凭证。 */
   controlPlaneUrl?: string
-  /** 手机远程使用的公网网关地址（隧道入口），心跳上报给控制面。 */
+  /** 手机远程使用的公网网关地址（旧隧道入口）。 */
   publicGatewayUrl?: string
   /** 已配对设备，只存令牌哈希。 */
   devices?: StoredDevice[]
@@ -65,11 +64,7 @@ export class RemoteGatewayService {
       token: typeof raw.token === 'string' ? raw.token : '',
       workbenchId: typeof raw.workbenchId === 'string' ? raw.workbenchId : '',
       controlPlaneUrl: typeof raw.controlPlaneUrl === 'string' ? raw.controlPlaneUrl : '',
-      // 发行包写死了部署方的公网入口；用户没手动改过时直接用它，省掉一步配置。
-      publicGatewayUrl:
-        typeof raw.publicGatewayUrl === 'string' && raw.publicGatewayUrl.trim() !== ''
-          ? raw.publicGatewayUrl
-          : DEFAULT_PUBLIC_GATEWAY_URL,
+      publicGatewayUrl: typeof raw.publicGatewayUrl === 'string' ? raw.publicGatewayUrl.trim() : '',
       devices: Array.isArray(raw.devices) ? raw.devices : [],
     }
   }
@@ -161,18 +156,9 @@ export class RemoteGatewayService {
     return this.getState()
   }
 
-  /** 心跳上报用；没有设置公网地址时优先按控制面主机推导，最后才回退局域网地址。 */
+  /** 仅供显式启用的旧隧道探测使用。 */
   publicUrl(): string {
-    const stored = this.read()
-    if (stored.publicGatewayUrl) return stored.publicGatewayUrl
-    const control = (stored.controlPlaneUrl ?? '').match(/^(https?):\/\/([^/:]+)/)
-    if (control) {
-      const host = control[2]
-      if (host !== 'localhost' && host !== '127.0.0.1' && !/^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[0-1])\.)/.test(host)) {
-        return `${control[1]}://${host}:8792/remote-gateway`
-      }
-    }
-    return this.getState().urls[0] ?? ''
+    return this.read().publicGatewayUrl ?? ''
   }
 
   /** 手机中继代理转发请求用：网关监听的 loopback 端口。 */
