@@ -224,12 +224,17 @@ export class RemoteTunnelAgent {
       return false
     }
 
+    // ClearAllForwardings=yes 让这里成为唯一的转发起源：屏蔽用户 ~/.ssh/config
+    // 或 ssh-servers.json 里和本应用无关的 LocalForward/RemoteForward，
+    // 避免它们抢先绑定服务器上的转发端口，导致 -R 报
+    // "remote port forwarding failed for listen port"。`-o` 之后的 `-R -i` 显式参数不受影响。
     const ssh = this.options.sshPath ?? (existsSync('C:\\Windows\\System32\\OpenSSH\\ssh.exe')
       ? 'C:\\Windows\\System32\\OpenSSH\\ssh.exe'
       : 'ssh')
     const args = [
       '-N',
       '-o', 'ExitOnForwardFailure=yes',
+      '-o', 'ClearAllForwardings=yes',
       '-o', 'ServerAliveInterval=30',
       '-o', 'ServerAliveCountMax=3',
       '-o', 'BatchMode=yes',
@@ -254,12 +259,32 @@ export class RemoteTunnelAgent {
       this.state = 'retrying'
     })
     child.on('exit', (code, signal) => {
-      if (this.child === child) this.child = null
       if (this.stopped) return
-      this.state = 'retrying'
-      this.log(`ssh 退出 (${code ?? signal ?? 'unknown'})，${this.retryDelay}ms 后重连`)
-      this.schedule(this.retryDelay)
-      this.retryDelay = Math.min(this.retryDelay * 2, RETRY_MAX_MS)
+
+      if (this.child === child) {
+        // 隧道自己断的：按指数退避重连。
+        this.child = null
+        this.state = 'retrying'
+        this.log(`ssh 退出 (${code ?? signal ?? 'unknown'})，${this.retryDelay}ms 后重连`)
+        this.schedule(this.retryDelay)
+        this.retryDelay = Math.min(this.retryDelay * 2, RETRY_MAX_MS)
+        return
+      }
+
+      // 不是本 agent 起的进程退出了（上一个实例正常关闭时 kill 掉的子进程，
+      // 退出时 this.child 已经被置空）：再调 schedule 会把 this.child 上的
+      // 隧道路径判断搅乱，这里只做一次探测，可达就复用，不可达让主循环重启。
+      void this.probe().then((ok) => {
+        if (this.stopped) return
+        if (ok) {
+          this.state = 'up'
+          this.retryDelay = RETRY_MIN_MS
+          this.schedule(PROBE_INTERVAL_MS)
+          return
+        }
+        this.state = 'retrying'
+        this.schedule(RETRY_MIN_MS)
+      })
     })
     return true
   }
