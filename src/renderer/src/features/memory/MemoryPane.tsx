@@ -21,6 +21,7 @@ const MemoryGraph3D = lazy(() =>
 type MemoryTab = 'all' | ProjectMemoryKind
 type MemoryView = 'list' | 'graph'
 type MemoryRange = '7' | '30' | 'all'
+type MemoryScope = 'global' | 'project'
 
 const MEMORY_VIEW_KEY = 'person-workbench.memory-view.v1'
 const RANGE_LABEL: Record<MemoryRange, string> = {
@@ -166,6 +167,7 @@ function EvidenceList({ evidence }: { evidence: ProjectMemoryEvidence[] }): Reac
 
 export function MemoryPane({ projectRoot, sessionId }: MemoryPaneProps): ReactElement {
   const [overview, setOverview] = useState<MemoryOverview | null>(null)
+  const [scope, setScope] = useState<MemoryScope>('global')
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [query, setQuery] = useState('')
@@ -193,13 +195,16 @@ export function MemoryPane({ projectRoot, sessionId }: MemoryPaneProps): ReactEl
   const [candidateText, setCandidateText] = useState('')
   const [candidateSaving, setCandidateSaving] = useState(false)
   const [candidateBusyId, setCandidateBusyId] = useState<string | null>(null)
-  const [view, setView] = useState<MemoryView>(() => readMemoryView(projectRoot))
+  const [view, setView] = useState<MemoryView>(() => readMemoryView('__global__'))
   const graphShellRef = useRef<HTMLDivElement>(null)
   const graphScrollKeyRef = useRef('')
   const [showHistory, setShowHistory] = useState(false)
   const [range, setRange] = useState<MemoryRange>('all')
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const reducedMotion = useReducedMotion()
+  const isGlobal = scope === 'global'
+  const hasScope = isGlobal || Boolean(projectRoot)
+  const scopeKey = isGlobal ? '__global__' : projectRoot
 
   const load = useCallback((): void => {
     setLoading(true)
@@ -242,9 +247,12 @@ export function MemoryPane({ projectRoot, sessionId }: MemoryPaneProps): ReactEl
         if (alive) setLoading(false)
       })
     const off = window.personWorkbench.memory.onChanged((next) => {
-      // record 广播时不带项目上下文，不能让它把当前项目的列表清空。
-      if (!alive || !sameProject(next.project.root, projectRoot)) return
-      setOverview(next)
+      if (!alive) return
+      setOverview(previous => {
+        // record 广播时不带项目上下文，只更新全局快照，不能把当前项目的列表清空。
+        if (!previous || sameProject(next.project.root, projectRoot)) return next
+        return { ...next, project: previous.project }
+      })
       setError(null)
     })
     return () => {
@@ -254,16 +262,35 @@ export function MemoryPane({ projectRoot, sessionId }: MemoryPaneProps): ReactEl
   }, [projectRoot])
 
   useEffect(() => {
-    // 视图偏好按项目保存；切换项目时恢复该项目上次用的列表/星图。
-    setView(readMemoryView(projectRoot))
+    // 视图偏好按范围保存；切换项目或全局/项目记忆时恢复上次用的列表/星图。
+    setView(readMemoryView(scopeKey))
     setShowHistory(false)
     setRange('all')
     setSelectedId(null)
-  }, [projectRoot])
+  }, [scopeKey])
 
   useEffect(() => {
-    writeMemoryView(projectRoot, view)
-  }, [projectRoot, view])
+    writeMemoryView(scopeKey, view)
+  }, [scopeKey, view])
+
+  useEffect(() => {
+    // 关闭项目后不能停在一个已经没有数据的项目记忆视图。
+    if (!projectRoot && scope === 'project') setScope('global')
+  }, [projectRoot, scope])
+
+  useEffect(() => {
+    // 切换范围时清掉上一个范围的搜索、编辑和候选状态，避免行 id 串到另一边。
+    setTab('all')
+    setQuery('')
+    setSemanticIds(null)
+    setSemanticFor('')
+    setEditingId(null)
+    setEditingCandidateId(null)
+    setCandidateBusyId(null)
+    setSelectedId(null)
+    setMutationError(null)
+    setNotice(null)
+  }, [scope])
 
   const showMutation = (reason: unknown): void => {
     setMutationError(errorText(reason))
@@ -277,41 +304,50 @@ export function MemoryPane({ projectRoot, sessionId }: MemoryPaneProps): ReactEl
   }
 
   const toggleAutoExtract = (enabled: boolean): void => {
-    if (!projectRoot || autoSaving) return
+    if (!hasScope || autoSaving) return
     setAutoSaving(true)
     setMutationError(null)
-    void window.personWorkbench.memory
-      .setAutoExtract(projectRoot, enabled)
+    const memory = window.personWorkbench.memory
+    const request = isGlobal
+      ? memory.setGlobalAutoExtract(enabled)
+      : memory.setAutoExtract(projectRoot || '', enabled)
+    void request
       .then((next) => applyOverview(next, enabled ? '已开启自动提炼' : '已关闭自动提炼'))
       .catch(showMutation)
       .finally(() => setAutoSaving(false))
   }
 
   const toggleAutoWrite = (enabled: boolean): void => {
-    if (!projectRoot || autoSaving) return
+    if (!hasScope || autoSaving) return
     setAutoSaving(true)
     setMutationError(null)
-    void window.personWorkbench.memory
-      .setAutoWrite(projectRoot, enabled)
+    const memory = window.personWorkbench.memory
+    const request = isGlobal
+      ? memory.setGlobalAutoWrite(enabled)
+      : memory.setAutoWrite(projectRoot || '', enabled)
+    void request
       .then((next) => applyOverview(next, enabled ? '已开启自动写入' : '已关闭自动写入'))
       .catch(showMutation)
       .finally(() => setAutoSaving(false))
   }
 
   const addItem = (): void => {
-    if (!projectRoot || adding || !newText.trim()) return
+    if (!hasScope || adding || !newText.trim()) return
     setAdding(true)
     setMutationError(null)
     setNotice(null)
-    void window.personWorkbench.memory
-      .addProjectItem({
-        root: projectRoot,
-        kind: newKind,
-        text: newText,
-        topic: newTopic.trim() || null,
-      })
+    const memory = window.personWorkbench.memory
+    const input = {
+      kind: newKind,
+      text: newText,
+      topic: newTopic.trim() || null,
+    }
+    const request = isGlobal
+      ? memory.addGlobalItem(input)
+      : memory.addProjectItem({ root: projectRoot || '', ...input })
+    void request
       .then((next) => {
-        applyOverview(next, '已添加')
+        applyOverview(next, isGlobal ? '已添加到全局记忆' : '已添加')
         setNewText('')
         setNewTopic('')
       })
@@ -336,18 +372,21 @@ export function MemoryPane({ projectRoot, sessionId }: MemoryPaneProps): ReactEl
   }
 
   const saveEdit = (): void => {
-    if (!projectRoot || !editingId || saving || !editText.trim()) return
+    if (!hasScope || !editingId || saving || !editText.trim()) return
     setSaving(true)
     setMutationError(null)
     setNotice(null)
-    void window.personWorkbench.memory
-      .updateProjectItem({
-        root: projectRoot,
-        id: editingId,
-        kind: editKind,
-        text: editText,
-        topic: editTopic.trim() || null,
-      })
+    const memory = window.personWorkbench.memory
+    const input = {
+      id: editingId,
+      kind: editKind,
+      text: editText,
+      topic: editTopic.trim() || null,
+    }
+    const request = isGlobal
+      ? memory.updateGlobalItem(input)
+      : memory.updateProjectItem({ root: projectRoot || '', ...input })
+    void request
       .then((next) => {
         applyOverview(next, '已保存')
         setEditingId(null)
@@ -357,13 +396,16 @@ export function MemoryPane({ projectRoot, sessionId }: MemoryPaneProps): ReactEl
   }
 
   const removeItem = (item: ProjectMemoryItem): void => {
-    if (!projectRoot || saving) return
-    if (!window.confirm('删除这条记忆？')) return
+    if (!hasScope || saving) return
+    if (!window.confirm(isGlobal ? '删除这条全局记忆？' : '删除这条记忆？')) return
     setSaving(true)
     setMutationError(null)
     setNotice(null)
-    void window.personWorkbench.memory
-      .deleteProjectItem(projectRoot, item.id)
+    const memory = window.personWorkbench.memory
+    const request = isGlobal
+      ? memory.deleteGlobalItem(item.id)
+      : memory.deleteProjectItem(projectRoot || '', item.id)
+    void request
       .then((next) => {
         applyOverview(next, '已删除')
         if (editingId === item.id) setEditingId(null)
@@ -373,20 +415,23 @@ export function MemoryPane({ projectRoot, sessionId }: MemoryPaneProps): ReactEl
   }
 
   const extractItems = (): void => {
-    if (!projectRoot || extracting) return
+    if (!hasScope || extracting) return
     if (!sessionId) {
       setMutationError('先在开发工作台打开一个会话，再提炼记忆')
       setNotice(null)
       return
     }
-    const before = project?.candidates.length ?? 0
+    const before = (isGlobal ? overview?.global.candidates : overview?.project.candidates)?.length ?? 0
     setExtracting(true)
     setMutationError(null)
     setNotice(null)
-    void window.personWorkbench.memory
-      .extractProjectItems(projectRoot, sessionId)
+    const memory = window.personWorkbench.memory
+    const request = isGlobal
+      ? memory.extractGlobalItems(sessionId)
+      : memory.extractProjectItems(projectRoot || '', sessionId)
+    void request
       .then((next) => {
-        const added = next.project.candidates.length - before
+        const added = (isGlobal ? next.global.candidates : next.project.candidates).length - before
         applyOverview(next, added > 0 ? `已生成 ${added} 条候选` : '没有新的候选记忆')
       })
       .catch(showMutation)
@@ -394,9 +439,10 @@ export function MemoryPane({ projectRoot, sessionId }: MemoryPaneProps): ReactEl
   }
 
   const acceptCandidate = (candidate: ProjectMemoryCandidate): void => {
-    if (!projectRoot || candidateBusyId) return
+    if (!hasScope || candidateBusyId) return
+    const scopeItems = isGlobal ? overview?.global.items : overview?.project.items
     const conflicts = candidate.topic
-      ? (overview?.project.items ?? []).filter(item =>
+      ? (scopeItems ?? []).filter(item =>
         item.status === 'active'
         && item.topic
         && item.topic.toLowerCase() === candidate.topic!.toLowerCase(),
@@ -409,20 +455,29 @@ export function MemoryPane({ projectRoot, sessionId }: MemoryPaneProps): ReactEl
     setCandidateBusyId(candidate.id)
     setMutationError(null)
     setNotice(null)
-    void window.personWorkbench.memory
-      .acceptProjectCandidate(projectRoot, candidate.id, { supersede: conflicts.length > 0 })
-      .then(next => applyOverview(next, conflicts.length ? '已替代旧记忆' : '已加入项目记忆'))
+    const memory = window.personWorkbench.memory
+    const request = isGlobal
+      ? memory.acceptGlobalCandidate(candidate.id, { supersede: conflicts.length > 0 })
+      : memory.acceptProjectCandidate(projectRoot || '', candidate.id, { supersede: conflicts.length > 0 })
+    void request
+      .then(next => applyOverview(
+        next,
+        conflicts.length ? '已替代旧记忆' : isGlobal ? '已加入全局记忆' : '已加入项目记忆',
+      ))
       .catch(showMutation)
       .finally(() => setCandidateBusyId(null))
   }
 
   const dismissCandidate = (candidate: ProjectMemoryCandidate): void => {
-    if (!projectRoot || candidateBusyId) return
+    if (!hasScope || candidateBusyId) return
     setCandidateBusyId(candidate.id)
     setMutationError(null)
     setNotice(null)
-    void window.personWorkbench.memory
-      .dismissProjectCandidate(projectRoot, candidate.id)
+    const memory = window.personWorkbench.memory
+    const request = isGlobal
+      ? memory.dismissGlobalCandidate(candidate.id)
+      : memory.dismissProjectCandidate(projectRoot || '', candidate.id)
+    void request
       .then(next => applyOverview(next, '已忽略候选'))
       .catch(showMutation)
       .finally(() => setCandidateBusyId(null))
@@ -446,18 +501,21 @@ export function MemoryPane({ projectRoot, sessionId }: MemoryPaneProps): ReactEl
   }
 
   const saveCandidateEdit = (): void => {
-    if (!projectRoot || !editingCandidateId || candidateSaving || !candidateText.trim()) return
+    if (!hasScope || !editingCandidateId || candidateSaving || !candidateText.trim()) return
     setCandidateSaving(true)
     setMutationError(null)
     setNotice(null)
-    void window.personWorkbench.memory
-      .updateProjectCandidate({
-        root: projectRoot,
-        id: editingCandidateId,
-        kind: candidateKind,
-        text: candidateText,
-        topic: candidateTopic.trim() || null,
-      })
+    const memory = window.personWorkbench.memory
+    const input = {
+      id: editingCandidateId,
+      kind: candidateKind,
+      text: candidateText,
+      topic: candidateTopic.trim() || null,
+    }
+    const request = isGlobal
+      ? memory.updateGlobalCandidate(input)
+      : memory.updateProjectCandidate({ root: projectRoot || '', ...input })
+    void request
       .then((next) => {
         applyOverview(next, '候选已修改')
         setEditingCandidateId(null)
@@ -467,7 +525,7 @@ export function MemoryPane({ projectRoot, sessionId }: MemoryPaneProps): ReactEl
   }
 
   const needle = query.trim().toLowerCase()
-  const project = overview?.project
+  const project = isGlobal ? overview?.global : overview?.project
   const projectItems = project?.items
   const projectCandidates = project?.candidates
   const items = useMemo(
@@ -477,11 +535,12 @@ export function MemoryPane({ projectRoot, sessionId }: MemoryPaneProps): ReactEl
   const candidates = useMemo(() => projectCandidates ?? [], [projectCandidates])
   const runSemanticSearch = useCallback((): void => {
     const text = query.trim()
-    if (!projectRoot || !text) return
+    if (!hasScope || !text) return
     setSearching(true)
     setMutationError(null)
-    void window.personWorkbench.memory
-      .searchProject(projectRoot, text)
+    const memory = window.personWorkbench.memory
+    const request = isGlobal ? memory.searchGlobal(text) : memory.searchProject(projectRoot || '', text)
+    void request
       .then((found) => {
         setSemanticIds(found.map(item => item.id))
         setSemanticFor(text)
@@ -492,7 +551,7 @@ export function MemoryPane({ projectRoot, sessionId }: MemoryPaneProps): ReactEl
         setMutationError(errorText(reason))
       })
       .finally(() => setSearching(false))
-  }, [projectRoot, query])
+  }, [hasScope, isGlobal, projectRoot, query])
   const filteredItems = useMemo<ProjectMemoryItem[]>(() => {
     const source = items.filter(item => tab === 'all' || item.kind === tab)
     const useSemantic = semanticIds !== null && semanticFor === query.trim()
@@ -569,7 +628,7 @@ export function MemoryPane({ projectRoot, sessionId }: MemoryPaneProps): ReactEl
       graphScrollKeyRef.current = ''
       return
     }
-    const key = `${projectRoot ?? ''}|graph`
+    const key = `${scopeKey ?? ''}|graph`
     if (graphScrollKeyRef.current === key) return
     graphScrollKeyRef.current = key
     const scrollToGraph = (): void => {
@@ -594,7 +653,7 @@ export function MemoryPane({ projectRoot, sessionId }: MemoryPaneProps): ReactEl
       window.clearTimeout(first)
       window.clearTimeout(settle)
     }
-  }, [view, projectRoot])
+  }, [view, scopeKey])
 
   const focusRow = useCallback((id: string): void => {
     requestAnimationFrame(() => {
@@ -623,6 +682,8 @@ export function MemoryPane({ projectRoot, sessionId }: MemoryPaneProps): ReactEl
 
   const capabilities = overview?.capabilities ?? []
   const activity = overview?.activity ?? []
+  const globalMemoryCount = (overview?.global.items ?? []).filter(item => item.status !== 'deleted').length
+  const projectMemoryCount = (overview?.project.items ?? []).filter(item => item.status !== 'deleted').length
   const activityPageCount = Math.max(1, Math.ceil(activity.length / ACTIVITY_PAGE))
   const activeActivityPage = Math.min(activityPage, activityPageCount - 1)
   const visibleActivity = activity.slice(
@@ -641,11 +702,11 @@ export function MemoryPane({ projectRoot, sessionId }: MemoryPaneProps): ReactEl
         <div>
           <h1 className="memory-title">记忆</h1>
           <div className="memory-stats">
-            能力 {capabilities.length} · 活动 {activity.length} · 项目记忆 {items.length}
+            能力 {capabilities.length} · 活动 {activity.length} · 全局记忆 {globalMemoryCount} · 项目记忆 {projectMemoryCount}
             {candidates.length ? ` · 待确认 ${candidates.length}` : ''}
           </div>
         </div>
-        <button type="button" className="memory-refresh" onClick={load} disabled={loading} title="重新读取项目记忆">
+        <button type="button" className="memory-refresh" onClick={load} disabled={loading} title="重新读取记忆">
           {loading ? '读取中' : '刷新'}
         </button>
       </header>
@@ -660,16 +721,42 @@ export function MemoryPane({ projectRoot, sessionId }: MemoryPaneProps): ReactEl
 
         <section className="memory-section">
           <div className="memory-section-head">
-            <h2 className="memory-section-title">项目记忆</h2>
+            <h2 className="memory-section-title">{isGlobal ? '全局记忆' : '项目记忆'}</h2>
+            <div className="memory-scope-switch" role="tablist" aria-label="记忆范围">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={isGlobal}
+                className={isGlobal ? 'is-active' : ''}
+                onClick={() => setScope('global')}
+              >
+                全局记忆 {globalMemoryCount}
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={!isGlobal}
+                className={!isGlobal ? 'is-active' : ''}
+                disabled={!projectRoot}
+                title={projectRoot ? '按当前项目保存的记忆' : '打开开发工作台项目后查看'}
+                onClick={() => setScope('project')}
+              >
+                项目记忆 {projectMemoryCount}
+              </button>
+            </div>
             <span
               className={`memory-source ${project?.available ? '' : 'is-off'}`}
-              title={projectRoot ?? undefined}
+              title={isGlobal ? '保存在应用数据目录，所有项目共享' : projectRoot ?? undefined}
             >
-              {projectRoot ? `${projectLabel(projectRoot)}${project?.available ? '' : ' · 不可用'}` : '未打开项目'}
+              {isGlobal
+                ? '所有项目共享'
+                : projectRoot
+                  ? `${projectLabel(projectRoot)}${project?.available ? '' : ' · 不可用'}`
+                  : '未打开项目'}
             </span>
           </div>
 
-          {!projectRoot ? (
+          {scope === 'project' && !projectRoot ? (
             <div className="memory-empty">打开开发工作台的项目后，记忆会按项目保存</div>
           ) : (
             <>
@@ -861,7 +948,7 @@ export function MemoryPane({ projectRoot, sessionId }: MemoryPaneProps): ReactEl
               </div>
 
               <div className="memory-controls project-memory-controls">
-                <div className="memory-tabs" role="tablist" aria-label="项目记忆分类">
+                <div className="memory-tabs" role="tablist" aria-label={`${isGlobal ? '全局记忆' : '项目记忆'}分类`}>
                   {TAB_ORDER.map(kind => (
                     <button
                       key={kind}
@@ -893,19 +980,19 @@ export function MemoryPane({ projectRoot, sessionId }: MemoryPaneProps): ReactEl
                       }
                     }}
                     placeholder="搜索记忆"
-                    aria-label="搜索项目记忆"
+                    aria-label={`搜索${isGlobal ? '全局' : '项目'}记忆`}
                   />
                   <button
                     type="button"
                     className="memory-search-submit"
                     onClick={runSemanticSearch}
-                    disabled={!projectRoot || !query.trim() || searching}
+                    disabled={!hasScope || !query.trim() || searching}
                     title="按意思搜索，而不只是字面匹配"
                   >
                     {searching ? '检索中' : '语义'}
                   </button>
                 </div>
-                <div className="memory-view-switch" role="group" aria-label="项目记忆显示方式">
+                <div className="memory-view-switch" role="group" aria-label={`${isGlobal ? '全局' : '项目'}记忆显示方式`}>
                   <button
                     type="button"
                     className={view === 'list' ? 'is-active' : ''}
@@ -935,7 +1022,7 @@ export function MemoryPane({ projectRoot, sessionId }: MemoryPaneProps): ReactEl
               {view === 'graph' ? (
                 <div className="memory-graph-block">
                   {graph.nodes.length === 0 ? (
-                    <div className="memory-empty">还没有项目记忆</div>
+                    <div className="memory-empty">{isGlobal ? '还没有全局记忆' : '还没有项目记忆'}</div>
                   ) : (
                     <>
                       <div className="memory-graph-shell" ref={graphShellRef}>
@@ -1164,7 +1251,7 @@ export function MemoryPane({ projectRoot, sessionId }: MemoryPaneProps): ReactEl
                 ))}
                 {!filteredItems.length && !loading ? (
                   <div className="memory-empty">
-                    {items.length ? '没有匹配的记忆' : '还没有项目记忆'}
+                    {items.length ? '没有匹配的记忆' : isGlobal ? '还没有全局记忆' : '还没有项目记忆'}
                   </div>
                 ) : null}
                 </div>

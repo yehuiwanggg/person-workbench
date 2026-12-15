@@ -7,6 +7,9 @@ import {
   isWorkbenchArea,
   type ActivityEntry,
   type ActivityInput,
+  type GlobalMemoryCandidateUpdateInput,
+  type GlobalMemoryInput,
+  type GlobalMemoryUpdateInput,
   type MemoryOverview,
   type ProjectMemoryAcceptOptions,
   type ProjectMemoryCandidateUpdateInput,
@@ -47,6 +50,7 @@ export class WorkbenchMemoryService {
   private readonly userData: string
   private readonly activityFile: string
   private readonly projectMemory: ProjectMemoryStore
+  private readonly globalMemory: ProjectMemoryStore
   private readonly enginePort: () => number | null
   private activities: ActivityEntry[]
   /**
@@ -66,30 +70,51 @@ export class WorkbenchMemoryService {
 
   constructor(
     userData: string,
-    options: { projectMemoryDir?: string; enginePort?: () => number | null } = {},
+    options: {
+      projectMemoryDir?: string
+      globalMemoryDir?: string
+      enginePort?: () => number | null
+    } = {},
   ) {
     this.userData = userData
     this.activityFile = join(userData, 'activity.json')
     this.projectMemory = new ProjectMemoryStore(
       options.projectMemoryDir ?? join(userData, 'memory', 'projects'),
     )
+    this.globalMemory = new ProjectMemoryStore(
+      options.globalMemoryDir ?? join(userData, 'memory'),
+      { global: true },
+    )
     this.enginePort = options.enginePort ?? (() => null)
     this.activities = this.prune(this.readActivities())
+    try {
+      // 旧版本把记忆按项目分文件保存；升级后统一并入全局记忆，只执行一次。
+      const migration = this.projectMemory.migrateToGlobal(this.globalMemory)
+      if (process.env.PERSON_WORKBENCH_DEBUG && (migration.migratedItems || migration.migratedCandidates)) {
+        console.log(`[memory-migrate] items=${migration.migratedItems} candidates=${migration.migratedCandidates}`)
+      }
+    } catch (error) {
+      // 迁移失败不能阻塞启动；下一次启动会重新尝试，文件未写入前原数据保持不变。
+      logMainError('workbench.memory.migrate', error)
+    }
   }
 
   getOverview(projectRoot: unknown = null): MemoryOverview {
     // 每次读取都重新看活动文件，避免别的进程/测试写入后界面一直是旧数据。
     this.activities = this.prune(this.readActivities())
     const project = this.projectMemory.read(projectRoot)
+    const global = this.globalMemory.read(null)
     // 当前项目根用于 turn end 自动提炼；没有项目时清空，避免拿上一个项目触发。
     this.activeProjectRoot = project.root
-    // 页面打开或记忆变化后同步一份快照；没有项目根时不推，避免空项目污染别的会话。
+    // 项目快照按 cwd 匹配注入；全局快照不依赖项目，始终同步。
     if (project.root) this.queueContextSync(project.root)
+    this.queueContextSync(null)
     return {
       generatedAt: new Date().toISOString(),
       capabilities: APP_CAPABILITIES.map(capability => ({ ...capability })),
       activity: this.activities.map(entry => ({ ...entry })),
       project,
+      global,
     }
   }
 
@@ -98,6 +123,7 @@ export class WorkbenchMemoryService {
     const root = normalizeProjectRoot(projectRoot)
     this.activeProjectRoot = root
     if (root) this.queueContextSync(root)
+    this.queueContextSync(null)
   }
 
   /** 记忆页的项目级开关；只影响自动候选，不改变已有记忆。 */
@@ -116,30 +142,58 @@ export class WorkbenchMemoryService {
     return this.getOverview(project.root)
   }
 
+  setGlobalAutoExtract(enabled: unknown): MemoryOverview {
+    this.globalMemory.setAutoExtract(null, enabled === true)
+    this.broadcast(this.activeProjectRoot)
+    return this.getOverview(this.activeProjectRoot)
+  }
+
+  setGlobalAutoWrite(enabled: unknown): MemoryOverview {
+    this.globalMemory.setAutoWrite(null, enabled === true)
+    this.broadcast(this.activeProjectRoot)
+    return this.getOverview(this.activeProjectRoot)
+  }
+
   /**
    * 一轮对话结束后由主进程调用。自动提炼是尽力而为：没开开关、没有活动项目、
    * 冷却中或已有请求在跑都直接返回；失败只记日志，不能影响用户正常对话。
    */
   async maybeAutoExtract(sessionId: unknown): Promise<void> {
     const id = typeof sessionId === 'string' ? sessionId.trim() : ''
+    if (!id) return
+    const targets: Array<{ key: string; root: string | null; autoWrite: boolean }> = []
     const root = this.activeProjectRoot
-    if (!id || !root || this.autoExtractInFlight.has(root)) return
-    const project = this.projectMemory.read(root)
-    if (!project.available || !project.autoExtract) return
-    const now = Date.now()
-    const last = this.autoExtractLastAt.get(root) ?? 0
-    if (now - last < 120_000) return
-    this.autoExtractInFlight.add(root)
-    this.autoExtractLastAt.set(root, now)
-    try {
-      await this.extractProjectItems(root, id, { auto: true, autoWrite: project.autoWrite })
-    } catch (error) {
-      // 自动提炼失败不弹错：下一轮 turn end 冷却后会再试。
-      if (process.env.PERSON_WORKBENCH_DEBUG) {
-        console.log(`[memory-auto] failed: ${error instanceof Error ? error.message : String(error)}`)
+    if (root) {
+      const project = this.projectMemory.read(root)
+      if (project.available && project.autoExtract) {
+        targets.push({ key: root, root, autoWrite: project.autoWrite })
       }
-    } finally {
-      this.autoExtractInFlight.delete(root)
+    }
+    const globalMemory = this.globalMemory.read(null)
+    if (globalMemory.available && globalMemory.autoExtract) {
+      targets.push({ key: 'global', root: null, autoWrite: globalMemory.autoWrite })
+    }
+    for (const target of targets) {
+      if (this.autoExtractInFlight.has(target.key)) continue
+      const now = Date.now()
+      const last = this.autoExtractLastAt.get(target.key) ?? 0
+      if (now - last < 120_000) continue
+      this.autoExtractInFlight.add(target.key)
+      this.autoExtractLastAt.set(target.key, now)
+      try {
+        if (target.root) {
+          await this.extractProjectItems(target.root, id, { auto: true, autoWrite: target.autoWrite })
+        } else {
+          await this.extractGlobalItems(id, { auto: true, autoWrite: target.autoWrite })
+        }
+      } catch (error) {
+        // 自动提炼失败不弹错：下一轮 turn end 冷却后会再试。
+        if (process.env.PERSON_WORKBENCH_DEBUG) {
+          console.log(`[memory-auto] failed: ${error instanceof Error ? error.message : String(error)}`)
+        }
+      } finally {
+        this.autoExtractInFlight.delete(target.key)
+      }
     }
   }
 
@@ -203,8 +257,25 @@ export class WorkbenchMemoryService {
   ): Promise<MemoryOverview> {
     const root = normalizeProjectRoot(projectRoot)
     if (!root) throw new Error('项目路径无效')
-    const project = this.projectMemory.read(root)
-    if (project.error) throw new Error(project.error)
+    return this.extractItems(this.projectMemory, root, sessionId, options)
+  }
+
+  async extractGlobalItems(
+    sessionId: unknown = null,
+    options: { autoWrite?: boolean; auto?: boolean } = {},
+  ): Promise<MemoryOverview> {
+    return this.extractItems(this.globalMemory, null, sessionId, options)
+  }
+
+  private async extractItems(
+    store: ProjectMemoryStore,
+    root: string | null,
+    sessionId: unknown,
+    options: { autoWrite?: boolean; auto?: boolean },
+  ): Promise<MemoryOverview> {
+    const scopeRoot = root ?? this.activeProjectRoot
+    const memory = store.read(root)
+    if (memory.error) throw new Error(memory.error)
     const port = this.enginePort()
     if (!port) throw new Error('DSH 还没有启动，暂时无法提炼记忆')
 
@@ -216,11 +287,11 @@ export class WorkbenchMemoryService {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
-          root,
+          ...(root ? { root } : { scope: 'global' }),
           sessionId: typeof sessionId === 'string' ? sessionId : undefined,
           // 只给模型看摘要级别的已有记忆，避免 30 条 * 8k 字把请求撑到几十万 token；
           // 带上 kind/topic 让模型知道哪些主题已有结论，减少重复和同主题冲突。
-          existing: project.items
+          existing: memory.items
             .filter(item => item.status !== 'deleted')
             .slice(0, 30)
             .map(item => ({
@@ -255,26 +326,38 @@ export class WorkbenchMemoryService {
     const sourceSessionId = isRecord(payload) ? payload.sessionId : null
     // 自动提炼返回时用户可能已经关了开关；以落盘状态为准，不能因为请求发起时
     // 是开启状态就绕过审核。
-    const current = this.projectMemory.read(root)
+    const current = store.read(root)
     // 自动提炼请求发出后用户可能关掉开关。关掉表示“别再自动整理我的对话”，
     // 在途结果也应丢弃，不能换个入口悄悄塞进待审队列；手动提炼不受影响。
-    if (options.auto === true && !current.autoExtract) return this.getOverview(root)
+    if (options.auto === true && !current.autoExtract) return this.getOverview(scopeRoot)
     const autoWrite = options.autoWrite === true && current.autoExtract && current.autoWrite
-    const next = autoWrite
-      ? this.projectMemory.addAutoItems(root, candidates, sourceSessionId)
-      : this.projectMemory.addCandidates(root, candidates, sourceSessionId)
-    this.broadcast(next.root)
-    return this.getOverview(next.root)
+    if (autoWrite) store.addAutoItems(root, candidates, sourceSessionId)
+    else store.addCandidates(root, candidates, sourceSessionId)
+    this.broadcast(scopeRoot)
+    return this.getOverview(scopeRoot)
   }
 
   /** 记忆页的语义搜索：插件按查询扩展后返回 id，主进程再补全完整条目/证据。 */
   async searchProject(projectRoot: unknown, query: unknown): Promise<ProjectMemoryItem[]> {
     const root = normalizeProjectRoot(projectRoot)
-    const text = typeof query === 'string' ? query.trim() : ''
     if (!root) throw new Error('项目路径无效')
+    return this.searchItems(this.projectMemory, root, query, 'project')
+  }
+
+  async searchGlobal(query: unknown): Promise<ProjectMemoryItem[]> {
+    return this.searchItems(this.globalMemory, null, query, 'global')
+  }
+
+  private async searchItems(
+    store: ProjectMemoryStore,
+    root: string | null,
+    query: unknown,
+    scope: 'project' | 'global',
+  ): Promise<ProjectMemoryItem[]> {
+    const text = typeof query === 'string' ? query.trim() : ''
     if (!text) return []
-    const project = this.projectMemory.read(root)
-    if (project.error) throw new Error(project.error)
+    const memory = store.read(root)
+    if (memory.error) throw new Error(memory.error)
     const port = this.enginePort()
     if (!port) throw new Error('DSH 还没有启动，暂时无法语义检索')
 
@@ -285,7 +368,7 @@ export class WorkbenchMemoryService {
       const response = await fetch(`http://127.0.0.1:${port}/dsh-dev-workbench/memory/search`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ root, query: text }),
+        body: JSON.stringify(root ? { root, query: text } : { scope, query: text }),
         signal: controller.signal,
       })
       const body = await response.text()
@@ -309,7 +392,7 @@ export class WorkbenchMemoryService {
     const ids = isRecord(payload) && Array.isArray(payload.ids)
       ? payload.ids.filter((id): id is string => typeof id === 'string')
       : []
-    const byId = new Map(project.items.map(item => [item.id, item]))
+    const byId = new Map(memory.items.map(item => [item.id, item]))
     return ids.map(id => byId.get(id)).filter((item): item is ProjectMemoryItem => Boolean(item))
   }
 
@@ -335,6 +418,45 @@ export class WorkbenchMemoryService {
     return this.getOverview(project.root)
   }
 
+  addGlobalItem(input: GlobalMemoryInput): MemoryOverview {
+    this.globalMemory.add({ ...input, root: null })
+    this.broadcast(this.activeProjectRoot)
+    return this.getOverview(this.activeProjectRoot)
+  }
+
+  updateGlobalItem(input: GlobalMemoryUpdateInput): MemoryOverview {
+    this.globalMemory.update({ ...input, root: null })
+    this.broadcast(this.activeProjectRoot)
+    return this.getOverview(this.activeProjectRoot)
+  }
+
+  deleteGlobalItem(id: unknown): MemoryOverview {
+    this.globalMemory.delete(null, id)
+    this.broadcast(this.activeProjectRoot)
+    return this.getOverview(this.activeProjectRoot)
+  }
+
+  updateGlobalCandidate(input: GlobalMemoryCandidateUpdateInput): MemoryOverview {
+    this.globalMemory.updateCandidate({ ...input, root: null })
+    this.broadcast(this.activeProjectRoot)
+    return this.getOverview(this.activeProjectRoot)
+  }
+
+  acceptGlobalCandidate(
+    id: unknown,
+    options: ProjectMemoryAcceptOptions = {},
+  ): MemoryOverview {
+    this.globalMemory.acceptCandidate(null, id, options)
+    this.broadcast(this.activeProjectRoot)
+    return this.getOverview(this.activeProjectRoot)
+  }
+
+  dismissGlobalCandidate(id: unknown): MemoryOverview {
+    this.globalMemory.dismissCandidate(null, id)
+    this.broadcast(this.activeProjectRoot)
+    return this.getOverview(this.activeProjectRoot)
+  }
+
   /** 设计/记忆工作台没有用户目录，给它们一个壳内固定目录，DSH 会话才有 workspace。 */
   ensureWorkspace(id: 'design' | 'memory'): string {
     if (id !== 'design' && id !== 'memory') throw new Error('该工作台不需要壳内目录')
@@ -347,25 +469,27 @@ export class WorkbenchMemoryService {
    * 防抖同步：一次“添加 + 接受候选”可能连续触发多次 overview，
    * 每个 root 只保留最后一次快照，避免把插件 HTTP 接口打满。
    */
-  private queueContextSync(root: string): void {
-    const existing = this.contextSyncTimers.get(root)
+  private queueContextSync(root: string | null): void {
+    const key = root ?? 'global'
+    const existing = this.contextSyncTimers.get(key)
     if (existing) clearTimeout(existing)
     const timer = setTimeout(() => {
-      this.contextSyncTimers.delete(root)
+      this.contextSyncTimers.delete(key)
       void this.pushContext(root).catch(() => undefined)
     }, 80)
     timer.unref?.()
-    this.contextSyncTimers.set(root, timer)
+    this.contextSyncTimers.set(key, timer)
   }
 
-  private async pushContext(root: string): Promise<void> {
+  private async pushContext(root: string | null): Promise<void> {
     const port = this.enginePort()
     if (!port) return
-    const project = this.projectMemory.read(root)
-    if (!project.available) return
+    const store = root ? this.projectMemory : this.globalMemory
+    const memory = store.read(root)
+    if (!memory.available) return
 
     // 快照只给注入用；排序/截断规则见 snapshotMemoryItems。
-    const items = snapshotMemoryItems(project.items)
+    const items = snapshotMemoryItems(memory.items)
 
     const controller = new AbortController()
     const timeout = setTimeout(() => controller.abort(), 5_000)
@@ -373,7 +497,7 @@ export class WorkbenchMemoryService {
       await fetch(`http://127.0.0.1:${port}/dsh-dev-workbench/memory/context`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ root, items }),
+        body: JSON.stringify(root ? { root, items } : { scope: 'global', items }),
         signal: controller.signal,
       })
     } finally {
@@ -466,6 +590,24 @@ export function registerWorkbenchIpc(service: WorkbenchMemoryService): void {
     ),
   )
   ipcMain.handle('memory:project:dismiss', (_event, root: unknown, id: unknown) => service.dismissProjectCandidate(root, id))
+  ipcMain.handle('memory:global:auto', (_event, enabled: unknown) => service.setGlobalAutoExtract(enabled))
+  ipcMain.handle('memory:global:auto-write', (_event, enabled: unknown) => service.setGlobalAutoWrite(enabled))
+  ipcMain.handle('memory:global:add', (_event, input: GlobalMemoryInput) => service.addGlobalItem(input))
+  ipcMain.handle('memory:global:update', (_event, input: GlobalMemoryUpdateInput) => service.updateGlobalItem(input))
+  ipcMain.handle('memory:global:delete', (_event, id: unknown) => service.deleteGlobalItem(id))
+  ipcMain.handle('memory:global:extract', (_event, sessionId: unknown) => service.extractGlobalItems(sessionId))
+  ipcMain.handle('memory:global:search', (_event, query: unknown) => service.searchGlobal(query))
+  ipcMain.handle(
+    'memory:global:candidate:update',
+    (_event, input: GlobalMemoryCandidateUpdateInput) => service.updateGlobalCandidate(input),
+  )
+  ipcMain.handle(
+    'memory:global:candidate:accept',
+    (_event, id: unknown, options: ProjectMemoryAcceptOptions) => (
+      service.acceptGlobalCandidate(id, options ?? {})
+    ),
+  )
+  ipcMain.handle('memory:global:candidate:dismiss', (_event, id: unknown) => service.dismissGlobalCandidate(id))
   ipcMain.handle('memory:record', (_event, input: ActivityInput) => {
     service.record(input)
   })

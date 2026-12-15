@@ -22,6 +22,22 @@ import {
 } from '../memory-api.js'
 import { describePayload, eventTime, userMessageText, previewArgs, safeJson, ACTIVITY_RING } from './common.js'
 
+function normalizeMemorySnapshotItems(raw) {
+    return (Array.isArray(raw) ? raw : [])
+      .slice(0, MEMORY_CONTEXT_MAX_ITEMS)
+      .filter(item => item && typeof item === 'object')
+      .filter(item => MEMORY_KIND_LABELS[item.kind] !== undefined)
+      .map(item => ({
+        id: clip(String(item.id || ''), 80),
+        kind: item.kind,
+        text: clip(String(item.text || ''), 8000),
+        topic: item.topic ? clip(String(item.topic), 40) : null,
+        status: typeof item.status === 'string' ? item.status : 'active',
+        updatedAt: typeof item.updatedAt === 'string' ? item.updatedAt : '',
+        validUntil: typeof item.validUntil === 'string' ? item.validUntil : null,
+      }))
+  }
+
 export function pushActivity(item) {
     // 不同种类的信息量本来就不一样：用户原话可能很长，思考是整段推演，工具只是一行参数。
     // 上限必须和 activityForEvent 里保持一致，否则同一个事件实时看 800 字、回放看 1200 字。
@@ -60,21 +76,13 @@ export function readActivity(after) {
    * 项目 active 条目的最小字段，注入时再按 cwd 匹配，避免跨项目串记忆。
    */
 export function setMemoryContext(body) {
+    const items = normalizeMemorySnapshotItems(body?.items)
+    if (body?.scope === 'global') {
+      this.globalMemoryContext = { root: null, items, at: Date.now() }
+      return items.length
+    }
     const root = typeof body?.root === 'string' ? body.root.trim() : ''
     if (!root || !isAbsolute(root)) return 0
-    const items = (Array.isArray(body?.items) ? body.items : [])
-      .slice(0, MEMORY_CONTEXT_MAX_ITEMS)
-      .filter(item => item && typeof item === 'object')
-      .filter(item => MEMORY_KIND_LABELS[item.kind] !== undefined)
-      .map(item => ({
-        id: clip(String(item.id || ''), 80),
-        kind: item.kind,
-        text: clip(String(item.text || ''), 8000),
-        topic: item.topic ? clip(String(item.topic), 40) : null,
-        status: typeof item.status === 'string' ? item.status : 'active',
-        updatedAt: typeof item.updatedAt === 'string' ? item.updatedAt : '',
-        validUntil: typeof item.validUntil === 'string' ? item.validUntil : null,
-      }))
     const key = memoryPathKey(root)
     if (!key) return 0
     // 重新 set 到 Map 尾部，超限时淘汰最久没同步的根。
@@ -97,13 +105,35 @@ export function memoryContextFor(agent) {
     return best
   }
 
-  /** 记忆页按项目搜索：只读内存快照，返回 id 让主进程映射完整条目。 */
-export async function searchMemory(root, query) {
-    const key = memoryPathKey(root)
-    const context = key ? this.memoryContexts.get(key) : null
-    if (!context || !String(query || '').trim()) return []
-    const extraTerms = await expandMemoryQuery(this.ctx, query)
-    return selectMemoryContext(context, query, Date.now(), extraTerms)
+/** 注入时把当前项目的记忆与全局记忆合并；同一段文本项目优先，避免重复占用上下文。 */
+export function memoryItemsFor(agent) {
+    const project = this.memoryContextFor(agent)
+    const global = this.globalMemoryContext
+    const items = []
+    const seen = new Set()
+    for (const item of [...(project?.items || []), ...(global?.items || [])]) {
+      const key = memoryTextKey(item?.text)
+      if (key && seen.has(key)) continue
+      if (key) seen.add(key)
+      items.push(item)
+    }
+    return { project, global, items }
+  }
+
+  /** 记忆页搜索：只读内存快照，返回 id 让主进程映射完整条目。 */
+export async function searchMemory(root, query, scope = 'project') {
+    const text = String(query || '').trim()
+    if (!text) return []
+    let context = null
+    if (scope === 'global') {
+      context = this.globalMemoryContext
+    } else {
+      const key = memoryPathKey(root)
+      context = key ? this.memoryContexts.get(key) : null
+    }
+    if (!context) return []
+    const extraTerms = await expandMemoryQuery(this.ctx, text)
+    return selectMemoryContext(context, text, Date.now(), extraTerms)
   }
 
 export function memoryInjectionState(key) {
@@ -140,10 +170,13 @@ export function recordMemoryInjection(sessionId, mode, items, chars) {
    */
 export function injectMemoryContext({ agent, messages, step }, decision, extraTerms = []) {
     if (step !== 1 || !decision || decision.kind !== 'enter' || !decision.messages.length) return decision
-    const context = this.memoryContextFor(agent)
-    if (!context) return decision
+    const merged = this.memoryItemsFor(agent)
+    if (!merged.items.length) return decision
+    const context = { ...merged.global, ...merged.project, items: merged.items }
     const sessionId = String(agent?.session?.id || agent?.session?.header?.id || '')
-    const state = this.memoryInjectionState(sessionId || `root:${context.root}`)
+    const state = this.memoryInjectionState(
+      sessionId || (context.root ? `root:${context.root}` : 'global'),
+    )
     const initial = state.injectedIds.size === 0
     const lastUser = [...messages].reverse().find(message => message?.role === 'user')
     const selected = selectMemoryContext(context, memoryMessageText(lastUser), Date.now(), extraTerms, {
@@ -166,7 +199,7 @@ export function injectMemoryContext({ agent, messages, step }, decision, extraTe
       if (key) state.injectedTexts.add(key)
     }
     this.recordMemoryInjection(
-      sessionId || context.root,
+      sessionId || context.root || 'global',
       initial ? 'initial' : 'followup',
       formatted.usedItems,
       text.length,
@@ -236,8 +269,8 @@ export function injectMemoryContext({ agent, messages, step }, decision, extraTe
 export async function injectMemoryContextSemantic(payload, decision) {
     const { agent, messages, step } = payload
     if (step !== 1 || !decision || decision.kind !== 'enter' || !decision.messages.length) return decision
-    const context = this.memoryContextFor(agent)
-    if (!context || context.items.length < MEMORY_SEMANTIC_MIN_ITEMS) {
+    const merged = this.memoryItemsFor(agent)
+    if (!merged.items.length || merged.items.length < MEMORY_SEMANTIC_MIN_ITEMS) {
       return this.injectMemoryContext(payload, decision)
     }
     const lastUser = [...messages].reverse().find(message => message?.role === 'user')
@@ -684,4 +717,4 @@ export function broadcast(payload) {
    * 存下来只会让界面显示上一次的事实。每次都现读，慢一点但永远是真的。
    */
 
-export const eventsMethods = { pushActivity, readActivity, setMemoryContext, memoryContextFor, searchMemory, memoryInjectionState, recordMemoryInjection, injectMemoryContext, injectMemoryContextSemantic, injectLaunchHint, injectRecordContext, setRecordContext, subscribeHostEvents, storeEventCtx, activityForEvent, timelineFromSession, findSession, sessionRootFor, ingestSessionEvent, maybeDesignFromUserMessage, addStream, removeStream, ensureKeepalive, broadcast }
+export const eventsMethods = { pushActivity, readActivity, setMemoryContext, memoryContextFor, memoryItemsFor, searchMemory, memoryInjectionState, recordMemoryInjection, injectMemoryContext, injectMemoryContextSemantic, injectLaunchHint, injectRecordContext, setRecordContext, subscribeHostEvents, storeEventCtx, activityForEvent, timelineFromSession, findSession, sessionRootFor, ingestSessionEvent, maybeDesignFromUserMessage, addStream, removeStream, ensureKeepalive, broadcast }

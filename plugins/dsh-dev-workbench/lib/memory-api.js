@@ -19,7 +19,7 @@ export const MEMORY_SEMANTIC_TIMEOUT_MS = 1800
 export const MEMORY_SEMANTIC_CACHE_TTL_MS = 10 * 60 * 1000
 export const MEMORY_SEMANTIC_CACHE_MAX = 100
 const memorySemanticCache = new Map()
-export const MEMORY_INJECT_MARKER = '项目记忆（自动注入，仅供参考；可能过期，以当前代码和用户指令为准）'
+export const MEMORY_INJECT_MARKER = '记忆（自动注入，仅供参考；可能过期，以当前代码和用户指令为准）'
 export const MEMORY_KIND_LABELS = {
   rule: '规则',
   decision: '决策',

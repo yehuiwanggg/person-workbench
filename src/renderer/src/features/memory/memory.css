@@ -52,6 +52,34 @@
   font-weight: 650;
 }
 
+.memory-scope-switch {
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 6px;
+  background: #eef1ef;
+}
+
+.memory-scope-switch button {
+  height: 24px;
+  padding: 0 9px;
+  border: 0;
+  background: transparent;
+  color: #68766d;
+  font-size: 11px;
+}
+
+.memory-scope-switch button.is-active {
+  background: #ffffff;
+  color: #25322b;
+  box-shadow: 0 1px 2px #1f232112;
+}
+
+.memory-scope-switch button:disabled {
+  color: #a6b0a9;
+  cursor: not-allowed;
+}
+
 .memory-count {
   padding: 1px 6px;
   border-radius: 8px;

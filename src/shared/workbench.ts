@@ -162,14 +162,14 @@ export const APP_CAPABILITIES: readonly AppCapability[] = [
     id: 'memory.overview',
     workbench: 'memory',
     title: '记忆总览',
-    detail: '能力清单、最近活动与项目记忆',
+    detail: '能力清单、最近活动与全局/项目记忆',
     status: 'ready',
   },
   {
     id: 'memory.project',
     workbench: 'memory',
-    title: '本地项目记忆',
-    detail: '按项目保存规则、决策、进度与笔记，可从会话提炼候选',
+    title: '本地记忆',
+    detail: '全局与项目两级保存规则、决策、进度与笔记，可从会话提炼候选',
     status: 'ready',
   },
   {
@@ -278,8 +278,8 @@ export interface ProjectMemoryCandidate {
 }
 
 /**
- * 项目记忆以工作区根目录为边界。root 为空表示当前没有打开项目，
- * 此时页面只展示能力和活动，不读取、也不创建任何记忆文件。
+ * 项目记忆以工作区根目录为边界；root 为空表示当前没有打开项目。
+ * 全局记忆复用该结构，root 恒为 null、name 为“全局记忆”，无项目也可用。
  */
 export interface ProjectMemory {
   root: string | null
@@ -323,6 +323,10 @@ export interface ProjectMemoryCandidateUpdateInput {
   topic?: string | null
 }
 
+export type GlobalMemoryInput = Omit<ProjectMemoryInput, 'root'>
+export type GlobalMemoryUpdateInput = Omit<ProjectMemoryUpdateInput, 'root'>
+export type GlobalMemoryCandidateUpdateInput = Omit<ProjectMemoryCandidateUpdateInput, 'root'>
+
 /** 同主题已有 active 条目时，接受候选必须显式确认是否替代旧条。 */
 export interface ProjectMemoryAcceptOptions {
   supersede?: boolean
@@ -333,6 +337,8 @@ export interface MemoryOverview {
   capabilities: AppCapability[]
   activity: ActivityEntry[]
   project: ProjectMemory
+  /** 工作台级全局记忆，无项目时也始终可用。 */
+  global: ProjectMemory
 }
 
 export interface MemoryApi {
@@ -356,6 +362,19 @@ export interface MemoryApi {
     options?: ProjectMemoryAcceptOptions,
   ) => Promise<MemoryOverview>
   dismissProjectCandidate: (root: string, id: string) => Promise<MemoryOverview>
+  addGlobalItem: (input: GlobalMemoryInput) => Promise<MemoryOverview>
+  updateGlobalItem: (input: GlobalMemoryUpdateInput) => Promise<MemoryOverview>
+  deleteGlobalItem: (id: string) => Promise<MemoryOverview>
+  extractGlobalItems: (sessionId?: string | null) => Promise<MemoryOverview>
+  searchGlobal: (query: string) => Promise<ProjectMemoryItem[]>
+  setGlobalAutoExtract: (enabled: boolean) => Promise<MemoryOverview>
+  setGlobalAutoWrite: (enabled: boolean) => Promise<MemoryOverview>
+  updateGlobalCandidate: (input: GlobalMemoryCandidateUpdateInput) => Promise<MemoryOverview>
+  acceptGlobalCandidate: (
+    id: string,
+    options?: ProjectMemoryAcceptOptions,
+  ) => Promise<MemoryOverview>
+  dismissGlobalCandidate: (id: string) => Promise<MemoryOverview>
   record: (input: ActivityInput) => Promise<void>
   onChanged: (callback: (overview: MemoryOverview) => void) => () => void
 }

@@ -55,8 +55,8 @@ plugin_manager install_bundle .\plugins\dsh-dev-workbench
 | GET | `/timeline?sessionId=&limit=` | 过程历史回放 |
 | GET | `/transcript?sessionId=&limit=` | 会话 user/assistant 文本，留给集成 |
 | GET | `/sessions?designPath=&memoryPath=` | 工作台会话中心：标题/项目/摘要/归档所需元数据 |
-| POST | `/memory/extract` | 项目记忆候选提炼；可选 `root` 做项目归属校验 |
-| POST | `/memory/context` | 主进程推送项目记忆快照；GET 只回缓存根/条数 |
+| POST | `/memory/extract` | 全局/项目记忆候选提炼；可选 `root` 做项目归属校验 |
+| POST | `/memory/context` | 主进程推送全局记忆或项目记忆快照；GET 只回缓存根/全局条数 |
 | GET | `/memory/trace?sessionId=` | 最近 20 条记忆注入 trace（不含正文） |
 | POST | `/memory/search` | 记忆语义搜索（DSH 模型扩展查询 + 关键词排序） |
 | GET | `/diff?sessionId=&seq=&index=` | 单文件逐行差异 |

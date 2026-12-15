@@ -104,10 +104,12 @@ export class Workbench {
     this.streams = new Set()
     this.keepalive = null
     /**
-     * 主进程推来的项目记忆快照：root 路径键 → {root, items, at}。
+     * 主进程推来的记忆快照：项目快照按 root 路径键 → {root, items, at}；全局快照单独存放。
      * 插件本身不读用户数据；没有快照就不注入，避免把非工作台项目也塞记忆。
      */
     this.memoryContexts = new Map()
+    /** 全局记忆快照：所有工作台会话共享，不按项目根匹配。 */
+    this.globalMemoryContext = null
     /** sessionId → 已注入记忆 id/文本；同一会话后续轮只补增量，避免规则每轮重复。 */
     this.memoryInjectionStates = new Map()
     /** 最近注入 trace；只给诊断接口用，不落盘。 */

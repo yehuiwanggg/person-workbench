@@ -12,11 +12,12 @@ export async function handleMemoryRoute({ route, body, res, wb, ctx }) {
     }
     case '/memory/search': {
       // 语义搜索只读插件内存快照；主进程按 id 回查完整条目和证据。
+      const scope = str(body.scope) === 'global' ? 'global' : 'project'
       const root = str(body.root)
       const query = str(body.query)
-      if (!root || !query) return sendError(res, 400, '缺少项目路径或搜索词')
+      if (!query || (scope === 'project' && !root)) return sendError(res, 400, '缺少项目路径或搜索词')
       try {
-        const items = await wb.searchMemory(root, query)
+        const items = await wb.searchMemory(root, query, scope)
         return sendJson(res, 200, { ok: true, ids: items.map(item => item.id) })
       } catch (error) {
         return sendError(res, 502, error instanceof Error ? error.message : String(error))

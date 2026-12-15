@@ -1,8 +1,10 @@
 import { createHash, randomUUID } from 'node:crypto'
 import {
   chmodSync,
+  copyFileSync,
   existsSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   renameSync,
   rmSync,
@@ -36,6 +38,23 @@ export const MAX_MEMORY_EVIDENCE = 4
 export const MAX_MEMORY_QUOTE = 1200
 export const MAX_MEMORY_REVISIONS = 20
 export const PROGRESS_TTL_DAYS = 30
+
+/** 一次性把旧项目记忆搬到全局记忆时的统计；备份目录用于必要时手工恢复。 */
+export interface ProjectMemoryMigrationResult {
+  files: number
+  migratedItems: number
+  migratedCandidates: number
+  dedupedItems: number
+  dedupedCandidates: number
+  leftoverItems: number
+  leftoverCandidates: number
+  failedFiles: number
+  backupDir: string | null
+}
+
+type StoreMemoryInput = Omit<ProjectMemoryInput, 'root'> & { root?: string | null }
+type StoreMemoryUpdateInput = Omit<ProjectMemoryUpdateInput, 'root'> & { root?: string | null }
+type StoreCandidateUpdateInput = Omit<ProjectMemoryCandidateUpdateInput, 'root'> & { root?: string | null }
 
 interface RawProjectFile {
   version?: unknown
@@ -156,6 +175,10 @@ function normalizeItemText(value: unknown): string {
 /** 只用于去重判断，不改写用户实际保存的原文。 */
 function comparableText(value: string): string {
   return value.replace(/\s+/g, ' ').trim().toLowerCase()
+}
+
+function memoryKey(kind: ProjectMemoryKind, text: string): string {
+  return `${kind}\u0000${comparableText(text)}`
 }
 
 function defaultProgressValidUntil(kind: ProjectMemoryKind): string | null {
@@ -299,14 +322,27 @@ function normalizeCandidate(value: unknown): ProjectMemoryCandidate | null {
 
 export class ProjectMemoryStore {
   private readonly dir: string
+  private readonly global: boolean
 
-  constructor(dir: string) {
+  constructor(dir: string, options: { global?: boolean } = {}) {
     this.dir = dir
+    this.global = options.global === true
+  }
+
+  private get label(): string {
+    return this.global ? '全局记忆' : '项目记忆'
+  }
+
+  private scopeFor(value: unknown): { root: string | null; name: string } | null {
+    if (this.global) return { root: null, name: '全局记忆' }
+    const root = normalizeProjectRoot(value)
+    if (!root) return null
+    return { root, name: basename(root) || root }
   }
 
   read(value: unknown): ProjectMemory {
-    const root = normalizeProjectRoot(value)
-    if (!root) {
+    const scope = this.scopeFor(value)
+    if (!scope) {
       return {
         root: null,
         name: null,
@@ -318,7 +354,7 @@ export class ProjectMemoryStore {
         autoWrite: false,
       }
     }
-    const name = basename(root) || root
+    const { root, name } = scope
     const file = this.fileFor(root)
     if (!existsSync(file)) {
       return {
@@ -376,6 +412,236 @@ export class ProjectMemoryStore {
     }
   }
 
+  /**
+   * 一次性把已有的项目记忆全部并入全局记忆。
+   * 软删除的历史保留在各项目文件里，不复活用户删掉的条目；跨项目重复内容只搬一份。
+   */
+  migrateToGlobal(globalStore: ProjectMemoryStore): ProjectMemoryMigrationResult {
+    if (this.global) throw new Error('只有项目记忆可以迁移到全局记忆')
+    if (!globalStore.global) throw new Error('迁移目标必须是全局记忆')
+    const result: ProjectMemoryMigrationResult = {
+      files: 0,
+      migratedItems: 0,
+      migratedCandidates: 0,
+      dedupedItems: 0,
+      dedupedCandidates: 0,
+      leftoverItems: 0,
+      leftoverCandidates: 0,
+      failedFiles: 0,
+      backupDir: null,
+    }
+    const marker = join(this.dir, '.migrated-to-global')
+    if (existsSync(marker)) return result
+    if (!existsSync(this.dir)) return result
+    const files = readdirSync(this.dir)
+      .filter(name => !name.startsWith('.') && name.endsWith('.json'))
+      .sort()
+    if (!files.length) return result
+
+    const globalMemory = globalStore.read(null)
+    if (globalMemory.error) throw new Error(`全局记忆读取失败：${globalMemory.error}`)
+
+    const items = globalMemory.items.slice()
+    const candidates = globalMemory.candidates.slice()
+    const initialItemCount = items.length
+    const itemByKey = new Map<string, ProjectMemoryItem>()
+    const itemKeys = new Set<string>()
+    for (const item of items) {
+      const key = memoryKey(item.kind, item.text)
+      itemByKey.set(key, item)
+      itemKeys.add(key)
+    }
+    const candidateKeys = new Set(candidates.map(item => memoryKey(item.kind, item.text)))
+    const usedIds = new Set([
+      ...items.map(item => item.id),
+      ...candidates.map(item => item.id),
+    ])
+    const idRemap = new Map<string, string>()
+    let visibleItemCount = items.filter(item => item.status !== 'deleted').length
+    let changedGlobal = false
+    const pendingWrites: Array<{
+      file: string
+      name: string
+      root: string | null
+      items: ProjectMemoryItem[]
+      candidates: ProjectMemoryCandidate[]
+      autoExtract: boolean
+      autoWrite: boolean
+    }> = []
+
+    const timestamp = new Date().toISOString().replace(/[:.]/g, '-')
+    const backupFile = (source: string, name: string): void => {
+      if (!result.backupDir) {
+        result.backupDir = join(this.dir, '.migration-backup', timestamp)
+        mkdirSync(result.backupDir, { recursive: true })
+      }
+      copyFileSync(source, join(result.backupDir, name))
+    }
+
+    for (const name of files) {
+      result.files += 1
+      const file = join(this.dir, name)
+      let parsed: unknown
+      try {
+        parsed = JSON.parse(readFileSync(file, 'utf8'))
+      } catch {
+        result.failedFiles += 1
+        continue
+      }
+      if (!isRecord(parsed)) {
+        result.failedFiles += 1
+        continue
+      }
+      const raw = parsed as RawProjectFile
+
+      const sourceItems: ProjectMemoryItem[] = []
+      if (raw.items !== undefined) {
+        if (!Array.isArray(raw.items)) {
+          result.failedFiles += 1
+          continue
+        }
+        let bad = false
+        for (const entry of raw.items) {
+          const item = normalizeItem(entry)
+          if (!item) {
+            bad = true
+            break
+          }
+          sourceItems.push(item)
+        }
+        if (bad) {
+          result.failedFiles += 1
+          continue
+        }
+      }
+
+      const sourceCandidates: ProjectMemoryCandidate[] = []
+      if (raw.candidates !== undefined) {
+        if (!Array.isArray(raw.candidates)) {
+          result.failedFiles += 1
+          continue
+        }
+        let bad = false
+        for (const entry of raw.candidates) {
+          const candidate = normalizeCandidate(entry)
+          if (!candidate) {
+            bad = true
+            break
+          }
+          sourceCandidates.push(candidate)
+        }
+        if (bad) {
+          result.failedFiles += 1
+          continue
+        }
+      }
+
+      const movedItemIds = new Set<string>()
+      const movedCandidateIds = new Set<string>()
+      for (const item of sourceItems) {
+        if (item.status === 'deleted') continue
+        const key = memoryKey(item.kind, item.text)
+        let existing = itemByKey.get(key)
+        // 全局里同文的已删除记录只是墓碑，不能让用户的现有记忆被它吞掉。
+        if (existing?.status === 'deleted') {
+          itemByKey.delete(key)
+          existing = undefined
+        }
+        if (existing) {
+          idRemap.set(item.id, existing.id)
+          movedItemIds.add(item.id)
+          result.dedupedItems += 1
+          continue
+        }
+        if (visibleItemCount >= MAX_PROJECT_ITEMS) {
+          result.leftoverItems += 1
+          continue
+        }
+        const next = usedIds.has(item.id)
+          ? { ...item, id: randomUUID() }
+          : item
+        usedIds.add(next.id)
+        idRemap.set(item.id, next.id)
+        items.push(next)
+        itemByKey.set(key, next)
+        itemKeys.add(key)
+        visibleItemCount += 1
+        movedItemIds.add(item.id)
+        result.migratedItems += 1
+        changedGlobal = true
+      }
+
+      for (const candidate of sourceCandidates) {
+        const key = memoryKey(candidate.kind, candidate.text)
+        if (itemKeys.has(key) || candidateKeys.has(key)) {
+          movedCandidateIds.add(candidate.id)
+          result.dedupedCandidates += 1
+          continue
+        }
+        if (candidates.length >= MAX_PROJECT_CANDIDATES) {
+          result.leftoverCandidates += 1
+          continue
+        }
+        const next = usedIds.has(candidate.id)
+          ? { ...candidate, id: randomUUID() }
+          : candidate
+        usedIds.add(next.id)
+        candidates.push(next)
+        candidateKeys.add(key)
+        movedCandidateIds.add(candidate.id)
+        result.migratedCandidates += 1
+        changedGlobal = true
+      }
+
+      if (movedItemIds.size || movedCandidateIds.size) {
+        pendingWrites.push({
+          file,
+          name,
+          root: typeof raw.root === 'string' ? raw.root : null,
+          items: sourceItems.filter(item => !movedItemIds.has(item.id)),
+          candidates: sourceCandidates.filter(item => !movedCandidateIds.has(item.id)),
+          autoExtract: raw.autoExtract === true,
+          autoWrite: raw.autoWrite === true,
+        })
+      }
+    }
+
+    for (const item of items.slice(initialItemCount)) {
+      if (!item.supersedes) continue
+      const mapped = idRemap.get(item.supersedes)
+      if (mapped) item.supersedes = mapped === item.id ? null : mapped
+    }
+
+    // 先备份并写全局，再清源文件：中途失败时源数据仍在，下次启动会去重重试。
+    for (const pending of pendingWrites) backupFile(pending.file, pending.name)
+    if (changedGlobal) {
+      globalStore.write(null, items, candidates, globalMemory.autoExtract, globalMemory.autoWrite)
+    }
+    for (const pending of pendingWrites) {
+      this.writeFile(
+        pending.file,
+        pending.root,
+        pending.items,
+        pending.candidates,
+        pending.autoExtract,
+        pending.autoWrite,
+      )
+    }
+    if (result.failedFiles === 0) {
+      try {
+        writeFileSync(marker, JSON.stringify({
+          version: 1,
+          doneAt: new Date().toISOString(),
+          ...result,
+        }, null, 2), { encoding: 'utf8', mode: 0o600 })
+        chmodSync(marker, 0o600)
+      } catch {
+        // 标记写入失败时下次启动会重试；去重逻辑保证重复执行不会产生副本。
+      }
+    }
+    return result
+  }
+
   setAutoExtract(projectRoot: unknown, enabled: unknown): ProjectMemory {
     const root = this.requireRoot(projectRoot)
     const project = this.read(root)
@@ -395,7 +661,7 @@ export class ProjectMemoryStore {
     return this.read(root)
   }
 
-  add(input: ProjectMemoryInput): ProjectMemory {
+  add(input: StoreMemoryInput): ProjectMemory {
     const root = this.requireRoot(input?.root)
     const kind = this.requireKind(input?.kind)
     const text = this.requireText(input?.text)
@@ -407,7 +673,7 @@ export class ProjectMemoryStore {
       throw new Error('已存在相同内容的记忆')
     }
     if (visible.length >= MAX_PROJECT_ITEMS) {
-      throw new Error(`项目记忆最多 ${MAX_PROJECT_ITEMS} 条`)
+      throw new Error(`${this.label}最多 ${MAX_PROJECT_ITEMS} 条`)
     }
 
     const now = new Date().toISOString()
@@ -434,7 +700,7 @@ export class ProjectMemoryStore {
     return this.read(root)
   }
 
-  update(input: ProjectMemoryUpdateInput): ProjectMemory {
+  update(input: StoreMemoryUpdateInput): ProjectMemory {
     const root = this.requireRoot(input?.root)
     const id = textOrEmpty(input?.id).trim()
     if (!id) throw new Error('缺少记忆 id')
@@ -629,7 +895,7 @@ export class ProjectMemoryStore {
     return this.read(root)
   }
 
-  updateCandidate(input: ProjectMemoryCandidateUpdateInput): ProjectMemory {
+  updateCandidate(input: StoreCandidateUpdateInput): ProjectMemory {
     const root = this.requireRoot(input?.root)
     const candidateId = textOrEmpty(input?.id).trim()
     if (!candidateId) throw new Error('缺少候选记忆 id')
@@ -687,7 +953,7 @@ export class ProjectMemoryStore {
       throw new Error('已存在相同内容的记忆')
     }
     if (project.items.filter(item => item.status !== 'deleted').length >= MAX_PROJECT_ITEMS) {
-      throw new Error(`项目记忆最多 ${MAX_PROJECT_ITEMS} 条`)
+      throw new Error(`${this.label}最多 ${MAX_PROJECT_ITEMS} 条`)
     }
 
     const conflicts = candidate.topic
@@ -745,7 +1011,8 @@ export class ProjectMemoryStore {
     return this.read(root)
   }
 
-  private requireRoot(value: unknown): string {
+  private requireRoot(value: unknown): string | null {
+    if (this.global) return null
     const root = normalizeProjectRoot(value)
     if (!root) throw new Error('项目路径无效')
     return root
@@ -763,23 +1030,35 @@ export class ProjectMemoryStore {
     return text
   }
 
-  private fileFor(root: string): string {
+  private fileFor(root: string | null): string {
+    if (this.global) return join(this.dir, 'global.json')
+    if (!root) throw new Error('项目路径无效')
     return join(this.dir, `${projectMemoryKey(root)}.json`)
   }
 
   private write(
-    root: string,
+    root: string | null,
+    items: ProjectMemoryItem[],
+    candidates: ProjectMemoryCandidate[] = [],
+    autoExtract = false,
+    autoWrite = false,
+  ): void {
+    this.writeFile(this.fileFor(root), root, items, candidates, autoExtract, autoWrite)
+  }
+
+  private writeFile(
+    file: string,
+    root: string | null,
     items: ProjectMemoryItem[],
     candidates: ProjectMemoryCandidate[] = [],
     autoExtract = false,
     autoWrite = false,
   ): void {
     mkdirSync(this.dir, { recursive: true })
-    const file = this.fileFor(root)
     const temp = `${file}.${randomUUID()}.tmp`
     const payload = JSON.stringify({
       version: PROJECT_MEMORY_VERSION,
-      root,
+      root: this.global ? null : root,
       updatedAt: new Date().toISOString(),
       autoExtract: autoExtract === true,
       autoWrite: autoWrite === true,

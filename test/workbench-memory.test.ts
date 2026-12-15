@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -507,6 +507,88 @@ test('记忆快照截断前优先保留规则和决策', () => {
   assert.equal(snapshot.some(entry => entry.id === 'p0'), true)
 })
 
+test('全局记忆与项目记忆隔离，并从工作台服务读取', () => {
+  const fixture = createStore()
+  try {
+    const service = new WorkbenchMemoryService(fixture.dir, {
+      projectMemoryDir: join(fixture.dir, 'project-store'),
+      globalMemoryDir: join(fixture.dir, 'global-store'),
+      enginePort: () => null,
+    })
+    service.addGlobalItem({ kind: 'rule', text: '所有项目统一中文回复' })
+    service.addProjectItem({ root: fixture.root, kind: 'note', text: '项目只用自己的构建脚本' })
+    const overview = service.getOverview(fixture.root)
+    assert.equal(overview.global.items.length, 1)
+    assert.equal(overview.global.items[0].text, '所有项目统一中文回复')
+    assert.equal(overview.project.items.length, 1)
+    assert.equal(overview.project.items[0].text, '项目只用自己的构建脚本')
+
+    const otherRoot = join(fixture.dir, 'other')
+    mkdirSync(otherRoot)
+    const other = service.getOverview(otherRoot)
+    assert.equal(other.project.items.length, 0)
+    assert.equal(other.global.items.length, 1)
+
+    service.setGlobalAutoExtract(true)
+    service.setGlobalAutoWrite(true)
+    const afterToggle = service.getOverview(otherRoot)
+    assert.equal(afterToggle.global.autoExtract, true)
+    assert.equal(afterToggle.global.autoWrite, true)
+    assert.equal(afterToggle.project.autoExtract, false)
+  } finally {
+    fixture.cleanup()
+  }
+})
+
+test('全局记忆自动提炼会发送 global 范围并写入全局存储', async () => {
+  const fixture = createStore()
+  const projectDir = join(fixture.dir, 'global-service-project')
+  const globalDir = join(fixture.dir, 'global-service-global')
+  const seen: { extractBody: Record<string, unknown> | null } = { extractBody: null }
+  const server = createServer((request, response) => {
+    let body = ''
+    request.on('data', chunk => { body += chunk })
+    request.on('end', () => {
+      response.writeHead(200, { 'content-type': 'application/json' })
+      if (request.url?.endsWith('/memory/extract')) {
+        seen.extractBody = JSON.parse(body)
+        response.end(JSON.stringify({
+          ok: true,
+          sessionId: 'global-session',
+          candidates: [{
+            kind: 'rule',
+            text: '所有项目都先跑检查再交付',
+            evidence: [sessionEvidence('所有项目都先跑检查再交付')],
+          }],
+        }))
+        return
+      }
+      response.end(JSON.stringify({ ok: true }))
+    })
+  })
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const address = server.address()
+  const port = typeof address === 'object' && address ? address.port : 0
+  const service = new WorkbenchMemoryService(fixture.dir, {
+    projectMemoryDir: projectDir,
+    globalMemoryDir: globalDir,
+    enginePort: () => port,
+  })
+  try {
+    service.syncProjectContext(fixture.root)
+    service.setGlobalAutoExtract(true)
+    service.setGlobalAutoWrite(true)
+    await service.maybeAutoExtract('global-session')
+    assert.equal(seen.extractBody?.scope, 'global')
+    const global = new ProjectMemoryStore(globalDir, { global: true }).read(null)
+    assert.equal(global.items.length, 1)
+    assert.equal(global.items[0].text, '所有项目都先跑检查再交付')
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()))
+    fixture.cleanup()
+  }
+})
+
 test('待确认候选满时拒绝新候选，保留已有候选', () => {
   const fixture = createStore()
   try {
@@ -527,6 +609,112 @@ test('待确认候选满时拒绝新候选，保留已有候选', () => {
     const after = fixture.store.read(fixture.root)
     assert.equal(after.candidates.length, MAX_PROJECT_CANDIDATES)
     assert.equal(after.candidates[0]?.text, firstText)
+  } finally {
+    fixture.cleanup()
+  }
+})
+
+test('项目记忆一次性并入全局记忆，跨项目去重并保留软删除历史', () => {
+  const fixture = createStore()
+  try {
+    const storeDir = join(fixture.dir, 'migrate-store')
+    const projects = new ProjectMemoryStore(storeDir)
+    const globalStore = new ProjectMemoryStore(storeDir, { global: true })
+    const rootA = fixture.root
+    const rootB = join(fixture.dir, 'project-b')
+    mkdirSync(rootB)
+
+    projects.add({ root: rootA, kind: 'decision', text: '统一使用 pnpm' })
+    projects.add({ root: rootA, kind: 'note', text: 'A 独有' })
+    const removed = projects.add({ root: rootA, kind: 'note', text: '旧规则' })
+    projects.delete(rootA, removed.items.find(item => item.text === '旧规则')!.id)
+    projects.add({ root: rootB, kind: 'decision', text: '统一使用 pnpm' })
+    projects.add({ root: rootB, kind: 'note', text: 'B 独有' })
+    projects.addCandidates(rootA, [{
+      kind: 'note', text: '候选 A', evidence: [sessionEvidence('候选 A')],
+    }])
+    projects.addCandidates(rootB, [
+      { kind: 'note', text: '候选 A', evidence: [sessionEvidence('候选 A')] },
+      { kind: 'note', text: '候选 B', evidence: [sessionEvidence('候选 B')] },
+    ])
+
+    const result = projects.migrateToGlobal(globalStore)
+    assert.equal(result.files, 2)
+    assert.equal(result.failedFiles, 0)
+    assert.equal(result.migratedItems, 3)
+    assert.equal(result.dedupedItems, 1)
+    assert.equal(result.migratedCandidates, 2)
+    assert.equal(result.dedupedCandidates, 1)
+    assert.ok(result.backupDir && existsSync(result.backupDir))
+
+    const global = globalStore.read(null)
+    assert.deepEqual(global.items.map(item => item.text).sort(), ['A 独有', 'B 独有', '统一使用 pnpm'].sort())
+    assert.deepEqual(global.candidates.map(item => item.text).sort(), ['候选 A', '候选 B'].sort())
+    assert.equal(global.items.every(item => item.status === 'active'), true)
+
+    const afterA = projects.read(rootA)
+    assert.deepEqual(afterA.items.map(item => item.text), ['旧规则'])
+    assert.equal(afterA.items[0]?.status, 'deleted')
+    assert.equal(projects.read(rootB).items.length, 0)
+    assert.equal(projects.read(rootB).candidates.length, 0)
+    assert.equal(existsSync(join(storeDir, '.migrated-to-global')), true)
+
+    const count = global.items.length
+    const second = projects.migrateToGlobal(globalStore)
+    assert.equal(second.migratedItems, 0)
+    assert.equal(second.files, 0)
+    assert.equal(globalStore.read(null).items.length, count)
+  } finally {
+    fixture.cleanup()
+  }
+})
+
+test('迁移不会把活跃项目记忆并进全局的同名墓碑', () => {
+  const fixture = createStore()
+  try {
+    const storeDir = join(fixture.dir, 'tombstone-store')
+    const projects = new ProjectMemoryStore(storeDir)
+    const globalStore = new ProjectMemoryStore(storeDir, { global: true })
+    const added = globalStore.add({ root: null, kind: 'note', text: '同名记忆' })
+    globalStore.delete(null, added.items[0]!.id)
+    projects.add({ root: fixture.root, kind: 'note', text: '同名记忆' })
+
+    const result = projects.migrateToGlobal(globalStore)
+    assert.equal(result.migratedItems, 1)
+    const global = globalStore.read(null)
+    assert.equal(global.items.filter(item => item.status === 'deleted').length, 1)
+    assert.equal(global.items.filter(item => item.status !== 'deleted').length, 1)
+    assert.equal(global.items.find(item => item.status === 'active')?.text, '同名记忆')
+    assert.equal(projects.read(fixture.root).items.length, 0)
+  } finally {
+    fixture.cleanup()
+  }
+})
+
+test('工作台服务启动时自动把旧项目记忆迁入全局记忆', () => {
+  const fixture = createStore()
+  try {
+    const projectDir = join(fixture.dir, 'startup-project-store')
+    const globalDir = join(fixture.dir, 'startup-global-store')
+    const projects = new ProjectMemoryStore(projectDir)
+    projects.add({ root: fixture.root, kind: 'rule', text: '项目里的历史规则' })
+
+    const service = new WorkbenchMemoryService(fixture.dir, {
+      projectMemoryDir: projectDir,
+      globalMemoryDir: globalDir,
+      enginePort: () => null,
+    })
+    const overview = service.getOverview(fixture.root)
+    assert.equal(overview.global.items.some(item => item.text === '项目里的历史规则'), true)
+    assert.equal(overview.project.items.some(item => item.text === '项目里的历史规则'), false)
+    assert.equal(existsSync(join(projectDir, '.migrated-to-global')), true)
+
+    const restarted = new WorkbenchMemoryService(fixture.dir, {
+      projectMemoryDir: projectDir,
+      globalMemoryDir: globalDir,
+      enginePort: () => null,
+    })
+    assert.equal(restarted.getOverview(fixture.root).global.items.filter(item => item.text === '项目里的历史规则').length, 1)
   } finally {
     fixture.cleanup()
   }

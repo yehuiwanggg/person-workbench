@@ -504,7 +504,10 @@ export async function handleRequest(req, res, wb, ctx, deps = {}) {
         count: context.items.length,
         at: context.at,
       }))
-      return sendJson(res, 200, { ok: true, contexts })
+      const global = wb.globalMemoryContext
+        ? { count: wb.globalMemoryContext.items.length, at: wb.globalMemoryContext.at }
+        : null
+      return sendJson(res, 200, { ok: true, contexts, global })
     }
 
     if (method === 'GET' && route === '/memory/trace') {

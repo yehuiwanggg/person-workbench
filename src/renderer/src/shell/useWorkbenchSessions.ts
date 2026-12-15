@@ -297,8 +297,9 @@ export function useWorkbenchSessions({ url, port, sendOpenSession, setShellNotic
   // 项目记忆注入由 DSH 插件的 agent/pre-step 完成；主进程需要先把当前项目的
   // 只读快照推给插件。引擎可能比页面晚就绪，所以 port 变化时也补一次。
   useEffect(() => {
-    if (!devRoot || !port) return
-    void window.personWorkbench.memory.syncProject(devRoot).catch(() => undefined)
+    if (!port) return
+    // 即使还没选开发项目也要同步：全局记忆不依赖项目根，插件侧按 cwd 匹配项目后再合并。
+    void window.personWorkbench.memory.syncProject(devRoot ?? '').catch(() => undefined)
   }, [devRoot, port])
 
   const handleDevSession = useCallback((sessionId: string): void => {

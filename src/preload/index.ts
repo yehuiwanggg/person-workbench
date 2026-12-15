@@ -60,6 +60,9 @@ import type {
 import type { RedisKeyList, RedisKeyValue } from '../shared/redis'
 import type {
   ActivityInput,
+  GlobalMemoryCandidateUpdateInput,
+  GlobalMemoryInput,
+  GlobalMemoryUpdateInput,
   MemoryOverview,
   ProjectMemoryAcceptOptions,
   ProjectMemoryCandidateUpdateInput,
@@ -434,6 +437,26 @@ const api: PersonWorkbenchApi = {
       ipcRenderer.invoke('memory:project:accept', root, id, options ?? {}) as Promise<MemoryOverview>,
     dismissProjectCandidate: (root: string, id: string) =>
       ipcRenderer.invoke('memory:project:dismiss', root, id) as Promise<MemoryOverview>,
+    addGlobalItem: (input: GlobalMemoryInput) =>
+      ipcRenderer.invoke('memory:global:add', input) as Promise<MemoryOverview>,
+    updateGlobalItem: (input: GlobalMemoryUpdateInput) =>
+      ipcRenderer.invoke('memory:global:update', input) as Promise<MemoryOverview>,
+    deleteGlobalItem: (id: string) =>
+      ipcRenderer.invoke('memory:global:delete', id) as Promise<MemoryOverview>,
+    extractGlobalItems: (sessionId?: string | null) =>
+      ipcRenderer.invoke('memory:global:extract', sessionId ?? null) as Promise<MemoryOverview>,
+    searchGlobal: (query: string) =>
+      ipcRenderer.invoke('memory:global:search', query) as Promise<ProjectMemoryItem[]>,
+    setGlobalAutoExtract: (enabled: boolean) =>
+      ipcRenderer.invoke('memory:global:auto', enabled) as Promise<MemoryOverview>,
+    setGlobalAutoWrite: (enabled: boolean) =>
+      ipcRenderer.invoke('memory:global:auto-write', enabled) as Promise<MemoryOverview>,
+    updateGlobalCandidate: (input: GlobalMemoryCandidateUpdateInput) =>
+      ipcRenderer.invoke('memory:global:candidate:update', input) as Promise<MemoryOverview>,
+    acceptGlobalCandidate: (id: string, options?: ProjectMemoryAcceptOptions) =>
+      ipcRenderer.invoke('memory:global:candidate:accept', id, options ?? {}) as Promise<MemoryOverview>,
+    dismissGlobalCandidate: (id: string) =>
+      ipcRenderer.invoke('memory:global:candidate:dismiss', id) as Promise<MemoryOverview>,
     record: (input: ActivityInput) => ipcRenderer.invoke('memory:record', input) as Promise<void>,
     onChanged: (callback) => {
       const listener = (_event: Electron.IpcRendererEvent, overview: MemoryOverview): void => {

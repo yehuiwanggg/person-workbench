@@ -187,7 +187,7 @@ test('formatMemoryContext caps the injected text', () => {
   }))
   const text = formatMemoryContext(items)
   assert.ok(text.length <= 1500)
-  assert.match(text, /项目记忆（自动注入/)
+  assert.match(text, /记忆（自动注入/)
 })
 
 test('formatMemoryContextWithUsed only reports entries that actually fit', () => {
@@ -240,7 +240,7 @@ test('injectMemoryContextSemantic injects a semantically matched memory', async 
   const injected = await wb.injectMemoryContextSemantic(payload, decision)
   assert.equal(injected.messages.length, 2)
   assert.match(injected.messages[1].content[0].text, /pnpm 9/)
-  assert.match(injected.messages[1].content[0].text, /项目记忆（自动注入/)
+  assert.match(injected.messages[1].content[0].text, /记忆（自动注入/)
 })
 
 test('injection only marks entries that fit the character budget', () => {
@@ -370,6 +370,48 @@ test('memory selection options exclude ids and limit text size', () => {
     text: `很长的记忆 ${index} ${'内容'.repeat(200)}`,
   }))
   assert.ok(formatMemoryContext(long, 800).length <= 800)
+})
+
+test('global memory merges with project memory, dedupes text, and applies without a project snapshot', () => {
+  const wb = new Workbench({}, {})
+  const now = new Date().toISOString()
+  const item = (id, kind, text, topic = '通用') => ({
+    id, kind, text, topic, status: 'active', updatedAt: now, validUntil: null,
+  })
+  assert.equal(wb.setMemoryContext({
+    scope: 'global',
+    items: [item('g1', 'rule', '所有项目都用 pnpm 9 安装依赖')],
+  }), 1)
+  assert.equal(wb.setMemoryContext({
+    root: 'D:\\project',
+    items: [
+      item('p1', 'note', '项目统一用蓝色主题'),
+      item('dup', 'rule', '所有项目都用 pnpm 9 安装依赖'),
+    ],
+  }), 2)
+
+  const agent = { session: { header: { cwd: 'D:\\project\\app' } } }
+  const user = { id: 'u1', role: 'user', content: [{ type: 'text', text: '蓝色主题和 pnpm 依赖怎么处理？' }] }
+  const decision = { kind: 'enter', messages: [user] }
+  const injected = wb.injectMemoryContext({ agent, messages: [user], step: 1 }, decision)
+  const text = injected.messages[1].content[0].text
+  assert.match(text, /所有项目都用 pnpm 9 安装依赖/)
+  assert.match(text, /项目统一用蓝色主题/)
+  assert.equal(text.split('所有项目都用 pnpm 9 安装依赖').length - 1, 1)
+
+  const other = new Workbench({}, {})
+  assert.equal(other.setMemoryContext({
+    scope: 'global',
+    items: [item('g2', 'rule', '全局规则：回答保持简洁')],
+  }), 1)
+  const otherAgent = { session: { header: { cwd: 'D:\\other\\app' } } }
+  const otherUser = { id: 'u2', role: 'user', content: [{ type: 'text', text: '回答简洁吗？' }] }
+  const injectedOther = other.injectMemoryContext(
+    { agent: otherAgent, messages: [otherUser], step: 1 },
+    { kind: 'enter', messages: [otherUser] },
+  )
+  assert.equal(injectedOther.messages.length, 2)
+  assert.match(injectedOther.messages[1].content[0].text, /全局规则：回答保持简洁/)
 })
 
 test('injectLaunchHint tells the model to start projects via the workbench once per project', () => {
