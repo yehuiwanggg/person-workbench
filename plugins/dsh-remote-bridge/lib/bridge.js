@@ -270,6 +270,33 @@ function sessionAddress(sessionId, options = {}) {
   return { kind: 'subagent', parentSessionId, childSessionId: sessionId, mode }
 }
 
+/**
+ * 从 turn/end 的结束原因里提取需要给手机端看的异常。
+ * 与桌面端 turn-error 节点口径一致：provider 错误、进程中断、退出登录导致的取消。
+ * 用户主动停止、正常结束、max-tokens 等不在这里报错。
+ */
+function turnEndFailureOf(reason) {
+  if (reason === null || typeof reason !== 'object') return null
+  if (reason.kind === 'error') {
+    const failure = reason.error && typeof reason.error === 'object' ? reason.error : {}
+    return {
+      message: typeof failure.message === 'string' ? failure.message : '',
+      ...(typeof failure.code === 'string' && failure.code !== '' ? { code: failure.code } : {}),
+    }
+  }
+  if (reason.kind === 'interrupted') return { message: '', code: 'INTERRUPTED' }
+  if (
+    reason.kind === 'aborted'
+    && reason.reason
+    && typeof reason.reason === 'object'
+    && reason.reason.kind === 'hook'
+    && reason.reason.reason === 'deepseek-account/signed-out'
+  ) {
+    return { message: '', code: 'ACCOUNT_SIGNED_OUT' }
+  }
+  return null
+}
+
 function normalizeEvent(event) {
   if (event === null || typeof event !== 'object') return null
   const type = typeof event.type === 'string' ? event.type : 'unknown'
@@ -326,10 +353,35 @@ function normalizeEvent(event) {
     }
   }
   if (type === 'turn/end') {
+    const failure = turnEndFailureOf(data.reason)
+    if (failure !== null) {
+      return {
+        ...base,
+        kind: 'error',
+        status: 'error',
+        text: failure.message,
+        ...(failure.code !== undefined ? { code: failure.code } : {}),
+        ...(typeof data.turn === 'number' ? { turn: data.turn } : {}),
+      }
+    }
     return {
       ...base,
       kind: 'status',
       text: '本轮结束',
+      ...(typeof data.turn === 'number' ? { turn: data.turn } : {}),
+    }
+  }
+  if (type === 'llm/retry') {
+    const failure = data.failure && typeof data.failure === 'object' ? data.failure : {}
+    const code = typeof failure.code === 'string' && failure.code !== '' ? failure.code : ''
+    return {
+      ...base,
+      kind: 'retry',
+      status: 'retry',
+      text: typeof failure.message === 'string' ? failure.message : '',
+      ...(code !== '' ? { code } : {}),
+      ...(typeof data.retry === 'number' ? { retry: data.retry } : {}),
+      ...(typeof data.maxRetries === 'number' ? { maxRetries: data.maxRetries } : {}),
       ...(typeof data.turn === 'number' ? { turn: data.turn } : {}),
     }
   }

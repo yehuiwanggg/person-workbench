@@ -843,6 +843,80 @@ test('normalizeEvent 提取思考正文和工具调用/结果', () => {
   assert.equal(result.toolName, 'bash')
 })
 
+test('normalizeEvent 把模型额度不足等 turn/end 失败保留为 error 条目', () => {
+  const quota = normalizeEvent({
+    type: 'turn/end',
+    seq: 10,
+    time: 1234,
+    data: {
+      turn: 2,
+      reason: { kind: 'error', error: { message: 'quota exhausted', code: 'QUOTA' } },
+    },
+  })
+  assert.equal(quota.kind, 'error')
+  assert.equal(quota.status, 'error')
+  assert.equal(quota.code, 'QUOTA')
+  assert.equal(quota.text, 'quota exhausted')
+  assert.equal(quota.turn, 2)
+
+  const interrupted = normalizeEvent({
+    type: 'turn/end',
+    seq: 11,
+    data: { turn: 3, reason: { kind: 'interrupted' } },
+  })
+  assert.equal(interrupted.kind, 'error')
+  assert.equal(interrupted.code, 'INTERRUPTED')
+
+  const signedOut = normalizeEvent({
+    type: 'turn/end',
+    seq: 12,
+    data: { turn: 4, reason: { kind: 'aborted', reason: { kind: 'hook', reason: 'deepseek-account/signed-out' } } },
+  })
+  assert.equal(signedOut.kind, 'error')
+  assert.equal(signedOut.code, 'ACCOUNT_SIGNED_OUT')
+
+  const userStopped = normalizeEvent({
+    type: 'turn/end',
+    seq: 13,
+    data: { turn: 5, reason: { kind: 'aborted', reason: { kind: 'user' } } },
+  })
+  assert.equal(userStopped.kind, 'status')
+  assert.equal(userStopped.text, '本轮结束')
+
+  const completed = normalizeEvent({
+    type: 'turn/end',
+    seq: 14,
+    data: { turn: 6, reason: { kind: 'completed' } },
+  })
+  assert.equal(completed.kind, 'status')
+})
+
+test('normalizeEvent 把模型请求重试保留为 retry 条目', () => {
+  const retry = normalizeEvent({
+    type: 'llm/retry',
+    seq: 20,
+    time: 2000,
+    data: {
+      retryId: 'r1',
+      turn: 1,
+      step: 2,
+      provider: 'magpie',
+      mode: 'normal',
+      policyKey: '[]',
+      retry: 1,
+      maxRetries: 5,
+      delayMs: 500,
+      failure: { message: 'rate limited', code: 'RATE_LIMIT' },
+    },
+  })
+  assert.equal(retry.kind, 'retry')
+  assert.equal(retry.code, 'RATE_LIMIT')
+  assert.equal(retry.text, 'rate limited')
+  assert.equal(retry.retry, 1)
+  assert.equal(retry.maxRetries, 5)
+  assert.equal(retry.turn, 1)
+})
+
 test('followSession 把快照记录和事件归一成稳定帧', async () => {
   const { ctx } = fakeHost({
     frames: [
