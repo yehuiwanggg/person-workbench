@@ -315,6 +315,8 @@ export interface DevSessionCreateResponse {
   sessionId: string
   workspaceId?: string
   cwd?: string
+  /** true 表示复用了该目录最近的会话；false 表示新建了会话。 */
+  reused?: boolean
 }
 
 export interface DevWorkbenchEvent {

@@ -409,7 +409,7 @@ export function useWorkbenchSessions({ url, port, sendOpenSession, setShellNotic
     const created = await window.personWorkbench.devWorkbench.request<DevSessionCreateResponse>(
       '/session',
       'POST',
-      { path },
+      { path, reuse: false },
     )
     if (!created?.sessionId) throw new Error('DSH 没有返回会话')
     if (activeWorkbench === 'memory') {

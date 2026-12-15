@@ -248,7 +248,9 @@ export function registerDevelopmentRecord(
       const key = await projectRoot(root)
       knownRoots.add(key)
       archive().resolveAnchor(key, placement, anchor)
-      const session = await host<{ sessionId: string; cwd: string }>('/session', { path: root })
+      // 每个开发记录节点要绑定独立的 DSH 会话（development_bindings.sessionId 是主键），
+      // 不能被 /session 的“复用最近会话”逻辑合并到已有会话。
+      const session = await host<{ sessionId: string; cwd: string }>('/session', { path: root, reuse: false })
       if (!session.sessionId || await projectRoot(session.cwd) !== key) throw new Error('DSH 会话目录与记录项目不一致')
       const id = sessionKey(session.sessionId)
       archive().bind(key, id, placement, anchor)

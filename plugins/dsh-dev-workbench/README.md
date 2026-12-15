@@ -72,7 +72,7 @@ plugin_manager install_bundle .\plugins\dsh-dev-workbench
 | POST | `/git` | 配置 Git 远端 |
 | POST | `/git/action` | Windows git push/pull |
 | POST | `/git/source-control` | 提交/合并/历史等 Git 操作 |
-| POST | `/session` | 为目录登记 workspace 并建会话 |
+| POST | `/session` | 为目录登记 workspace 并建会话；默认复用该目录最近的根会话，传 `reuse: false` 强制新建 |
 
 请求只接受本机来源、JSON 写入和 256 KiB 以内 body，响应 `cache-control: no-store`。
 

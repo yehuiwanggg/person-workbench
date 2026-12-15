@@ -45,29 +45,32 @@ export async function handleSessionRoute({ route, body, res, wb, ctx }) {
       try {
         const existing = await registry.resolveByPath(target)
         const workspace = existing ?? (await registry.create(target))
-        // 打开该 workspace 下最近更新的一条根会话（跳过子代理会话）；
-        // 只有一条都没有时才新建，避免每次切项目都堆一个空会话。
-        const page = await sessions.list({})
-        // list() 的条目没有 archived 字段，得用工作区的归档集合排除；
-        // 否则手机/桌面归档过的会话仍会被当成“最近会话”重新打开。
-        const archived = registry.archivedSessionIds instanceof Set
-          ? registry.archivedSessionIds
-          : new Set(Array.isArray(registry.archivedSessionIds) ? registry.archivedSessionIds : [])
-        const candidates = (Array.isArray(page?.items) ? page.items : [])
-          .filter((item) => item && typeof item.sessionId === 'string')
-          .filter((item) => typeof item.cwd === 'string' && samePath(item.cwd, target))
-          .filter((item) => !(typeof item.parentSessionId === 'string' && item.parentSessionId !== ''))
-          .filter((item) => !archived.has(item.sessionId))
-          .sort((left, right) => (Number(right.updatedAt) || 0) - (Number(left.updatedAt) || 0))
-        const latest = candidates[0]
-        if (latest) {
-          return sendJson(res, 200, {
-            ok: true,
-            sessionId: latest.sessionId,
-            workspaceId: workspace.id,
-            cwd: workspace.path,
-            reused: true,
-          })
+        // 默认复用该 workspace 下最近更新的根会话（跳过子代理），避免每次切项目
+        // 都堆一个空会话。只有显式新建（reuse: false）才跳过复用、直接建新会话：
+        // 桌面“新建会话”和开发记录续接都走这条路径。
+        if (body.reuse !== false) {
+          const page = await sessions.list({})
+          // list() 的条目没有 archived 字段，得用工作区的归档集合排除；
+          // 否则手机/桌面归档过的会话仍会被当成“最近会话”重新打开。
+          const archived = registry.archivedSessionIds instanceof Set
+            ? registry.archivedSessionIds
+            : new Set(Array.isArray(registry.archivedSessionIds) ? registry.archivedSessionIds : [])
+          const candidates = (Array.isArray(page?.items) ? page.items : [])
+            .filter((item) => item && typeof item.sessionId === 'string')
+            .filter((item) => typeof item.cwd === 'string' && samePath(item.cwd, target))
+            .filter((item) => !(typeof item.parentSessionId === 'string' && item.parentSessionId !== ''))
+            .filter((item) => !archived.has(item.sessionId))
+            .sort((left, right) => (Number(right.updatedAt) || 0) - (Number(left.updatedAt) || 0))
+          const latest = candidates[0]
+          if (latest) {
+            return sendJson(res, 200, {
+              ok: true,
+              sessionId: latest.sessionId,
+              workspaceId: workspace.id,
+              cwd: workspace.path,
+              reused: true,
+            })
+          }
         }
         // 传 workspaceId 让会话进入该 workspace；cwd 由 workspace.path 决定，
         // 与左栏选中的目录一致，但 UI 能正常打开它。
@@ -77,6 +80,7 @@ export async function handleSessionRoute({ route, body, res, wb, ctx }) {
           sessionId: created.sessionId,
           workspaceId: workspace.id,
           cwd: workspace.path,
+          reused: false,
         })
       } catch (error) {
         return sendError(res, 500, `创建会话失败：${error instanceof Error ? error.message : String(error)}`)
