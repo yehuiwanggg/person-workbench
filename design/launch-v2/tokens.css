@@ -1,0 +1,41 @@
+:root {
+  /* Person Workbench launch screen — paper light, blue signal, copper tick. */
+  --bg: #f4f5f0;
+  --bg-soft: #ecefe7;
+  --surface: #ffffff;
+  --ink: #18231d;
+  --muted: #4f6256;
+  --faint: #78887c;
+  --line: rgba(35, 63, 48, 0.18);
+  --line-soft: rgba(35, 63, 48, 0.08);
+  --jade: #6daade;
+  --jade-dim: rgba(109, 170, 222, 0.32);
+  --copper: #bd7540;
+  --ink-soft: #3d5146;
+  --signal: #79b4e3;
+  --signal-strong: #4d92ca;
+  --signal-glow: rgba(121, 180, 227, 0.22);
+  --signal-dim: rgba(121, 180, 227, 0.34);
+
+  --font-sans: "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Microsoft YaHei", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", "Cascadia Code", "SFMono-Regular", Consolas, monospace;
+
+  --fs-brand: 10px;
+  --fs-phase: 18px;
+  --fs-meta: 12px;
+  --fs-log: 10px;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-12: 48px;
+  --space-16: 64px;
+
+  --radius-sm: 2px;
+  --radius-pill: 999px;
+
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+}

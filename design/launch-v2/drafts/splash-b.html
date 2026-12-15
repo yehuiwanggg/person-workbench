@@ -1,0 +1,810 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="dsh-design" content="web" />
+<title>方向 B · 蓝图正视图</title>
+<link rel="stylesheet" href="tokens.css" />
+<style>
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    overflow: hidden;
+  }
+
+  .frame {
+    position: fixed;
+    inset: 0;
+    overflow: hidden;
+    isolation: isolate;
+    background: radial-gradient(ellipse 92% 82% at 50% 40%, #fbfcf8 0%, #f4f5f0 62%, #e9ede5 100%);
+    transition: opacity 520ms var(--ease-out);
+  }
+  .frame.is-leaving { opacity: 0; }
+
+  .frame::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    pointer-events: none;
+    background: radial-gradient(ellipse 46% 40% at 50% 44%, var(--signal-glow), transparent 70%);
+  }
+
+  .grid {
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    background-image:
+      linear-gradient(to right, rgba(34, 48, 42, 0.05) 1px, transparent 1px),
+      linear-gradient(to bottom, rgba(34, 48, 42, 0.05) 1px, transparent 1px);
+    background-size: 96px 96px;
+    background-position: center;
+    mask-image: radial-gradient(ellipse 62% 58% at 50% 45%, #000 14%, transparent 76%);
+    opacity: 0.55;
+  }
+
+  canvas.scene { position: absolute; inset: 0; z-index: 1; display: block; }
+
+  .vignette {
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    pointer-events: none;
+    background:
+      radial-gradient(ellipse 76% 74% at 50% 44%, transparent 38%, rgba(244, 245, 240, 0.46) 80%, #f4f5f0 100%),
+      linear-gradient(to bottom, rgba(244, 245, 240, 0.42), transparent 16%, transparent 84%, rgba(244, 245, 240, 0.5));
+  }
+
+  .grain {
+    position: absolute;
+    inset: -20%;
+    z-index: 3;
+    pointer-events: none;
+    opacity: 0.045;
+    mix-blend-mode: soft-light;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.55'/%3E%3C/svg%3E");
+    background-size: 180px 180px;
+  }
+
+  .corner {
+    position: absolute;
+    z-index: 4;
+    width: 18px;
+    height: 18px;
+    border-color: rgba(34, 48, 42, 0.16);
+    border-style: solid;
+    pointer-events: none;
+  }
+  .corner.tl { top: 28px; left: 28px; border-width: 1px 0 0 1px; }
+  .corner.tr { top: 28px; right: 28px; border-width: 1px 1px 0 0; }
+  .corner.bl { bottom: 28px; left: 28px; border-width: 0 0 1px 1px; }
+  .corner.br { bottom: 28px; right: 28px; border-width: 0 1px 1px 0; }
+
+  .brand {
+    position: absolute;
+    top: 56px;
+    left: 64px;
+    z-index: 5;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .mark { position: relative; display: block; width: 26px; height: 26px; flex: 0 0 auto; }
+  .mark i { position: absolute; width: 14px; height: 14px; border: 1px solid var(--ink-soft); border-radius: 1px; }
+  .mark i:first-child { left: 0; top: 0; }
+  .mark i:last-child { right: 0; bottom: 0; border-color: var(--copper); background: rgba(192, 138, 87, 0.08); }
+  .brand-name {
+    font-family: var(--font-mono);
+    font-size: var(--fs-brand);
+    font-weight: 500;
+    letter-spacing: 0.28em;
+    color: var(--muted);
+    text-transform: uppercase;
+    white-space: nowrap;
+  }
+
+  .boot {
+    position: absolute;
+    left: 64px;
+    bottom: 56px;
+    z-index: 5;
+    width: 462px;
+  }
+  .boot-head { display: flex; align-items: baseline; gap: 16px; margin-bottom: 14px; }
+  .beacon {
+    width: 8px; height: 8px; flex: 0 0 auto; align-self: center;
+    border-radius: 999px;
+    border: 1px solid var(--signal-strong);
+    background: transparent;
+    transition: background 400ms var(--ease-out), box-shadow 400ms var(--ease-out);
+  }
+  .beacon.on { background: var(--signal); box-shadow: 0 0 0 4px var(--signal-glow); }
+  .phase { font-size: var(--fs-phase); font-weight: 500; letter-spacing: 0.03em; color: var(--ink); }
+  .pct {
+    margin-left: auto;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    letter-spacing: 0.12em;
+    color: var(--faint);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .track { position: relative; height: 1px; background: rgba(34, 48, 42, 0.16); }
+  .track > i {
+    position: absolute; left: 0; top: 0; height: 100%; width: 0;
+    background: linear-gradient(90deg, rgba(121, 180, 227, 0.06), var(--signal-strong));
+    box-shadow: 0 0 10px var(--signal-glow);
+    transition: width 380ms linear;
+  }
+  .track > b {
+    position: absolute; top: -2px; width: 4px; height: 5px;
+    background: var(--copper);
+    box-shadow: 0 0 10px rgba(192, 138, 87, 0.4);
+    transition: left 380ms linear;
+  }
+
+  .meta {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 24px;
+    margin-top: 14px;
+    font-size: var(--fs-meta);
+    letter-spacing: 0.02em;
+    color: var(--faint);
+  }
+  .meta .stage { font-family: var(--font-mono); font-size: var(--fs-log); letter-spacing: 0.12em; text-transform: uppercase; white-space: nowrap; }
+
+  .telemetry {
+    position: absolute;
+    right: 64px;
+    bottom: 56px;
+    z-index: 5;
+    width: 306px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    font-family: var(--font-mono);
+    font-size: var(--fs-log);
+    line-height: 2;
+    text-align: right;
+  }
+  .telemetry li {
+    display: flex;
+    justify-content: flex-end;
+    align-items: baseline;
+    gap: 10px;
+    color: var(--faint);
+    opacity: 0;
+    transform: translateY(4px);
+    transition: opacity 460ms var(--ease-out), transform 460ms var(--ease-out), color 460ms var(--ease-out);
+  }
+  .telemetry li.on { opacity: 1; transform: translateY(0); }
+  .telemetry li i {
+    width: 4px; height: 4px; flex: 0 0 auto; align-self: center;
+    border-radius: 999px;
+    background: rgba(34, 48, 42, 0.22);
+    transition: background 400ms var(--ease-out), box-shadow 400ms var(--ease-out);
+  }
+  .telemetry li.on i { background: var(--signal-strong); }
+  .telemetry li.hot i { background: var(--signal); box-shadow: 0 0 0 3px var(--signal-glow); }
+  .telemetry li span:first-of-type { letter-spacing: 0.12em; }
+  .telemetry li span:first-of-type::after { content: "·"; margin-left: 8px; color: rgba(34, 48, 42, 0.22); }
+  .telemetry li span:last-of-type { color: var(--ink-soft); font-variant-numeric: tabular-nums; }
+  .telemetry li.hot span:last-of-type { color: var(--signal-strong); }
+
+  .demo-note {
+    position: absolute;
+    left: 50%;
+    bottom: 22px;
+    z-index: 5;
+    transform: translateX(-50%);
+    font-family: var(--font-mono);
+    font-size: 12px;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: rgba(93, 111, 99, 0.5);
+    white-space: nowrap;
+  }
+
+  @media (max-width: 980px) {
+    .brand { top: 32px; left: 32px; }
+    .boot { left: 32px; bottom: 32px; width: min(390px, calc(100% - 64px)); }
+    .telemetry { display: none; }
+    .corner.tl { top: 16px; left: 16px; }
+    .corner.tr { top: 16px; right: 16px; }
+    .corner.bl { bottom: 16px; left: 16px; }
+    .corner.br { bottom: 16px; right: 16px; }
+  }
+  @media (max-width: 560px) {
+    .brand-name { letter-spacing: 0.18em; }
+    .phase { font-size: 14px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .frame, .telemetry li, .track > i, .track > b { transition: none; }
+  }
+</style>
+</head>
+<body>
+  <div class="frame" id="frame">
+    <div class="grid" aria-hidden="true"></div>
+    <canvas class="scene" id="scene" aria-hidden="true"></canvas>
+    <div class="vignette" aria-hidden="true"></div>
+    <div class="grain" aria-hidden="true"></div>
+    <span class="corner tl" aria-hidden="true"></span>
+    <span class="corner tr" aria-hidden="true"></span>
+    <span class="corner bl" aria-hidden="true"></span>
+    <span class="corner br" aria-hidden="true"></span>
+
+    <header class="brand">
+      <span class="mark" aria-hidden="true"><i></i><i></i></span>
+      <span class="brand-name">Person Workbench</span>
+    </header>
+
+    <footer class="boot" aria-live="polite">
+      <div class="boot-head">
+        <span class="beacon" id="beacon" aria-hidden="true"></span>
+        <span class="phase" id="phase">启动引擎</span>
+        <span class="pct" id="pct">00%</span>
+      </div>
+      <div class="track"><i id="fill"></i><b id="head"></b></div>
+      <div class="meta">
+        <span id="detail">正在拉起本地 DSH 引擎</span>
+        <span class="stage" id="stage">engine · spawn</span>
+      </div>
+    </footer>
+
+    <ol class="telemetry" id="telemetry" aria-label="启动状态">
+      <li data-at="18"><i></i><span>engine</span><span>127.0.0.1:3180</span></li>
+      <li data-at="45"><i></i><span>token</span><span>ready</span></li>
+      <li data-at="78"><i></i><span>webview</span><span>dom-ready</span></li>
+      <li data-at="94"><i></i><span>plugin</span><span>ready</span></li>
+    </ol>
+
+    <div class="demo-note" aria-hidden="true">原型演示 · 自动循环 0–100%</div>
+  </div>
+
+<script>
+(() => {
+  const canvas = document.getElementById('scene')
+  const ctx = canvas.getContext('2d')
+  const frame = document.getElementById('frame')
+  const elPhase = document.getElementById('phase')
+  const elPct = document.getElementById('pct')
+  const elDetail = document.getElementById('detail')
+  const elStage = document.getElementById('stage')
+  const elFill = document.getElementById('fill')
+  const elHead = document.getElementById('head')
+  const elBeacon = document.getElementById('beacon')
+  const telRows = [...document.querySelectorAll('#telemetry li')]
+
+  const TAU = Math.PI * 2
+  const INK = [34, 48, 42]
+  const SIGNAL = [121, 180, 227]
+  const SIGNAL_STRONG = [77, 146, 202]
+  const COPPER = [192, 138, 87]
+
+  const rgba = (c, a) => `rgba(${c[0]},${c[1]},${c[2]},${a})`
+  const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v))
+  const smooth = (a, b, t) => { const v = clamp((t - a) / (b - a)); return v * v * (3 - 2 * v) }
+  const easeOut = (v) => 1 - Math.pow(1 - clamp(v), 3)
+  const lerp = (a, b, t) => a + (b - a) * t
+
+  let W = 0, H = 0, S = 1, DPR = 1
+  let CLUSTER = null
+
+  function layout() {
+    DPR = Math.min(window.devicePixelRatio || 1, 2)
+    W = window.innerWidth
+    H = window.innerHeight
+    canvas.width = Math.round(W * DPR)
+    canvas.height = Math.round(H * DPR)
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0)
+
+    S = clamp(Math.min(W / 1400, H / 880), 0.56, 1.2)
+    const cx = W * 0.5
+    const cy = H * 0.455
+
+    const mainW = 580 * S
+    const mainH = 360 * S
+    const main = { x: cx - mainW / 2, y: cy - mainH / 2, w: mainW, h: mainH }
+    const gap = 68 * S
+
+    const left = { w: 152 * S, h: 288 * S }
+    left.x = main.x - gap - left.w
+    left.y = main.y + 8 * S
+
+    const right = { w: 134 * S, h: 240 * S }
+    right.x = main.x + main.w + gap
+    right.y = main.y + 88 * S
+
+    const baseY = main.y + main.h + 54 * S
+    const baseX0 = left.x - 40 * S
+    const baseX1 = right.x + right.w + 40 * S
+
+    CLUSTER = { main, left, right, baseY, baseX0, baseX1 }
+  }
+
+  function roundRect(x, y, w, h, r) {
+    const rr = Math.min(r, w / 2, h / 2)
+    ctx.beginPath()
+    ctx.moveTo(x + rr, y)
+    ctx.arcTo(x + w, y, x + w, y + h, rr)
+    ctx.arcTo(x + w, y + h, x, y + h, rr)
+    ctx.arcTo(x, y + h, x, y, rr)
+    ctx.arcTo(x, y, x + w, y, rr)
+    ctx.closePath()
+  }
+
+  function cardBox(box, progress, readyAt, appear, opts = {}) {
+    const rise = easeOut(clamp((progress - appear) / 16))
+    if (rise <= 0.001) return 0
+    const act = smooth(readyAt - 6, readyAt + 2, progress)
+    const r = (opts.radius ?? 10) * S
+    const maxH = box.h
+    const h = maxH * rise
+    const y = box.y + (maxH - h)
+
+    // 淡投影，让卡片像立在纸面上
+    ctx.save()
+    ctx.shadowColor = 'rgba(28,44,36,0.10)'
+    ctx.shadowBlur = 26 * S
+    ctx.shadowOffsetY = 10 * S
+    roundRect(box.x, y, box.w, h, r)
+    ctx.fillStyle = 'rgba(255,255,255,0.92)'
+    ctx.fill()
+    ctx.restore()
+
+    // 卡片面
+    const g = ctx.createLinearGradient(box.x, y, box.x, y + h)
+    g.addColorStop(0, 'rgba(255,255,255,0.99)')
+    g.addColorStop(1, 'rgba(247,249,245,0.96)')
+    roundRect(box.x, y, box.w, h, r)
+    ctx.fillStyle = g
+    ctx.fill()
+
+    // 描边：加载完成后切浅蓝
+    ctx.save()
+    if (act > 0.02) {
+      ctx.shadowColor = rgba(SIGNAL, 0.28 * act)
+      ctx.shadowBlur = 18 * act
+    }
+    roundRect(box.x, y, box.w, h, r)
+    ctx.strokeStyle = act > 0.02 ? rgba(SIGNAL_STRONG, 0.3 + 0.5 * act) : rgba(INK, 0.28)
+    ctx.lineWidth = 1.1
+    ctx.stroke()
+    ctx.restore()
+
+    return act
+  }
+
+  function drawLeftCard(progress, now) {
+    const { left } = CLUSTER
+    const act = cardBox(left, progress, 24, 10, { radius: 8 })
+    if (!act && progress < 10) return
+    const pad = 16 * S
+    const x0 = left.x + pad
+    const x1 = left.x + left.w - pad
+
+    ctx.save()
+    clipBox(left, progress)
+
+    // 标题
+    fillRect(x0, left.y + 18 * S, (x1 - x0) * 0.52, 3 * S, rgba(INK, 0.3))
+    fillRect(x1 - 14 * S, left.y + 17.5 * S, 14 * S, 4 * S, rgba(COPPER, 0.5))
+
+    // 文件行
+    const rows = 6
+    for (let i = 0; i < rows; i += 1) {
+      const y = left.y + (52 + i * 34) * S
+      const active = i === 1
+      if (active && act > 0.1) {
+        roundRect(x0 - 6 * S, y - 10 * S, x1 - x0 + 12 * S, 24 * S, 3 * S)
+        ctx.fillStyle = rgba(SIGNAL, 0.1 * act)
+        ctx.fill()
+      }
+      ctx.beginPath()
+      ctx.arc(x0 + 3 * S, y, Math.max(1.5, 2.4 * S), 0, TAU)
+      ctx.fillStyle = active ? rgba(SIGNAL_STRONG, 0.35 + 0.45 * act) : rgba(INK, 0.22)
+      ctx.fill()
+      const wLine = (x1 - x0 - 26 * S) * (0.62 + (i % 3) * 0.11)
+      fillRect(x0 + 14 * S, y - 1.2 * S, wLine, 2.4 * S, active ? rgba(SIGNAL_STRONG, 0.3 + 0.35 * act) : rgba(INK, 0.14))
+    }
+    ctx.restore()
+  }
+
+  function drawRightCard(progress, now) {
+    const { right } = CLUSTER
+    const act = cardBox(right, progress, 74, 30, { radius: 8 })
+    if (progress < 30) return
+    const pad = 15 * S
+    const x0 = right.x + pad
+    const x1 = right.x + right.w - pad
+
+    ctx.save()
+    clipBox(right, progress)
+
+    fillRect(x0, right.y + 17 * S, (x1 - x0) * 0.46, 3 * S, rgba(INK, 0.3))
+
+    // 三行状态
+    for (let i = 0; i < 3; i += 1) {
+      const y = right.y + (46 + i * 30) * S
+      fillRect(x0, y - 1 * S, (x1 - x0) * 0.5, 2.2 * S, rgba(INK, 0.12))
+      ctx.beginPath()
+      ctx.arc(x1 - 3 * S, y, Math.max(2, 2.8 * S), 0, TAU)
+      ctx.fillStyle = i === 2 ? rgba(SIGNAL_STRONG, 0.2 + 0.6 * act) : rgba(INK, 0.16)
+      ctx.fill()
+    }
+
+    // 底部一条蓝色进度线
+    const by = right.y + right.h - 46 * S
+    fillRect(x0, by, x1 - x0, 1, rgba(INK, 0.12))
+    fillRect(x0, by, (x1 - x0) * (0.25 + 0.7 * act), 1, rgba(SIGNAL_STRONG, 0.35 + 0.4 * act))
+    ctx.restore()
+  }
+
+  function drawMainCard(progress, now) {
+    const { main } = CLUSTER
+    const act = cardBox(main, progress, 52, 18, { radius: 12 })
+    if (progress < 18) return
+
+    const pad = 0
+    const barH = 34 * S
+    const sideW = 150 * S
+
+    ctx.save()
+    // 裁剪到卡片内（只裁内容，不裁描边）
+    ctx.beginPath()
+    roundRect(main.x + 1, main.y + 1, main.w - 2, main.h - 2, 12 * S)
+    ctx.clip()
+
+    // 标题栏
+    fillRect(main.x, main.y, main.w, barH, 'rgba(250,251,248,0.9)')
+    fillRect(main.x, main.y + barH, main.w, 1, rgba(INK, 0.10))
+    const dotY = main.y + barH / 2
+    for (let i = 0; i < 3; i += 1) {
+      ctx.beginPath()
+      ctx.arc(main.x + (18 + i * 14) * S, dotY, 2.6 * S, 0, TAU)
+      ctx.fillStyle = i === 0 && act > 0.2 ? rgba(SIGNAL_STRONG, 0.3 + 0.5 * act) : rgba(INK, 0.16)
+      ctx.fill()
+    }
+    fillRect(main.x + (74) * S, dotY - 2 * S, 120 * S, 4 * S, rgba(INK, 0.10))
+    // 窗口角标
+    ctx.strokeStyle = rgba(INK, 0.18)
+    ctx.lineWidth = 1
+
+    // 侧栏
+    fillRect(main.x, main.y + barH, sideW, main.h - barH, 'rgba(247,249,245,0.9)')
+    fillRect(main.x + sideW, main.y + barH, 1, main.h - barH, rgba(INK, 0.10))
+    for (let i = 0; i < 7; i += 1) {
+      const y = main.y + barH + (22 + i * 26) * S
+      const active = i === 1
+      if (active && act > 0.1) {
+        fillRect(main.x + 10 * S, y - 9 * S, sideW - 20 * S, 18 * S, rgba(SIGNAL, 0.1 * act))
+      }
+      ctx.beginPath()
+      ctx.arc(main.x + 18 * S, y, Math.max(1.4, 2.2 * S), 0, TAU)
+      ctx.fillStyle = active ? rgba(SIGNAL_STRONG, 0.35 + 0.4 * act) : rgba(INK, 0.2)
+      ctx.fill()
+      fillRect(main.x + 28 * S, y - 1.1 * S, (sideW - 48 * S) * (0.5 + (i % 3) * 0.12), 2.2 * S, rgba(INK, 0.13))
+    }
+
+    // 主区域：对话骨架
+    const contentX = main.x + sideW + 22 * S
+    const contentW = main.w - sideW - 44 * S
+    const bubble1Y = main.y + barH + 30 * S
+    const bubble2Y = bubble1Y + 92 * S
+    const bubble3Y = bubble2Y + 92 * S
+
+    // 用户气泡（靠右）
+    roundRect(contentX + contentW * 0.42, bubble1Y, contentW * 0.56, 52 * S, 6 * S)
+    ctx.fillStyle = rgba(SIGNAL, 0.10 + 0.12 * act)
+    ctx.fill()
+    ctx.strokeStyle = rgba(INK, 0.08 + 0.05 * act)
+    ctx.stroke()
+    for (let i = 0; i < 2; i += 1) {
+      fillRect(contentX + contentW * 0.46, bubble1Y + (14 + i * 14) * S, contentW * (0.44 - i * 0.11), 2.6 * S, rgba(INK, 0.16 + 0.1 * act))
+    }
+
+    // 助手气泡（靠左）
+    roundRect(contentX, bubble2Y, contentW * 0.72, 72 * S, 6 * S)
+    ctx.fillStyle = 'rgba(255,255,255,0.9)'
+    ctx.fill()
+    ctx.strokeStyle = rgba(INK, 0.1)
+    ctx.stroke()
+    for (let i = 0; i < 3; i += 1) {
+      fillRect(contentX + 14 * S, bubble2Y + (16 + i * 16) * S, contentW * (0.6 - i * 0.12), 2.6 * S, rgba(INK, 0.14))
+    }
+
+    // 工具调用痕迹
+    roundRect(contentX, bubble3Y, contentW * 0.5, 34 * S, 4 * S)
+    ctx.fillStyle = rgba(INK, 0.03)
+    ctx.fill()
+    ctx.strokeStyle = rgba(INK, 0.1)
+    ctx.stroke()
+
+    // 输入框
+    const inputY = main.y + main.h - 58 * S
+    roundRect(contentX, inputY, contentW, 38 * S, 6 * S)
+    ctx.fillStyle = 'rgba(255,255,255,0.96)'
+    ctx.fill()
+    ctx.strokeStyle = rgba(INK, 0.14 + 0.06 * act)
+    ctx.stroke()
+    fillRect(contentX + 14 * S, inputY + 18 * S, contentW * 0.42, 2.6 * S, rgba(INK, 0.14))
+    ctx.beginPath()
+    ctx.arc(contentX + contentW - 20 * S, inputY + 19 * S, 3.2 * S, 0, TAU)
+    ctx.fillStyle = rgba(SIGNAL_STRONG, 0.3 + 0.5 * act)
+    ctx.fill()
+
+    // 视角角标（蓝图感）
+    if (act > 0.15) {
+      const inset = 10 * S
+      ctx.strokeStyle = rgba(SIGNAL_STRONG, 0.35 * act)
+      ctx.lineWidth = 1
+      const corners = [
+        [main.x + inset, main.y + barH + inset, 1, 1],
+        [main.x + main.w - inset, main.y + barH + inset, -1, 1],
+        [main.x + inset, main.y + main.h - inset, 1, -1],
+        [main.x + main.w - inset, main.y + main.h - inset, -1, -1],
+      ]
+      corners.forEach(([x, y, dx, dy]) => {
+        ctx.beginPath()
+        ctx.moveTo(x + dx * 10 * S, y)
+        ctx.lineTo(x, y)
+        ctx.lineTo(x, y + dy * 10 * S)
+        ctx.stroke()
+      })
+    }
+
+    ctx.restore()
+  }
+
+  function clipBox(box, progress) {
+    // 内容只能画在卡片当前可见高度内
+    const rise = easeOut(clamp((progress - 0) / 16))
+    const h = box.h
+    ctx.beginPath()
+    ctx.rect(box.x, box.y, box.w, h)
+    ctx.clip()
+  }
+
+  function fillRect(x, y, w, h, fill) {
+    ctx.fillStyle = fill
+    ctx.fillRect(x, y, w, h)
+  }
+
+  function drawBaseline(progress, now) {
+    const { main, left, right, baseY, baseX0, baseX1 } = CLUSTER
+    const appear = smooth(4, 18, progress)
+    if (appear <= 0) return
+
+    lineH(baseX0, baseY, baseX1, baseY, rgba(INK, 0.16 * appear), 1)
+
+    // 刻度
+    const step = 24 * S
+    for (let x = baseX0; x <= baseX1; x += step) {
+      const h2 = 3 * S
+      lineH(x, baseY, x, baseY + h2, rgba(INK, 0.12 * appear), 1)
+    }
+
+    // 卡片到基线的引线
+    ;[left, main, right].forEach((box) => {
+      const x = box.x + box.w / 2
+      lineH(x, box.y + box.h, x, baseY, rgba(INK, 0.1 * appear), 1)
+      ctx.beginPath()
+      ctx.arc(x, baseY, 2, 0, TAU)
+      ctx.fillStyle = rgba(INK, 0.2 * appear)
+      ctx.fill()
+    })
+
+    // 完成时基线中段亮浅蓝
+    const ready = smooth(92, 99, progress)
+    if (ready > 0) {
+      const mid = (baseX0 + baseX1) / 2
+      const half = (baseX1 - baseX0) * 0.26
+      lineH(mid - half, baseY, mid + half, baseY, rgba(SIGNAL_STRONG, 0.5 * ready), 1.4)
+    }
+  }
+
+  function lineH(x1, y1, x2, y2, stroke, width = 1) {
+    ctx.beginPath()
+    ctx.moveTo(x1, y1)
+    ctx.lineTo(x2, y2)
+    ctx.strokeStyle = stroke
+    ctx.lineWidth = width
+    ctx.stroke()
+  }
+
+  function drawConnectors(progress, now) {
+    const { left, main, right } = CLUSTER
+    const pairs = [
+      { a: left, b: main, ready: 52 },
+      { a: main, b: right, ready: 74 },
+    ]
+    pairs.forEach((pair, i) => {
+      const show = smooth(14 + i * 8, 24 + i * 8, progress)
+      if (show <= 0) return
+      const from = { x: pair.a.x + pair.a.w, y: pair.a.y + pair.a.h * 0.5 }
+      const to = { x: pair.b.x, y: pair.b.y + pair.b.h * (i === 0 ? 0.42 : 0.52) }
+      const act = smooth(pair.ready - 10, pair.ready, progress)
+      const midX = (from.x + to.x) / 2
+
+      ctx.beginPath()
+      ctx.moveTo(from.x, from.y)
+      ctx.bezierCurveTo(midX, from.y, midX, to.y, to.x, to.y)
+      ctx.strokeStyle = act > 0.1 ? rgba(SIGNAL_STRONG, 0.18 + 0.32 * act) : rgba(INK, 0.18)
+      ctx.lineWidth = 1
+      ctx.setLineDash([2, 5])
+      ctx.lineDashOffset = -now / 46
+      ctx.stroke()
+      ctx.setLineDash([])
+
+      // 端点
+      ;[from, to].forEach((pt) => {
+        ctx.beginPath()
+        ctx.arc(pt.x, pt.y, 2, 0, TAU)
+        ctx.fillStyle = rgba(INK, 0.22)
+        ctx.fill()
+      })
+
+      // 光点
+      const q = ((now / 2600) + i * 0.4) % 1
+      const x = cubicAt(from.x, midX, midX, to.x, q)
+      const y = cubicAt(from.y, from.y, to.y, to.y, q)
+      ctx.save()
+      ctx.shadowColor = rgba(SIGNAL, 0.5)
+      ctx.shadowBlur = 8
+      ctx.beginPath()
+      ctx.arc(x, y, 2, 0, TAU)
+      ctx.fillStyle = rgba(SIGNAL, 0.25 + 0.55 * act)
+      ctx.fill()
+      ctx.restore()
+    })
+  }
+
+  function cubicAt(p0, p1, p2, p3, t) {
+    const u = 1 - t
+    return u * u * u * p0 + 3 * u * u * t * p1 + 3 * u * t * t * p2 + t * t * t * p3
+  }
+
+  function drawScan(progress, now) {
+    if (progress >= 99) return
+    const { main, left, right, baseY } = CLUSTER
+    const x0 = left.x - 26 * S
+    const x1 = right.x + right.w + 26 * S
+    const phase = (now % 5200) / 5200
+    const sx = lerp(x0, x1, phase)
+    const top = left.y - 30 * S
+    const bottom = baseY + 16 * S
+    const width = 82 * S
+
+    const grad = ctx.createLinearGradient(sx - width, 0, sx + width, 0)
+    grad.addColorStop(0, rgba(SIGNAL, 0))
+    grad.addColorStop(0.5, rgba(SIGNAL, 0.1))
+    grad.addColorStop(1, rgba(SIGNAL, 0))
+    ctx.save()
+    ctx.fillStyle = grad
+    ctx.fillRect(sx - width, top, width * 2, bottom - top)
+    ctx.shadowColor = rgba(SIGNAL, 0.5)
+    ctx.shadowBlur = 12
+    ctx.strokeStyle = rgba(SIGNAL, 0.5)
+    ctx.lineWidth = 1
+    ctx.beginPath()
+    ctx.moveTo(sx, top)
+    ctx.lineTo(sx, bottom)
+    ctx.stroke()
+    ctx.restore()
+  }
+
+  function render(progress, now) {
+    ctx.clearRect(0, 0, W, H)
+    drawBaseline(progress, now)
+    drawConnectors(progress, now)
+    drawLeftCard(progress, now)
+    drawMainCard(progress, now)
+    drawRightCard(progress, now)
+    drawScan(progress, now)
+  }
+
+  const SEGMENTS = [
+    { from: 0, to: 18, ms: 1400, label: '启动引擎', detail: '正在拉起本地 DSH 引擎', stage: 'engine · spawn' },
+    { from: 18, to: 45, ms: 2400, label: '握手鉴权', detail: '引擎已启动，正在交换访问令牌', stage: 'token · handshake' },
+    { from: 45, to: 78, ms: 3000, label: '载入界面', detail: '正在加载 DSH 页面', stage: 'webview · loading' },
+    { from: 78, to: 94, ms: 2200, label: '载入工作台', detail: 'DSH 页面已就绪，正在连接插件', stage: 'webview · dom-ready' },
+    { from: 94, to: 100, ms: 700, label: '准备就绪', detail: '本地工作台已连接', stage: 'plugin · ready' },
+  ]
+  const LOAD_MS = SEGMENTS.reduce((sum, s) => sum + s.ms, 0)
+  const HOLD_MS = 2200
+  const FADE_MS = 520
+  const GAP_MS = 320
+  const CYCLE_MS = LOAD_MS + HOLD_MS + FADE_MS + GAP_MS
+
+  function stageAt(progress) {
+    let last = SEGMENTS[0]
+    for (const s of SEGMENTS) if (progress >= s.from) last = s
+    return last
+  }
+
+  function updateDom(progress) {
+    const pct = Math.round(progress)
+    const stage = stageAt(progress)
+    elPhase.textContent = progress >= 100 ? '准备就绪' : stage.label
+    elDetail.textContent = progress >= 100 ? '本地工作台已连接' : stage.detail
+    elStage.textContent = progress >= 100 ? 'plugin · ready' : stage.stage
+    elPct.textContent = String(pct).padStart(2, '0') + '%'
+    elFill.style.width = pct + '%'
+    elHead.style.left = pct + '%'
+    elBeacon.classList.toggle('on', progress >= 100)
+    telRows.forEach((row) => {
+      const at = Number(row.dataset.at)
+      row.classList.toggle('on', progress >= at)
+      row.classList.toggle('hot', progress >= 94 && at === 94)
+    })
+  }
+
+  let start = performance.now()
+  let lastDrawn = 0
+
+  // 预览用的定格参数：?p=78 只看某一进度，不循环。
+  const params = new URLSearchParams(location.search)
+  const FIXED = params.has('p') ? clamp(Number(params.get('p')) || 0, 0, 100) : null
+
+  function tick(now) {
+    if (FIXED !== null) {
+      frame.classList.remove('is-leaving')
+      updateDom(FIXED)
+      if (now - lastDrawn >= 32) {
+        render(FIXED, now)
+        lastDrawn = now
+      }
+      requestAnimationFrame(tick)
+      return
+    }
+    const cycle = (now - start) % CYCLE_MS
+    let progress = 0
+    let leaving = false
+
+    if (cycle < LOAD_MS) {
+      let acc = 0
+      for (const s of SEGMENTS) {
+        if (cycle < acc + s.ms) {
+          progress = lerp(s.from, s.to, easeOut((cycle - acc) / s.ms))
+          break
+        }
+        acc += s.ms
+      }
+    } else if (cycle < LOAD_MS + HOLD_MS) {
+      progress = 100
+    } else if (cycle < LOAD_MS + HOLD_MS + FADE_MS) {
+      progress = 100
+      leaving = true
+    } else {
+      progress = 0
+    }
+
+    frame.classList.toggle('is-leaving', leaving)
+    updateDom(progress)
+    if (now - lastDrawn >= 32) {
+      render(progress, now)
+      lastDrawn = now
+    }
+    requestAnimationFrame(tick)
+  }
+
+  window.addEventListener('resize', () => {
+    layout()
+    render(0, performance.now())
+  })
+
+  layout()
+  render(0, performance.now())
+  requestAnimationFrame(tick)
+})()
+</script>
+</body>
+</html>

@@ -22,7 +22,7 @@
   inset: 0;
   z-index: 0;
   pointer-events: none;
-  background: radial-gradient(ellipse 52% 46% at 50% 45%, rgba(47, 125, 95, 0.055), transparent 70%);
+  background: radial-gradient(ellipse 52% 46% at 50% 45%, rgba(109, 170, 222, 0.055), transparent 70%);
 }
 
 .launch-grid {
@@ -101,7 +101,7 @@
   position: absolute;
   width: 14px;
   height: 14px;
-  border: 1px solid #2f7d5f;
+  border: 1px solid #6daade;
   border-radius: 1px;
 }
 .launch-mark i:first-child { left: 0; top: 0; }
@@ -139,8 +139,8 @@
   height: 7px;
   flex: 0 0 auto;
   border-radius: 999px;
-  background: #2f7d5f;
-  box-shadow: 0 0 0 0 rgba(47, 125, 95, 0.35);
+  background: #6daade;
+  box-shadow: 0 0 0 0 rgba(109, 170, 222, 0.35);
   animation: launch-breathe 2.4s cubic-bezier(0.2, 0.8, 0.2, 1) infinite;
 }
 .launch-phase {
@@ -166,8 +166,8 @@
   display: block;
   width: 0;
   height: 100%;
-  background: linear-gradient(90deg, rgba(47, 125, 95, 0.12), #2f7d5f);
-  box-shadow: 0 0 12px rgba(47, 125, 95, 0.18);
+  background: linear-gradient(90deg, rgba(109, 170, 222, 0.12), #6daade);
+  box-shadow: 0 0 12px rgba(109, 170, 222, 0.18);
   transition: width 420ms linear;
 }
 .launch-track i::after {
@@ -224,7 +224,7 @@
   color: #8b9a8f;
 }
 .launch-telemetry li span:last-child { color: #4f6256; }
-.launch-telemetry li:last-child span:last-child { color: #2f7d5f; }
+.launch-telemetry li:last-child span:last-child { color: #6daade; }
 
 .launch-error {
   position: absolute;
@@ -258,9 +258,9 @@
 .launch-retry {
   margin-top: 16px;
   padding: 7px 18px;
-  border: 1px solid #2f7d5f;
+  border: 1px solid #6daade;
   border-radius: 2px;
-  background: #2f7d5f;
+  background: #6daade;
   color: #fff;
   font: inherit;
   font-size: 12px;
@@ -269,8 +269,8 @@
 .launch-retry:hover { background: #276b51; }
 
 @keyframes launch-breathe {
-  0%, 100% { box-shadow: 0 0 0 0 rgba(47, 125, 95, 0.28); opacity: 0.8; }
-  50% { box-shadow: 0 0 0 7px rgba(47, 125, 95, 0); opacity: 1; }
+  0%, 100% { box-shadow: 0 0 0 0 rgba(109, 170, 222, 0.28); opacity: 0.8; }
+  50% { box-shadow: 0 0 0 7px rgba(109, 170, 222, 0); opacity: 1; }
 }
 
 @media (max-width: 980px) {

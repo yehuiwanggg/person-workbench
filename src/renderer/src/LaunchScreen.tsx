@@ -134,7 +134,7 @@ function drawScene(canvas: HTMLCanvasElement, progress: number, now = 0): void {
       const dx = cx - corner.x
       const dy = cy - corner.y
       const mag = Math.hypot(dx, dy) || 1
-      line(corner, { x: corner.x + (dx / mag) * 12, y: corner.y + (dy / mag) * 12 }, `rgba(47,125,95,${0.3 * reveal})`, 1)
+      line(corner, { x: corner.x + (dx / mag) * 12, y: corner.y + (dy / mag) * 12 }, `rgba(109,170,222,${0.3 * reveal})`, 1)
     })
 
     // 引擎启动经常有几秒没新事件；让底板有一道缓慢的巡检光，避免画面看起来卡死。
@@ -144,9 +144,9 @@ function drawScene(canvas: HTMLCanvasElement, progress: number, now = 0): void {
       const sa = iso(sx, BASE.y1 + 0.25, 0)
       const sb = iso(sx, BASE.y2 - 0.25, 0)
       const sweepGrad = ctx.createLinearGradient(sa.x, sa.y, sb.x, sb.y)
-      sweepGrad.addColorStop(0, 'rgba(47,125,95,0)')
-      sweepGrad.addColorStop(0.5, 'rgba(47,125,95,0.11)')
-      sweepGrad.addColorStop(1, 'rgba(47,125,95,0)')
+      sweepGrad.addColorStop(0, 'rgba(109,170,222,0)')
+      sweepGrad.addColorStop(0.5, 'rgba(109,170,222,0.11)')
+      sweepGrad.addColorStop(1, 'rgba(109,170,222,0)')
       line(sa, sb, sweepGrad, 14)
     }
 
@@ -156,9 +156,9 @@ function drawScene(canvas: HTMLCanvasElement, progress: number, now = 0): void {
       const a = iso(sx, BASE.y1 + 0.2, 0)
       const b = iso(sx, BASE.y2 - 0.2, 0)
       const grad = ctx.createLinearGradient(a.x, a.y, b.x, b.y)
-      grad.addColorStop(0, 'rgba(47,125,95,0)')
-      grad.addColorStop(0.5, 'rgba(47,125,95,0.34)')
-      grad.addColorStop(1, 'rgba(47,125,95,0)')
+      grad.addColorStop(0, 'rgba(109,170,222,0)')
+      grad.addColorStop(0.5, 'rgba(109,170,222,0.55)')
+      grad.addColorStop(1, 'rgba(109,170,222,0)')
       line(a, b, grad, 1)
     }
     ctx.restore()
@@ -178,18 +178,18 @@ function drawScene(canvas: HTMLCanvasElement, progress: number, now = 0): void {
             panelPoint(p, u1 + 0.02, y - 0.055),
             panelPoint(p, u0 - 0.07, y - 0.055),
           ],
-          'rgba(47,125,95,0.075)',
+          'rgba(109,170,222,0.075)',
           null,
         )
       }
       const dot = panelPoint(p, u0, y)
       ctx.beginPath()
       ctx.arc(dot.x, dot.y, 1.5, 0, Math.PI * 2)
-      ctx.fillStyle = i === 1 ? 'rgba(47,125,95,0.65)' : 'rgba(35,63,48,0.28)'
+      ctx.fillStyle = i === 1 ? 'rgba(109,170,222,0.65)' : 'rgba(35,63,48,0.28)'
       ctx.fill()
       const a = panelPoint(p, u0 + 0.14, y)
       const b = panelPoint(p, u1 - (i % 2) * p.w * 0.1, y)
-      line(a, b, i === 1 ? 'rgba(47,125,95,0.4)' : 'rgba(35,63,48,0.18)', 1)
+      line(a, b, i === 1 ? 'rgba(109,170,222,0.4)' : 'rgba(35,63,48,0.18)', 1)
     })
   }
 
@@ -199,25 +199,30 @@ function drawScene(canvas: HTMLCanvasElement, progress: number, now = 0): void {
     const c = panelPoint(p, p.w * 0.84, h * 0.26)
     const d = panelPoint(p, p.w * 0.16, h * 0.26)
     poly([a, b, c, d], 'rgba(237,241,234,0.78)', 'rgba(35,63,48,0.16)', 1)
-    const center = panelPoint(p, p.w * 0.5, h * 0.56)
-    const r = Math.min(unit * 0.18, 12)
+    // 播放键画在面板平面上（和面板内容同一套等轴测坐标），并居中在预览区中心。
+    const cu = p.w * 0.5
+    const cv = h * 0.54
+    const tr = 0.18
+    const tA = panelPoint(p, cu - tr * 0.45, cv - tr * 0.7)
+    const tB = panelPoint(p, cu + tr * 0.8, cv)
+    const tC = panelPoint(p, cu - tr * 0.45, cv + tr * 0.7)
     ctx.beginPath()
-    ctx.moveTo(center.x - r * 0.45, center.y - r * 0.7)
-    ctx.lineTo(center.x + r * 0.8, center.y)
-    ctx.lineTo(center.x - r * 0.45, center.y + r * 0.7)
+    ctx.moveTo(tA.x, tA.y)
+    ctx.lineTo(tB.x, tB.y)
+    ctx.lineTo(tC.x, tC.y)
     ctx.closePath()
-    ctx.fillStyle = 'rgba(47,125,95,0.7)'
+    ctx.fillStyle = 'rgba(109,170,222,0.7)'
     ctx.fill()
     const p0 = panelPoint(p, p.w * 0.18, h * 0.18)
     const p1 = panelPoint(p, p.w * 0.7, h * 0.18)
     line(p0, p1, 'rgba(35,63,48,0.12)', 2)
-    line(p0, panelPoint(p, p.w * 0.55, h * 0.18), 'rgba(47,125,95,0.68)', 2)
+    line(p0, panelPoint(p, p.w * 0.55, h * 0.18), 'rgba(109,170,222,0.68)', 2)
   }
 
   const bubble = (p: Panel, u0: number, u1: number, v0: number, v1: number, right = false): void => {
     poly(
       [panelPoint(p, u0, v1), panelPoint(p, u1, v1), panelPoint(p, u1, v0), panelPoint(p, u0, v0)],
-      right ? 'rgba(47,125,95,0.07)' : 'rgba(35,63,48,0.045)',
+      right ? 'rgba(109,170,222,0.07)' : 'rgba(35,63,48,0.045)',
       'rgba(35,63,48,0.14)',
       1,
     )
@@ -281,7 +286,7 @@ function drawScene(canvas: HTMLCanvasElement, progress: number, now = 0): void {
     const grad = ctx.createLinearGradient(front[3].x, front[3].y, front[0].x, front[0].y)
     grad.addColorStop(0, 'rgba(255,255,255,0.98)')
     grad.addColorStop(1, 'rgba(247,249,244,0.98)')
-    poly(front, grad, `rgba(47,125,95,${0.23 + glow * 0.28})`, 1.1)
+    poly(front, grad, `rgba(109,170,222,${0.34 + glow * 0.36})`, 1.1)
 
     const detailAlpha = smooth(0.58, 0.96, rise)
     if (detailAlpha > 0.01) {
@@ -316,7 +321,7 @@ function drawScene(canvas: HTMLCanvasElement, progress: number, now = 0): void {
       ctx.beginPath()
       ctx.moveTo(a.x, a.y)
       ctx.quadraticCurveTo(midX, midY, b.x, b.y)
-      ctx.strokeStyle = `rgba(47,125,95,${0.32 * show})`
+      ctx.strokeStyle = `rgba(109,170,222,${0.45 * show})`
       ctx.lineWidth = 1
       ctx.setLineDash([2, 6])
       ctx.lineDashOffset = -t * 30
@@ -326,32 +331,68 @@ function drawScene(canvas: HTMLCanvasElement, progress: number, now = 0): void {
       const q = (t * 0.22 + i * 0.33) % 1
       const x = (1 - q) * (1 - q) * a.x + 2 * (1 - q) * q * midX + q * q * b.x
       const y = (1 - q) * (1 - q) * a.y + 2 * (1 - q) * q * midY + q * q * b.y
-      ctx.shadowColor = 'rgba(47,125,95,0.5)'
+      ctx.shadowColor = 'rgba(109,170,222,0.5)'
       ctx.shadowBlur = 8
       ctx.beginPath()
       ctx.arc(x, y, 2.1, 0, Math.PI * 2)
-      ctx.fillStyle = `rgba(47,125,95,${0.78 * show})`
+      ctx.fillStyle = `rgba(109,170,222,${0.78 * show})`
       ctx.fill()
       ctx.shadowBlur = 0
     })
   }
 
+  const traceRipple = (r: number): void => {
+    ctx.beginPath()
+    for (let k = 0; k <= 96; k += 1) {
+      const angle = (k / 96) * Math.PI * 2
+      const pt = iso(Math.cos(angle) * r, Math.sin(angle) * r * 0.72, 0)
+      if (k === 0) ctx.moveTo(pt.x, pt.y)
+      else ctx.lineTo(pt.x, pt.y)
+    }
+  }
+
+  // 水波纹：一圈宽而淡的过渡带 + 细亮波峰 + 内侧波谷，向外扩散时逐渐化开。
   const drawRings = (): void => {
     const ready = smooth(4.1, 4.9, t)
     if (ready <= 0) return
     ctx.save()
+    const inset = 0.14
+    const innerBase = [
+      iso(BASE.x1 + inset, BASE.y1 + inset, 0),
+      iso(BASE.x2 - inset, BASE.y1 + inset, 0),
+      iso(BASE.x2 - inset, BASE.y2 - inset, 0),
+      iso(BASE.x1 + inset, BASE.y2 - inset, 0),
+    ]
+    ctx.beginPath()
+    ctx.moveTo(innerBase[0].x, innerBase[0].y)
+    for (let i = 1; i < innerBase.length; i += 1) ctx.lineTo(innerBase[i].x, innerBase[i].y)
+    ctx.closePath()
+    ctx.clip()
     ctx.globalCompositeOperation = 'lighter'
-    for (let i = 0; i < 3; i += 1) {
-      const q = ((t - 4.1) / 2.4 + i / 3) % 1
-      const r = 1.4 + q * 4.2
-      ctx.beginPath()
-      for (let k = 0; k <= 72; k += 1) {
-        const angle = (k / 72) * Math.PI * 2
-        const p = iso(Math.cos(angle) * r, Math.sin(angle) * r * 0.72, 0)
-        if (k === 0) ctx.moveTo(p.x, p.y)
-        else ctx.lineTo(p.x, p.y)
-      }
-      ctx.strokeStyle = `rgba(47,125,95,${0.16 * (1 - q) * ready})`
+    const RINGS = 4
+    for (let i = 0; i < RINGS; i += 1) {
+      const q = ((t - 4.1) / 3.4 + i / RINGS) % 1
+      const r = 1.0 + q * 3.0
+      const fade = Math.pow(1 - q, 1.8) * ready
+
+      // 水面外缘：宽而淡的过渡带
+      traceRipple(r)
+      ctx.strokeStyle = `rgba(150,198,236,${0.2 * fade})`
+      ctx.lineWidth = 3.6
+      ctx.stroke()
+
+      // 波峰：细亮线 + 轻微辉光
+      traceRipple(r)
+      ctx.strokeStyle = `rgba(176,214,246,${0.72 * fade})`
+      ctx.lineWidth = 1
+      ctx.shadowColor = 'rgba(150,198,236,0.55)'
+      ctx.shadowBlur = 8
+      ctx.stroke()
+      ctx.shadowBlur = 0
+
+      // 波谷：略靠内的一条更淡的线，形成水波的来回
+      traceRipple(r * 0.955)
+      ctx.strokeStyle = `rgba(132,182,226,${0.26 * fade})`
       ctx.lineWidth = 1
       ctx.stroke()
     }
@@ -359,9 +400,9 @@ function drawScene(canvas: HTMLCanvasElement, progress: number, now = 0): void {
   }
 
   drawBase()
+  drawRings()
   ;[...PANELS].sort((a, b) => a.x + a.y - (b.x + b.y)).forEach(drawPanel)
   drawWires()
-  drawRings()
 }
 
 export function LaunchScreen(props: LaunchScreenProps): ReactElement {
