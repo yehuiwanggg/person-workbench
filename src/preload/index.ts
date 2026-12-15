@@ -335,8 +335,6 @@ const api: PersonWorkbenchApi = {
     registerWorkbench: (name: string) =>
       ipcRenderer.invoke('mobile-remote:register-workbench', name) as Promise<MobileRemoteState>,
     removeWorkbench: () => ipcRenderer.invoke('mobile-remote:remove-workbench') as Promise<MobileRemoteState>,
-    startPairing: () => ipcRenderer.invoke('mobile-remote:start-pairing') as Promise<MobileRemoteState>,
-    cancelPairing: () => ipcRenderer.invoke('mobile-remote:cancel-pairing') as Promise<MobileRemoteState>,
     listDevices: () =>
       ipcRenderer.invoke('mobile-remote:list-devices') as Promise<MobileRemoteDevice[]>,
     revokeDevice: (deviceId: string) =>

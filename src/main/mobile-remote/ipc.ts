@@ -9,8 +9,6 @@ const CHANNELS = {
   logout: 'mobile-remote:logout',
   registerWorkbench: 'mobile-remote:register-workbench',
   removeWorkbench: 'mobile-remote:remove-workbench',
-  startPairing: 'mobile-remote:start-pairing',
-  cancelPairing: 'mobile-remote:cancel-pairing',
   listDevices: 'mobile-remote:list-devices',
   revokeDevice: 'mobile-remote:revoke-device',
 } as const
@@ -41,8 +39,6 @@ export function registerMobileRemoteIpc(service: MobileRemoteService): () => voi
     return service.registerWorkbench(name)
   })
   ipcMain.handle(CHANNELS.removeWorkbench, () => service.removeWorkbench())
-  ipcMain.handle(CHANNELS.startPairing, () => service.startPairing())
-  ipcMain.handle(CHANNELS.cancelPairing, () => service.cancelPairing())
   ipcMain.handle(CHANNELS.listDevices, () => service.listDevices())
   ipcMain.handle(CHANNELS.revokeDevice, (_event, deviceId: unknown) => {
     if (typeof deviceId !== 'string') throw new Error('设备 id 无效')

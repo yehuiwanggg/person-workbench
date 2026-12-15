@@ -139,31 +139,6 @@ export class ControlPlaneClient {
     return this.request(`/cp/v1/workbenches/${workbenchId}`, { method: 'DELETE', token })
   }
 
-  createPairing(
-    workbenchId: string,
-    secret: string,
-  ): Promise<{ pairingId: string; code: string; expiresAt: string }> {
-    return this.request(`/cp/v1/workbenches/${workbenchId}/pairings`, {
-      method: 'POST',
-      workbenchSecret: secret,
-    })
-  }
-
-  pairingStatus(
-    workbenchId: string,
-    pairingId: string,
-    secret: string,
-  ): Promise<{
-    status: 'pending' | 'confirmed' | 'expired'
-    deviceId: string | null
-    deviceName: string | null
-    confirmedAt: string | null
-  }> {
-    return this.request(`/cp/v1/workbenches/${workbenchId}/pairings/${pairingId}`, {
-      workbenchSecret: secret,
-    })
-  }
-
   listDevices(token: string): Promise<{
     devices: Array<{
       id: string

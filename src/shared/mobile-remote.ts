@@ -1,4 +1,4 @@
-/** 手机远程控制面：桌面侧账号、工作台与设备配对的前端契约。 */
+/** 手机远程控制面：桌面侧账号、工作台与设备管理的前端契约。 */
 
 export interface MobileRemoteJwk {
   kty: string
@@ -24,14 +24,6 @@ export interface MobileRemoteWorkbench {
   createdAt: string | null
 }
 
-export interface MobileRemotePairing {
-  pairingId: string
-  code: string
-  expiresAt: string
-  /** 已确认的设备名；pending 时为空。 */
-  deviceName: string | null
-}
-
 export interface MobileRemoteDevice {
   id: string
   name: string
@@ -46,8 +38,6 @@ export interface MobileRemoteState {
   signedIn: boolean
   user: MobileRemoteUser | null
   workbench: MobileRemoteWorkbench | null
-  pairing: MobileRemotePairing | null
-  lastPaired: { deviceId: string; deviceName: string | null } | null
 }
 
 export interface MobileRemoteCredentials {
@@ -64,8 +54,6 @@ export interface MobileRemoteApi {
   logout: () => Promise<MobileRemoteState>
   registerWorkbench: (name: string) => Promise<MobileRemoteState>
   removeWorkbench: () => Promise<MobileRemoteState>
-  startPairing: () => Promise<MobileRemoteState>
-  cancelPairing: () => Promise<MobileRemoteState>
   listDevices: () => Promise<MobileRemoteDevice[]>
   revokeDevice: (deviceId: string) => Promise<MobileRemoteDevice[]>
   onChanged: (callback: (state: MobileRemoteState) => void) => () => void

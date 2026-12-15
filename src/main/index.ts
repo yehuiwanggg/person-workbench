@@ -310,7 +310,7 @@ if (!gotLock) {
     registerSettingsIpc(settingsService)
     settingsService.start()
 
-    // 手机远程：控制面账号与配对码。网关要靠工作台绑定校验手机配对，所以先建网关服务再注入。
+    // 手机远程：控制面账号与工作台注册。网关要靠工作台绑定校验手机设备，所以先建网关服务再注入。
     const remoteGatewayService = new RemoteGatewayService(app.getPath('userData'))
     mobileRemoteService = new MobileRemoteService(
       app.getPath('userData'),

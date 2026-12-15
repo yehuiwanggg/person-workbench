@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { FormEvent, ReactElement } from 'react'
 import type { MobileRemoteDevice, MobileRemoteState } from '../../../../shared/mobile-remote'
 
@@ -8,11 +8,6 @@ function errorText(error: unknown): string {
   const text = error instanceof Error ? error.message : String(error)
   // Electron 主进程异常会被包一层 IPC 前缀，这里只留原因。
   return text.replace(/^Error invoking remote method '[^']+': Error: /, '')
-}
-
-function formatRemaining(expiresAt: string): string {
-  const seconds = Math.max(0, Math.ceil((new Date(expiresAt).getTime() - Date.now()) / 1000))
-  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
 }
 
 export function MobileRemoteSection(): ReactElement {
@@ -25,26 +20,13 @@ export function MobileRemoteSection(): ReactElement {
   const [password, setPassword] = useState('')
   const [displayName, setDisplayName] = useState('')
   const [workbenchName, setWorkbenchName] = useState('')
-  const [remaining, setRemaining] = useState('')
-  // 配对成功是一个一次性事件：状态里的 pairing 变空时重拉设备列表，否则列表停在配对前的快照。
-  const hadPairing = useRef(false)
-
-  const reloadDevices = (): void => {
-    void window.personWorkbench.mobileRemote
-      .listDevices()
-      .then(setDevices)
-      .catch(() => undefined)
-  }
 
   useEffect(() => {
     let alive = true
     const apply = (next: MobileRemoteState): void => {
       if (!alive) return
-      const wasPairing = hadPairing.current
-      hadPairing.current = Boolean(next.pairing)
       setState(next)
       setWorkbenchName((current) => current || next.workbench?.name || '')
-      if (wasPairing && !next.pairing) reloadDevices()
     }
     void window.personWorkbench.mobileRemote
       .getState()
@@ -73,18 +55,6 @@ export function MobileRemoteSection(): ReactElement {
       alive = false
     }
   }, [state?.signedIn, state?.user?.id])
-
-  useEffect(() => {
-    if (!state?.pairing) {
-      setRemaining('')
-      return
-    }
-    const expiresAt = state.pairing.expiresAt
-    const tick = (): void => setRemaining(formatRemaining(expiresAt))
-    tick()
-    const timer = setInterval(tick, 1000)
-    return () => clearInterval(timer)
-  }, [state?.pairing, state?.pairing?.pairingId, state?.pairing?.expiresAt])
 
   const run = async (action: () => Promise<MobileRemoteState>): Promise<boolean> => {
     setBusy(true)
@@ -263,69 +233,27 @@ export function MobileRemoteSection(): ReactElement {
             )}
           </div>
 
-          {state.workbench ? (
-            <div className="settings-row">
-              <div className="settings-label">
-                <span className="settings-label-title">配对码</span>
-                <span className="settings-label-desc">
-                  {state.pairing
-                    ? `剩余 ${remaining}`
-                    : state.lastPaired?.deviceName
-                      ? `已连接 ${state.lastPaired.deviceName}`
-                      : ''}
-                </span>
-              </div>
-              {state.pairing ? (
-                <>
-                  <span className="mobile-remote-code">{state.pairing.code}</span>
-                  <button
-                    type="button"
-                    className="settings-mini is-ghost"
-                    disabled={busy}
-                    onClick={() => void run(() => window.personWorkbench.mobileRemote.cancelPairing())}
-                  >
-                    取消
-                  </button>
-                </>
-              ) : (
-                <button
-                  type="button"
-                  className="settings-mini is-primary"
-                  disabled={busy}
-                  onClick={() => void run(() => window.personWorkbench.mobileRemote.startPairing())}
-                >
-                  生成配对码
-                </button>
-              )}
-            </div>
-          ) : null}
-
           <div className="settings-group">设备</div>
           <div className="mobile-remote-devices">
             {devices.length === 0 ? <div className="mobile-remote-empty">没有已配对设备</div> : null}
             {devices.map((device) => (
               <div className="mobile-remote-device" key={device.id}>
                 <div className="settings-label">
-                  <span className="settings-label-title">
-                    {device.name}
-                    {device.revoked ? <span className="mobile-remote-badge is-off">已吊销</span> : null}
-                  </span>
+                  <span className="settings-label-title">{device.name}</span>
                   <span className="settings-label-desc">
                     {device.workbenches.length
                       ? device.workbenches.map((item) => item.name).join('、')
                       : '未授权工作台'}
                   </span>
                 </div>
-                {!device.revoked ? (
-                  <button
-                    type="button"
-                    className="settings-mini is-ghost"
-                    disabled={busy}
-                    onClick={() => revoke(device)}
-                  >
-                    吊销
-                  </button>
-                ) : null}
+                <button
+                  type="button"
+                  className="settings-mini is-ghost"
+                  disabled={busy}
+                  onClick={() => revoke(device)}
+                >
+                  吊销
+                </button>
               </div>
             ))}
           </div>

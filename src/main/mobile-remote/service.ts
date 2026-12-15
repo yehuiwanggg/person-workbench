@@ -9,7 +9,6 @@ import type {
 } from '../../shared/mobile-remote'
 import { ControlPlaneClient, ControlPlaneError, type SessionResponse } from './client'
 import { WorkbenchHeartbeat } from './heartbeat'
-import { PairingController } from './pairing'
 import { WorkbenchRelayAgent } from './relay'
 import { MobileRemoteStore, type StoredTokens } from './store'
 import { normalizeServerUrl } from './url'
@@ -45,15 +44,13 @@ function toTokens(session: SessionResponse): StoredTokens {
 }
 
 /**
- * 桌面侧手机远程服务：控制面账号、工作台注册和配对码编排。
- * 心跳与配对轮询各自独立，这里只维护账号会话和对外状态。
- * 真正的手机会话网关在后续里程碑接入。
+ * 桌面侧手机远程服务：控制面账号与工作台注册。
+ * 心跳、中继各自独立，这里只维护账号会话和对外状态。
  */
 export class MobileRemoteService {
   private refreshing: { token: string; task: Promise<StoredTokens> } | null = null
   private readonly store: MobileRemoteStore
   private readonly heartbeat: WorkbenchHeartbeat
-  private readonly pairing: PairingController
   /** 登录并绑定后，主动长轮询控制面，把手机请求转给本机网关。 */
   private readonly relay: WorkbenchRelayAgent
   private readonly listeners = new Set<ChangeListener>()
@@ -79,11 +76,6 @@ export class MobileRemoteService {
         this.store.clearWorkbench()
         this.heartbeat.reset()
       },
-    )
-    this.pairing = new PairingController(
-      () => this.client(),
-      () => this.store.snapshot().workbench,
-      () => this.broadcast(),
     )
     this.relay = new WorkbenchRelayAgent(
       this.store,
@@ -111,8 +103,6 @@ export class MobileRemoteService {
       signedIn: Boolean(snapshot.account && snapshot.tokens),
       user: snapshot.account,
       workbench,
-      pairing: this.pairing.current,
-      lastPaired: this.pairing.paired,
     }
   }
 
@@ -197,19 +187,10 @@ export class MobileRemoteService {
     return this.getState()
   }
 
-  async startPairing(): Promise<MobileRemoteState> {
-    await this.pairing.start()
-    return this.getState()
-  }
-
-  cancelPairing(): MobileRemoteState {
-    this.pairing.cancel()
-    return this.getState()
-  }
-
   async listDevices(): Promise<MobileRemoteDevice[]> {
     const result = await this.authed((token) => this.client().listDevices(token))
-    return result.devices
+    // 已吊销的设备只保留在控制面历史里，桌面设备列表只展示当前有效设备。
+    return result.devices.filter((device) => !device.revoked)
   }
 
   async revokeDevice(deviceId: string): Promise<MobileRemoteDevice[]> {
@@ -221,7 +202,6 @@ export class MobileRemoteService {
 
   dispose(): void {
     this.heartbeat.dispose()
-    this.pairing.dispose()
     this.relay.stop()
     this.listeners.clear()
   }
@@ -366,7 +346,6 @@ export class MobileRemoteService {
 
   private resetRuntime(): void {
     this.heartbeat.reset()
-    this.pairing.reset()
   }
 
   private broadcast(): void {
