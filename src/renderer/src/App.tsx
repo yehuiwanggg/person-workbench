@@ -353,36 +353,40 @@ export function App(): ReactElement {
   // 打开 DSH 原生设置。供应商/API Key/模型等配置都由 DSH 自己管理，壳只负责
   // 把用户送到原生入口，不另存一份配置；菜单是 DSH DOM，升级后结构变化时
   // 按钮可能失效，但不影响聊天。
-  // 右侧 DSH 栏默认隐藏了侧边栏，账号菜单按钮常常被一起藏起来，直接 click
-  // 没有反应；这里在点击瞬间临时恢复 chrome 树的布局（不影响最终状态），
-  // 拿到真实的「账号菜单」按钮后点「设置」，再还原样式。
+  // 右侧 DSH 栏较窄，侧边栏以隐藏的模态渲染，其外层祖先带 inert。inert 会让
+  // 账号菜单刚点开就关闭；点击瞬间临时解除，等设置面板打开后再还原。
   const openDshSettings = (): void => {
     const webview = chatRef.current
     if (!webview?.executeJavaScript) return
     const code = `(() => {
-      const chrome = [document.documentElement, document.body];
       const click = (el) => { if (el) el.click() };
-      const visible = (el) => el !== null && el.getBoundingClientRect().width > 0;
-      const accountButton = () => document.querySelector('button[aria-label="账号菜单"]');
-      const dialog = [...document.querySelectorAll('[role="dialog"]')].find((el) => (el.innerText || '').includes('通用设置'));
-      if (dialog) return 'focused';
+      const accountButton = () => document.querySelector('[data-slot="sidebar.settings"] button[data-signed-out]') || document.querySelector('button[aria-label="账号菜单"], button[aria-label="Account menu"]');
+      const settingsDialog = () => document.querySelector('[role="dialog"][data-shortcut-modal="settings"]') || [...document.querySelectorAll('[role="dialog"]')].find((el) => /(通用设置|General)/.test(el.innerText || ''));
+      if (settingsDialog()) return 'focused';
       document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-      const dropStyles = () => {
-        chrome.forEach((el) => { el.style.display = el.dataset.pwChromeDisplay || ''; delete el.dataset.pwChromeDisplay });
+      const liftedInert = [];
+      const liftInert = () => {
+        let node = accountButton();
+        while (node) {
+          if (node.inert) {
+            liftedInert.push(node);
+            node.inert = false;
+          }
+          node = node.parentElement;
+        }
       };
-      const liftStyles = () => {
-        chrome.forEach((el) => { el.dataset.pwChromeDisplay = el.style.display; el.style.display = 'block' });
+      const dropInert = () => {
+        liftedInert.forEach((el) => { el.inert = true });
       };
-      if (!visible(accountButton())) {
-        liftStyles();
-      }
+      liftInert();
       setTimeout(() => {
         click(accountButton());
         setTimeout(() => {
-          const item = [...document.querySelectorAll('button, [role="menuitem"]')].find((el) => (el.innerText || '').trim().startsWith('设置'));
+          const label = (el) => ((el.innerText || '').trim().split('\\n')[0] || '');
+          const item = [...document.querySelectorAll('[role="menuitem"], button')].find((el) => /^(设置|Settings)$/.test(label(el)));
           click(item);
-          // 等菜单卸载后再收起临时样式，避免菜单随侧边栏一起被隐藏。
-          setTimeout(dropStyles, 300);
+          // 等设置面板接管焦点后再还原；菜单若没打开，还原 inert 会把它关掉。
+          setTimeout(dropInert, 300);
         }, 400);
       }, 100);
       return 'opening';
