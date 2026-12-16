@@ -144,10 +144,27 @@ export function runFfmpeg(
     child.on('close', (code) => {
       finish(() => {
         if (code === 0) resolve({ stderr })
-        else reject(new Error(`FFmpeg 执行失败（退出码 ${String(code)}）：${tail(stderr)}`))
+        else reject(new Error(ffmpegFailureText(code, stderr)))
       })
     })
   })
+}
+
+/**
+ * FFmpeg 失败时给人看的话。
+ *
+ * 进程被外部结束时 stderr 是空的，原来会拼出「…（退出码 4294967295）：」——冒号后面
+ * 什么都没有，用户完全不知道发生了什么。
+ */
+function ffmpegFailureText(code: number | null, stderr: string): string {
+  const detail = tail(stderr).trim()
+  const rendered = code === null ? '？（进程被结束）' : String(code)
+  if (detail) return `FFmpeg 执行失败（退出码 ${rendered}）：${detail}`
+  // Windows 上被强制结束时退出码是 4294967295（即 -1）；Ctrl+C 是 3221225786。
+  if (code === null || code === -1 || code === 4294967295 || code === 3221225786) {
+    return `FFmpeg 被中断（退出码 ${rendered}）：进程可能是被杀掉或系统资源不足，重试一次通常就好`
+  }
+  return `FFmpeg 执行失败（退出码 ${rendered}）：没有输出错误详情，可以看看导出目录是否可写`
 }
 
 /** 把一张 PNG 首帧编码成指定时长的视频，并统一到目标尺寸/帧率。 */

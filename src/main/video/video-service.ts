@@ -560,6 +560,8 @@ export class VideoService {
       this.startPromise = (async () => {
         await mkdir(this.videoHome, { recursive: true })
         await this.media.start()
+        // 上一次进程被强杀时，任务临时目录来不及删；这里扫一遍超过一天的清掉。
+        await this.sweepStaleTaskDirs()
         const storedSettings = await readJsonFile<Partial<StoredSettings>>(join(this.videoHome, SETTINGS_FILE), {})
         this.settings = {
           ffmpegPath: typeof storedSettings.ffmpegPath === 'string' ? storedSettings.ffmpegPath : '',
@@ -592,6 +594,32 @@ export class VideoService {
     this.active.clear()
     await this.media.close().catch(() => undefined)
     await this.share.stop().catch(() => undefined)
+  }
+
+  /**
+   * 清掉上次进程被强杀时残留的任务临时目录（只清一天前的，正在用的不动）。
+   *
+   * 这些目录里是生成失败的半成品，不清会一直占着系统临时目录。
+   */
+  private async sweepStaleTaskDirs(): Promise<void> {
+    const root = this.tempRoot ?? tmpdir()
+    let names: string[] = []
+    try {
+      names = readdirSync(root)
+    } catch {
+      return
+    }
+    const cutoff = now() - 24 * 60 * 60 * 1000
+    for (const name of names) {
+      if (!name.startsWith('person-workbench-video-task-')) continue
+      const full = join(root, name)
+      try {
+        if ((statSync(full, { throwIfNoEntry: false })?.mtimeMs ?? now()) > cutoff) continue
+        await rm(full, { recursive: true, force: true })
+      } catch {
+        // 删不掉就算了，下次启动再试。
+      }
+    }
   }
 
   private exclusive<T>(task: () => Promise<T>): Promise<T> {
@@ -2110,7 +2138,7 @@ export class VideoService {
           voiceNote = parts.length ? `（含${parts.join('，')}）` : ''
         } catch (error) {
           // 音轨合不进去时退回无声成片，别让整次导出报废。
-          voiceNote = `（音轨合成失败，已导出无声成片：${errorMessage(error).slice(0, 80)}）`
+          voiceNote = `（⚠️ 音轨合成失败，这条是无声成片：${errorMessage(error).slice(0, 80)}）`
         }
       }
       throwIfAborted()
