@@ -226,6 +226,24 @@ export interface VideoShareState {
   token: string
 }
 
+/** 素材体检里发现的一条问题。 */
+export interface VideoAssetIssue {
+  shotId: string
+  /** 分镜序号（从 1 开始）。 */
+  index: number
+  title: string
+  kind: 'blank' | 'silent' | 'duration' | 'missing'
+  detail: string
+}
+
+export interface VideoAssetReport {
+  /** 检查过多少条有素材的镜头。 */
+  checked: number
+  issues: VideoAssetIssue[]
+  /** 体检没做完的原因（例如没配 FFmpeg）。 */
+  note: string
+}
+
 export interface VideoExportEntry {
   /** 文件名（不含目录）。 */
   file: string
@@ -381,6 +399,8 @@ export interface VideoApi {
   stopShare: () => Promise<VideoShareState>
   /** 取消正在进行的导出（没有导出在跑时什么也不做）。 */
   cancelExport: () => Promise<{ cancelled: boolean }>
+  /** 导出前体检：逐镜检查黑帧、静音、时长偏差。 */
+  inspectAssets: (input: { root: string }) => Promise<VideoAssetReport>
   cancelTask: (input: { root: string; taskId: string }) => Promise<VideoMutationResult>
   retryTask: (input: { root: string; taskId: string }) => Promise<VideoMutationResult>
   exportVideo: (input: { root: string; fileName?: string }) => Promise<VideoMutationResult & { path: string }>

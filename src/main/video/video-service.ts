@@ -36,6 +36,8 @@ import {
   type VideoProviderId,
   type VideoProviderSaveInput,
   type VideoProviderSummary,
+  type VideoAssetIssue,
+  type VideoAssetReport,
   type VideoProjectSummary,
   type VideoShareState,
   type VideoProviderTestResult,
@@ -46,6 +48,7 @@ import {
   type VideoTaskView,
   type VideoWorkbenchState,
 } from '../../shared/video'
+import { findAssetIssues, parseMediaReport } from './render/quality'
 import { VideoMediaServer } from './media-server'
 import { VideoShareServer } from './share-server'
 import { buildSrt, subtitleTextOf } from '../../shared/subtitles'
@@ -61,7 +64,7 @@ import { wanxiangProvider } from './providers/wanxiang'
 import { VideoSecretStore } from './secrets'
 import { buildTemplateStoryboard } from './storyboard'
 import { buildPonyWorkflow, PONY_STEPS } from './providers/pony-workflow'
-import { buildAudioMix, buildVoiceTrack, burnSubtitles, encodeImageClip, exportConcat, extractCover, muxAudio, resolveFfmpeg } from './render/ffmpeg'
+import { buildAudioMix, buildVoiceTrack, burnSubtitles, encodeImageClip, exportConcat, extractCover, muxAudio, resolveFfmpeg, runFfmpeg } from './render/ffmpeg'
 import { synthesizeToWav } from './voice'
 import { musicTrackSeconds, overflowShots, planVoiceSegments } from '../../shared/audio'
 import { isMusicMood, musicMoodLabel, synthesizeMusic, type MusicMood } from './music'
@@ -1941,6 +1944,76 @@ export class VideoService {
     if (!run) return { cancelled: false }
     run.controller.abort(new Error('导出已取消'))
     return { cancelled: true }
+  }
+
+  /**
+   * 导出前体检：逐镜跑一次 ffmpeg（黑场 + 音量 + 时长），把「有文件但内容是空的」
+   * 的镜头挑出来。一次 ffmpeg 拿三种信息，几十秒的片子也就几百毫秒。
+   */
+  async inspectAssets(input: { root: string }): Promise<VideoAssetReport> {
+    await this.start()
+    const root = await this.validateRoot(input.root)
+    const shots = await this.loadShots(root)
+    const paths = this.projectPaths(root)
+    const ffmpeg = this.ffmpegResolved()
+    const done = shots.filter((shot) => shot.status === 'done')
+    if (!ffmpeg) {
+      return { checked: 0, issues: [], note: '未找到 FFmpeg，无法体检素材' }
+    }
+    const issues: VideoAssetIssue[] = []
+    let checked = 0
+    for (const shot of done) {
+      const file = shot.assetFile ?? shot.previewFile
+      if (!file) {
+        issues.push({
+          shotId: shot.id,
+          index: shot.index,
+          title: shot.title,
+          kind: 'missing',
+          detail: '没有可用素材',
+        })
+        continue
+      }
+      const full = join(paths.assetsDir, file)
+      if (!existsSync(full)) {
+        issues.push({
+          shotId: shot.id,
+          index: shot.index,
+          title: shot.title,
+          kind: 'missing',
+          detail: `素材文件不见了：${file}`,
+        })
+        continue
+      }
+      checked += 1
+      // 只对视频素材做黑场/音量分析；纯图片素材没有音轨也没有黑场概念。
+      if (shot.assetKind !== 'video') continue
+      try {
+        const { stderr } = await runFfmpeg(ffmpeg, [
+          '-hide_banner', '-i', full,
+          '-vf', 'blackdetect=d=0.1:pix_th=0.10',
+          '-af', 'volumedetect',
+          '-f', 'null', '-',
+        ], 2 * 60 * 1000)
+        const report = parseMediaReport(stderr)
+        for (const issue of findAssetIssues(report, shot.durationSec)) {
+          issues.push({ shotId: shot.id, index: shot.index, title: shot.title, ...issue })
+        }
+      } catch (error) {
+        issues.push({
+          shotId: shot.id,
+          index: shot.index,
+          title: shot.title,
+          kind: 'missing',
+          detail: `读取素材失败：${errorMessage(error).slice(0, 80)}`,
+        })
+      }
+    }
+    return {
+      checked,
+      issues,
+      note: issues.length ? '' : '素材看起来没问题',
+    }
   }
 
   private pump(): void {

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { ReactElement } from 'react'
-import type { VideoAspect, VideoProject, VideoShareState, VideoShot } from '../../../../shared/video'
+import type { VideoAspect, VideoAssetReport, VideoProject, VideoShareState, VideoShot } from '../../../../shared/video'
 import { qrMatrix, qrPath } from '../../../../shared/qr'
 import {
   errorText,
@@ -20,6 +20,14 @@ function padNo(value: number): string {
 /** 二维码 viewBox：矩阵边长 + 两侧各 4 格留白（qrPath 已按这个偏移画块）。 */
 function qrSize(url: string): number {
   return qrMatrix(url).length + 8
+}
+
+/** 体检问题类型 → 界面上的说法。 */
+const ISSUE_LABELS: Record<VideoAssetReport['issues'][number]['kind'], string> = {
+  blank: '黑场',
+  silent: '静音',
+  duration: '时长偏差',
+  missing: '缺素材',
 }
 
 /** 文件大小：导出记录里只要一个粗略量级，别摆一长串数字。 */
@@ -50,6 +58,9 @@ export function TimelineView({ root, state, busy, exportProgress, run, onTab, no
   const [previewFile, setPreviewFile] = useState<string | null>(null)
   // 分享状态：只在本页有效，停止分享或切走后链接就失效。
   const [share, setShare] = useState<VideoShareState | null>(null)
+  // 素材体检结果：只在点过「素材体检」后显示。
+  const [report, setReport] = useState<VideoAssetReport | null>(null)
+  const [inspecting, setInspecting] = useState(false)
   const [exportNameDraft, setExportNameDraft] = useState(`${project.name}_${String(project.targetDuration)}s`)
   const exportDir = project.exportDir?.trim() || joinPath(root, 'exports')
 
@@ -189,6 +200,19 @@ export function TimelineView({ root, state, busy, exportProgress, run, onTab, no
       if (!result.cancelled) notify('当前没有正在进行的导出')
     } catch (failure) {
       notify(errorText(failure))
+    }
+  }
+
+  /** 导出前体检：逐镜检查黑帧、静音、时长偏差。 */
+  const inspectAssets = async (): Promise<void> => {
+    if (inspecting) return
+    setInspecting(true)
+    try {
+      setReport(await window.personWorkbench.video.inspectAssets({ root }))
+    } catch (failure) {
+      notify(errorText(failure))
+    } finally {
+      setInspecting(false)
     }
   }
 
@@ -573,7 +597,36 @@ export function TimelineView({ root, state, busy, exportProgress, run, onTab, no
           {busy && exportProgress ? (
             <button className="btn sm ghost" type="button" onClick={() => void cancelExport()}>取消导出</button>
           ) : null}
+          <button
+            className="btn sm ghost"
+            type="button"
+            disabled={busy || inspecting || !settings.ffmpegAvailable || !done.length}
+            onClick={() => void inspectAssets()}
+          >
+            {inspecting ? '体检中…' : '素材体检'}
+          </button>
         </div>
+        {report ? (
+          <div className={`asset-report ${report.issues.length ? 'has-issues' : ''}`} role="status">
+            <div className="asset-report-head">
+              <span>
+                体检了 {report.checked} 条素材
+                {report.issues.length ? ` · 发现 ${report.issues.length} 条问题` : ` · ${report.note || '没问题'}`}
+              </span>
+              <button className="btn xs ghost" type="button" onClick={() => setReport(null)}>收起</button>
+            </div>
+            {report.issues.length ? (
+              <ul className="asset-issues">
+                {report.issues.map((issue) => (
+                  <li key={`${issue.shotId}-${issue.kind}`} className={`asset-issue ${issue.kind}`}>
+                    <b>#{padNo(issue.index)} {issue.title}</b>
+                    <span>{ISSUE_LABELS[issue.kind]}：{issue.detail}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+          </div>
+        ) : null}
         {exportProgress ? (
           <div className="export-progress" role="status" aria-live="polite">
             <div className="export-progress-head">

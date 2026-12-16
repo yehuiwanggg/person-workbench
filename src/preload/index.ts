@@ -44,6 +44,7 @@ import type {
   VideoMutationResult,
   VideoProviderTestResult,
   VideoProjectSummary,
+  VideoAssetReport,
   VideoSignal,
   VideoShareState,
   VideoWorkbenchState,
@@ -154,6 +155,8 @@ const api: PersonWorkbenchApi = {
       ipcRenderer.invoke('video:stop-share') as Promise<VideoShareState>,
     cancelExport: () =>
       ipcRenderer.invoke('video:cancel-export') as Promise<{ cancelled: boolean }>,
+    inspectAssets: (input) =>
+      ipcRenderer.invoke('video:inspect-assets', input) as Promise<VideoAssetReport>,
     cancelTask: (input) =>
       ipcRenderer.invoke('video:cancel-task', input) as Promise<VideoMutationResult>,
     retryTask: (input) =>

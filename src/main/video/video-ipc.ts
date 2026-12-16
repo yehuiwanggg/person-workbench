@@ -162,6 +162,11 @@ export function registerVideoIpc(service: VideoService, getWindow: WindowProvide
 
   handle<{ cancelled: boolean }>('video:cancel-export', () => service.cancelExport())
 
+  handle('video:inspect-assets', (_event, raw) => {
+    const input = (raw && typeof raw === 'object' ? raw : {}) as { root?: unknown }
+    return service.inspectAssets({ root: ensureRoot(input.root) })
+  })
+
   handle<VideoMutationResult>('video:retry-task', (_event, raw) => {
     const input = (raw && typeof raw === 'object' ? raw : {}) as { root?: unknown; taskId?: unknown }
     return service.retryTask({ root: ensureRoot(input.root), taskId: String(input.taskId ?? '') })

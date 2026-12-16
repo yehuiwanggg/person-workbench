@@ -2175,3 +2175,68 @@
 .video-workbench .export-share-actions {
   margin-top: 4px;
 }
+
+/* 素材体检结果：贴在导出按钮下方，有问题时用暖色提示。 */
+.video-workbench .asset-report {
+  margin: 8px 0 0;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  font-size: 12px;
+}
+
+.video-workbench .asset-report.has-issues {
+  border-color: rgba(180, 35, 24, 0.45);
+  background: rgba(180, 35, 24, 0.06);
+}
+
+.video-workbench .asset-report-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.video-workbench .asset-report-head span {
+  flex: 1;
+  min-width: 0;
+}
+
+.video-workbench .asset-issues {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.video-workbench .asset-issue {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+}
+
+.video-workbench .asset-issue b {
+  font-weight: 600;
+  flex: none;
+}
+
+.video-workbench .asset-issue span {
+  color: var(--muted, #6b7280);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 头部按钮变多以后「已保存」曾被挤成竖排：它不该换行，也不该被压缩。 */
+.video-workbench .proj-save {
+  flex: none;
+  white-space: nowrap;
+}
+
+.video-workbench .projbar .btn.sm {
+  flex: none;
+  white-space: nowrap;
+}
