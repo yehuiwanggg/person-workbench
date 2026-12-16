@@ -111,7 +111,19 @@ export function videoSummaryText(state) {
     lines.push(`失败任务：${failed.length} 个${firstReason ? `（例如：${String(firstReason).slice(0, 80)}）` : ''}`)
   }
   if (typeof project?.exportFile === 'string' && project.exportFile) {
-    lines.push(`最近导出：${project.exportFile}`)
+    // 只记文件名，文件可能被手工挪走/删掉；模型读状态时不能跟着说假话。
+    const exportDir = typeof project.exportDir === 'string' && project.exportDir.trim()
+      ? project.exportDir.trim()
+      : join(root, 'exports')
+    const exportPath = join(exportDir, project.exportFile)
+    lines.push(existsSync(exportPath)
+      ? `最近导出：${project.exportFile}`
+      : `上次导出的 ${project.exportFile} 已经不在导出目录（${exportDir}），可能需要重新导出`)
+    // 导出之后又改过分镜：成片不是最新内容，模型别拿旧成片当结论。
+    const exportedAt = numberOr(project.exportedAt, 0)
+    if (exportedAt > 0 && shots.some((shot) => shot?.status === 'done' && numberOr(shot?.updatedAt, 0) > exportedAt)) {
+      lines.push('注意：导出之后分镜又改过，这条成片不是最新内容。')
+    }
   }
   return lines.join('\n')
 }

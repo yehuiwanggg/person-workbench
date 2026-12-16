@@ -62,6 +62,9 @@ test('摘要包含项目参数、分镜状态、任务和导出', async (t) => {
       { status: 'error', error: 'Provider 未配置', provider: 'wanxiang' },
     ],
   }))
+  // 成片真实存在时才应该显示「最近导出」，这里补一个占位文件。
+  await mkdir(join(root, 'exports'), { recursive: true })
+  await writeFile(join(root, 'exports', 'demo.mp4'), 'x')
   const text = videoSummaryText(readVideoState(root))
   assert.match(text, /项目「演示片」· 9:16 720x1280 · 目标 30s/)
   assert.match(text, /分镜：3 镜（已完成 1 · 失败 1 · 待生成 1）/)
@@ -80,6 +83,41 @@ test('损坏的 JSON 不会让工具崩，按空状态处理', async (t) => {
   const state = readVideoState(root)
   assert.equal(state.project, null)
   assert.match(videoSummaryText(state), /还没有内容/)
+})
+
+test('导出文件被删掉时，摘要说明它已经不在了', async (t) => {
+  const home = await workspace(t)
+  const root = join(home, 'video')
+  await mkdir(root, { recursive: true })
+  await writeFile(join(root, 'project.json'), JSON.stringify({
+    name: '演示', targetDuration: 10, exportFile: 'gone.mp4',
+  }))
+  const missing = videoSummaryText(readVideoState(root))
+  assert.match(missing, /上次导出的 gone\.mp4 已经不在导出目录/)
+
+  await mkdir(join(root, 'exports'), { recursive: true })
+  await writeFile(join(root, 'exports', 'gone.mp4'), 'x')
+  const present = videoSummaryText(readVideoState(root))
+  assert.match(present, /最近导出：gone\.mp4/)
+  assert.doesNotMatch(present, /已经不在/)
+})
+
+test('导出后分镜又改过时给出提醒', async (t) => {
+  const home = await workspace(t)
+  const root = join(home, 'video')
+  await mkdir(join(root, 'exports'), { recursive: true })
+  await writeFile(join(root, 'exports', 'demo.mp4'), 'x')
+  await writeFile(join(root, 'project.json'), JSON.stringify({
+    name: '演示', exportFile: 'demo.mp4', exportedAt: 1_000,
+  }))
+  const fresh = { version: 1, shots: [{ index: 1, status: 'done', durationSec: 4, updatedAt: 900 }] }
+  const dirty = { version: 1, shots: [{ index: 1, status: 'done', durationSec: 4, updatedAt: 2_000 }] }
+
+  await writeFile(join(root, 'storyboard.json'), JSON.stringify(fresh))
+  assert.doesNotMatch(videoSummaryText(readVideoState(root)), /不是最新内容/)
+
+  await writeFile(join(root, 'storyboard.json'), JSON.stringify(dirty))
+  assert.match(videoSummaryText(readVideoState(root)), /注意：导出之后分镜又改过/)
 })
 
 test('video_status 读磁盘并返回摘要，video_open 广播 type=video', async (t) => {

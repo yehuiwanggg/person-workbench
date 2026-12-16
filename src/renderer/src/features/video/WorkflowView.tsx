@@ -74,10 +74,13 @@ export function WorkflowView({ state, busy, run, onTab }: VideoViewProps): React
       cost: '¥0.00', badge: '本地 FFmpeg', sub: `${project.resolution} · ${project.fps}fps`,
     },
     '成片导出': {
-      dot: project.exportFile ? 'run' : 'idle', text: project.exportFile ? '已导出' : '待运行',
+      dot: project.exportFile && !state.exportMissing ? 'run' : project.exportFile ? 'err' : 'idle',
+      text: project.exportFile
+        ? state.exportMissing ? '文件已丢失' : state.exportStale ? '需重新导出' : '已导出'
+        : '待运行',
       cost: '¥0.00', badge: 'MP4', sub: `${project.resolution} · ${project.fps}fps`,
     },
-  }), [done.length, failed.length, imageProvider, localCount, cloudCount, pictureCost, project.aspect, project.exportFile, project.fps, project.resolution, project.style, project.targetDuration, running.length, scriptProvider, settings.ffmpegAvailable, shots.length, totalDuration])
+  }), [done.length, failed.length, imageProvider, localCount, cloudCount, pictureCost, project.aspect, project.exportFile, project.fps, project.resolution, project.style, project.targetDuration, running.length, scriptProvider, settings.ffmpegAvailable, shots.length, state.exportMissing, state.exportStale, totalDuration])
 
   const saveParameters = async (): Promise<void> => {
     const duration = Number(durationDraft)
@@ -179,6 +182,8 @@ export function WorkflowView({ state, busy, run, onTab }: VideoViewProps): React
         shots={shots}
         providers={providers}
         settings={settings}
+        exportMissing={state.exportMissing}
+        exportStale={state.exportStale}
         busy={busy}
         topicDraft={topicDraft}
         styleDraft={styleDraft}

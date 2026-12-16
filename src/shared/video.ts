@@ -179,6 +179,21 @@ export function shotsToReassign(
   })
 }
 
+/**
+ * 成片导出后分镜是否又改过。
+ *
+ * 只比 `project.updatedAt` 会把「改了字幕开关」这类无关操作也算成过期，
+ * 所以只看镜头本身的时间戳：有镜头在导出之后被改过/重新生成过，就该提示重新导出。
+ */
+export function exportIsStale(
+  exportedAt: number | null,
+  shots: readonly Pick<VideoShot, 'updatedAt' | 'status'>[],
+): boolean {
+  if (!exportedAt) return false
+  // 只算会进成片的镜头（已完成），失败/待生成的不影响已导出的成片。
+  return shots.some((shot) => shot.status === 'done' && shot.updatedAt > exportedAt)
+}
+
 export interface VideoTaskView {
   id: string
   projectRoot: string
@@ -230,6 +245,13 @@ export interface VideoWorkbenchState {
   tasks: VideoTaskView[]
   settings: VideoRuntimeSettings
   templates: VideoTemplate[]
+  /**
+   * 上次导出的成片是否还在导出目录里。
+   * 用户可能手工挪走/删掉成片，界面不能继续显示一个不存在的文件。
+   */
+  exportMissing: boolean
+  /** 导出之后分镜又改过：成片已经不是最新内容。 */
+  exportStale: boolean
   updatedAt: number
 }
 

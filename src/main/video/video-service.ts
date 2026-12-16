@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import {
   comfyDimensions,
+  exportIsStale,
   isVideoAspect,
   isVideoProviderId,
   isVideoRoutePolicy,
@@ -788,8 +789,21 @@ export class VideoService {
       tasks,
       settings: runtimeSettings,
       templates: [...VIDEO_TEMPLATES],
+      exportMissing: this.exportFileMissing(root, project),
+      exportStale: exportIsStale(project.exportedAt, shots),
       updatedAt: now(),
     }
+  }
+
+  /**
+   * 上次导出的成片还在不在。
+   * 只记文件名的话，用户把文件挪走/删掉后界面仍会显示「上次导出 xxx.mp4」，
+   * 模型读状态时也会被带偏，所以状态里显式给一个标记让界面说实话。
+   */
+  private exportFileMissing(root: string, project: VideoProject): boolean {
+    if (!project.exportFile) return false
+    const exportDir = project.exportDir ? resolve(project.exportDir) : this.projectPaths(root).exportsDir
+    return !existsSync(join(exportDir, project.exportFile))
   }
 
   async openProject(rawRoot: string): Promise<VideoWorkbenchState> {

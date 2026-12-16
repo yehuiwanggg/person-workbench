@@ -17,6 +17,10 @@ interface WorkflowInspectorProps {
   shots: VideoShot[]
   providers: VideoProviderSummary[]
   settings: VideoRuntimeSettings
+  /** 上次导出的成片是否已经不在导出目录里。 */
+  exportMissing: boolean
+  /** 导出后分镜又改过，成片不是最新内容。 */
+  exportStale: boolean
   busy: boolean
   topicDraft: string
   styleDraft: string
@@ -39,7 +43,7 @@ interface WorkflowInspectorProps {
 
 export function WorkflowInspector(props: WorkflowInspectorProps): ReactElement {
   const {
-    selected, status, project, shots, providers, settings, busy,
+    selected, status, project, shots, providers, settings, exportMissing, exportStale, busy,
     topicDraft, styleDraft, durationDraft, aspectDraft, imageProvider,
     onTopicDraft, onStyleDraft, onDurationDraft, onAspectDraft,
     onSaveParameters, onGenerateStoryboard, onGenerateShots, onAssignProvider, onTab,
@@ -167,9 +171,15 @@ export function WorkflowInspector(props: WorkflowInspectorProps): ReactElement {
 
         {selected === '成片导出' ? (
           <div className="ins-sec">
-            <div className="kv"><span>导出状态</span><b>{project.exportFile ? '已导出' : '尚未导出'}</b></div>
+            <div className="kv"><span>导出状态</span><b>{project.exportFile ? (exportMissing ? '文件已丢失' : '已导出') : '尚未导出'}</b></div>
             <div className="kv"><span>输出文件</span><b className="mono">{project.exportFile ?? '—'}</b></div>
-            <div className="fbox ins-gap">在「成片」页检查镜头就绪情况、选择导出目录并导出 MP4。</div>
+            <div className="fbox ins-gap">
+              {exportMissing
+                ? '记录里的成片已经不在导出目录（被移动或删除），到「成片」页重新导出一次。'
+                : exportStale
+                  ? '导出之后分镜又改过，这条成片不是最新内容，建议重新导出。'
+                : '在「成片」页检查镜头就绪情况、选择导出目录并导出 MP4。'}
+            </div>
           </div>
         ) : null}
       </div>

@@ -115,7 +115,9 @@ export function TimelineView({ root, state, busy, run, onTab, notify }: VideoVie
           <span className="tag mono">{project.fps}fps</span>
           <div className="grow" />
           <span className="muted" style={{ fontSize: 11 }}>
-            {project.exportFile ? `上次导出 ${project.exportFile}` : '尚未导出'}
+            {project.exportFile
+              ? `上次导出 ${project.exportFile}${state.exportMissing ? '（文件已不在导出目录）' : state.exportStale ? '（分镜有改动，需重新导出）' : ''}`
+              : '尚未导出'}
           </span>
         </div>
 
@@ -334,6 +336,9 @@ export function TimelineView({ root, state, busy, run, onTab, notify }: VideoVie
             {project.exportFile ? (
               <>
                 <div className="fbox mono export-dir-path">{joinPath(exportDir, project.exportFile)} · {formatClock(project.exportedAt)}</div>
+                {state.exportMissing ? (
+                  <div className="fhint">这个文件已经不在导出目录里（被移动或删除），重新导出一次即可。</div>
+                ) : null}
                 <div className="export-dir-actions">
                   <button className="btn sm ghost" type="button" onClick={() => void openExportDir()}>打开导出目录</button>
                 </div>
