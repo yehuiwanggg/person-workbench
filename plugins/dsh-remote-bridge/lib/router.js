@@ -252,6 +252,24 @@ export async function handleRequest(req, res, bridge) {
       return sendJson(res, 200, { ok: true, ...(await bridge.getSessionTodos(decodeURIComponent(todos[1]))) })
     }
 
+    const goal = pathname.match(/^\/sessions\/([^/]+)\/goal$/)
+    if (method === 'GET' && goal) {
+      return sendJson(res, 200, { ok: true, ...(await bridge.getSessionGoal(decodeURIComponent(goal[1]))) })
+    }
+
+    const commands = pathname.match(/^\/sessions\/([^/]+)\/commands$/)
+    if (method === 'GET' && commands) {
+      return sendJson(res, 200, { ok: true, ...(await bridge.listSessionCommands(decodeURIComponent(commands[1]))) })
+    }
+    if (method === 'POST' && commands) {
+      if (!isJsonRequest(req)) return sendError(res, 415, 'json_required', '只接受 application/json')
+      const body = await readJsonBody(req)
+      return sendJson(res, 200, {
+        ok: true,
+        ...(await bridge.executeSessionCommand(decodeURIComponent(commands[1]), body?.line)),
+      })
+    }
+
     const queueItem = pathname.match(/^\/sessions\/([^/]+)\/queue\/([^/]+)$/)
     if (method === 'POST' && queueItem) {
       if (!isJsonRequest(req)) return sendError(res, 415, 'json_required', '只接受 application/json')

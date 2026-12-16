@@ -25,6 +25,18 @@ function fakeBridge() {
       return { accepted: true, interrupted: 0 }
     },
     modelCatalog: async () => ({ default: null, groups: [] }),
+    getSessionGoal: async (sessionId) => ({
+      sessionId,
+      goal: { objective: '接完 MQTT 告警', phase: 'active', roundsStarted: 2 },
+    }),
+    listSessionCommands: async (sessionId) => ({
+      sessionId,
+      commands: [{ name: 'goal', description: 'Set or view the goal' }, { name: 'plan', description: 'Enter plan mode' }],
+    }),
+    executeSessionCommand: async (sessionId, line) => {
+      calls.push({ sessionId, line })
+      return { sessionId, accepted: true, commandId: 'cmd-1' }
+    },
     async *followSession() {
       yield { type: 'snapshot', sessionId: 's1', cursor: 1, hasMore: false, items: [] }
       yield { type: 'event', sessionId: 's1', item: { seq: 1, kind: 'assistant', text: 'ok' } }
@@ -111,3 +123,32 @@ test('stop 走停止语义 B 的路由', async () => {
   })
 })
 
+test('goal 路由返回当前目标', async () => {
+  await withServer(async ({ port }) => {
+    const response = await fetch(`http://127.0.0.1:${port}/remote-bridge/sessions/s1/goal`, { headers: auth('test-token') })
+    assert.equal(response.status, 200)
+    const body = await response.json()
+    assert.equal(body.ok, true)
+    assert.equal(body.goal.objective, '接完 MQTT 告警')
+    assert.equal(body.goal.phase, 'active')
+  })
+})
+
+test('commands 路由列出命令并转发执行', async () => {
+  await withServer(async ({ port, bridge }) => {
+    const listed = await fetch(`http://127.0.0.1:${port}/remote-bridge/sessions/s1/commands`, { headers: auth('test-token') })
+    assert.equal(listed.status, 200)
+    const list = await listed.json()
+    assert.deepEqual(list.commands.map((item) => item.name), ['goal', 'plan'])
+
+    const executed = await fetch(`http://127.0.0.1:${port}/remote-bridge/sessions/s1/commands`, {
+      method: 'POST',
+      headers: { ...auth('test-token'), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ line: '/goal 接完 MQTT 告警' }),
+    })
+    assert.equal(executed.status, 200)
+    const body = await executed.json()
+    assert.equal(body.accepted, true)
+    assert.deepEqual(bridge.calls.at(-1), { sessionId: 's1', line: '/goal 接完 MQTT 告警' })
+  })
+})

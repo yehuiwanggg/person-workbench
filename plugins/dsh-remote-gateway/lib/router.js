@@ -350,6 +350,23 @@ export async function handleRequest(req, res, upstream, access = null) {
       return sendJson(req, res, 200, await upstream.getSessionTodos(cleanSessionId(decodeURIComponent(todos[1]))))
     }
 
+    const goal = pathname.match(/^\/sessions\/([^/]+)\/goal$/)
+    if (method === 'GET' && goal) {
+      return sendJson(req, res, 200, await upstream.getSessionGoal(cleanSessionId(decodeURIComponent(goal[1]))))
+    }
+
+    const commands = pathname.match(/^\/sessions\/([^/]+)\/commands$/)
+    if (method === 'GET' && commands) {
+      return sendJson(req, res, 200, await upstream.listSessionCommands(cleanSessionId(decodeURIComponent(commands[1]))))
+    }
+    if (method === 'POST' && commands) {
+      const body = await readJson(req, upstream)
+      return sendJson(req, res, 200, await upstream.executeSessionCommand(
+        cleanSessionId(decodeURIComponent(commands[1])),
+        typeof body?.line === 'string' ? body.line : '',
+      ))
+    }
+
     const queueItem = pathname.match(/^\/sessions\/([^/]+)\/queue\/([^/]+)$/)
     if (method === 'POST' && queueItem) {
       const body = await readJson(req, upstream)
@@ -505,4 +522,3 @@ export async function handleRequest(req, res, upstream, access = null) {
 }
 
 export { MAX_BODY_BYTES }
-

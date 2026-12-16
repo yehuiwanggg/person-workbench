@@ -731,6 +731,8 @@ export class RemoteBridge {
         fileUploads: this.#hasService('fileUploads', 'upload'),
         tasks: this.#hasService('subagents', 'listDescendants'),
         todos: this.#hasService('sessionController', 'projections'),
+        goal: this.#hasService('sessionController', 'projections'),
+        commands: this.#hasService('commands', 'execute'),
       },
       pid: process.pid,
     }
@@ -1001,6 +1003,77 @@ export class RemoteBridge {
             : 'pending',
       }))
     return { sessionId, todos }
+  }
+
+  /**
+   * 会话当前目标（DSH goal 投影）。手机端只读展示「进行中的目标」，
+   * 设置/暂停/清除一律走 /goal 命令，桥不另造一套目标协议。
+   */
+  async getSessionGoal(sessionId) {
+    if (typeof sessionId !== 'string' || sessionId.trim() === '') throw badRequest('sessionId 不能为空')
+    const controller = this.#service('sessionController', 'projections')
+    const value = await controller.projections({ sessionId }, requestSignal())
+    const projection = value && value.values ? value.values.goal : null
+    const snapshot = projection && projection.goal
+    if (!snapshot || typeof snapshot.objective !== 'string' || snapshot.objective.trim() === '') {
+      return { sessionId, goal: null }
+    }
+    return {
+      sessionId,
+      goal: {
+        objective: snapshot.objective.trim(),
+        phase: typeof snapshot.phase === 'string' ? snapshot.phase : '',
+        roundsStarted: Number.isSafeInteger(projection.roundsStarted) ? projection.roundsStarted : 0,
+        ...(Number.isSafeInteger(snapshot.maxGoalRounds) ? { maxGoalRounds: snapshot.maxGoalRounds } : {}),
+        ...(snapshot.blockedReason && typeof snapshot.blockedReason === 'object'
+          ? { blockedReason: String(snapshot.blockedReason.message ?? snapshot.blockedReason.code ?? '') }
+          : {}),
+        ...(Number.isFinite(projection.updatedAt) ? { updatedAt: projection.updatedAt } : {}),
+      },
+    }
+  }
+
+  /** 会话可用的斜杠命令（DSH commands 注册表），给手机端做 /plan、/goal 提示。 */
+  async listSessionCommands(sessionId) {
+    const agent = await this.#agentFor(sessionId)
+    const commands = this.#service('commands', 'list')
+    const items = commands
+      .list(agent)
+      .filter((item) => item && typeof item.name === 'string' && item.name !== '')
+      .map((item) => ({
+        name: item.name,
+        description: typeof item.description === 'string' ? item.description : '',
+        ...(item.input && typeof item.input.hint === 'string' && item.input.hint ? { hint: item.input.hint } : {}),
+      }))
+    return { sessionId, commands: items }
+  }
+
+  /**
+   * 执行一条斜杠命令（/plan、/goal ...）。命令不经过模型，走 DSH 自己的解析。
+   * 只接受以 / 开头的文本，避免把普通消息误当成命令执行。
+   */
+  async executeSessionCommand(sessionId, line) {
+    const text = typeof line === 'string' ? line.trim() : ''
+    if (!text.startsWith('/')) throw badRequest('命令必须以 / 开头')
+    const agent = await this.#agentFor(sessionId)
+    const commands = this.#service('commands', 'execute')
+    const execution = await commands.execute(agent, text, [], requestSignal(60_000))
+    return {
+      sessionId,
+      accepted: Boolean(execution),
+      commandId: execution && typeof execution.commandId === 'string' ? execution.commandId : null,
+    }
+  }
+
+  /** 取一个会话的 live agent；会被会话服务标记为不可用时按 not_found 处理。 */
+  async #agentFor(sessionId) {
+    if (typeof sessionId !== 'string' || sessionId.trim() === '') throw badRequest('sessionId 不能为空')
+    const controller = this.#service('sessionController', 'resolveAgent')
+    const found = await controller.resolveAgent(sessionId)
+    if (!found || 'error' in found || !found.agent) {
+      throw badRequest(`会话不存在或不可用：${sessionId}`, 'not_found')
+    }
+    return found.agent
   }
 
   /**

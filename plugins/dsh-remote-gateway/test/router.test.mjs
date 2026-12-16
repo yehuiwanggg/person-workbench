@@ -26,6 +26,20 @@ function fakeUpstream(overrides = {}) {
     stopSession: async (sessionId) => ({ ok: true, sessionId, accepted: true, interrupted: 0 }),
     modelCatalog: async () => ({ ok: true, groups: [] }),
     listAttentions: async () => ({ ok: true, items: [{ id: 'a1', kind: 'question', status: 'pending' }] }),
+    getSessionGoal: async (sessionId) => ({
+      ok: true,
+      sessionId,
+      goal: { objective: '接完 MQTT 告警', phase: 'active', roundsStarted: 1 },
+    }),
+    listSessionCommands: async (sessionId) => ({
+      ok: true,
+      sessionId,
+      commands: [{ name: 'goal', description: 'Set or view the goal' }],
+    }),
+    executeSessionCommand: async (sessionId, line) => {
+      calls.push({ kind: 'command', sessionId, line })
+      return { ok: true, sessionId, accepted: true, commandId: 'cmd-1' }
+    },
     answerAttention: async (attentionId, answers) => ({ ok: true, attentionId, answers }),
     decideAttention: async (attentionId, decision) => ({ ok: true, attentionId, decision }),
     listQuestions: async () => ({ ok: true, items: [] }),
@@ -265,3 +279,26 @@ test('stop 转发到桥的停止路由', async () => {
   })
 })
 
+test('goal 与命令列表/执行都代理到桥', async () => {
+  const upstream = fakeUpstream()
+  await withServer(upstream, async ({ port }) => {
+    const goal = await fetch(`http://127.0.0.1:${port}${PREFIX}/sessions/s1/goal`)
+    assert.equal(goal.status, 200)
+    const goalBody = await goal.json()
+    assert.equal(goalBody.goal.objective, '接完 MQTT 告警')
+
+    const listed = await fetch(`http://127.0.0.1:${port}${PREFIX}/sessions/s1/commands`)
+    assert.equal(listed.status, 200)
+    assert.deepEqual((await listed.json()).commands.map((item) => item.name), ['goal'])
+
+    const executed = await fetch(`http://127.0.0.1:${port}${PREFIX}/sessions/s1/commands`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ line: '/goal 接完 MQTT 告警' }),
+    })
+    assert.equal(executed.status, 200)
+    const executedBody = await executed.json()
+    assert.equal(executedBody.accepted, true)
+    assert.deepEqual(upstream.calls.at(-1), { kind: 'command', sessionId: 's1', line: '/goal 接完 MQTT 告警' })
+  })
+})

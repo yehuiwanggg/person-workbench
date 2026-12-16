@@ -130,6 +130,22 @@ export class BridgeUpstream {
     return this.#json(`/sessions/${encodeURIComponent(sessionId)}/todos`)
   }
 
+  getSessionGoal(sessionId) {
+    return this.#json(`/sessions/${encodeURIComponent(sessionId)}/goal`)
+  }
+
+  listSessionCommands(sessionId) {
+    return this.#json(`/sessions/${encodeURIComponent(sessionId)}/commands`)
+  }
+
+  executeSessionCommand(sessionId, line) {
+    return this.#json(`/sessions/${encodeURIComponent(sessionId)}/commands`, {
+      method: 'POST',
+      headers: JSON_HEADERS,
+      body: JSON.stringify({ line }),
+    })
+  }
+
   updateQueue(sessionId, itemId, body = {}) {
     return this.#json(`/sessions/${encodeURIComponent(sessionId)}/queue/${encodeURIComponent(itemId)}`, {
       method: 'POST',
