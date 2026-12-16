@@ -85,6 +85,10 @@ export interface VideoProject {
   musicFile: string | null
   /** 配乐在成片里的音量（相对旁白），0–1。 */
   musicVolume: number
+  /** 本地配音使用的系统语音名；null 表示自动挑一个中文语音。 */
+  voiceName: string | null
+  /** 本地配音语速：SAPI 的 -10…10 档，0 为常速。 */
+  voiceRate: number
   /** 导出画质档位：high 保画质、balanced 默认、small 省体积。 */
   exportQuality: VideoExportQuality
   /** 导出时抽一帧存成封面图（同名 .jpg）。 */
@@ -114,6 +118,8 @@ export type VideoProjectPatch = Partial<Pick<
   | 'subtitles'
   | 'musicFile'
   | 'musicVolume'
+  | 'voiceName'
+  | 'voiceRate'
   | 'exportQuality'
   | 'exportCover'
   | 'exportDir'
@@ -227,6 +233,13 @@ export interface VideoShareState {
 }
 
 /** 素材体检里发现的一条问题。 */
+/** 本地可用的配音音色（来自 Windows SAPI）。 */
+export interface VideoVoiceOption {
+  name: string
+  culture: string
+  gender: string
+}
+
 export interface VideoAssetIssue {
   shotId: string
   /** 分镜序号（从 1 开始）。 */
@@ -375,6 +388,8 @@ export interface VideoApi {
   generateSubtitles: (input: { root: string }) => Promise<VideoMutationResult>
   /** 用本地 TTS 给每镜旁白配音，导出时合成到成片音轨。 */
   generateVoice: (input: { root: string; shotIds?: string[] }) => Promise<VideoMutationResult>
+  /** 列出系统里可用的本地配音音色（Windows SAPI）。 */
+  listVoices: () => Promise<VideoVoiceOption[]>
   /** 本地合成一条与成片等长的背景音乐。 */
   generateMusic: (input: { root: string; mood?: string }) => Promise<VideoMutationResult>
   /** 删除一条导出记录（成片 + 同名 sidecar，进回收站）。 */

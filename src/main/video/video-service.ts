@@ -39,6 +39,7 @@ import {
   type VideoAssetIssue,
   type VideoAssetReport,
   type VideoProjectSummary,
+  type VideoVoiceOption,
   type VideoShareState,
   type VideoProviderTestResult,
   type VideoRuntimeSettings,
@@ -65,7 +66,7 @@ import { VideoSecretStore } from './secrets'
 import { buildTemplateStoryboard } from './storyboard'
 import { buildPonyWorkflow, PONY_STEPS } from './providers/pony-workflow'
 import { buildAudioMix, buildVoiceTrack, burnSubtitles, encodeImageClip, exportConcat, extractCover, muxAudio, resolveFfmpeg, runFfmpeg } from './render/ffmpeg'
-import { synthesizeToWav } from './voice'
+import { listWindowsVoices, synthesizeToWav } from './voice'
 import { musicTrackSeconds, overflowShots, planVoiceSegments } from '../../shared/audio'
 import { isMusicMood, musicMoodLabel, synthesizeMusic, type MusicMood } from './music'
 
@@ -379,6 +380,8 @@ function defaultProject(root: string, imageProvider: VideoProviderId = 'mock'): 
     subtitles: false,
     musicFile: null,
     musicVolume: 0.4,
+    voiceName: null,
+    voiceRate: 0,
     exportQuality: 'balanced',
     exportCover: false,
     createdAt: stamp,
@@ -424,6 +427,8 @@ function normalizeProject(raw: unknown, root: string, imageProvider: VideoProvid
     subtitles: typeof raw.subtitles === 'boolean' ? raw.subtitles : base.subtitles,
     musicFile: typeof raw.musicFile === 'string' && raw.musicFile ? raw.musicFile : null,
     musicVolume: clampNumber(raw.musicVolume, 0, 1, base.musicVolume),
+    voiceName: typeof raw.voiceName === 'string' && raw.voiceName.trim() ? raw.voiceName.trim() : null,
+    voiceRate: Math.round(clampNumber(raw.voiceRate, -10, 10, base.voiceRate)),
     exportQuality: isVideoExportQuality(raw.exportQuality) ? raw.exportQuality : base.exportQuality,
     exportCover: typeof raw.exportCover === 'boolean' ? raw.exportCover : base.exportCover,
     createdAt: typeof raw.createdAt === 'number' ? raw.createdAt : base.createdAt,
@@ -513,6 +518,7 @@ export class VideoService {
   private startPromise: Promise<void> | null = null
   private readonly ffmpegCache = new Map<string, string | null>()
   private comfyCache: { at: number; value: VideoComfyDiscovery } | null = null
+  private voicesCache: { at: number; value: VideoVoiceOption[] } | null = null
   private readonly tempRoot: string | null
 
   constructor(userData: string, onEvent: (event: VideoEvent) => void = () => undefined, tempRoot?: string) {
@@ -1205,6 +1211,10 @@ export class VideoService {
         project.musicFile = typeof patch.musicFile === 'string' && patch.musicFile ? patch.musicFile : null
       }
       if (typeof patch.musicVolume === 'number') project.musicVolume = clampNumber(patch.musicVolume, 0, 1, project.musicVolume)
+      if (patch.voiceName === null || typeof patch.voiceName === 'string') {
+        project.voiceName = typeof patch.voiceName === 'string' && patch.voiceName.trim() ? patch.voiceName.trim() : null
+      }
+      if (typeof patch.voiceRate === 'number') project.voiceRate = Math.round(clampNumber(patch.voiceRate, -10, 10, project.voiceRate))
       if (isVideoExportQuality(patch.exportQuality)) project.exportQuality = patch.exportQuality
       if (typeof patch.exportCover === 'boolean') project.exportCover = patch.exportCover
       if (typeof patch.exportDir === 'string') {
@@ -1646,11 +1656,20 @@ export class VideoService {
    * 逐条串行合成：起一堆 PowerShell 进程既慢又容易打爆内存，而单条旁白通常
    * 百来毫秒就够。合成失败的镜头保留原有配音，不会因为一条失败把整批丢掉。
    */
+  /** 系统里可用的本地音色；列一次缓存 5 分钟，避免每次进配音节点都起 PowerShell。 */
+  async listVoices(): Promise<VideoVoiceOption[]> {
+    if (this.voicesCache && now() - this.voicesCache.at < 5 * 60_000) return this.voicesCache.value
+    const value = await listWindowsVoices()
+    this.voicesCache = { at: now(), value }
+    return value
+  }
+
   async generateVoice(input: { root: string; shotIds?: string[] }): Promise<VideoMutationResult> {
     await this.start()
     const root = await this.validateRoot(input.root)
     const paths = this.projectPaths(root)
     const wanted = Array.isArray(input.shotIds) && input.shotIds.length ? new Set(input.shotIds) : null
+    const project = await this.loadProject(root)
     const shots = await this.loadShots(root)
     const targets = shots.filter((shot) => {
       if (wanted && !wanted.has(shot.id)) return false
@@ -1668,7 +1687,10 @@ export class VideoService {
       const text = (shot.narration || shot.subtitle || '').trim()
       const fileName = `${String(shot.index).padStart(2, '0')}-${shot.id.slice(0, 8)}-voice.wav`
       try {
-        const result = await synthesizeToWav(text, join(paths.assetsDir, fileName))
+        const result = await synthesizeToWav(text, join(paths.assetsDir, fileName), {
+          voiceName: project.voiceName ?? undefined,
+          rate: project.voiceRate,
+        })
         shot.voiceFile = fileName
         shot.voiceDurationSec = result.durationSec
         shot.updatedAt = stamp

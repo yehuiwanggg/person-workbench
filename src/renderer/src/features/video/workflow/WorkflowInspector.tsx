@@ -5,9 +5,10 @@ import type {
   VideoProviderSummary,
   VideoRuntimeSettings,
   VideoShot,
+  VideoVoiceOption,
   VideoWorkbenchTab,
 } from '../../../../../shared/video'
-import { formatDuration, providerIsReady, providerKind } from '../video-ui'
+import { formatDuration, providerIsReady, providerKind, voiceLabel, voiceRateLabel } from '../video-ui'
 import type { WorkflowNodeKey, WorkflowNodeStatus } from './workflow-layout'
 
 interface WorkflowInspectorProps {
@@ -39,6 +40,10 @@ interface WorkflowInspectorProps {
   onGenerateSubtitles: () => void
   onToggleSubtitles: () => void
   onGenerateVoice: () => void
+  /** 本地配音音色列表（Windows SAPI）。 */
+  voices: VideoVoiceOption[]
+  onVoiceChange: (name: string | null) => void
+  onVoiceRate: (rate: number) => void
   onGenerateMusic: () => void
   onMusicVolume: (value: number) => void
   onClearMusic: () => void
@@ -58,6 +63,9 @@ export function WorkflowInspector(props: WorkflowInspectorProps): ReactElement {
     onGenerateMusic,
     onMusicVolume,
     onClearMusic,
+    voices,
+    onVoiceChange,
+    onVoiceRate,
   } = props
   const scriptProviders = providers.filter((item) => item.capability === 'text')
   const videoProviders = providers.filter((item) => item.capability === 'video')
@@ -146,6 +154,39 @@ export function WorkflowInspector(props: WorkflowInspectorProps): ReactElement {
             <div className="kv"><span>配音来源</span><b>本地 TTS · 分镜旁白</b></div>
             <div className="kv"><span>已配音</span><b className="mono">{voicedCount} / {shots.length}</b></div>
             <div className="kv"><span>总时长</span><b className="mono">{voiceTotal.toFixed(1)}s</b></div>
+            <div className="frow">
+              <span className="flabel">音色</span>
+              <div className="fctrl">
+                <select
+                  className="select"
+                  value={project.voiceName ?? ''}
+                  disabled={busy}
+                  onChange={(event) => onVoiceChange(event.target.value || null)}
+                >
+                  <option value="">自动（中文语音）</option>
+                  {voices.map((voice) => (
+                    <option key={voice.name} value={voice.name}>
+                      {voiceLabel(voice)}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+            <div className="frow">
+              <span className="flabel">语速</span>
+              <div className="fctrl">
+                <input
+                  type="range"
+                  min={-5}
+                  max={5}
+                  step={1}
+                  value={project.voiceRate}
+                  disabled={busy}
+                  onChange={(event) => onVoiceRate(Number(event.target.value))}
+                />
+                <span className="mono">{voiceRateLabel(project.voiceRate)}</span>
+              </div>
+            </div>
             <div className="fbox ins-gap">用 Windows 自带的语音合成朗读每镜旁白，不联网、不花钱；导出时按镜头时长对齐合成音轨。</div>
             <div className="fhint">旁白超出镜头时长会被截断，导出提示里会标出镜号。</div>
           </div>

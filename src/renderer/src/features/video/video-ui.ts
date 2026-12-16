@@ -1,4 +1,17 @@
-import type { VideoProviderId, VideoProviderSummary, VideoProviderKind, VideoShot } from '../../../../shared/video'
+import type { VideoProviderId, VideoProviderSummary, VideoProviderKind, VideoShot, VideoVoiceOption } from '../../../../shared/video'
+
+/** 音色下拉里的显示名：`Microsoft Huihui Desktop（zh-CN · 女）`。 */
+export function voiceLabel(voice: VideoVoiceOption): string {
+  const gender = voice.gender === 'Female' ? '女' : voice.gender === 'Male' ? '男' : ''
+  const tail = [voice.culture, gender].filter(Boolean).join(' · ')
+  return tail ? `${voice.name}（${tail}）` : voice.name
+}
+
+/** 语速档位的说法：0 是常速。 */
+export function voiceRateLabel(rate: number): string {
+  if (!rate) return '常速'
+  return rate > 0 ? `快 ${String(rate)} 档` : `慢 ${String(-rate)} 档`
+}
 
 export function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error)

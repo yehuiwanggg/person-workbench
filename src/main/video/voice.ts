@@ -14,7 +14,7 @@ import { wavInfo } from '../../shared/audio'
  */
 
 /** 脚本保持纯 ASCII，中文只走 TextPath 指向的 UTF-8 文件。 */
-const SCRIPT = `param([string]$TextPath, [string]$OutPath, [string]$VoiceName)
+const SCRIPT = `param([string]$TextPath, [string]$OutPath, [string]$VoiceName, [int]$Rate = 0)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Speech
 $text = [System.IO.File]::ReadAllText($TextPath, [System.Text.Encoding]::UTF8)
@@ -26,7 +26,8 @@ try {
     $zh = $synth.GetInstalledVoices() | Where-Object { $_.Enabled -and $_.VoiceInfo.Culture.Name -like 'zh*' } | Select-Object -First 1
     if ($zh) { try { $synth.SelectVoice($zh.VoiceInfo.Name) } catch { } }
   }
-  $synth.Rate = 0
+  # SAPI 的 Rate 是 -10…10 的整数档位，0 为常速；越界会抛异常，这里先夹一下。
+  $synth.Rate = [Math]::Max(-10, [Math]::Min(10, $Rate))
   $synth.Volume = 100
   $synth.SetOutputToWaveFile($OutPath)
   $synth.Speak($text)
@@ -35,10 +36,75 @@ try {
 }
 `
 
+/** 列出可用语音：`名称|区域|性别`，一行一条。 */
+const LIST_SCRIPT = `$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Speech
+$synth = New-Object System.Speech.Synthesis.SpeechSynthesizer
+try {
+  foreach ($v in $synth.GetInstalledVoices()) {
+    if (-not $v.Enabled) { continue }
+    $info = $v.VoiceInfo
+    [Console]::Out.WriteLine($info.Name + '|' + $info.Culture.Name + '|' + $info.Gender)
+  }
+} finally {
+  $synth.Dispose()
+}
+`
+
+export interface VoiceOption {
+  name: string
+  culture: string
+  gender: string
+}
+
+/** 解析 `名称|区域|性别` 的输出。单独抽出来方便单测。 */
+export function parseVoiceList(output: string): VoiceOption[] {
+  const options: VoiceOption[] = []
+  for (const raw of String(output ?? '').split(/\r?\n/)) {
+    const line = raw.trim()
+    if (!line.includes('|')) continue
+    const [name, culture, gender] = line.split('|')
+    if (!name || !culture) continue
+    options.push({ name: name.trim(), culture: culture.trim(), gender: (gender ?? '').trim() })
+  }
+  return options
+}
+
 export interface VoiceSynthesisResult {
   durationSec: number
   /** 实际使用的语音名称（SAPI 自动挑选时也能告诉用户用了哪个）。 */
   voiceName: string
+}
+
+/** 列出系统里可用的中文语音；非 Windows 或调用失败时返回空数组。 */
+export async function listWindowsVoices(): Promise<VoiceOption[]> {
+  const shell = resolvePowerShell()
+  if (!shell) return []
+  const workDir = await mkdtemp(join(tmpdir(), 'person-workbench-voices-'))
+  try {
+    const scriptPath = join(workDir, 'voices.ps1')
+    await writeFile(scriptPath, LIST_SCRIPT, 'utf8')
+    const output = await new Promise<string>((resolveRun, rejectRun) => {
+      const child = spawn(shell, [
+        '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', scriptPath,
+      ], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
+      let stdout = ''
+      let stderr = ''
+      child.stdout?.on('data', (chunk: Buffer) => { stdout += chunk.toString('utf8') })
+      child.stderr?.on('data', (chunk: Buffer) => { stderr += chunk.toString('utf8') })
+      child.on('error', (error) => rejectRun(new Error(`读取系统语音失败：${error.message}`)))
+      child.on('close', (code) => {
+        if (code === 0) resolveRun(stdout)
+        else rejectRun(new Error(`读取系统语音失败（退出码 ${String(code)}）：${stderr.trim().slice(0, 200)}`))
+      })
+    })
+    return parseVoiceList(output)
+  } catch {
+    // 列语音失败不该让界面报错：退回「自动选中文语音」。
+    return []
+  } finally {
+    await rm(workDir, { recursive: true, force: true }).catch(() => undefined)
+  }
 }
 
 /** 找到可用的 Windows PowerShell；非 Windows 或找不到时返回 null。 */
@@ -56,7 +122,7 @@ export function resolvePowerShell(): string | null {
 export async function synthesizeToWav(
   text: string,
   outputPath: string,
-  options: { voiceName?: string } = {},
+  options: { voiceName?: string; rate?: number } = {},
 ): Promise<VoiceSynthesisResult> {
   const shell = resolvePowerShell()
   if (!shell) throw new Error('本地配音依赖 Windows 自带的语音合成（System.Speech），当前系统不支持')
@@ -66,7 +132,9 @@ export async function synthesizeToWav(
   try {
     const scriptPath = join(workDir, 'tts.ps1')
     const textPath = join(workDir, 'text.txt')
-    await writeFile(scriptPath, SCRIPT, 'utf8')
+    // Windows PowerShell 5.1 按 ANSI 读没有 BOM 的脚本文件：脚本里一有中文注释，
+    // 乱码就可能把下一行吞进注释里（Rate 因此静默失效）。统一带 BOM 写。
+    await writeFile(scriptPath, `\ufeff${SCRIPT}`, 'utf8')
     await writeFile(textPath, spoken, 'utf8')
     await new Promise<void>((resolveRun, rejectRun) => {
       const child = spawn(shell, [
@@ -75,6 +143,7 @@ export async function synthesizeToWav(
         '-TextPath', textPath,
         '-OutPath', outputPath,
         '-VoiceName', options.voiceName ?? '',
+        '-Rate', String(Math.max(-10, Math.min(10, Math.round(options.rate ?? 0)))),
       ], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
       let stderr = ''
       child.stderr?.on('data', (chunk: Buffer) => { stderr += chunk.toString('utf8') })

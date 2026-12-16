@@ -167,6 +167,8 @@ export function registerVideoIpc(service: VideoService, getWindow: WindowProvide
     return service.inspectAssets({ root: ensureRoot(input.root) })
   })
 
+  handle('video:list-voices', () => service.listVoices())
+
   handle<VideoMutationResult>('video:retry-task', (_event, raw) => {
     const input = (raw && typeof raw === 'object' ? raw : {}) as { root?: unknown; taskId?: unknown }
     return service.retryTask({ root: ensureRoot(input.root), taskId: String(input.taskId ?? '') })

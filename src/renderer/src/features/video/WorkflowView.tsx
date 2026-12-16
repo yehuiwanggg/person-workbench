@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { ReactElement } from 'react'
-import type { VideoProviderId } from '../../../../shared/video'
+import type { VideoProviderId, VideoVoiceOption } from '../../../../shared/video'
 import { formatDuration, providerKind } from './video-ui'
 import type { VideoViewProps } from './view-props'
 import { WorkflowCanvas } from './workflow/WorkflowCanvas'
@@ -133,6 +133,20 @@ export function WorkflowView({ state, busy, run, onTab }: VideoViewProps): React
     await run((projectRoot) => window.personWorkbench.video.generateVoice({ root: projectRoot }))
   }
 
+  /** 音色列表进页面时拉一次：起 PowerShell 有点慢，不在每次点开节点时拉。 */
+  const [voices, setVoices] = useState<VideoVoiceOption[]>([])
+  useEffect(() => {
+    let cancelled = false
+    void window.personWorkbench.video.listVoices()
+      .then((list) => { if (!cancelled) setVoices(list) })
+      .catch(() => { if (!cancelled) setVoices([]) })
+    return () => { cancelled = true }
+  }, [])
+
+  const setVoice = (patch: { voiceName?: string | null; voiceRate?: number }): void => {
+    void run((projectRoot) => window.personWorkbench.video.updateProject({ root: projectRoot, patch }))
+  }
+
   const generateMusic = async (): Promise<void> => {
     await run((projectRoot) => window.personWorkbench.video.generateMusic({ root: projectRoot }))
   }
@@ -243,6 +257,9 @@ export function WorkflowView({ state, busy, run, onTab }: VideoViewProps): React
         onGenerateSubtitles={() => void generateSubtitles()}
         onToggleSubtitles={toggleSubtitles}
         onGenerateVoice={() => void generateVoice()}
+        voices={voices}
+        onVoiceChange={(name) => setVoice({ voiceName: name })}
+        onVoiceRate={(rate) => setVoice({ voiceRate: rate })}
         onGenerateMusic={() => void generateMusic()}
         onMusicVolume={setMusicVolume}
         onClearMusic={clearMusic}
