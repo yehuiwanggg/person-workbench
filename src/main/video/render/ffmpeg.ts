@@ -19,6 +19,8 @@ export interface ExportOptions {
   crf?: number
   /** x264 preset；缺省 veryfast。 */
   preset?: string
+  /** 每个镜头在成片里的时长（秒），按 inputs 顺序；缺省用素材原长。 */
+  durationsSec?: number[]
 }
 
 /** 画质相关的默认值集中在这里，导出各阶段保持一致。 */
@@ -202,9 +204,16 @@ export function buildConcatArgs(
   const filters: string[] = []
   const labels: string[] = []
   inputs.forEach((_, index) => {
+    // 镜头时长要真正作用在画面上：素材比设定短就冻住最后一帧补足，比设定长就裁掉。
+    // 不做这一步，时间线里改过时长（或按旁白对齐延长过）之后，画面还是原来的长度，
+    // 配音却按新时长铺开——越往后音画错位越明显。
+    const duration = options.durationsSec?.[index] ?? 0
+    const fit = duration > 0
+      ? `,tpad=stop_mode=clone:stop_duration=${duration.toFixed(3)},trim=0:${duration.toFixed(3)},setpts=PTS-STARTPTS`
+      : ',setpts=PTS-STARTPTS'
     filters.push(
       `[${index}:v]scale=${options.width}:${options.height}:force_original_aspect_ratio=decrease,` +
-      `pad=${options.width}:${options.height}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=${options.fps},format=yuv420p[v${index}]`,
+      `pad=${options.width}:${options.height}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=${options.fps}${fit},format=yuv420p[v${index}]`,
     )
     labels.push(`[v${index}]`)
   })

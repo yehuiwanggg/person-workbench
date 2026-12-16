@@ -244,7 +244,10 @@ test('FFmpeg 导出参数：逐输入归一化后 concat，支持不同来源片
   assert.ok(filterIndex > 0)
   const filter = args[filterIndex + 1]
   assert.equal((filter.match(/scale=720:1280:force_original_aspect_ratio=decrease/g) ?? []).length, 2)
-  assert.equal((filter.match(/fps=30,format=yuv420p/g) ?? []).length, 2)
+  // fps 和 format 之间现在还有 setpts（以及给定时长时的 tpad/trim），分开断言。
+  assert.equal((filter.match(/fps=30/g) ?? []).length, 2)
+  assert.equal((filter.match(/setpts=PTS-STARTPTS/g) ?? []).length, 2)
+  assert.equal((filter.match(/format=yuv420p/g) ?? []).length, 2)
   assert.ok(filter.includes('[v0][v1]concat=n=2:v=1:a=0[outv]'))
   assert.ok(args.includes('[outv]'))
   assert.ok(args.includes('libx264'))

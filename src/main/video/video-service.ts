@@ -77,6 +77,7 @@ import { VideoSecretStore } from './secrets'
 import { buildTemplateStoryboard } from './storyboard'
 import { buildPonyWorkflow, PONY_STEPS } from './providers/pony-workflow'
 import { subtitleStyleOf } from '../../shared/subtitle-style'
+import { planPipeline } from '../../shared/pipeline'
 import { buildAudioMix, buildVoiceTrack, burnSubtitles, encodeImageClip, exportConcat, extractCover, muxAudio, resolveFfmpeg, runFfmpeg } from './render/ffmpeg'
 import { listWindowsVoices, synthesizeToWav } from './voice'
 import { musicTrackSeconds, overflowShots, planVoiceSegments } from '../../shared/audio'
@@ -2104,6 +2105,7 @@ export class VideoService {
         fps: project.fps,
         crf: quality.crf,
         preset: quality.preset,
+        durationsSec: done.map((shot) => shot.durationSec),
       }, {
         durationSec: totalExportSeconds,
         onProgress: (ratio) => report(0.05 + ratio * 0.5, `正在拼接画面 ${Math.round(ratio * 100)}%`),
@@ -2293,8 +2295,15 @@ export class VideoService {
       tick('分镜就绪')
       ensureNotCancelled()
 
-      const pending = shots.filter((shot) => shot.status === 'idle' || shot.status === 'error')
-      if (pending.length) {
+      const project = await this.loadProject(root)
+      const plan = planPipeline({
+        shots,
+        hasMusic: Boolean(project.musicFile),
+        hasSubtitleText: shots.some((shot) => shot.subtitle.trim().length > 0),
+      })
+      steps.push({ step: '排期', note: plan.notes.join('；') })
+
+      if (plan.images.length) {
         const queued = await this.generateShots({ root })
         steps.push({ step: '生成画面', note: queued.message ?? '' })
         await this.waitForShotTasks(root, controller.signal)
@@ -2306,6 +2315,14 @@ export class VideoService {
 
       const voiced = await this.generateVoice({ root })
       steps.push({ step: '配音', note: voiced.message ?? '' })
+
+      // 旁白超出镜头时长时，把镜头延长到够放——否则导出时会被截断。
+      // 必须放在配音之后：配音前还没有旁白时长，这时候判断等于没判断。
+      const voicedShots = await this.loadShots(root)
+      if (voicedShots.some((shot) => shotVoiceOverflow(shot))) {
+        const fitted = await this.fitShotsToVoice({ root })
+        steps.push({ step: '按旁白对齐', note: fitted.message ?? '' })
+      }
       tick('配音就绪')
       ensureNotCancelled()
 
