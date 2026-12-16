@@ -352,6 +352,10 @@ export interface VideoApi {
   setCurrentExport: (input: { root: string; file: string }) => Promise<VideoMutationResult>
   /** 按给定 id 顺序重排镜头（index 从 1 重新编号）。 */
   reorderShots: (input: { root: string; shotIds: string[] }) => Promise<VideoMutationResult>
+  /** 列出某个视频工作区里的所有片子（旧布局 + projects/ 下的多项目）。 */
+  listProjects: (input: { workspaceRoot: string }) => Promise<VideoProjectSummary[]>
+  /** 在工作区里新建一个片子，返回它的目录与初始状态。 */
+  createProject: (input: { workspaceRoot: string; name: string }) => Promise<{ root: string; state: VideoWorkbenchState }>
   cancelTask: (input: { root: string; taskId: string }) => Promise<VideoMutationResult>
   retryTask: (input: { root: string; taskId: string }) => Promise<VideoMutationResult>
   exportVideo: (input: { root: string; fileName?: string }) => Promise<VideoMutationResult & { path: string }>
@@ -572,6 +576,73 @@ export function projectRootOfVideo(videoRoot: string): string {
   const last = cut >= 0 ? base.slice(cut + 1) : base
   if (last.toLowerCase() !== 'video') return base
   return cut > 0 ? base.slice(0, cut) : base
+}
+
+/** 多项目工作区里每个片子所在的子目录名。 */
+const VIDEO_PROJECTS_DIR = 'projects'
+
+/** 视频工作区下的「多项目」目录：`<项目>/video/projects`。 */
+export function videoProjectsDir(videoRoot: string): string {
+  const base = trimVideoRoot(videoRoot)
+  if (!base) return ''
+  const separator = base.includes('\\') ? '\\' : '/'
+  return `${base}${separator}${VIDEO_PROJECTS_DIR}`
+}
+
+/**
+ * 判断一个目录是不是多项目工作区里的某个片子，返回它在 `projects/` 下的目录名。
+ * 单项目（旧的 `<项目>/video` 布局）返回 null。
+ */
+export function videoProjectIdOf(projectDir: string): string | null {
+  const base = trimVideoRoot(projectDir)
+  if (!base) return null
+  const separator = base.includes('\\') ? '\\' : '/'
+  const cut = base.lastIndexOf(separator)
+  if (cut <= 0) return null
+  const parent = base.slice(0, cut)
+  const name = base.slice(cut + 1)
+  const parentName = parent.slice(parent.lastIndexOf(separator) + 1).toLowerCase()
+  return parentName === VIDEO_PROJECTS_DIR && name !== '' ? name : null
+}
+
+/**
+ * 片子在工作台里显示的默认名字。
+ *
+ * 单项目布局取仓库目录名（`<项目>/video` → 项目名）；多项目布局取
+ * `<项目>/video/projects/<id>` 里的 id，但 id 是 slug，展示时还原成空格更自然。
+ */
+export function videoProjectDisplayName(projectDir: string): string {
+  const base = trimVideoRoot(projectDir)
+  if (!base) return '未命名项目'
+  const id = videoProjectIdOf(base)
+  if (id) return id.replace(/-/g, ' ')
+  const separator = base.includes('\\') ? '\\' : '/'
+  const repoRoot = projectRootOfVideo(base)
+  const last = repoRoot.slice(repoRoot.lastIndexOf(separator) + 1)
+  return last || '未命名项目'
+}
+
+/** 把用户输入的项目名变成安全的目录名（复用文件名清洗规则）。 */
+export function videoProjectSlug(name: string): string {
+  return videoFileStem(name || 'video')
+}
+
+/**
+ * 视频工作区里的一个片子。
+ *
+ * 一个 `<项目>/video` 既可以只放一个片子（旧布局，直接放在 video/ 下），
+ * 也可以把多个片子放在 `video/projects/<id>/` 里；两种布局并存，旧项目不动。
+ */
+export interface VideoProjectSummary {
+  /** `projects/` 下的目录名；旧布局为空串。 */
+  id: string
+  /** 该片子的视频工作区目录（可直接传给 openProject）。 */
+  root: string
+  name: string
+  shotCount: number
+  updatedAt: number
+  /** 旧布局：项目文件直接躺在 `<项目>/video` 下。 */
+  legacy: boolean
 }
 
 /**

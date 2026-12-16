@@ -124,6 +124,19 @@ export function registerVideoIpc(service: VideoService, getWindow: WindowProvide
     return service.reorderShots({ root: ensureRoot(input.root), shotIds })
   })
 
+  handle('video:list-projects', (_event, raw) => {
+    const input = (raw && typeof raw === 'object' ? raw : {}) as { workspaceRoot?: unknown }
+    return service.listProjects({ workspaceRoot: ensureRoot(input.workspaceRoot) })
+  })
+
+  handle('video:create-project', (_event, raw) => {
+    const input = (raw && typeof raw === 'object' ? raw : {}) as { workspaceRoot?: unknown; name?: unknown }
+    return service.createProject({
+      workspaceRoot: ensureRoot(input.workspaceRoot),
+      name: typeof input.name === 'string' ? input.name : '',
+    })
+  })
+
   handle<VideoMutationResult>('video:retry-task', (_event, raw) => {
     const input = (raw && typeof raw === 'object' ? raw : {}) as { root?: unknown; taskId?: unknown }
     return service.retryTask({ root: ensureRoot(input.root), taskId: String(input.taskId ?? '') })

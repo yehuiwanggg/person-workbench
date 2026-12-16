@@ -14,12 +14,14 @@ import {
   isVideoProviderId,
   isVideoRoutePolicy,
   parseResolution,
-  projectRootOfVideo,
   providerKindOf,
   shotsToReassign,
   VIDEO_TEMPLATES,
   videoDimensions,
   videoFileStem,
+  videoProjectDisplayName,
+  videoProjectSlug,
+  videoProjectsDir,
   type VideoAspect,
   type VideoComfyDiscovery,
   type VideoEvent,
@@ -33,6 +35,7 @@ import {
   type VideoProviderId,
   type VideoProviderSaveInput,
   type VideoProviderSummary,
+  type VideoProjectSummary,
   type VideoProviderTestResult,
   type VideoRuntimeSettings,
   type VideoShot,
@@ -348,8 +351,8 @@ async function writeJsonAtomic(file: string, value: unknown): Promise<void> {
 }
 
 function defaultProject(root: string, imageProvider: VideoProviderId = 'mock'): VideoProject {
-  // root 是视频工作区（<项目>/video）；新项目展示名取项目根目录名，而不是 video。
-  const name = basename(projectRootOfVideo(root)) || basename(root) || '未命名项目'
+  // 单项目布局取仓库目录名；多项目布局取 projects/<id>，由 helper 统一判断。
+  const name = videoProjectDisplayName(root)
   const stamp = now()
   return {
     version: 1,
@@ -872,6 +875,79 @@ export class VideoService {
       })
     }
     return entries.sort((left, right) => right.modifiedAt - left.modifiedAt).slice(0, 30)
+  }
+
+  /**
+   * 列出一个视频工作区里的所有片子。
+   *
+   * 兼容两种布局并存：旧的单项目直接放在 `<项目>/video`，多项目放在
+   * `video/projects/<id>/`。只读磁盘，不会顺手创建任何目录。
+   */
+  async listProjects(input: { workspaceRoot: string }): Promise<VideoProjectSummary[]> {
+    await this.start()
+    const raw = String(input.workspaceRoot ?? '').trim()
+    if (!raw) throw new Error('缺少视频工作区目录')
+    const workspace = resolve(raw)
+    const projects: VideoProjectSummary[] = []
+    const collect = async (dir: string, id: string, legacy: boolean): Promise<void> => {
+      const projectFile = join(dir, 'project.json')
+      const info = await readJsonFile<unknown>(projectFile, null)
+      if (!info) return
+      const project = normalizeProject(info, dir, this.defaultImageProvider())
+      const storyboard = await readJsonFile<{ shots?: unknown[] } | null>(join(dir, STORYBOARD_FILE), null)
+      const shots = Array.isArray(storyboard?.shots) ? storyboard.shots.length : 0
+      projects.push({
+        id,
+        root: dir,
+        name: project.name || videoProjectDisplayName(dir),
+        shotCount: shots,
+        updatedAt: project.updatedAt,
+        legacy,
+      })
+    }
+    await collect(workspace, '', true)
+    const projectsDir = videoProjectsDir(workspace)
+    let names: string[] = []
+    try {
+      names = readdirSync(projectsDir)
+    } catch {
+      names = []
+    }
+    for (const name of names) {
+      const dir = join(projectsDir, name)
+      const info = statSync(dir, { throwIfNoEntry: false })
+      if (!info?.isDirectory()) continue
+      await collect(dir, name, false)
+    }
+    return projects.sort((left, right) => right.updatedAt - left.updatedAt)
+  }
+
+  /**
+   * 在工作区里新建一个片子：目录落在 `video/projects/<slug>/`，写入默认 project/storyboard。
+   * 同名目录已存在时追加 `-2`、`-3`，不覆盖已有片子。
+   */
+  async createProject(input: { workspaceRoot: string; name: string }): Promise<{ root: string; state: VideoWorkbenchState }> {
+    await this.start()
+    const raw = String(input.workspaceRoot ?? '').trim()
+    if (!raw) throw new Error('缺少视频工作区目录')
+    const workspace = await this.validateRoot(raw)
+    const label = typeof input.name === 'string' && input.name.trim() ? input.name.trim().slice(0, 60) : '新视频'
+    const projectsDir = videoProjectsDir(workspace)
+    await mkdir(projectsDir, { recursive: true })
+    const base = videoProjectSlug(label)
+    let slug = base
+    let attempt = 1
+    while (existsSync(join(projectsDir, slug))) {
+      attempt += 1
+      slug = `${base}-${attempt}`
+      if (attempt > 50) throw new Error('同名项目太多了，换个名字')
+    }
+    const root = join(projectsDir, slug)
+    await mkdir(root, { recursive: true })
+    const project = { ...defaultProject(root, this.defaultImageProvider()), name: label }
+    await writeJsonAtomic(join(root, PROJECT_FILE), project)
+    await writeJsonAtomic(join(root, STORYBOARD_FILE), { version: 1, shots: [] })
+    return { root, state: await this.openProject(root) }
   }
 
   async openProject(rawRoot: string): Promise<VideoWorkbenchState> {

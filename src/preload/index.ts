@@ -43,6 +43,7 @@ import type {
   VideoEvent,
   VideoMutationResult,
   VideoProviderTestResult,
+  VideoProjectSummary,
   VideoSignal,
   VideoWorkbenchState,
 } from '../shared/video'
@@ -138,6 +139,10 @@ const api: PersonWorkbenchApi = {
       ipcRenderer.invoke('video:set-current-export', input) as Promise<VideoMutationResult>,
     reorderShots: (input) =>
       ipcRenderer.invoke('video:reorder-shots', input) as Promise<VideoMutationResult>,
+    listProjects: (input) =>
+      ipcRenderer.invoke('video:list-projects', input) as Promise<VideoProjectSummary[]>,
+    createProject: (input) =>
+      ipcRenderer.invoke('video:create-project', input) as Promise<{ root: string; state: VideoWorkbenchState }>,
     cancelTask: (input) =>
       ipcRenderer.invoke('video:cancel-task', input) as Promise<VideoMutationResult>,
     retryTask: (input) =>
