@@ -120,7 +120,7 @@ export const jimengProvider: VideoProviderAdapter = {
     for (;;) {
       throwIfAborted(context.signal)
       if (Date.now() - startedAt > timeoutMs) throw new ProviderError('即梦 Seedance 生成超时（30 分钟）')
-      await wait(3000, context.signal)
+      await wait(config.pollIntervalMs ?? 3000, context.signal)
       throwIfAborted(context.signal)
       const pollResponse = await fetch(
         joinUrl(config.baseUrl, `/contents/generations/tasks/${encodeURIComponent(taskId)}`),

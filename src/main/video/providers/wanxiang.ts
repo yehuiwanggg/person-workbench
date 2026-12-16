@@ -156,7 +156,7 @@ export const wanxiangProvider: VideoProviderAdapter = {
     for (;;) {
       throwIfAborted(context.signal)
       if (Date.now() - startedAt > timeoutMs) throw new ProviderError('Token Plan 视频生成超时（30 分钟）')
-      await wait(5_000, context.signal)
+      await wait(config.pollIntervalMs ?? 5_000, context.signal)
       throwIfAborted(context.signal)
       let polled: TokenPlanResponse
       try {

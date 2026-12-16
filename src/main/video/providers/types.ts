@@ -9,6 +9,10 @@ export interface ProviderRuntimeConfig {
   pricing: VideoPricing
   /** 主进程解析好的 FFmpeg 路径；内置 Mock 编码片段时复用，不再重复探测。 */
   ffmpegPath?: string
+  /**
+   * 轮询间隔（毫秒）。默认 3–5 秒；集成测试里把它调小，避免一条用例等好几秒。
+   */
+  pollIntervalMs?: number
 }
 
 export interface VideoShotDraft {

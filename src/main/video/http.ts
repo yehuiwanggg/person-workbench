@@ -21,6 +21,9 @@ export function joinUrl(baseUrl: string, path: string): string {
 export function requestSignal(parent: AbortSignal | undefined, timeoutMs: number): AbortSignal {
   const controller = new AbortController()
   const timeout = setTimeout(() => controller.abort(new Error('请求超时')), timeoutMs)
+  // 请求成功时没人会 abort，这个定时器会一直活到超时为止：unref 掉，别让它拖住
+  // 事件循环（在 Electron 主进程里是白占一个定时器，在测试里会让进程 5 分钟不退出）。
+  timeout.unref?.()
   const onAbort = (): void => controller.abort(parent?.reason ?? new Error('已取消'))
   if (parent) {
     if (parent.aborted) onAbort()
