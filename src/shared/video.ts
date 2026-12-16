@@ -156,6 +156,11 @@ export interface VideoShot {
   voiceFile: string | null
   voiceDurationSec: number
   voiceUrl: string | null
+  /**
+   * 生成这条配音时用的音色/语速（`voiceSpecOf(project)` 的值）。
+   * 和项目当前设置不一致时说明这条配音是旧设置配的，界面上要提示重配。
+   */
+  voiceSpec?: string | null
   taskId: string | null
   createdAt: number
   updatedAt: number
@@ -617,6 +622,26 @@ export function comfyDimensions(aspect: VideoAspect): { width: number; height: n
 
 function trimVideoRoot(root: string): string {
   return root.trim().replace(/[\\/]+$/, '')
+}
+
+/**
+ * 本地配音用的音色/语速签名。
+ *
+ * 配音文件生成时记下这个值；项目设置改了以后，签名不一致的镜头就说明配音过时了
+ * （新旧声音混在一条成片里最难受）。
+ */
+export function voiceSpecOf(project: Pick<VideoProject, 'voiceName' | 'voiceRate'>): string {
+  const name = (project.voiceName ?? '').trim() || 'auto'
+  const rate = Math.round(Number.isFinite(project.voiceRate) ? project.voiceRate : 0)
+  return `${name}|${String(rate)}`
+}
+
+/** 这一镜的配音是不是用旧音色/语速配的。 */
+export function shotVoiceStale(shot: Pick<VideoShot, 'voiceFile' | 'voiceSpec'>, project: Pick<VideoProject, 'voiceName' | 'voiceRate'>): boolean {
+  if (!shot.voiceFile) return false
+  // 老数据没有签名：当作「用的当前设置」，不打扰用户。
+  if (!shot.voiceSpec) return false
+  return shot.voiceSpec !== voiceSpecOf(project)
 }
 
 /** 视频工作台的项目目录：项目根下的 video/，与 design/ 同级。 */

@@ -1,4 +1,5 @@
 import type { ReactElement } from 'react'
+import { shotVoiceStale } from '../../../../../shared/video'
 import type {
   VideoProject,
   VideoProviderId,
@@ -76,6 +77,8 @@ export function WorkflowInspector(props: WorkflowInspectorProps): ReactElement {
   const localCount = shots.filter((shot) => providerKind(shot.provider) === 'local').length
   const voicedCount = shots.filter((shot) => shot.voiceFile !== null).length
   const voiceTotal = shots.reduce((sum, shot) => sum + (shot.voiceDurationSec || 0), 0)
+  // 音色/语速改过以后，旧配音和新配音混在一条成片里最难受：这里数出来提醒重配。
+  const staleVoiceCount = shots.filter((shot) => shotVoiceStale(shot, project)).length
 
   return (
     <aside className="inspector wf-inspector" aria-label="节点属性">
@@ -188,6 +191,11 @@ export function WorkflowInspector(props: WorkflowInspectorProps): ReactElement {
               </div>
             </div>
             <div className="fbox ins-gap">用 Windows 自带的语音合成朗读每镜旁白，不联网、不花钱；导出时按镜头时长对齐合成音轨。</div>
+            {staleVoiceCount ? (
+              <div className="fbox ins-gap voice-stale">
+                有 {staleVoiceCount} 镜还是用旧的音色/语速配的，建议重新点一次「生成配音」，否则成片里会混着两种声音。
+              </div>
+            ) : null}
             <div className="fhint">旁白超出镜头时长会被截断，导出提示里会标出镜号。</div>
           </div>
         ) : null}

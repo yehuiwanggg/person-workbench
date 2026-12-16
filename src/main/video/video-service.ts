@@ -19,6 +19,7 @@ import {
   VIDEO_TEMPLATES,
   videoDimensions,
   videoFileStem,
+  voiceSpecOf,
   videoProjectDisplayName,
   videoProjectIdOf,
   videoProjectSlug,
@@ -472,6 +473,7 @@ function normalizeShot(raw: unknown, index: number): VideoShot | null {
     voiceFile: typeof raw.voiceFile === 'string' && raw.voiceFile ? raw.voiceFile : null,
     voiceDurationSec: clampNumber(raw.voiceDurationSec, 0, 600, 0),
     voiceUrl: null,
+    voiceSpec: typeof raw.voiceSpec === 'string' && raw.voiceSpec ? raw.voiceSpec : null,
     taskId: typeof raw.taskId === 'string' && raw.taskId ? raw.taskId : null,
     createdAt: typeof raw.createdAt === 'number' ? raw.createdAt : stamp,
     updatedAt: stamp,
@@ -1693,6 +1695,7 @@ export class VideoService {
         })
         shot.voiceFile = fileName
         shot.voiceDurationSec = result.durationSec
+        shot.voiceSpec = voiceSpecOf(project)
         shot.updatedAt = stamp
         doneCount += 1
         totalSeconds += result.durationSec
@@ -1710,6 +1713,7 @@ export class VideoService {
           if (!target || !shot.voiceFile) continue
           target.voiceFile = shot.voiceFile
           target.voiceDurationSec = shot.voiceDurationSec
+          target.voiceSpec = shot.voiceSpec ?? null
           target.updatedAt = stamp
         }
         await this.saveShots(root, latest)

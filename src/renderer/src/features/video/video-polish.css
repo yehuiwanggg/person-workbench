@@ -2259,3 +2259,10 @@
   gap: 8px;
   justify-content: flex-end;
 }
+
+/* 配音过时提醒：和导出前的体检一样，用暖色提示。 */
+.video-workbench .ins-sec .voice-stale {
+  border-color: rgba(180, 120, 24, 0.5);
+  background: rgba(180, 120, 24, 0.09);
+  color: #8a5a12;
+}

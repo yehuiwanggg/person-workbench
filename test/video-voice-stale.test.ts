@@ -1,0 +1,28 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { shotVoiceStale, voiceSpecOf } from '../src/shared/video'
+
+const project = { voiceName: null as string | null, voiceRate: 0 }
+
+test('音色/语速签名：空音色记成 auto，语速取整', () => {
+  assert.equal(voiceSpecOf(project), 'auto|0')
+  assert.equal(voiceSpecOf({ voiceName: 'Microsoft Huihui Desktop', voiceRate: -5 }), 'Microsoft Huihui Desktop|-5')
+  assert.equal(voiceSpecOf({ voiceName: '  ', voiceRate: 2.4 }), 'auto|2')
+})
+
+test('没有配音的镜头不算过时', () => {
+  assert.equal(shotVoiceStale({ voiceFile: null, voiceSpec: null }, project), false)
+})
+
+test('旧数据没有签名时当作当前设置，不打扰', () => {
+  assert.equal(shotVoiceStale({ voiceFile: 'a.wav', voiceSpec: null }, project), false)
+})
+
+test('设置变了以后旧配音算过时', () => {
+  assert.equal(shotVoiceStale({ voiceFile: 'a.wav', voiceSpec: 'auto|0' }, project), false)
+  assert.equal(shotVoiceStale({ voiceFile: 'a.wav', voiceSpec: 'auto|0' }, { voiceName: null, voiceRate: -3 }), true)
+  assert.equal(
+    shotVoiceStale({ voiceFile: 'a.wav', voiceSpec: 'Microsoft Huihui Desktop|0' }, project),
+    true,
+  )
+})
