@@ -19,9 +19,11 @@ import {
   VIDEO_TEMPLATES,
   videoDimensions,
   videoFileStem,
+  toPersistedShot,
   voiceSpecOf,
   videoProjectDisplayName,
   videoProjectIdOf,
+  VIDEO_PROJECT_PATCH_KEYS,
   videoProjectSlug,
   videoProjectsDir,
   type VideoAspect,
@@ -783,13 +785,8 @@ export class VideoService {
   }
 
   private async saveShots(root: string, shots: VideoShot[]): Promise<void> {
-    // 只持久化磁盘字段，URL 和临时状态不落盘。
-    const list = shots.map((shot) => ({
-      ...shot,
-      assetUrl: null,
-      previewUrl: null,
-      voiceUrl: null,
-    }))
+    // 只持久化磁盘字段，URL 和临时状态不落盘（字段清单在 shared 里钉死）。
+    const list = shots.map((shot) => toPersistedShot(shot))
     await writeJsonAtomic(this.projectPaths(root).storyboardFile, { version: 1, shots: list })
   }
 
@@ -1232,6 +1229,11 @@ export class VideoService {
         if (typeof patch.assignments.music === 'string') next.music = patch.assignments.music.slice(0, 30)
         project.assignments = next
       }
+      // 白名单式赋值很容易漏字段（voiceName/voiceRate 就漏过一次，改了设置却
+      // 静默不生效）。这里把「传了但没人处理」的键显式报出来，而不是丢掉。
+      const handled = new Set(Object.keys(VIDEO_PROJECT_PATCH_KEYS))
+      const unknown = Object.keys(patch).filter((key) => !handled.has(key))
+      if (unknown.length) throw new Error(`不支持的项目字段：${unknown.join('、')}`)
       project.updatedAt = now()
       await this.saveProject(root, project)
       // 画面模型切换只改项目设置的话，已有分镜仍带着旧 Provider：点「生成」会继续走旧模型，
@@ -1685,6 +1687,7 @@ export class VideoService {
     let totalSeconds = 0
     let lastError = ''
     const stamp = now()
+    const voiceResults = new Map<string, { file: string; durationSec: number }>()
     for (const shot of targets) {
       const text = (shot.narration || shot.subtitle || '').trim()
       const fileName = `${String(shot.index).padStart(2, '0')}-${shot.id.slice(0, 8)}-voice.wav`
@@ -1697,6 +1700,9 @@ export class VideoService {
         shot.voiceDurationSec = result.durationSec
         shot.voiceSpec = voiceSpecOf(project)
         shot.updatedAt = stamp
+        // 记下这一镜的结果：落盘时只按 id 回填，不把整个内存对象（可能已经过时）
+        // 合并到磁盘状态上——上一次就是这么漏抄字段的。
+        voiceResults.set(shot.id, { file: fileName, durationSec: result.durationSec })
         doneCount += 1
         totalSeconds += result.durationSec
       } catch (error) {
@@ -1705,15 +1711,15 @@ export class VideoService {
       }
     }
     if (doneCount) {
+      const spec = voiceSpecOf(project)
       await this.exclusive(async () => {
         const latest = await this.loadShots(root)
-        const byId = new Map(latest.map((item) => [item.id, item]))
-        for (const shot of targets) {
-          const target = byId.get(shot.id)
-          if (!target || !shot.voiceFile) continue
-          target.voiceFile = shot.voiceFile
-          target.voiceDurationSec = shot.voiceDurationSec
-          target.voiceSpec = shot.voiceSpec ?? null
+        for (const target of latest) {
+          const result = voiceResults.get(target.id)
+          if (!result) continue
+          target.voiceFile = result.file
+          target.voiceDurationSec = result.durationSec
+          target.voiceSpec = spec
           target.updatedAt = stamp
         }
         await this.saveShots(root, latest)

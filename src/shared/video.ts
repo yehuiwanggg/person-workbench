@@ -127,6 +127,36 @@ export type VideoProjectPatch = Partial<Pick<
   assignments?: Partial<VideoModelAssignments>
 }
 
+/**
+ * 可改字段清单。
+ *
+ * 用 Record 把「补丁能带哪些键」钉死：给 VideoProjectPatch 加了新字段而这里没补，
+ * 会直接编译报错；主进程据此还能把「传了但没人处理」的键报出来，而不是静默丢弃。
+ */
+export const VIDEO_PROJECT_PATCH_KEYS: Record<keyof VideoProjectPatch, true> = {
+  name: true,
+  topic: true,
+  style: true,
+  aspect: true,
+  resolution: true,
+  fps: true,
+  targetDuration: true,
+  budgetLimit: true,
+  routePolicy: true,
+  fallbackOnFailure: true,
+  requireUploadConfirm: true,
+  workflowName: true,
+  subtitles: true,
+  musicFile: true,
+  musicVolume: true,
+  voiceName: true,
+  voiceRate: true,
+  exportQuality: true,
+  exportCover: true,
+  exportDir: true,
+  assignments: true,
+}
+
 export interface VideoShot {
   id: string
   index: number
@@ -164,6 +194,55 @@ export interface VideoShot {
   taskId: string | null
   createdAt: number
   updatedAt: number
+}
+
+/**
+ * 只存在于渲染层、不落盘的字段（媒体服务地址）。
+ *
+ * 落盘和跨对象拷贝都以「持久化字段」为准；新增 VideoShot 字段时，
+ * 下面那张 Record 表会因为缺项直接编译不过，防止再出现「逐字段拷贝漏抄」
+ * 导致设置静默失效。
+ */
+export const VIDEO_SHOT_RUNTIME_FIELDS = ['assetUrl', 'previewUrl', 'voiceUrl'] as const
+
+export type VideoShotRuntimeField = typeof VIDEO_SHOT_RUNTIME_FIELDS[number]
+export type VideoShotPersistedField = Exclude<keyof VideoShot, VideoShotRuntimeField>
+
+export const VIDEO_SHOT_PERSISTED_FIELDS: Record<VideoShotPersistedField, true> = {
+  id: true,
+  index: true,
+  title: true,
+  prompt: true,
+  negativePrompt: true,
+  durationSec: true,
+  shotSize: true,
+  cameraMove: true,
+  narration: true,
+  subtitle: true,
+  provider: true,
+  model: true,
+  status: true,
+  progress: true,
+  costEstimate: true,
+  seed: true,
+  error: true,
+  locked: true,
+  assetFile: true,
+  previewFile: true,
+  assetKind: true,
+  voiceFile: true,
+  voiceDurationSec: true,
+  voiceSpec: true,
+  taskId: true,
+  createdAt: true,
+  updatedAt: true,
+}
+
+/** 落盘视图：去掉渲染层才有的字段。 */
+export function toPersistedShot(shot: VideoShot): VideoShot {
+  const persisted: VideoShot = { ...shot }
+  for (const field of VIDEO_SHOT_RUNTIME_FIELDS) persisted[field] = null
+  return persisted
 }
 
 export type VideoShotPatch = Partial<Pick<
