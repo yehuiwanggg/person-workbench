@@ -8,8 +8,10 @@ import { isSeq, parseDocument } from 'yaml'
 const PATCH = 'cordis.patch.yml'
 const CREDENTIALS = '.credentials.yaml'
 const ADAPTER = '@deepseek-ai/dsh-llm-pi-ai'
+const DEFAULT_MODEL_ROW = 'agent-default-model'
 const PREFIX = 'PW_DESKTOP_MODEL_'
 type Mapping = Record<string, unknown>
+type Selection = { provider: string; model: string; reasoningEffort?: string }
 
 function mapping(value: unknown): Mapping {
   if (value == null) return {}
@@ -41,7 +43,62 @@ function modelPatch(text: string) {
     if (entry?.id === 'llm-pi-ai' && (!entry.name || entry.name === ADAPTER)) index = position
   }
   const config = mapping(entries[index]?.config)
-  return { document, index, config, providers: mapping(config.providers) }
+  return { document, entries, index, config, providers: mapping(config.providers) }
+}
+
+/** 一条 `agent-default-model` 行里可以真正用于路由的选择。 */
+function selectionOf(value: unknown): Selection | undefined {
+  const config = mappingOrUndefined(value)
+  if (config === undefined) return undefined
+  const { provider, model, reasoningEffort } = config
+  if (typeof provider !== 'string' || !provider || typeof model !== 'string' || !model) return undefined
+  return {
+    provider,
+    model,
+    ...(typeof reasoningEffort === 'string' && reasoningEffort ? { reasoningEffort } : {}),
+  }
+}
+
+function mappingOrUndefined(value: unknown): Mapping | undefined {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return undefined
+  return value as Mapping
+}
+
+/** 供应商目录里实际可路由的 `provider -> models` 表。 */
+function catalogOf(providers: Mapping): Map<string, string[]> {
+  const catalog = new Map<string, string[]>()
+  for (const [id, value] of Object.entries(providers)) {
+    const models = mappingOrUndefined(value)?.models
+    if (!Array.isArray(models)) continue
+    const ids = models
+      .map((entry) => mappingOrUndefined(entry)?.id)
+      .filter((entry): entry is string => typeof entry === 'string' && entry !== '')
+    if (ids.length) catalog.set(id, ids)
+  }
+  return catalog
+}
+
+function routable(catalog: Map<string, string[]>, selection: Selection): boolean {
+  return catalog.get(selection.provider)?.includes(selection.model) === true
+}
+
+/**
+ * 同步只搬运供应商目录，工作台里选过的默认模型却可能因为桌面端换了模型列表而失效，
+ * 失效后新会话会一直停在「请选择模型」。此时退到桌面端默认，再不行退到同供应商的
+ * 第一个模型；没有可用模型时保持原样，交给 DSH 自己报错。
+ */
+function replacementFor(
+  catalog: Map<string, string[]>,
+  current: Selection,
+  desktopDefault: Selection | undefined,
+): Selection | undefined {
+  if (desktopDefault !== undefined && routable(catalog, desktopDefault)) return desktopDefault
+  const sameProvider = catalog.get(current.provider)?.[0]
+  if (sameProvider !== undefined) return { provider: current.provider, model: sameProvider }
+  const first = catalog.entries().next()
+  if (first.done === true) return undefined
+  const [provider, models] = first.value
+  return { provider, model: models[0] }
 }
 
 function credentialDocument(text: string) {
@@ -55,7 +112,11 @@ export async function syncDshModels(sourceHome: string, targetHome: string): Pro
   if (resolve(sourceHome).toLowerCase() === resolve(targetHome).toLowerCase()) return
   const sourcePatch = await readOptional(join(sourceHome, 'profiles', 'desktop', PATCH))
   if (sourcePatch === undefined) return
-  const { providers: desktopProviders } = modelPatch(sourcePatch)
+  const desktop = modelPatch(sourcePatch)
+  const desktopProviders = desktop.providers
+  const desktopDefault = selectionOf(
+    desktop.entries.find((entry) => entry?.id === DEFAULT_MODEL_ROW)?.config,
+  )
   const targetPatch = join(targetHome, 'profiles', 'web', PATCH)
   const targetCredentials = join(targetHome, CREDENTIALS)
   const stateFile = join(targetHome, '.workbench-model-sync.json')
@@ -94,12 +155,32 @@ export async function syncDshModels(sourceHome: string, targetHome: string): Pro
       for (const [ref, secret] of syncedRefs) credentials.document.setIn(['refs', ref], secret)
       await writeFileAtomic(targetCredentials, credentials.document.toString(), { mode: 0o600 })
     })
-    if (!isDeepStrictEqual(current, merged)) {
+    // 目录换掉以后，工作台里原有的默认模型可能已经不在目录中；先决定要不要修，
+    // 再和目录一起落盘，避免出现「目录已更新、默认还指着旧模型」的中间状态。
+    const catalog = catalogOf(merged)
+    const defaultIndex = target.entries.findIndex((entry) => entry?.id === DEFAULT_MODEL_ROW)
+    const currentDefault = selectionOf(target.entries[defaultIndex]?.config)
+    const repaired =
+      currentDefault !== undefined && !routable(catalog, currentDefault)
+        ? replacementFor(catalog, currentDefault, desktopDefault)
+        : undefined
+    const providersChanged = !isDeepStrictEqual(current, merged)
+    if (providersChanged) {
       if (target.index < 0) {
         target.document.add({ id: 'llm-pi-ai', name: ADAPTER, config: { providers: merged } })
       } else {
         target.document.setIn([target.index, 'config'], { ...target.config, providers: merged })
       }
+    }
+    if (repaired !== undefined) {
+      const config = { ...mappingOrUndefined(target.entries[defaultIndex]?.config) }
+      delete config.reasoningEffort
+      config.provider = repaired.provider
+      config.model = repaired.model
+      if (repaired.reasoningEffort !== undefined) config.reasoningEffort = repaired.reasoningEffort
+      target.document.setIn([defaultIndex, 'config'], config)
+    }
+    if (providersChanged || repaired !== undefined) {
       await writeFileAtomic(targetPatch, target.document.toString(), { mode: 0o600 })
     }
     if (!isDeepStrictEqual(previous, ids)) await writeFileAtomic(stateFile, JSON.stringify(ids), { mode: 0o600 })

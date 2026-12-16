@@ -51,3 +51,47 @@ test('desktop model sync keeps unrelated patches and credentials, rotates keys a
     await rm(root, { recursive: true, force: true })
   }
 })
+
+test('desktop model sync repairs a default model that left the synchronized catalog', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'pw-model-default-'))
+  try {
+    const source = join(root, 'source')
+    const target = join(root, 'target')
+    const sourceProfile = join(source, 'profiles', 'desktop')
+    const targetProfile = join(target, 'profiles', 'web')
+    await mkdir(sourceProfile, { recursive: true })
+    await mkdir(targetProfile, { recursive: true })
+    const sourcePatch = join(sourceProfile, 'cordis.patch.yml')
+    const targetPatch = join(targetProfile, 'cordis.patch.yml')
+    const providerRow = (models: string[]) => ({
+      id: 'llm-pi-ai',
+      config: { providers: { qwen: { apiKeyEnv: 'QWEN_KEY', models: models.map((id) => ({ id })) } } },
+    })
+    const defaultRow = (provider: string, model: string, reasoningEffort?: string) => ({
+      id: 'agent-default-model',
+      config: { provider, model, ...(reasoningEffort ? { reasoningEffort } : {}) },
+    })
+    const readDefault = async () => parse(await readFile(targetPatch, 'utf8'))
+      .find((entry: { id?: string }) => entry.id === 'agent-default-model').config
+
+    await writeFile(targetPatch, stringify([providerRow(['old-model']), defaultRow('qwen', 'old-model', 'max')]))
+    await writeFile(sourcePatch, stringify([providerRow(['new-model']), defaultRow('qwen', 'new-model')]))
+
+    // 默认模型换成桌面端的新模型，旧默认上的 reasoningEffort 不跟着搬到新模型。
+    await syncDshModels(source, target)
+    assert.deepEqual(await readDefault(), { provider: 'qwen', model: 'new-model' })
+
+    // 默认模型仍在目录里时不动它，保留工作台自己选过的模型。
+    await writeFile(sourcePatch, stringify([providerRow(['new-model', 'extra-model']), defaultRow('qwen', 'extra-model')]))
+    await syncDshModels(source, target)
+    assert.deepEqual(await readDefault(), { provider: 'qwen', model: 'new-model' })
+
+    // 桌面端默认也失效时，退回同供应商目录里的第一个模型。
+    await writeFile(targetPatch, stringify([providerRow(['new-model']), defaultRow('qwen', 'new-model')]))
+    await writeFile(sourcePatch, stringify([providerRow(['fresh-model']), defaultRow('qwen', 'gone-model')]))
+    await syncDshModels(source, target)
+    assert.deepEqual(await readDefault(), { provider: 'qwen', model: 'fresh-model' })
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
