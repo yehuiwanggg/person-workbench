@@ -10,6 +10,7 @@ import {
   isVideoRoutePolicy,
   projectRootOfVideo,
   providerKindOf,
+  shotsToReassign,
   VIDEO_TEMPLATES,
   videoDimensions,
   videoFileStem,
@@ -948,9 +949,13 @@ export class VideoService {
   async updateProject(input: { root: string; patch: VideoProjectPatch }): Promise<VideoMutationResult> {
     await this.start()
     const root = await this.validateRoot(input.root)
+    let reassigned = 0
+    // 在 exclusive 回调里赋值，TS 的控制流分析看不到，所以记字符串标签而不是 provider id。
+    let reassignedLabel = ''
     await this.exclusive(async () => {
       const project = await this.ensureProject(root)
       const patch = input.patch ?? {}
+      const previousImage = project.assignments.image
       if (typeof patch.name === 'string') project.name = clampString(patch.name, 80, project.name)
       if (typeof patch.topic === 'string') project.topic = clampString(patch.topic, 200, project.topic)
       if (typeof patch.style === 'string') project.style = clampString(patch.style, 160, project.style)
@@ -981,9 +986,41 @@ export class VideoService {
       }
       project.updatedAt = now()
       await this.saveProject(root, project)
+      // 画面模型切换只改项目设置的话，已有分镜仍带着旧 Provider：点「生成」会继续走旧模型，
+      // 甚至继续计费。这里把非锁定、非在跑的分镜一起改过来，让切换立刻对后续生成生效。
+      if (project.assignments.image !== previousImage) {
+        reassigned = await this.reassignShots(root, project.assignments.image)
+        reassignedLabel = PROVIDER_META[project.assignments.image].label
+      }
     })
     this.emit('state', root)
-    return { state: await this.stateOf(root), message: '项目设置已保存' }
+    const message = reassigned > 0 && reassignedLabel
+      ? `项目设置已保存，${reassigned} 个分镜改用 ${reassignedLabel}`
+      : '项目设置已保存'
+    return { state: await this.stateOf(root), message }
+  }
+
+  /**
+   * 把画面 Provider 的变更落到已有分镜上。
+   * 锁定的分镜是用户明确要保留的，正在跑的分镜等这一轮结束再切换，都跳过。
+   * @returns 实际改动的分镜数量。
+   */
+  private async reassignShots(root: string, providerId: VideoProviderId): Promise<number> {
+    const shots = await this.loadShots(root)
+    if (!shots.length) return 0
+    const records = await this.providerRecords()
+    const provider = this.videoProviderOrFallback(providerId)
+    const model = provider === 'mock' ? 'mock' : this.providerConfig(provider, records).model
+    const stamp = now()
+    const targets = shotsToReassign(shots, provider, model)
+    for (const shot of targets) {
+      shot.provider = provider
+      shot.model = model
+      shot.costEstimate = estimateCost(provider, shot.durationSec)
+      shot.updatedAt = stamp
+    }
+    if (targets.length) await this.saveShots(root, shots)
+    return targets.length
   }
 
   async applyTemplate(input: { root: string; templateId: string }): Promise<VideoMutationResult> {

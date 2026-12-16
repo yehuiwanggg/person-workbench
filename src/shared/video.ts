@@ -151,6 +151,27 @@ export type VideoShotPatch = Partial<Pick<
   | 'locked'
 >>
 
+/**
+ * 切换画面模型时，哪些分镜要跟着换 Provider。
+ *
+ * 分镜自己存着一份 provider/model，生成时按分镜的值走；只改项目设置而不改分镜，
+ * 用户以为切到了本地模型，实际还在调云端（甚至继续计费）。这里只挑「还没在跑、
+ * 没被锁定、且确实和目标任务不一致」的分镜：
+ * - 锁定 = 用户明确要保留这一镜，不动；
+ * - 排队/生成中 = 这一轮先跑完，等结束再说。
+ */
+export function shotsToReassign(
+  shots: readonly VideoShot[],
+  provider: VideoProviderId,
+  model: string,
+): VideoShot[] {
+  return shots.filter((shot) => {
+    if (shot.locked) return false
+    if (shot.status === 'queued' || shot.status === 'running') return false
+    return shot.provider !== provider || shot.model !== model
+  })
+}
+
 export interface VideoTaskView {
   id: string
   projectRoot: string
