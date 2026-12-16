@@ -99,16 +99,98 @@ export interface ShareEntry {
   path: string
 }
 
+/** 分享页要展示的信息；手机扫码打开的就是这一页。 */
+export interface SharePageMeta {
+  title: string
+  file: string
+  subtitles: string | null
+  cover: string | null
+  size: number
+  modifiedAt: number
+}
+
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+}
+
+function formatSize(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B'
+  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`
+}
+
+/**
+ * 手机分享页：竖屏优先的极简播放页。
+ *
+ * 不用任何外部资源（字体/脚本/CDN）：手机连的是局域网，外网可能根本不通。
+ * 播放器用原生 `<video>`，有字幕就挂 `<track>`，有封面就当 poster。
+ */
+function sharePageHtml(meta: SharePageMeta, urls: { video: string; subtitles: string | null; cover: string | null; download: string }): string {
+  const title = escapeHtml(meta.title)
+  const file = escapeHtml(meta.file)
+  const when = new Date(meta.modifiedAt).toLocaleString('zh-CN', { hour12: false })
+  return `<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>${title}</title>
+<style>
+  :root { color-scheme: dark light; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 16px 14px 28px;
+    font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    background: #0f1115; color: #e8eaed;
+    min-height: 100vh;
+  }
+  h1 { font-size: 17px; font-weight: 650; margin: 0 0 4px; word-break: break-all; }
+  .meta { font-size: 12px; color: #9aa0a6; margin-bottom: 14px; word-break: break-all; }
+  video { width: 100%; border-radius: 12px; background: #000; display: block; }
+  .actions { display: flex; gap: 10px; margin-top: 16px; }
+  a.button {
+    flex: 1; text-align: center; text-decoration: none;
+    padding: 12px 10px; border-radius: 10px; font-weight: 600; font-size: 14px;
+    background: #2f5d50; color: #fff;
+  }
+  a.button.ghost { background: transparent; color: #9aa0a6; border: 1px solid #2a2e35; }
+  .hint { margin-top: 18px; font-size: 12px; color: #6b7280; }
+</style>
+</head>
+<body>
+  <h1>${title}</h1>
+  <div class="meta">${file} · ${formatSize(meta.size)} · ${escapeHtml(when)}</div>
+  <video controls playsinline preload="metadata"${urls.cover ? ` poster="${escapeHtml(urls.cover)}"` : ''}>
+    <source src="${escapeHtml(urls.video)}" type="video/mp4">
+    ${urls.subtitles ? `<track kind="subtitles" srclang="zh" label="中文字幕" src="${escapeHtml(urls.subtitles)}" default>` : ''}
+    你的浏览器不支持 video 标签，可以点下面的按钮下载。
+  </video>
+  <div class="actions">
+    <a class="button" href="${escapeHtml(urls.download)}">下载成片</a>
+    ${urls.subtitles ? `<a class="button ghost" href="${escapeHtml(urls.subtitles)}">下载字幕</a>` : ''}
+  </div>
+  <p class="hint">链接只在电脑上的分享开启期间有效；手机需要和电脑连同一个局域网。</p>
+</body>
+</html>`
+}
+
 export class VideoShareServer {
   private server: Server | null = null
   private port = 0
   private token = ''
   private files = new Map<string, string>()
   private ip = ''
+  private meta: SharePageMeta | null = null
 
   /** 启动（或更新）分享：只对外提供这批文件。 */
-  async start(entries: ShareEntry[]): Promise<{ ip: string; port: number; token: string }> {
+  async start(entries: ShareEntry[], meta: SharePageMeta | null = null): Promise<{ ip: string; port: number; token: string }> {
     this.files = new Map(entries.map((entry) => [entry.name, resolve(entry.path)]))
+    this.meta = meta
     if (this.server && this.port) {
       return { ip: this.ip, port: this.port, token: this.token }
     }
@@ -121,14 +203,31 @@ export class VideoShareServer {
           return
         }
         const url = new URL(req.url ?? '/', 'http://127.0.0.1')
-        // /s/<token>/<文件名>；可加 ?download=1 让手机直接存文件。
-        const match = /^\/s\/([a-f0-9]+)\/(.+)$/.exec(url.pathname)
+        // /s/<token>/ 是手机播放页；/s/<token>/<文件名> 才是文件本身。
+        const match = /^\/s\/([a-f0-9]+)\/(.*)$/.exec(url.pathname)
         if (!match || match[1] !== this.token) {
           res.writeHead(404)
           res.end()
           return
         }
         const name = decodeURIComponent(match[2])
+        if (!name) {
+          if (!this.meta) {
+            res.writeHead(404)
+            res.end()
+            return
+          }
+          const page = sharePageHtml(this.meta, {
+            video: this.urlOf(this.meta.file),
+            subtitles: this.meta.subtitles ? this.urlOf(this.meta.subtitles) : null,
+            cover: this.meta.cover ? this.urlOf(this.meta.cover) : null,
+            download: this.urlOf(this.meta.file, '?download=1'),
+          })
+          res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' })
+          if (req.method === 'HEAD') res.end()
+          else res.end(page)
+          return
+        }
         const filePath = this.files.get(name)
         if (!filePath) {
           res.writeHead(404)
@@ -162,6 +261,12 @@ export class VideoShareServer {
     return `http://${this.ip}:${this.port}/s/${this.token}/${encodeURIComponent(name)}${extra}`
   }
 
+  /** 手机播放页地址（二维码扫的就是它）。 */
+  get pageUrl(): string {
+    if (!this.port) return ''
+    return `http://${this.ip}:${this.port}/s/${this.token}/`
+  }
+
   get active(): boolean {
     return Boolean(this.server && this.port)
   }
@@ -175,6 +280,7 @@ export class VideoShareServer {
     this.server = null
     this.port = 0
     this.files.clear()
+    this.meta = null
     if (!server) return
     await new Promise<void>((done) => server.close(() => done()))
   }

@@ -1498,12 +1498,19 @@ export class VideoService {
       const path = join(dir, extra)
       if (existsSync(path)) entries.push({ name: extra, path })
     }
-    const { ip, port, token } = await this.share.start(entries)
+    const { ip, port, token } = await this.share.start(entries, {
+      title: project.name || file,
+      file,
+      subtitles: existsSync(join(dir, `${stem}.srt`)) ? `${stem}.srt` : null,
+      cover: existsSync(join(dir, `${stem}_cover.jpg`)) ? `${stem}_cover.jpg` : null,
+      size: statSync(video).size,
+      modifiedAt: statSync(video).mtimeMs,
+    })
     return {
       on: true,
       ip,
       port,
-      url: this.share.urlOf(file),
+      url: this.share.pageUrl,
       file,
       files: this.share.names,
       token,
