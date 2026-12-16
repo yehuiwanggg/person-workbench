@@ -49,7 +49,13 @@ interface WorkflowInspectorProps {
   onGenerateMusic: () => void
   onMusicVolume: (value: number) => void
   onMusicMood: (mood: VideoMusicMood) => void
-  onSubtitleStyle: (patch: { subtitleFontSize?: number; subtitleMargin?: number; subtitleOutline?: boolean }) => void
+  onSubtitleStyle: (patch: {
+    subtitleFontSize?: number
+    subtitleMargin?: number
+    subtitleOutline?: boolean
+    subtitlePosition?: 'bottom' | 'top'
+    subtitleAlign?: 'left' | 'center' | 'right'
+  }) => void
   onClearMusic: () => void
   onAssignProvider: (kind: 'script' | 'image', id: VideoProviderId) => void
   onTab: (tab: VideoWorkbenchTab) => void
@@ -300,6 +306,40 @@ export function WorkflowInspector(props: WorkflowInspectorProps): ReactElement {
                   />
                   <span>{project.subtitleOutline ? '开' : '关'}</span>
                 </label>
+              </div>
+            </div>
+            <div className="frow">
+              <span className="flabel">位置</span>
+              <div className="fctrl">
+                <select
+                  className="select"
+                  value={project.subtitlePosition}
+                  disabled={busy || !project.subtitles}
+                  onChange={(event) => {
+                    const next = event.target.value === 'top' ? 'top' : 'bottom'
+                    onSubtitleStyle({ subtitlePosition: next })
+                  }}
+                  aria-label="字幕位置"
+                >
+                  <option value="bottom">底部</option>
+                  <option value="top">顶部</option>
+                </select>
+                <select
+                  className="select"
+                  value={project.subtitleAlign}
+                  disabled={busy || !project.subtitles}
+                  onChange={(event) => {
+                    const value = event.target.value
+                    if (value === 'left' || value === 'center' || value === 'right') {
+                      onSubtitleStyle({ subtitleAlign: value })
+                    }
+                  }}
+                  aria-label="字幕对齐"
+                >
+                  <option value="left">左对齐</option>
+                  <option value="center">居中</option>
+                  <option value="right">右对齐</option>
+                </select>
               </div>
             </div>
             <div className="fbox ins-gap">{project.subtitles ? '导出时会用 FFmpeg 把字幕烧进画面，同时在导出目录留一份 .srt。' : '当前只在导出目录写一份 .srt；需要烧进画面时打开下方开关。'}</div>

@@ -159,7 +159,13 @@ export function WorkflowView({ state, busy, run, onTab }: VideoViewProps): React
   }
 
   /** 字幕样式（字号/底边距/描边）：只改设置，下次导出烧字幕时生效。 */
-  const setSubtitleStyle = (patch: { subtitleFontSize?: number; subtitleMargin?: number; subtitleOutline?: boolean }): void => {
+  const setSubtitleStyle = (patch: {
+    subtitleFontSize?: number
+    subtitleMargin?: number
+    subtitleOutline?: boolean
+    subtitlePosition?: 'bottom' | 'top'
+    subtitleAlign?: 'left' | 'center' | 'right'
+  }): void => {
     void run((projectRoot) => window.personWorkbench.video.updateProject({ root: projectRoot, patch }))
   }
 

@@ -27,6 +27,8 @@ import {
   videoProjectIdOf,
   VIDEO_PROJECT_PATCH_KEYS,
   isVideoMusicMood,
+  isVideoSubtitleAlign,
+  isVideoSubtitlePosition,
   videoProjectSlug,
   videoProjectsDir,
   type VideoAspect,
@@ -387,6 +389,8 @@ function defaultProject(root: string, imageProvider: VideoProviderId = 'mock'): 
     subtitleFontSize: 18,
     subtitleMargin: 24,
     subtitleOutline: true,
+    subtitlePosition: 'bottom',
+    subtitleAlign: 'center',
     musicFile: null,
     musicVolume: 0.4,
     musicMood: 'calm',
@@ -438,6 +442,8 @@ function normalizeProject(raw: unknown, root: string, imageProvider: VideoProvid
     subtitleFontSize: Math.round(clampNumber(raw.subtitleFontSize, 8, 48, base.subtitleFontSize)),
     subtitleMargin: Math.round(clampNumber(raw.subtitleMargin, 0, 200, base.subtitleMargin)),
     subtitleOutline: typeof raw.subtitleOutline === 'boolean' ? raw.subtitleOutline : base.subtitleOutline,
+    subtitlePosition: isVideoSubtitlePosition(raw.subtitlePosition) ? raw.subtitlePosition : base.subtitlePosition,
+    subtitleAlign: isVideoSubtitleAlign(raw.subtitleAlign) ? raw.subtitleAlign : base.subtitleAlign,
     musicFile: typeof raw.musicFile === 'string' && raw.musicFile ? raw.musicFile : null,
     musicVolume: clampNumber(raw.musicVolume, 0, 1, base.musicVolume),
     musicMood: isVideoMusicMood(raw.musicMood) ? raw.musicMood : base.musicMood,
@@ -1220,6 +1226,8 @@ export class VideoService {
       if (typeof patch.subtitleFontSize === 'number') project.subtitleFontSize = Math.round(clampNumber(patch.subtitleFontSize, 8, 48, project.subtitleFontSize))
       if (typeof patch.subtitleMargin === 'number') project.subtitleMargin = Math.round(clampNumber(patch.subtitleMargin, 0, 200, project.subtitleMargin))
       if (typeof patch.subtitleOutline === 'boolean') project.subtitleOutline = patch.subtitleOutline
+      if (isVideoSubtitlePosition(patch.subtitlePosition)) project.subtitlePosition = patch.subtitlePosition
+      if (isVideoSubtitleAlign(patch.subtitleAlign)) project.subtitleAlign = patch.subtitleAlign
       if (patch.musicFile === null || typeof patch.musicFile === 'string') {
         project.musicFile = typeof patch.musicFile === 'string' && patch.musicFile ? patch.musicFile : null
       }
@@ -1926,6 +1934,8 @@ export class VideoService {
               fontSize: project.subtitleFontSize,
               marginV: project.subtitleMargin,
               outline: project.subtitleOutline,
+              position: project.subtitlePosition,
+              align: project.subtitleAlign,
             },
             progress: {
               durationSec: totalSeconds || project.targetDuration,

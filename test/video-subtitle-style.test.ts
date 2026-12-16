@@ -25,3 +25,15 @@ test('越界值被夹回安全范围（避免 FFmpeg 报参数错）', () => {
   // 小数会被取整
   assert.match(subtitleForceStyle({ fontSize: 22.6 }), /FontSize=23,/)
 })
+
+test('位置与对齐映射到 ASS 的 Alignment', () => {
+  // 1–3 贴底左/中/右，7–9 贴顶左/中/右
+  assert.match(subtitleForceStyle({ position: 'bottom', align: 'left' }), /Alignment=1$/)
+  assert.match(subtitleForceStyle({ position: 'bottom', align: 'center' }), /Alignment=2$/)
+  assert.match(subtitleForceStyle({ position: 'bottom', align: 'right' }), /Alignment=3$/)
+  assert.match(subtitleForceStyle({ position: 'top', align: 'left' }), /Alignment=7$/)
+  assert.match(subtitleForceStyle({ position: 'top', align: 'center' }), /Alignment=8$/)
+  assert.match(subtitleForceStyle({ position: 'top', align: 'right' }), /Alignment=9$/)
+  // 不传位置/对齐时保持原来的底部居中
+  assert.match(subtitleForceStyle({}), /Alignment=2$/)
+})

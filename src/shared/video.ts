@@ -87,6 +87,10 @@ export interface VideoProject {
   subtitleMargin: number
   /** 给字幕加描边，深色/浅色背景上都更清楚。 */
   subtitleOutline: boolean
+  /** 字幕贴底还是贴顶（贴顶时 subtitleMargin 变成离顶距离）。 */
+  subtitlePosition: VideoSubtitlePosition
+  /** 字幕水平对齐。 */
+  subtitleAlign: VideoSubtitleAlign
   /** 背景音乐文件（assets/ 下相对名）；为空表示还没有配乐。 */
   musicFile: string | null
   /** 配乐在成片里的音量（相对旁白），0–1。 */
@@ -127,6 +131,8 @@ export type VideoProjectPatch = Partial<Pick<
   | 'subtitleFontSize'
   | 'subtitleMargin'
   | 'subtitleOutline'
+  | 'subtitlePosition'
+  | 'subtitleAlign'
   | 'musicFile'
   | 'musicVolume'
   | 'musicMood'
@@ -162,6 +168,8 @@ export const VIDEO_PROJECT_PATCH_KEYS: Record<keyof VideoProjectPatch, true> = {
   subtitleFontSize: true,
   subtitleMargin: true,
   subtitleOutline: true,
+  subtitlePosition: true,
+  subtitleAlign: true,
   musicFile: true,
   musicVolume: true,
   musicMood: true,
@@ -401,6 +409,20 @@ export interface VideoRuntimeSettings extends VideoSettings {
   ffmpegAvailable: boolean
   ffmpegResolved: string | null
   monthlyCost: number
+}
+
+/** 字幕贴底还是贴顶。 */
+export type VideoSubtitlePosition = 'bottom' | 'top'
+
+/** 字幕水平对齐。 */
+export type VideoSubtitleAlign = 'left' | 'center' | 'right'
+
+export function isVideoSubtitlePosition(value: unknown): value is VideoSubtitlePosition {
+  return value === 'bottom' || value === 'top'
+}
+
+export function isVideoSubtitleAlign(value: unknown): value is VideoSubtitleAlign {
+  return value === 'left' || value === 'center' || value === 'right'
 }
 
 /** 本地配乐的情绪档位。合成参数在 src/main/video/music.ts。 */
