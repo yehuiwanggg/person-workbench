@@ -18,6 +18,7 @@ interface EngineRecord {
   pid: number
   port: number
   url: string
+  signature?: string
 }
 
 export class DshEngine {
@@ -230,6 +231,8 @@ export class DshEngine {
     try {
       const record = JSON.parse(readFileSync(this.recordPath, 'utf8')) as EngineRecord
       if (!record.pid || !record.port || !record.url) return false
+      // DSH 或随包插件升级后，不能复用旧进程：旧进程里加载的还是旧插件和旧 API。
+      if (record.signature !== engineSignature()) return false
       process.kill(record.pid, 0)
       const response = await fetch(record.url, { signal: AbortSignal.timeout(1500) })
       if (response.status >= 500) return false
@@ -255,7 +258,15 @@ export class DshEngine {
 
   private writeRecord(record: EngineRecord): void {
     try {
-      writeFileSync(this.recordPath, JSON.stringify({ ...record, owner: process.env.PERSON_WORKBENCH_ENGINE_OWNER }), 'utf8')
+      writeFileSync(
+        this.recordPath,
+        JSON.stringify({
+          ...record,
+          signature: engineSignature(),
+          owner: process.env.PERSON_WORKBENCH_ENGINE_OWNER,
+        }),
+        'utf8',
+      )
     } catch {
       // 记录失败不影响本次启动，只是下次无法复用。
     }
@@ -323,7 +334,7 @@ function resolveDshNode(): string {
     process.env.ProgramFiles ? join(process.env.ProgramFiles, 'nodejs', 'node.exe') : null,
     process.env.LOCALAPPDATA ? join(process.env.LOCALAPPDATA, 'Programs', 'nodejs', 'node.exe') : null,
     // 本机 DSH Desktop 自带的 Node；换机器时由上面的环境变量/标准安装路径兜底。
-    'D:\\deepseek-harness\\resources\\runtime\\primary-runtime\\dependencies\\node\\bin\\node.exe',
+    'D:\\deepseek-harness-0.3.0\\resources\\runtime\\primary-runtime\\dependencies\\node\\bin\\node.exe',
     '/usr/local/bin/node',
     '/opt/homebrew/bin/node'
   ].filter((value): value is string => Boolean(value))
@@ -335,7 +346,7 @@ function resolveDshNode(): string {
   const fromPath = findNodeOnPath()
   if (fromPath && nodeVersionOk(fromPath)) return fromPath
 
-  throw new Error('找不到 Node 24.9+，请设置 PERSON_WORKBENCH_DSH_NODE 指向 Node 24 可执行文件。')
+  throw new Error('找不到 Node 24.22.3+ 或 26.13.1+，请设置 PERSON_WORKBENCH_DSH_NODE 指向满足要求的 Node 可执行文件。')
 }
 
 function findNodeOnPath(): string | null {
@@ -354,14 +365,38 @@ function findNodeOnPath(): string | null {
 function nodeVersionOk(executable: string): boolean {
   try {
     const out = execFileSync(executable, ['-v'], { encoding: 'utf8', windowsHide: true }).trim()
-    const match = out.match(/^v(\d+)\.(\d+)/)
-    if (!match) return false
-    const major = Number(match[1])
-    const minor = Number(match[2])
-    return major > 24 || (major === 24 && minor >= 9)
+    return nodeVersionStringOk(out)
   } catch {
     return false
   }
+}
+
+function nodeVersionStringOk(value: string): boolean {
+  const match = value.trim().match(/^v?(\d+)\.(\d+)\.(\d+)/)
+  if (!match) return false
+  const [major, minor, patch] = match.slice(1).map(Number)
+  // 与 @deepseek-ai/dsh 的 engines.node `^24.22.3 || >=26.13.1` 保持一致。
+  if (major === 24) return minor > 22 || (minor === 22 && patch >= 3)
+  if (major === 26) return minor > 13 || (minor === 13 && patch >= 1)
+  return major > 26
+}
+
+function engineSignature(): string {
+  const appRoot = app.getAppPath()
+  const files: Array<[string, string]> = [
+    ['dsh', join(appRoot, 'node_modules', '@deepseek-ai', 'dsh', 'package.json')],
+    ['dsh-dev-workbench', join(appRoot, 'plugins', 'dsh-dev-workbench', 'package.json')],
+    ['dsh-remote-bridge', join(appRoot, 'plugins', 'dsh-remote-bridge', 'package.json')],
+    ['dsh-remote-gateway', join(appRoot, 'plugins', 'dsh-remote-gateway', 'package.json')],
+  ]
+  return files.map(([name, file]) => {
+    try {
+      const pkg = JSON.parse(readFileSync(file, 'utf8')) as { version?: unknown }
+      return `${name}@${typeof pkg.version === 'string' ? pkg.version : ''}`
+    } catch {
+      return `${name}@missing`
+    }
+  }).join('|')
 }
 
 function resolveDshBin(): string {

@@ -4,6 +4,7 @@
 import { randomBytes } from 'node:crypto'
 import { mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { VERSION } from './version.js'
 
 export class BridgeControlFile {
   constructor(remoteDir) {
@@ -20,7 +21,7 @@ export class BridgeControlFile {
       port,
       token: this.token,
       pid: process.pid,
-      version: '0.3.0',
+      version: VERSION,
     }
     // 先写临时文件再 rename，网关轮询时不会读到半截 JSON。
     const temp = `${this.filePath}.${process.pid}.tmp`

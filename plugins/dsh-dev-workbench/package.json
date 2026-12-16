@@ -1,6 +1,6 @@
 {
 	"name": "dsh-dev-workbench",
-	"version": "0.36.0",
+	"version": "0.37.0",
 	"description": "person-workbench 的 DSH 宿主插件：提供项目、服务、构建、发布、Git、项目记忆等 Host API，并保留最小会话切换 bridge；工作台界面在 Electron 左栏，DSH 侧不再注册工作台视图。",
 	"type": "module",
 	"main": "index.js",
@@ -37,9 +37,11 @@
 			"platform": "web",
 			"immediately": true
 		}
+	},
+	"engines": {
+		"dsh": "^0.3.0-rc.2"
 	}
 }
-
 
 
 

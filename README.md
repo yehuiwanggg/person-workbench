@@ -80,9 +80,9 @@ npm start
 要求：
 
 - 构建用 Node 22+。
-- DSH 引擎需要 Node 24.9+。默认依次尝试 `PERSON_WORKBENCH_DSH_NODE`、`DSH_NODE`、标准 Node 安装路径、本机 DSH Desktop 自带 Node、PATH 里的 Node。
-- DSH 引擎包 `@deepseek-ai/dsh@0.2.2-rc.5` 随项目安装。
-- `npm install` 时可能出现 `EBADENGINE`（DSH 要求 Node >=24.9，而构建 Node 是 22）：只要 `npm run doctor` 找到运行时 Node 24，应用可正常运行。
+- DSH 引擎需要 Node 24.22.3+（24.x 系列）或 26.13.1+。默认依次尝试 `PERSON_WORKBENCH_DSH_NODE`、`DSH_NODE`、标准 Node 安装路径、本机 DSH Desktop 自带 Node、PATH 里的 Node。
+- DSH 引擎包 `@deepseek-ai/dsh@0.3.0-rc.2` 随项目安装。
+- `npm install` 时可能出现 `EBADENGINE`（DSH 要求 `^24.22.3 || >=26.13.1`，而构建 Node 是 22）：只要 `npm run doctor` 找到满足要求的运行时 Node，应用可正常运行。
 
 ## 左侧开发工作台
 
@@ -151,7 +151,7 @@ P1 范围是 Windows 本机、只检测和选择，不做工具链下载/解压/
 - SSH/SFTP 只做手动上传和终端，不做端口转发、远程编辑、断点续传或自动部署；host key 采用首次信任（TOFU），更换服务器/重装后需要重新确认。
 - 聊天联动是单向的：左栏选目录会切右侧会话；右侧手动切换不会反推左栏。
 - 文件操作只支持单选：没有拖拽移动、批量选择、永久删除；运行中或已打开 tab 的目录不能删除，需先停止并关闭。
-- 生产依赖的 DSH 传递漏洞已用根 `package.json` 的 `overrides` 压到 0（`undici` 8.12.2、`@modelcontextprotocol/client` 2.3.0、`fflate` 0.8.3）；DSH 升级时需重新评估这些 override，失效后删除。
+- 生产依赖的 DSH 传递漏洞已用根 `package.json` 的 `overrides` 压到 0（`undici` 8.12.2、`@modelcontextprotocol/client` 2.3.0、`@modelcontextprotocol/server` 2.3.0、`cross-spawn` 7.1.2、`tar` 8.1.9、`fflate` 0.8.3）。这些是对 DSH 依赖树的强制覆盖，DSH 升级时需重新运行 `npm audit` 和真实启动验证，失效后删除。
 - 渲染层有 CSP：生产 `script-src 'self'`、`connect-src 'none'`，开发放宽到 Vite 的 inline/eval 和本地 `ws`；预览窗口只允许本机回环 http(s)。
 - 系统状态只做监控，不做磁盘清理/进程列表；Windows 磁盘枚举依赖 PowerShell，卷标不显示（避免控制台编码乱码）。
 
@@ -166,7 +166,7 @@ P1 范围是 Windows 本机、只检测和选择，不做工具链下载/解压/
 
 | 变量 | 作用 |
 | --- | --- |
-| `PERSON_WORKBENCH_DSH_NODE` | 指定 Node 24.9+ 可执行文件 |
+| `PERSON_WORKBENCH_DSH_NODE` | 指定 Node 24.22.3+（24.x）或 26.13.1+ 可执行文件 |
 | `PERSON_WORKBENCH_DSH_HOME` | 指定 DSH profile 目录 |
 | `PERSON_WORKBENCH_DSH_CWD` | 指定引擎工作目录，默认项目根目录 |
 | `PERSON_WORKBENCH_DEV_PLUGIN` | 插件源码路径，默认仓库内 `plugins\dsh-dev-workbench`；只在开发插件本身时覆盖 |

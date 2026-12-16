@@ -94,24 +94,26 @@ function nodeVersion(executable) {
 }
 
 function nodeOk(executable) {
-  const match = nodeVersion(executable).match(/^v(\d+)\.(\d+)/)
+  const match = nodeVersion(executable).match(/^v?(\d+)\.(\d+)\.(\d+)/)
   if (!match) return false
-  const major = Number(match[1])
-  const minor = Number(match[2])
-  return major > 24 || (major === 24 && minor >= 9)
+  const [major, minor, patch] = match.slice(1).map(Number)
+  // 与 @deepseek-ai/dsh 的 engines.node `^24.22.3 || >=26.13.1` 保持一致。
+  if (major === 24) return minor > 22 || (minor === 22 && patch >= 3)
+  if (major === 26) return minor > 13 || (minor === 13 && patch >= 1)
+  return major > 26
 }
 
 function findNode() {
   const candidates = [
     process.env.PERSON_WORKBENCH_NODE,
     process.execPath,
-    'D:\\deepseek-harness\\resources\\runtime\\primary-runtime\\dependencies\\node\\bin\\node.exe',
+    'D:\\deepseek-harness-0.3.0\\resources\\runtime\\primary-runtime\\dependencies\\node\\bin\\node.exe',
   ].filter(Boolean)
   return candidates.find((candidate) => existsSync(candidate) && nodeOk(candidate))
 }
 
 const node = findNode()
-if (!node) throw new Error('找不到 Node 24.9+；设置 PERSON_WORKBENCH_NODE 后重试。')
+if (!node) throw new Error('找不到 Node 24.22.3+ 或 26.13.1+；设置 PERSON_WORKBENCH_NODE 后重试。')
 assertFile(join(root, 'node_modules', 'electron', 'dist', 'electron.exe'), 'Electron 未安装，请先 npm install')
 
 console.log('[portable] build renderer/main')

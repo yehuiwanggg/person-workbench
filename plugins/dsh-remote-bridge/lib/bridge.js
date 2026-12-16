@@ -11,6 +11,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { readFileSync, realpathSync, statSync } from 'node:fs'
 import { basename, extname, isAbsolute, relative, resolve, sep } from 'node:path'
 import { AttentionQueue } from './attention.js'
+import { VERSION } from './version.js'
 
 const DEFAULT_TIMEOUT_MS = 15_000
 const REQUEST_TIMEOUT_MS = 8_000
@@ -709,7 +710,7 @@ export class RemoteBridge {
     return {
       ok: true,
       plugin: 'dsh-remote-bridge',
-      version: '0.3.0',
+      version: VERSION,
       mode: this.mode,
       attentionTimeoutMs: this.attentions.timeoutMs,
       pendingAttentions: this.attentions.pendingCount(),
@@ -720,7 +721,7 @@ export class RemoteBridge {
         prompt: this.#hasService('sessionController', 'prompt'),
         cancel: this.#hasService('sessionController', 'cancel'),
         follow: this.#hasService('sessionController', 'follow'),
-        modelCatalog: this.#hasService('sessionController', 'modelCatalog'),
+        modelCatalog: this.#hasService('modelController', 'catalog'),
         selectModel: this.#hasService('sessionController', 'selectModel'),
         permissionPresets: this.#hasService('permissionPresets', 'catalog'),
         approval: this.#hasService('approval', 'request'),
@@ -1304,8 +1305,8 @@ export class RemoteBridge {
   }
 
   async modelCatalog() {
-    const controller = this.#service('sessionController', 'modelCatalog')
-    const catalog = await controller.modelCatalog()
+    const controller = this.#service('modelController', 'catalog')
+    const catalog = await controller.catalog()
     return {
       default: catalog?.default ?? null,
       routableProviders: Array.isArray(catalog?.routableProviders) ? catalog.routableProviders : [],

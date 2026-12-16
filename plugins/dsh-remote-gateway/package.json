@@ -1,6 +1,6 @@
 {
   "name": "dsh-remote-gateway",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "private": true,
   "description": "Loopback gateway between the phone app and the local DSH remote bridge.",
   "type": "module",
@@ -21,5 +21,8 @@
     "bundle": {
       "patch": "./cordis.patch.yml"
     }
+  },
+  "engines": {
+    "dsh": "^0.3.0-rc.2"
   }
 }

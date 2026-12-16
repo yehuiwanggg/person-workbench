@@ -28,8 +28,8 @@
     "check": "npm run typecheck && npm run test && npm run test:native && npm run build"
   },
   "dependencies": {
-    "@deepseek-ai/dsh": "0.2.2-rc.5",
-    "@deepseek-ai/dsh-atomic-write": "0.2.2-rc.5",
+    "@deepseek-ai/dsh": "0.3.0-rc.2",
+    "@deepseek-ai/dsh-atomic-write": "0.3.0-rc.2",
     "@xterm/addon-fit": "^0.11.0",
     "@xterm/xterm": "^6.0.0",
     "dompurify": "^3.5.1",
@@ -67,6 +67,9 @@
   },
   "overrides": {
     "@modelcontextprotocol/client": "2.3.0",
+    "@modelcontextprotocol/server": "2.3.0",
+    "cross-spawn": "7.1.2",
+    "tar": "8.1.9",
     "@deepseek-ai/dsh": {
       "undici": "8.12.2",
       "fflate": "0.8.3"

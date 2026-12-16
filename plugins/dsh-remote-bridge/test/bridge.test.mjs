@@ -47,6 +47,14 @@ function fakeHost({ sessions = [], records = [], frames = [], descendants = [], 
         return { accepted: true }
       },
     },
+    modelController: {
+      catalog: async () => ({
+        default: { provider: 'deepseek', model: 'chat' },
+        routableProviders: ['deepseek'],
+        groups: [{ id: 'deepseek', name: 'DeepSeek', models: [{ id: 'chat', name: 'Chat' }] }],
+        failures: [],
+      }),
+    },
     sessionController: {
       list: async () => ({ items: sessions }),
       events: async (request) => {
@@ -88,12 +96,6 @@ function fakeHost({ sessions = [], records = [], frames = [], descendants = [], 
         updateQueueCalls.push(request)
         return { accepted: true }
       },
-      modelCatalog: async () => ({
-        default: { provider: 'deepseek', model: 'chat' },
-        routableProviders: ['deepseek'],
-        groups: [{ id: 'deepseek', name: 'DeepSeek', models: [{ id: 'chat', name: 'Chat' }] }],
-        failures: [],
-      }),
       follow: async function* () {
         for (const frame of frames) yield frame
       },
@@ -119,6 +121,7 @@ test('health 报告服务和模式', () => {
   assert.equal(health.ok, true)
   assert.equal(health.mode, 'passthrough')
   assert.equal(health.services.sessionController, true)
+  assert.equal(health.services.modelCatalog, true)
   assert.equal(health.services.approval, true)
   bridge.dispose()
 })

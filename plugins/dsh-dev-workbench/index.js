@@ -409,6 +409,10 @@ export function apply(ctx, config) {
     const disposer = webServer.register({
       kind: 'prefix',
       path: PREFIX,
+      // DSH 0.3 起 webServer 路由默认要求登录 cookie；壳层主进程只走本机
+      // Host 校验，没有 cookie，因此沿用旧版本的无 cookie 行为。
+      // 路由内部仍由 router.js 检查 Host、方法和 JSON/体积，不额外扩大暴露面。
+      auth: 'anonymous',
       handler: (req, res) => handleRequest(req, res, workbench, ctx, {
         PREFIX,
         cleanSummary,
@@ -447,7 +451,10 @@ export function apply(ctx, config) {
         order: WORKBENCH_SECTION_ORDER,
         // 设计稿文件名里可能出现 {{ }}，不参与变量插值。
         interpolate: false,
-        text: (context) => capabilitySectionText(designScreensFor(context?.agent?.session?.header?.cwd)),
+        text: (context) => {
+          const cwd = context?.session?.header?.cwd || context?.agent?.session?.header?.cwd
+          return capabilitySectionText(designScreensFor(cwd))
+        },
       })
       if (typeof disposer === 'function') inner.effect(() => disposer, 'dev-workbench: capability prompt')
     } catch {

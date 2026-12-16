@@ -25,6 +25,10 @@ export function apply(ctx, config = {}) {
     const disposer = webServer.register({
       kind: 'prefix',
       path: PREFIX,
+      // DSH 0.3 起 webServer 路由默认要求登录 cookie；手机网关只带桥的
+      // control.json Bearer token，不持有 DSH cookie。路由自身仍强制校验
+      // Host 与 Bearer token（见 lib/router.js），因此这里显式声明匿名路由。
+      auth: 'anonymous',
       handler: (req, res) => handleRequest(req, res, bridge),
     })
     inner.effect(() => disposer, 'remote-bridge: http routes')

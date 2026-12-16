@@ -1,6 +1,6 @@
 {
   "name": "dsh-remote-bridge",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "description": "Prototype host-side bridge for phone/desktop single-owner session and approval access.",
   "type": "module",
@@ -21,5 +21,8 @@
     "bundle": {
       "patch": "./cordis.patch.yml"
     }
+  },
+  "engines": {
+    "dsh": "^0.3.0-rc.2"
   }
 }

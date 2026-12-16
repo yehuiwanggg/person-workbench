@@ -32,8 +32,8 @@ function fail(label, detail = '') {
 function versionOf(executable) {
   try {
     const out = execFileSync(executable, ['-v'], { encoding: 'utf8', windowsHide: true }).trim()
-    const match = out.match(/^v(\d+)\.(\d+)/)
-    return match ? `${match[1]}.${match[2]}` : null
+    const match = out.match(/^v?(\d+\.\d+\.\d+)/)
+    return match ? match[1] : null
   } catch {
     return null
   }
@@ -42,8 +42,11 @@ function versionOf(executable) {
 function nodeIsEnough(executable) {
   const version = versionOf(executable)
   if (!version) return false
-  const [major, minor] = version.split('.').map(Number)
-  return major > 24 || (major === 24 && minor >= 9)
+  const [major, minor, patch] = version.split('.').map(Number)
+  // 与 @deepseek-ai/dsh 的 engines.node `^24.22.3 || >=26.13.1` 保持一致。
+  if (major === 24) return minor > 22 || (minor === 22 && patch >= 3)
+  if (major === 26) return minor > 13 || (minor === 13 && patch >= 1)
+  return major > 26
 }
 
 console.log(`person-workbench doctor\n`)
@@ -74,7 +77,7 @@ const nodeCandidates = [
   process.env.DSH_NODE,
   process.env.ProgramFiles ? join(process.env.ProgramFiles, 'nodejs', 'node.exe') : null,
   process.env.LOCALAPPDATA ? join(process.env.LOCALAPPDATA, 'Programs', 'nodejs', 'node.exe') : null,
-  'D:\\deepseek-harness\\resources\\runtime\\primary-runtime\\dependencies\\node\\bin\\node.exe',
+  'D:\\deepseek-harness-0.3.0\\resources\\runtime\\primary-runtime\\dependencies\\node\\bin\\node.exe',
   '/usr/local/bin/node',
   '/opt/homebrew/bin/node',
 ].filter(Boolean)
@@ -91,7 +94,7 @@ if (!runtimeNode) {
   }
 }
 if (runtimeNode) ok('DSH 运行时 Node', `v${versionOf(runtimeNode)}  ${runtimeNode}`)
-else fail('找不到 Node 24.9+', '设置 PERSON_WORKBENCH_DSH_NODE 指向 Node 24 可执行文件')
+else fail('找不到 Node 24.22.3+ 或 26.13.1+', '设置 PERSON_WORKBENCH_DSH_NODE 指向满足要求的 Node 可执行文件')
 
 if (existsSync(join(source, 'package.json'))) {
   let version = '?'

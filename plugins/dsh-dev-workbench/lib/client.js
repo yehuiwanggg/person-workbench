@@ -15,7 +15,7 @@ window.__ModuleLoader__.load({
 		var module = { exports: {} };
 		var exports = module.exports;
 		Object.defineProperty(exports, Symbol.toStringTag, { value: "Module" });
-		const VERSION = "0.36.0";
+		const VERSION = "0.37.0";
 
 		// 不声明 slots/locale 等 UI 服务；uiWorkspace 由下面的 apply 手动注入，
 		// 拿不到时只警告，不阻止插件加载。
