@@ -143,6 +143,8 @@ const api: PersonWorkbenchApi = {
       ipcRenderer.invoke('video:list-projects', input) as Promise<VideoProjectSummary[]>,
     createProject: (input) =>
       ipcRenderer.invoke('video:create-project', input) as Promise<{ root: string; state: VideoWorkbenchState }>,
+    deleteProject: (input) =>
+      ipcRenderer.invoke('video:delete-project', input) as Promise<VideoProjectSummary[]>,
     cancelTask: (input) =>
       ipcRenderer.invoke('video:cancel-task', input) as Promise<VideoMutationResult>,
     retryTask: (input) =>

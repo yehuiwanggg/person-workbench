@@ -2104,3 +2104,20 @@
   height: 26px;
   font-size: 12px;
 }
+
+/* 删除视频项目：二次确认就地点，不弹原生对话框。 */
+.video-workbench .vproject-delete {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.video-workbench .btn.sm.danger {
+  background: #b42318;
+  border-color: #b42318;
+  color: #fff;
+}
+
+.video-workbench .btn.sm.danger:hover {
+  background: #912018;
+}

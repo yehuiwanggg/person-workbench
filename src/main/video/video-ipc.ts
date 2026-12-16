@@ -137,6 +137,14 @@ export function registerVideoIpc(service: VideoService, getWindow: WindowProvide
     })
   })
 
+  handle('video:delete-project', (_event, raw) => {
+    const input = (raw && typeof raw === 'object' ? raw : {}) as { workspaceRoot?: unknown; root?: unknown }
+    return service.deleteProject({
+      workspaceRoot: ensureRoot(input.workspaceRoot),
+      root: ensureRoot(input.root),
+    })
+  })
+
   handle<VideoMutationResult>('video:retry-task', (_event, raw) => {
     const input = (raw && typeof raw === 'object' ? raw : {}) as { root?: unknown; taskId?: unknown }
     return service.retryTask({ root: ensureRoot(input.root), taskId: String(input.taskId ?? '') })

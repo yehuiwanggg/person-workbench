@@ -35,3 +35,20 @@ export function setDevSessionForRoot(root: string, sessionId: string): void {
     fallback.set(key, sessionId)
   }
 }
+
+/**
+ * 解除某个目录与会话的绑定。
+ * 典型场景：删除视频项目后，映射里不该再留着指向已消失目录的记录。
+ */
+export function clearDevSessionForRoot(root: string): void {
+  const key = pathKey(root)
+  try {
+    const bindings = readBindings()
+    if (!(key in bindings)) return
+    delete bindings[key]
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(bindings))
+  } catch {
+    // 读不到或写不进 localStorage 时至少清掉内存兜底。
+  }
+  fallback.delete(key)
+}

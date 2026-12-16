@@ -13,7 +13,7 @@ import {
   type WorkbenchArea,
   type WorkbenchId,
 } from '../../../shared/workbench'
-import { devSessionForRoot, setDevSessionForRoot } from '../features/dev-workbench/project-session'
+import { clearDevSessionForRoot, devSessionForRoot, setDevSessionForRoot } from '../features/dev-workbench/project-session'
 import { pathKey as devSessionKey } from '../features/dev-workbench/project-path'
 
 const WORKBENCH_STORAGE_KEY = 'person-workbench.workbench.v1'
@@ -225,6 +225,16 @@ export function useWorkbenchSessions({ url, port, sendOpenSession, setShellNotic
       if (sessionId) sendOpenSession(sessionId)
     })
   }, [ensureVideoSession, sendOpenSession])
+
+  /**
+   * 视频项目被删掉后清掉它的会话映射：不清理的话，以后同名目录再建出来会
+   * 直接复用这个已经不存在的项目的旧会话。
+   */
+  const forgetVideoProject = useCallback((projectRoot: string): void => {
+    if (!projectRoot) return
+    clearDevSessionForRoot(projectRoot)
+    if (selectedVideoProjectRef.current === projectRoot) selectedVideoProjectRef.current = null
+  }, [])
 
   const switchWorkbench = useCallback((id: WorkbenchId): void => {
     // 用户手动切 tab 就放弃等待中的跨项目会话激活，避免稍后又把界面抢回开发页。
@@ -624,6 +634,7 @@ export function useWorkbenchSessions({ url, port, sendOpenSession, setShellNotic
     switchWorkbench,
     handleDevRootChange,
     selectVideoProject,
+    forgetVideoProject,
     handleDevSession,
     openHistorySession,
     createSessionFromBar,

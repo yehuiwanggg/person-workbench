@@ -356,6 +356,8 @@ export interface VideoApi {
   listProjects: (input: { workspaceRoot: string }) => Promise<VideoProjectSummary[]>
   /** 在工作区里新建一个片子，返回它的目录与初始状态。 */
   createProject: (input: { workspaceRoot: string; name: string }) => Promise<{ root: string; state: VideoWorkbenchState }>
+  /** 删除 projects/ 下的某个片子（进回收站），返回剩余的片子列表。 */
+  deleteProject: (input: { workspaceRoot: string; root: string }) => Promise<VideoProjectSummary[]>
   cancelTask: (input: { root: string; taskId: string }) => Promise<VideoMutationResult>
   retryTask: (input: { root: string; taskId: string }) => Promise<VideoMutationResult>
   exportVideo: (input: { root: string; fileName?: string }) => Promise<VideoMutationResult & { path: string }>

@@ -18,6 +18,8 @@ interface VideoWorkbenchPaneProps {
   onHandoff: (text: string) => Promise<boolean>
   /** 当前打开的视频项目目录变化时回报给壳层，让右侧会话跟着切。 */
   onProjectChange?: (root: string) => void
+  /** 视频项目被删除时回报，壳层据此清掉会话映射。 */
+  onProjectDeleted?: (root: string) => void
 }
 
 const TABS: Array<{ id: VideoWorkbenchTab; label: string }> = [
@@ -28,7 +30,9 @@ const TABS: Array<{ id: VideoWorkbenchTab; label: string }> = [
   { id: 'models', label: '模型' },
 ]
 
-export function VideoWorkbenchPane({ workspaceRoot, active, onHandoff, onProjectChange }: VideoWorkbenchPaneProps): ReactElement | null {
+export function VideoWorkbenchPane({
+  workspaceRoot, active, onHandoff, onProjectChange, onProjectDeleted,
+}: VideoWorkbenchPaneProps): ReactElement | null {
   // 一个视频工作区可以有多条片子（projects/<id>/），页面内部记住当前打开哪一条。
   // 切换只换视频项目的数据源，不切右侧 DSH 会话——会话绑定是单独一步。
   const [projects, setProjects] = useState<VideoProjectSummary[]>([])
@@ -36,6 +40,7 @@ export function VideoWorkbenchPane({ workspaceRoot, active, onHandoff, onProject
   const [creating, setCreating] = useState(false)
   const [draftName, setDraftName] = useState('')
   const [creatingBusy, setCreatingBusy] = useState(false)
+  const [confirmDelete, setConfirmDelete] = useState(false)
   const controller = useVideoWorkbench(projectRoot, active)
   const { state, loading, error, notice, busy, exportProgress, refresh, run, setNotice, clearError } = controller
   const [tab, setTab] = useState<VideoWorkbenchTab>('workflow')
@@ -97,12 +102,34 @@ export function VideoWorkbenchPane({ workspaceRoot, active, onHandoff, onProject
     }
   }
 
+  /** 删除当前这条片子：只有 projects/ 下的才允许，删除后回到列表里剩下的第一条。 */
+  const deleteProject = async (): Promise<void> => {
+    if (!workspaceRoot || !projectRoot || creatingBusy) return
+    setCreatingBusy(true)
+    try {
+      const remaining = await window.personWorkbench.video.deleteProject({ workspaceRoot, root: projectRoot })
+      const removed = projectRoot
+      setProjects(remaining)
+      setProjectRoot(remaining[0]?.root ?? workspaceRoot)
+      setConfirmDelete(false)
+      onProjectDeleted?.(removed)
+      setNotice('视频项目已移到回收站')
+    } catch (failure) {
+      setNotice(failure instanceof Error ? failure.message : '删除视频项目失败')
+    } finally {
+      setCreatingBusy(false)
+    }
+  }
+
   const providerSummary = useMemo(() => {
     if (!state) return ''
     const localReady = state.providers.filter((item) => item.kind === 'local' && providerIsReady(item)).length
     const cloudReady = state.providers.filter((item) => item.kind === 'cloud' && providerIsReady(item)).length
     return `本地 ${localReady} 个可用 · 云 ${cloudReady} 个已配置`
   }, [state])
+
+  // projects/<id> 下的才是多项目里的片子；工作区本身不允许删。
+  const isMultiProject = Boolean(projectRoot) && projectRoot !== workspaceRoot
 
   if (!active) return null
 
@@ -251,7 +278,22 @@ export function VideoWorkbenchPane({ workspaceRoot, active, onHandoff, onProject
               <button className="btn sm ghost" type="button" onClick={() => { setCreating(false); setDraftName('') }}>取消</button>
             </span>
           ) : (
-            <button className="btn sm" type="button" disabled={busy} onClick={() => setCreating(true)}>新建视频</button>
+            <>
+              <button className="btn sm" type="button" disabled={busy} onClick={() => setCreating(true)}>新建视频</button>
+              {/* 只有 projects/ 下的片子能删：工作区本身是旧布局的数据源，删了等于清空整个视频台。 */}
+              {isMultiProject ? (
+                confirmDelete ? (
+                  <span className="vproject-delete">
+                    <button className="btn sm danger" type="button" disabled={creatingBusy} onClick={() => void deleteProject()}>
+                      {creatingBusy ? '删除中…' : '确认删除'}
+                    </button>
+                    <button className="btn sm ghost" type="button" onClick={() => setConfirmDelete(false)}>取消</button>
+                  </span>
+                ) : (
+                  <button className="btn sm ghost" type="button" disabled={busy} onClick={() => setConfirmDelete(true)}>删除此项目</button>
+                )
+              ) : null}
+            </>
           )}
           <span className="proj-workspace" title={`视频工作区：${state.root}`}>
             工作区 <b>{state.root.split(/[\\/]/).filter(Boolean).pop() ?? 'video'}</b>

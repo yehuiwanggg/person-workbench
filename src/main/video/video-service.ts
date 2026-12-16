@@ -20,6 +20,7 @@ import {
   videoDimensions,
   videoFileStem,
   videoProjectDisplayName,
+  videoProjectIdOf,
   videoProjectSlug,
   videoProjectsDir,
   type VideoAspect,
@@ -948,6 +949,32 @@ export class VideoService {
     await writeJsonAtomic(join(root, PROJECT_FILE), project)
     await writeJsonAtomic(join(root, STORYBOARD_FILE), { version: 1, shots: [] })
     return { root, state: await this.openProject(root) }
+  }
+
+  /**
+   * 删除 projects/ 下的某个片子。
+   *
+   * 只允许删多项目里的子目录：工作区本身（`<项目>/video`）是旧布局的唯一数据源，
+   * 删掉等于把整个视频工作台清空，不该由这个入口做。删除走回收站，可撤销。
+   */
+  async deleteProject(input: { workspaceRoot: string; root: string }): Promise<VideoProjectSummary[]> {
+    await this.start()
+    const rawWorkspace = String(input.workspaceRoot ?? '').trim()
+    const rawTarget = String(input.root ?? '').trim()
+    if (!rawWorkspace) throw new Error('缺少视频工作区目录')
+    if (!rawTarget) throw new Error('缺少要删除的视频项目目录')
+    const workspace = resolve(rawWorkspace)
+    const target = resolve(rawTarget)
+    const id = videoProjectIdOf(target)
+    if (!id) throw new Error('只能删除 projects/ 下的视频项目，工作区本身不能删')
+    const expected = join(videoProjectsDir(workspace), id)
+    if (expected.toLowerCase() !== target.toLowerCase()) {
+      throw new Error('要删除的项目不在当前视频工作区里')
+    }
+    const info = await stat(target).catch(() => null)
+    if (!info?.isDirectory()) throw new Error('这个视频项目已经不存在')
+    await this.trashPath(target)
+    return this.listProjects({ workspaceRoot: workspace })
   }
 
   async openProject(rawRoot: string): Promise<VideoWorkbenchState> {
