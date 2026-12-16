@@ -2266,3 +2266,50 @@
   background: rgba(180, 120, 24, 0.09);
   color: #8a5a12;
 }
+
+/* 时间线里直接改时长 / 调顺序。 */
+.video-workbench .tl-now-move {
+  display: inline-flex;
+  gap: 2px;
+  margin-left: auto;
+}
+
+.video-workbench .tl-dur {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.video-workbench .tl-dur-input {
+  width: 58px;
+  height: 24px;
+  padding: 0 6px;
+  font-size: 12px;
+  text-align: right;
+}
+
+/* 「当前片段」这一行加了移动按钮后会被挤成两行：压成不换行。 */
+.video-workbench .tl-now-head {
+  flex-wrap: nowrap;
+}
+
+.video-workbench .tl-now-head > span:first-child {
+  flex: none;
+  white-space: nowrap;
+}
+
+/* 属性栏很窄：把「分镜 #01」单独一行，避免和状态、移动按钮挤在一起换行。 */
+.video-workbench .tl-now-sub {
+  padding: 2px 0 4px;
+  font-size: 12px;
+}
+
+.video-workbench .tl-now-sub b {
+  font-weight: 650;
+}
+
+.video-workbench .tl-now-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}

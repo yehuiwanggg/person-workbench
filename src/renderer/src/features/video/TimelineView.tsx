@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import type { ReactElement } from 'react'
 import type { VideoAspect, VideoAssetReport, VideoProject, VideoShareState, VideoShot } from '../../../../shared/video'
 import { qrMatrix, qrPath } from '../../../../shared/qr'
+import { moveShotOrder } from '../../../../shared/video'
 import {
   errorText,
   formatClock,
@@ -65,6 +66,8 @@ export function TimelineView({ root, state, busy, exportProgress, inspectProgres
   const [checkingExport, setCheckingExport] = useState(false)
   // 体检发现问题、等用户确认才导出的中间态。
   const [confirmExport, setConfirmExport] = useState<VideoAssetReport | null>(null)
+  // 当前片段时长草稿：编辑后回车/失焦写回，Esc 还原。
+  const [durationDraft, setDurationDraft] = useState('')
   const [exportNameDraft, setExportNameDraft] = useState(`${project.name}_${String(project.targetDuration)}s`)
   const exportDir = project.exportDir?.trim() || joinPath(root, 'exports')
 
@@ -89,9 +92,14 @@ export function TimelineView({ root, state, busy, exportProgress, inspectProgres
     }
   }, [shots, selectedId])
 
+
   const ordered = useMemo(() => [...shots].sort((a, b) => a.index - b.index), [shots])
   const selected = ordered.find((shot) => shot.id === selectedId) ?? null
   const totalDuration = ordered.reduce((sum, shot) => sum + shot.durationSec, 0)
+  // 选中别的镜头（或被外部改动）时，时长草稿跟着同步。
+  useEffect(() => {
+    setDurationDraft(selected ? String(selected.durationSec) : '')
+  }, [selected])
   const done = ordered.filter((shot) => shot.status === 'done')
   const subtitleCount = ordered.filter((shot) => (shot.subtitle || shot.narration).trim() !== '').length
   const failed = ordered.filter((shot) => shot.status === 'error')
@@ -233,6 +241,34 @@ export function TimelineView({ root, state, busy, exportProgress, inspectProgres
   }
 
   /** 导出前体检：逐镜检查黑帧、静音、时长偏差。 */
+  /** 改当前片段时长：时间线上直接调，不用绕回分镜板。 */
+  const applyDuration = async (): Promise<void> => {
+    if (!selected) return
+    const next = Number(durationDraft)
+    if (!Number.isFinite(next)) {
+      setDurationDraft(String(selected.durationSec))
+      return
+    }
+    const clamped = Math.min(60, Math.max(0.5, Math.round(next * 10) / 10))
+    if (Math.abs(clamped - selected.durationSec) < 0.001) {
+      setDurationDraft(String(selected.durationSec))
+      return
+    }
+    setDurationDraft(String(clamped))
+    await run((projectRoot) => window.personWorkbench.video.updateShots({
+      root: projectRoot,
+      patches: [{ id: selected.id, patch: { durationSec: clamped } }],
+    }))
+  }
+
+  /** 时间线上前移/后移一镜（和分镜板共用同一套重排接口）。 */
+  const moveShot = async (shot: VideoShot, direction: 'up' | 'down'): Promise<void> => {
+    const ids = ordered.map((item) => item.id)
+    const next = moveShotOrder(ids, shot.id, direction)
+    if (next.every((id, index) => id === ids[index])) return
+    await run((projectRoot) => window.personWorkbench.video.reorderShots({ root: projectRoot, shotIds: next }))
+  }
+
   const inspectAssets = async (): Promise<void> => {
     if (inspecting) return
     setInspecting(true)
@@ -338,14 +374,55 @@ export function TimelineView({ root, state, busy, exportProgress, inspectProgres
               <div className="tl-now">
                 <div className="tl-now-head">
                   <span>当前片段</span>
-                  <b>{selected ? `分镜 #${padNo(selected.index)}` : '未选择'}</b>
                   {selected ? <span className={`tag ${selected.status === 'done' ? 'ok' : selected.status === 'error' ? 'err' : selected.status === 'idle' ? '' : 'warn'}`}>{shotStatusLabel(selected.status)}</span> : null}
+                  {selected ? (
+                    <span className="tl-now-move">
+                      <button
+                        className="btn xs ghost"
+                        type="button"
+                        disabled={busy || selected.index <= 1}
+                        title="在时间线上前移一位"
+                        onClick={() => void moveShot(selected, 'up')}
+                      >←</button>
+                      <button
+                        className="btn xs ghost"
+                        type="button"
+                        disabled={busy || selected.index >= ordered.length}
+                        title="在时间线上后移一位"
+                        onClick={() => void moveShot(selected, 'down')}
+                      >→</button>
+                    </span>
+                  ) : null}
+                </div>
+                <div className="tl-now-sub">
+                  <b>{selected ? `分镜 #${padNo(selected.index)}` : '未选择'}</b>
                 </div>
                 <div className="tl-now-body">
                   {selected ? (
                     <>
                       <div className="ins-title"><b>{selected.title}</b></div>
-                      <div className="kv"><span>时长</span><b className="mono">{selected.durationSec}s</b></div>
+                      <div className="kv">
+                        <span>时长</span>
+                        <span className="tl-dur">
+                          <input
+                            className="finput tl-dur-input"
+                            type="number"
+                            min={0.5}
+                            max={60}
+                            step={0.5}
+                            value={durationDraft}
+                            disabled={busy}
+                            aria-label="镜头时长（秒）"
+                            onChange={(event) => setDurationDraft(event.target.value)}
+                            onBlur={() => void applyDuration()}
+                            onKeyDown={(event) => {
+                              if (event.key === 'Enter') void applyDuration()
+                              if (event.key === 'Escape') setDurationDraft(String(selected.durationSec))
+                            }}
+                          />
+                          <span className="mono">秒</span>
+                        </span>
+                      </div>
                       <div className="kv"><span>生成模型</span><b>{shotSourceLabel(selected.provider)} · {selected.model}</b></div>
                       <div className="kv"><span>景别 / 运镜</span><b>{selected.shotSize} · {selected.cameraMove}</b></div>
                       <div className="kv"><span>旁白</span><b>{selected.narration || '—'}</b></div>
@@ -355,7 +432,7 @@ export function TimelineView({ root, state, busy, exportProgress, inspectProgres
                         <audio className="voice-preview" controls src={selected.voiceUrl} />
                       ) : null}
                       {selected.error ? <div className="fbox err" style={{ marginTop: 6 }}>{selected.error}</div> : null}
-                      <div className="fhint">点击时间线片段可切换当前镜头；修改提示词、时长或模型请到「分镜」页。</div>
+                      <div className="fhint">时长可直接改（回车生效）；提示词和模型请到「分镜」页。</div>
                     </>
                   ) : (
                     <div className="fhint">点击下方时间线片段查看镜头。</div>
