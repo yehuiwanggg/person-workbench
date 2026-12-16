@@ -2084,3 +2084,23 @@
   width: 22px;
   height: 22px;
 }
+
+/* 视频项目切换：多项目时头部换成下拉，新建走行内输入。 */
+.video-workbench .vproject-select {
+  max-width: 220px;
+  height: 26px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.video-workbench .vproject-create {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.video-workbench .vproject-create .finput {
+  width: 150px;
+  height: 26px;
+  font-size: 12px;
+}

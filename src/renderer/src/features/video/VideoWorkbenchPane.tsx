@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { ReactElement } from 'react'
-import type { VideoWorkbenchTab } from '../../../../shared/video'
+import type { VideoProjectSummary, VideoWorkbenchTab } from '../../../../shared/video'
 import { ModelsView } from './ModelsView'
 import { StoryboardView } from './StoryboardView'
 import { TemplatesView } from './TemplatesView'
@@ -27,13 +27,66 @@ const TABS: Array<{ id: VideoWorkbenchTab; label: string }> = [
 ]
 
 export function VideoWorkbenchPane({ workspaceRoot, active, onHandoff }: VideoWorkbenchPaneProps): ReactElement | null {
-  const controller = useVideoWorkbench(workspaceRoot, active)
+  // 一个视频工作区可以有多条片子（projects/<id>/），页面内部记住当前打开哪一条。
+  // 切换只换视频项目的数据源，不切右侧 DSH 会话——会话绑定是单独一步。
+  const [projects, setProjects] = useState<VideoProjectSummary[]>([])
+  const [projectRoot, setProjectRoot] = useState<string | null>(null)
+  const [creating, setCreating] = useState(false)
+  const [draftName, setDraftName] = useState('')
+  const [creatingBusy, setCreatingBusy] = useState(false)
+  const controller = useVideoWorkbench(projectRoot, active)
   const { state, loading, error, notice, busy, exportProgress, refresh, run, setNotice, clearError } = controller
   const [tab, setTab] = useState<VideoWorkbenchTab>('workflow')
 
   useEffect(() => {
     setTab('workflow')
-  }, [workspaceRoot])
+  }, [projectRoot])
+
+  // 列出工作区里的片子：旧布局（video/ 本身）和多项目（video/projects/<id>）都在内。
+  useEffect(() => {
+    if (!active || !workspaceRoot) {
+      setProjects([])
+      setProjectRoot(null)
+      return
+    }
+    let cancelled = false
+    void window.personWorkbench.video.listProjects({ workspaceRoot })
+      .then((list) => {
+        if (cancelled) return
+        setProjects(list)
+        setProjectRoot((current) => {
+          if (current && list.some((item) => item.root === current)) return current
+          // 默认打开最近更新的那条；一条都没有时退回工作区本身（打开即新建默认项目）。
+          return list[0]?.root ?? workspaceRoot
+        })
+      })
+      .catch(() => {
+        if (cancelled) return
+        setProjects([])
+        setProjectRoot(workspaceRoot)
+      })
+    return () => { cancelled = true }
+  }, [workspaceRoot, active])
+
+  const createProject = async (): Promise<void> => {
+    if (!workspaceRoot || creatingBusy) return
+    const name = draftName.trim()
+    if (!name) return
+    setCreatingBusy(true)
+    try {
+      const created = await window.personWorkbench.video.createProject({ workspaceRoot, name })
+      const list = await window.personWorkbench.video.listProjects({ workspaceRoot })
+      setProjects(list)
+      setProjectRoot(created.root)
+      setCreating(false)
+      setDraftName('')
+      setNotice(`已新建视频项目：${name}`)
+    } catch (failure) {
+      setNotice(failure instanceof Error ? failure.message : '新建视频项目失败')
+    } finally {
+      setCreatingBusy(false)
+    }
+  }
 
   const providerSummary = useMemo(() => {
     if (!state) return ''
@@ -150,7 +203,47 @@ export function VideoWorkbenchPane({ workspaceRoot, active, onHandoff }: VideoWo
           <span className="proj-ico">
             <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5"><rect x="2" y="4" width="8.5" height="8" rx="2" /><path d="m10.5 7 3.5-2v6l-3.5-2Z" /></svg>
           </span>
-          <span className="proj-name" title={state.root}>{state.project.name}</span>
+          {projects.length > 1 ? (
+            <select
+              className="select vproject-select"
+              value={projectRoot ?? state.root}
+              disabled={busy || creating}
+              onChange={(event) => setProjectRoot(event.target.value)}
+              aria-label="切换视频项目"
+              title={state.root}
+            >
+              {projects.map((item) => (
+                <option key={item.root} value={item.root}>{item.name}</option>
+              ))}
+              {projects.some((item) => item.root === projectRoot) ? null : (
+                <option value={projectRoot ?? ''}>{state.project.name}</option>
+              )}
+            </select>
+          ) : (
+            <span className="proj-name" title={state.root}>{state.project.name}</span>
+          )}
+          {creating ? (
+            <span className="vproject-create">
+              <input
+                className="finput"
+                autoFocus
+                value={draftName}
+                placeholder="新视频名称"
+                aria-label="新视频名称"
+                onChange={(event) => setDraftName(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') void createProject()
+                  if (event.key === 'Escape') { setCreating(false); setDraftName('') }
+                }}
+              />
+              <button className="btn sm primary" type="button" disabled={creatingBusy || !draftName.trim()} onClick={() => void createProject()}>
+                {creatingBusy ? '创建中…' : '创建'}
+              </button>
+              <button className="btn sm ghost" type="button" onClick={() => { setCreating(false); setDraftName('') }}>取消</button>
+            </span>
+          ) : (
+            <button className="btn sm" type="button" disabled={busy} onClick={() => setCreating(true)}>新建视频</button>
+          )}
           <span className="proj-workspace" title={`视频工作区：${state.root}`}>
             工作区 <b>{state.root.split(/[\\/]/).filter(Boolean).pop() ?? 'video'}</b>
           </span>
