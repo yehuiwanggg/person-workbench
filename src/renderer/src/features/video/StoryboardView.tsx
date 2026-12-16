@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { ReactElement } from 'react'
 import type { VideoProviderId, VideoShot } from '../../../../shared/video'
+import { moveShotOrder } from '../../../../shared/video'
 import {
   providerIsReady,
   providerKind,
@@ -128,6 +129,14 @@ export function StoryboardView({ state, busy, run, onTab, onHandoff }: VideoView
       root: projectRoot,
       shotIds: [shot.id],
     }))
+  }
+
+  /** 上移/下移一镜：先算好新顺序再整体提交，避免多次请求把顺序弄乱。 */
+  const moveShot = async (shot: VideoShot, direction: 'up' | 'down'): Promise<void> => {
+    const ids = shots.map((item) => item.id)
+    const next = moveShotOrder(ids, shot.id, direction)
+    if (next.every((id, index) => id === ids[index])) return
+    await run((projectRoot) => window.personWorkbench.video.reorderShots({ root: projectRoot, shotIds: next }))
   }
 
   const toggleChecked = (id: string): void => {
@@ -337,6 +346,28 @@ export function StoryboardView({ state, busy, run, onTab, onHandoff }: VideoView
                       </label>
                       <span className={`model-chip ${cloud ? 'cloud' : 'local'}`}>{shotSourceLabel(shot.provider)} · {shot.model}</span>
                       <span className="shot-cost">¥{shot.costEstimate.toFixed(2)}</span>
+                      <div className="shot-move">
+                        <button
+                          className="shot-re"
+                          type="button"
+                          aria-label={`上移 ${padNo(shot.index)}`}
+                          disabled={busy || shot.index <= 1}
+                          title="上移"
+                          onClick={(event) => { event.stopPropagation(); void moveShot(shot, 'up') }}
+                        >
+                          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M8 12V4" /><path d="m4 8 4-4 4 4" /></svg>
+                        </button>
+                        <button
+                          className="shot-re"
+                          type="button"
+                          aria-label={`下移 ${padNo(shot.index)}`}
+                          disabled={busy || shot.index >= shots.length}
+                          title="下移"
+                          onClick={(event) => { event.stopPropagation(); void moveShot(shot, 'down') }}
+                        >
+                          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M8 4v8" /><path d="m4 8 4 4 4-4" /></svg>
+                        </button>
+                      </div>
                       <button
                         className="shot-re"
                         type="button"

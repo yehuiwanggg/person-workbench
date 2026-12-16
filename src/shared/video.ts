@@ -350,6 +350,8 @@ export interface VideoApi {
   revealExport: (input: { root: string; file: string }) => Promise<void>
   /** 把历史里的某条成片设为「当前成片」。 */
   setCurrentExport: (input: { root: string; file: string }) => Promise<VideoMutationResult>
+  /** 按给定 id 顺序重排镜头（index 从 1 重新编号）。 */
+  reorderShots: (input: { root: string; shotIds: string[] }) => Promise<VideoMutationResult>
   cancelTask: (input: { root: string; taskId: string }) => Promise<VideoMutationResult>
   retryTask: (input: { root: string; taskId: string }) => Promise<VideoMutationResult>
   exportVideo: (input: { root: string; fileName?: string }) => Promise<VideoMutationResult & { path: string }>
@@ -630,4 +632,25 @@ export function exportArtifactNames(
   const video = `${stem}_${suffix}.mp4`
   const base = video.slice(0, -4)
   return { video, subtitles: `${base}.srt`, cover: `${base}_cover.jpg` }
+}
+
+/**
+ * 把某个镜头在顺序里上移/下移一位，返回新的 id 顺序。
+ *
+ * 只做纯计算，真正的落盘由主进程按这个顺序重排 index。已经在头/尾时返回原顺序
+ * （调用方据此判断是否需要发起写操作）。
+ */
+export function moveShotOrder(
+  ids: readonly string[],
+  shotId: string,
+  direction: 'up' | 'down',
+): string[] {
+  const list = [...ids]
+  const from = list.indexOf(shotId)
+  if (from < 0) return list
+  const to = direction === 'up' ? from - 1 : from + 1
+  if (to < 0 || to >= list.length) return list
+  const [moved] = list.splice(from, 1)
+  list.splice(to, 0, moved)
+  return list
 }

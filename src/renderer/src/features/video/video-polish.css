@@ -2072,3 +2072,15 @@
   border-radius: 8px;
   background: #000;
 }
+
+/* 镜头排序：两个小箭头挤在重新生成按钮左边，别把卡片撑高。 */
+.video-workbench .shot-move {
+  display: inline-flex;
+  gap: 2px;
+  flex: none;
+}
+
+.video-workbench .shot-move .shot-re {
+  width: 22px;
+  height: 22px;
+}

@@ -116,6 +116,14 @@ export function registerVideoIpc(service: VideoService, getWindow: WindowProvide
     return service.setCurrentExport({ root: ensureRoot(input.root), file: String(input.file ?? '') })
   })
 
+  handle<VideoMutationResult>('video:reorder-shots', (_event, raw) => {
+    const input = (raw && typeof raw === 'object' ? raw : {}) as { root?: unknown; shotIds?: unknown }
+    const shotIds = Array.isArray(input.shotIds)
+      ? input.shotIds.filter((item): item is string => typeof item === 'string')
+      : []
+    return service.reorderShots({ root: ensureRoot(input.root), shotIds })
+  })
+
   handle<VideoMutationResult>('video:retry-task', (_event, raw) => {
     const input = (raw && typeof raw === 'object' ? raw : {}) as { root?: unknown; taskId?: unknown }
     return service.retryTask({ root: ensureRoot(input.root), taskId: String(input.taskId ?? '') })

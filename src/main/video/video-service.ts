@@ -1145,6 +1145,41 @@ export class VideoService {
     return { state: await this.stateOf(root), message: `已套用「${template.name}」模板；可继续修改主题后生成分镜` }
   }
 
+  /**
+   * 按给定顺序重排镜头。
+   *
+   * 只改 index（成片按这个顺序拼），不动素材和其它字段；数量对不上说明前端拿到的是
+   * 旧状态（期间增删过镜头），直接拒绝比悄悄丢镜头安全。
+   */
+  async reorderShots(input: { root: string; shotIds: string[] }): Promise<VideoMutationResult> {
+    await this.start()
+    const root = await this.validateRoot(input.root)
+    const ordered = Array.isArray(input.shotIds)
+      ? input.shotIds.filter((id): id is string => typeof id === 'string' && id !== '')
+      : []
+    await this.exclusive(async () => {
+      const shots = await this.loadShots(root)
+      if (!ordered.length || ordered.length !== shots.length) {
+        throw new Error('镜头数量对不上，请刷新后重试')
+      }
+      const byId = new Map(shots.map((shot) => [shot.id, shot]))
+      const next: VideoShot[] = []
+      for (const id of ordered) {
+        const shot = byId.get(id)
+        if (!shot) throw new Error('有镜头已不存在，请刷新后重试')
+        next.push(shot)
+      }
+      const stamp = now()
+      next.forEach((shot, index) => {
+        shot.index = index + 1
+        shot.updatedAt = stamp
+      })
+      await this.saveShots(root, next)
+    })
+    this.emit('state', root)
+    return { state: await this.stateOf(root), message: '镜头顺序已更新' }
+  }
+
   async updateShots(input: {
     root: string
     patches: Array<{ id: string; patch: VideoShotPatch }>
