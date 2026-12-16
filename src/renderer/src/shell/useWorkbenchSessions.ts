@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Dispatch, SetStateAction } from 'react'
 import type { DevSessionCreateResponse } from '../../../shared/dev-workbench'
 import { designDirOf, projectRootOfDesign, sameDesignRoot } from '../../../shared/design'
-import { videoProjectRootOf } from '../../../shared/video'
+import { videoWorkspaceOf } from '../../../shared/video'
 import type {
   RootSwitchRequest,
   WorkbenchSessionSummary,
@@ -89,7 +89,6 @@ export function useWorkbenchSessions({ url, port, sendOpenSession, setShellNotic
   // 设计信号若来自另一个项目，先请求切根；等 DevWorkbenchPane 切成功后再打开画布。
   const pendingDesignOpenRef = useRef<string | null>(null)
   // 视频页使用项目根下的 video/；若当前开发页停在 design/ 或 video/ 子目录，先切回真正的项目根。
-  const pendingVideoOpenRef = useRef<string | null>(null)
   const designSessionPromiseRef = useRef<Promise<string | null> | null>(null)
   const designSessionPromiseRootRef = useRef<string | null>(null)
   const videoSessionPromiseRef = useRef<Promise<string | null> | null>(null)
@@ -138,30 +137,35 @@ export function useWorkbenchSessions({ url, port, sendOpenSession, setShellNotic
     return promise
   }, [])
 
-  // 视频工作台和开发/设计共用项目会话；项目还没会话时才新建一个，避免切 tab 多出空会话。
-  const ensureVideoSession = useCallback(async (projectRoot: string): Promise<string | null> => {
-    if (!projectRoot) return null
-    const current = devSessionIdRef.current
-    if (current && devRootRef.current && devSessionKey(devRootRef.current) === devSessionKey(projectRoot)) {
-      return current
-    }
-    const mapped = devSessionForRoot(projectRoot)
+  /**
+   * 视频工作台有自己的工作区：<项目>/video，和 design/ 同级。
+   * 会话按这个目录登记，DSH 里的「工作区」就是 video，不会跟着开发页挂到项目根。
+   * 目录是懒创建的，新项目第一次进视频页时先让视频服务把它建出来再建会话。
+   */
+  const ensureVideoSession = useCallback(async (videoRoot: string): Promise<string | null> => {
+    if (!videoRoot) return null
+    const mapped = devSessionForRoot(videoRoot)
     if (mapped) {
       setDevSessionId(mapped)
       return mapped
     }
-    if (videoSessionPromiseRef.current && videoSessionPromiseRootRef.current === projectRoot) {
+    if (videoSessionPromiseRef.current && videoSessionPromiseRootRef.current === videoRoot) {
       return videoSessionPromiseRef.current
     }
+    const create = (): Promise<DevSessionCreateResponse> =>
+      window.personWorkbench.devWorkbench.request<DevSessionCreateResponse>('/session', 'POST', { path: videoRoot })
     const promise = (async () => {
       try {
-        const created = await window.personWorkbench.devWorkbench.request<DevSessionCreateResponse>(
-          '/session',
-          'POST',
-          { path: projectRoot },
-        )
+        let created: DevSessionCreateResponse
+        try {
+          created = await create()
+        } catch {
+          // /session 要求目录已经存在；视频工作区可能还没建，建完再试一次。
+          await window.personWorkbench.video.openProject(videoRoot).catch(() => null)
+          created = await create()
+        }
         if (!created?.sessionId) return null
-        setDevSessionForRoot(projectRoot, created.sessionId)
+        setDevSessionForRoot(videoRoot, created.sessionId)
         setDevSessionId(created.sessionId)
         return created.sessionId
       } catch {
@@ -172,7 +176,7 @@ export function useWorkbenchSessions({ url, port, sendOpenSession, setShellNotic
       }
     })()
     videoSessionPromiseRef.current = promise
-    videoSessionPromiseRootRef.current = projectRoot
+    videoSessionPromiseRootRef.current = videoRoot
     return promise
   }, [])
 
@@ -199,7 +203,6 @@ export function useWorkbenchSessions({ url, port, sendOpenSession, setShellNotic
   const switchWorkbench = useCallback((id: WorkbenchId): void => {
     // 用户手动切 tab 就放弃等待中的跨项目会话激活，避免稍后又把界面抢回开发页。
     clearPendingDevHistory()
-    pendingVideoOpenRef.current = null
     setActiveWorkbench(id)
     setShellNotice(null)
     const seq = ++workbenchSeqRef.current
@@ -259,20 +262,14 @@ export function useWorkbenchSessions({ url, port, sendOpenSession, setShellNotic
         setShellNotice('请先在左侧打开一个项目')
         return
       }
-      const projectRoot = videoProjectRootOf(devRoot)
-      // 当前打开的是 design/video 子目录时，先让开发页切回项目根；切根成功后再打开视频会话。
-      if (devSessionKey(devRoot) !== devSessionKey(projectRoot)) {
-        pendingVideoOpenRef.current = projectRoot
-        setRootRequest({ path: projectRoot, seq: ++rootRequestSeqRef.current })
+      // 视频页固定用 <项目>/video 这个工作区，不再借用项目根的开发会话。
+      const videoRoot = videoWorkspaceOf(devRoot)
+      if (!videoRoot) {
         setWorkbenchSwitching(false)
+        setShellNotice('请先在左侧打开一个项目')
         return
       }
-      const mapped = devSessionForRoot(projectRoot)
-      if (devSessionId && devRoot && devSessionKey(devRoot) === devSessionKey(projectRoot)) {
-        setWorkbenchSwitching(false)
-        sendOpenSession(devSessionId)
-        return
-      }
+      const mapped = devSessionForRoot(videoRoot)
       if (mapped) {
         setDevSessionId(mapped)
         devSessionIdRef.current = mapped
@@ -281,11 +278,11 @@ export function useWorkbenchSessions({ url, port, sendOpenSession, setShellNotic
         return
       }
       setWorkbenchSwitching(true)
-      void ensureVideoSession(projectRoot).then((sessionId) => {
+      void ensureVideoSession(videoRoot).then((sessionId) => {
         if (seq !== workbenchSeqRef.current) return
         setWorkbenchSwitching(false)
         if (sessionId) sendOpenSession(sessionId)
-        else setShellNotice('打开项目会话失败')
+        else setShellNotice('打开视频会话失败')
       })
       return
     }
@@ -336,7 +333,6 @@ export function useWorkbenchSessions({ url, port, sendOpenSession, setShellNotic
     setDevSessionId(mapped)
     if (!root) {
       pendingDesignOpenRef.current = null
-      pendingVideoOpenRef.current = null
     }
     // 设计稿跟项目根走；根变了画布必须换，否则会继续展示上一个项目的 design/。
     setDesignRoot(root ? designDirOf(root) : null)
@@ -373,23 +369,10 @@ export function useWorkbenchSessions({ url, port, sendOpenSession, setShellNotic
         if (sessionId) sendOpenSession(sessionId)
       })
     }
-    // 点击视频页触发项目根切换：根切成功后再把 tab 和项目会话一起切过去。
-    const pendingVideo = pendingVideoOpenRef.current
-    if (pendingVideo && root && devSessionKey(root) === devSessionKey(pendingVideo)) {
-      pendingVideoOpenRef.current = null
-      workbenchSeqRef.current += 1
-      setWorkbenchSwitching(false)
-      setActiveWorkbench('video')
-      void ensureVideoSession(root).then((sessionId) => {
-        if (sessionId) sendOpenSession(sessionId)
-      })
-    } else if (pendingVideo) {
-      pendingVideoOpenRef.current = null
-    }
     if (!root || (activeWorkbench !== 'dev' && !activateDev)) return
     const name = root.split(/[\\/]/).filter(Boolean).pop() ?? root
     recordActivity('dev', `打开工作区 ${name}`, root, 'dev.workspace')
-  }, [activeWorkbench, clearPendingDevHistory, ensureDesignSession, ensureVideoSession, recordActivity, sendOpenSession, setShellNotice])
+  }, [activeWorkbench, clearPendingDevHistory, ensureDesignSession, recordActivity, sendOpenSession, setShellNotice])
 
   // 项目记忆注入由 DSH 插件的 agent/pre-step 完成；主进程需要先把当前项目的
   // 只读快照推给插件。引擎可能比页面晚就绪，所以 port 变化时也补一次。
