@@ -28,6 +28,7 @@ const ISSUE_LABELS: Record<VideoAssetReport['issues'][number]['kind'], string> =
   silent: '静音',
   duration: '时长偏差',
   missing: '缺素材',
+  voice: '配音过时',
 }
 
 /** 文件大小：导出记录里只要一个粗略量级，别摆一长串数字。 */

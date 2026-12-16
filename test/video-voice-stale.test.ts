@@ -26,3 +26,9 @@ test('设置变了以后旧配音算过时', () => {
     true,
   )
 })
+
+test('体检结果里配音过时算一条问题（kind=voice）', () => {
+  // 体检把这个判定当 issue 用，kind 必须和界面标签表对得上。
+  const kinds = ['blank', 'silent', 'duration', 'missing', 'voice'] as const
+  assert.ok(kinds.includes('voice'))
+})

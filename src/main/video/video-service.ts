@@ -19,6 +19,7 @@ import {
   VIDEO_TEMPLATES,
   videoDimensions,
   videoFileStem,
+  shotVoiceStale,
   toPersistedShot,
   voiceSpecOf,
   videoProjectDisplayName,
@@ -1986,13 +1987,31 @@ export class VideoService {
     await this.start()
     const root = await this.validateRoot(input.root)
     const shots = await this.loadShots(root)
+    const project = await this.loadProject(root)
     const paths = this.projectPaths(root)
     const ffmpeg = this.ffmpegResolved()
     const done = shots.filter((shot) => shot.status === 'done')
+    // 配音过时是纯内存判断（不用 ffmpeg），所以放在 FFmpeg 检查之前、计入体检结果：
+    // 导出一条「前两镜老声音、后面新声音」的成片，比黑场更难自己发现。
+    const voiceIssues: VideoAssetIssue[] = shots
+      .filter((shot) => shotVoiceStale(shot, project))
+      .map((shot) => ({
+        shotId: shot.id,
+        index: shot.index,
+        title: shot.title,
+        kind: 'voice' as const,
+        detail: '配音用的还是旧的音色/语速，建议重新点一次「生成配音」',
+      }))
     if (!ffmpeg) {
-      return { checked: 0, issues: [], note: '未找到 FFmpeg，无法体检素材' }
+      return {
+        checked: 0,
+        issues: voiceIssues,
+        note: voiceIssues.length
+          ? '未找到 FFmpeg，只检查了配音设置'
+          : '未找到 FFmpeg，无法体检素材',
+      }
     }
-    const issues: VideoAssetIssue[] = []
+    const issues: VideoAssetIssue[] = [...voiceIssues]
     let checked = 0
     let finished = 0
     const total = done.length

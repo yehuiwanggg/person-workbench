@@ -329,7 +329,7 @@ export interface VideoAssetIssue {
   /** 分镜序号（从 1 开始）。 */
   index: number
   title: string
-  kind: 'blank' | 'silent' | 'duration' | 'missing'
+  kind: 'blank' | 'silent' | 'duration' | 'missing' | 'voice'
   detail: string
 }
 
