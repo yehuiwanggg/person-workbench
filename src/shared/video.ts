@@ -329,7 +329,7 @@ export interface VideoAssetIssue {
   /** 分镜序号（从 1 开始）。 */
   index: number
   title: string
-  kind: 'blank' | 'silent' | 'duration' | 'missing' | 'voice'
+  kind: 'blank' | 'silent' | 'duration' | 'missing' | 'voice' | 'overflow'
   detail: string
 }
 
@@ -721,6 +721,15 @@ export function shotVoiceStale(shot: Pick<VideoShot, 'voiceFile' | 'voiceSpec'>,
   // 老数据没有签名：当作「用的当前设置」，不打扰用户。
   if (!shot.voiceSpec) return false
   return shot.voiceSpec !== voiceSpecOf(project)
+}
+
+/**
+ * 旁白比镜头长（导出时会被截断，最后半句话直接没了）。
+ * 和导出时的判定用同一个阈值：50ms 以内当作编码误差。
+ */
+export function shotVoiceOverflow(shot: Pick<VideoShot, 'voiceFile' | 'voiceDurationSec' | 'durationSec'>): boolean {
+  if (!shot.voiceFile) return false
+  return shot.voiceDurationSec > shot.durationSec + 0.05
 }
 
 /** 视频工作台的项目目录：项目根下的 video/，与 design/ 同级。 */

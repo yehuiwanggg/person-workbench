@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { shotVoiceStale, voiceSpecOf } from '../src/shared/video'
+import { shotVoiceOverflow, shotVoiceStale, voiceSpecOf } from '../src/shared/video'
 
 const project = { voiceName: null as string | null, voiceRate: 0 }
 
@@ -31,4 +31,11 @@ test('体检结果里配音过时算一条问题（kind=voice）', () => {
   // 体检把这个判定当 issue 用，kind 必须和界面标签表对得上。
   const kinds = ['blank', 'silent', 'duration', 'missing', 'voice'] as const
   assert.ok(kinds.includes('voice'))
+})
+
+test('旁白超长：50ms 以内算误差，超过才算', () => {
+  assert.equal(shotVoiceOverflow({ voiceFile: null, voiceDurationSec: 9, durationSec: 4 }), false)
+  assert.equal(shotVoiceOverflow({ voiceFile: 'v.wav', voiceDurationSec: 4.02, durationSec: 4 }), false)
+  assert.equal(shotVoiceOverflow({ voiceFile: 'v.wav', voiceDurationSec: 4.2, durationSec: 4 }), true)
+  assert.equal(shotVoiceOverflow({ voiceFile: 'v.wav', voiceDurationSec: 8.2, durationSec: 4 }), true)
 })

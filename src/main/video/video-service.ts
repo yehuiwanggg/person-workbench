@@ -19,6 +19,7 @@ import {
   VIDEO_TEMPLATES,
   videoDimensions,
   videoFileStem,
+  shotVoiceOverflow,
   shotVoiceStale,
   toPersistedShot,
   voiceSpecOf,
@@ -2002,6 +2003,17 @@ export class VideoService {
         kind: 'voice' as const,
         detail: '配音用的还是旧的音色/语速，建议重新点一次「生成配音」',
       }))
+    // 旁白比镜头长：导出时会按镜头时长截断，半句话直接没了。
+    for (const shot of shots) {
+      if (!shotVoiceOverflow(shot)) continue
+      voiceIssues.push({
+        shotId: shot.id,
+        index: shot.index,
+        title: shot.title,
+        kind: 'overflow',
+        detail: `旁白 ${shot.voiceDurationSec.toFixed(1)}s 超过镜头 ${shot.durationSec.toFixed(1)}s，导出时会被截断`,
+      })
+    }
     if (!ffmpeg) {
       return {
         checked: 0,

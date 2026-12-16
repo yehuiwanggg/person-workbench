@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import type { ReactElement } from 'react'
 import type { VideoAspect, VideoAssetReport, VideoProject, VideoShareState, VideoShot } from '../../../../shared/video'
 import { qrMatrix, qrPath } from '../../../../shared/qr'
-import { moveShotOrder } from '../../../../shared/video'
+import { moveShotOrder, shotVoiceOverflow } from '../../../../shared/video'
 import {
   errorText,
   formatClock,
@@ -30,6 +30,7 @@ const ISSUE_LABELS: Record<VideoAssetReport['issues'][number]['kind'], string> =
   duration: '时长偏差',
   missing: '缺素材',
   voice: '配音过时',
+  overflow: '旁白超长',
 }
 
 /** 文件大小：导出记录里只要一个粗略量级，别摆一长串数字。 */
@@ -427,7 +428,16 @@ export function TimelineView({ root, state, busy, exportProgress, inspectProgres
                       <div className="kv"><span>景别 / 运镜</span><b>{selected.shotSize} · {selected.cameraMove}</b></div>
                       <div className="kv"><span>旁白</span><b>{selected.narration || '—'}</b></div>
                       <div className="kv"><span>字幕</span><b>{selected.subtitle || '—'}</b></div>
-                      <div className="kv"><span>配音</span><b>{selected.voiceFile ? `${selected.voiceDurationSec.toFixed(1)}s` : '未生成'}</b></div>
+                      <div className="kv">
+                        <span>配音</span>
+                        <b className={shotVoiceOverflow(selected) ? 'voice-over' : ''}>
+                          {selected.voiceFile
+                            ? shotVoiceOverflow(selected)
+                              ? `${selected.voiceDurationSec.toFixed(1)}s（超出 ${(selected.voiceDurationSec - selected.durationSec).toFixed(1)}s，导出会截断）`
+                              : `${selected.voiceDurationSec.toFixed(1)}s`
+                            : '未生成'}
+                        </b>
+                      </div>
                       {selected.voiceUrl ? (
                         <audio className="voice-preview" controls src={selected.voiceUrl} />
                       ) : null}

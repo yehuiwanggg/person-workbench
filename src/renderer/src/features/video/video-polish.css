@@ -2313,3 +2313,9 @@
   align-items: center;
   gap: 6px;
 }
+
+/* 旁白比镜头长时，这一行用暖色标出来。 */
+.video-workbench .voice-over {
+  color: #a4620f;
+  font-weight: 600;
+}
