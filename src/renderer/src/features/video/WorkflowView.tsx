@@ -5,6 +5,7 @@ import { formatDuration, providerKind } from './video-ui'
 import type { VideoViewProps } from './view-props'
 import { WorkflowCanvas } from './workflow/WorkflowCanvas'
 import { WorkflowInspector } from './workflow/WorkflowInspector'
+import { VideoOnboarding } from './VideoOnboarding'
 import type { WorkflowNodeKey, WorkflowNodeStatus } from './workflow/workflow-layout'
 
 export function WorkflowView({ state, busy, run, onTab }: VideoViewProps): ReactElement {
@@ -36,8 +37,12 @@ export function WorkflowView({ state, busy, run, onTab }: VideoViewProps): React
 
   const statuses = useMemo<Record<WorkflowNodeKey, WorkflowNodeStatus>>(() => ({
     '主题与脚本': {
-      dot: 'run', text: '已就绪', cost: '¥0.00', badge: '输入',
-      sub: `${project.targetDuration}s · ${project.aspect} · ${project.style ? '已设置风格' : '未设置风格'}`,
+      // 空项目时这一节点就是唯一的起点，徽标要直接说出来，而不是只写「输入」。
+      dot: 'run', text: shots.length ? '已就绪' : '从这里开始', cost: '¥0.00',
+      badge: shots.length ? '输入' : '第一步',
+      sub: shots.length
+        ? `${project.targetDuration}s · ${project.aspect} · ${project.style ? '已设置风格' : '未设置风格'}`
+        : '写一句主题，生成第一版分镜',
     },
     '剧本拆解': {
       dot: shots.length ? 'run' : 'idle', text: shots.length ? '已完成' : '待运行', cost: '¥0.00',
@@ -147,6 +152,19 @@ export function WorkflowView({ state, busy, run, onTab }: VideoViewProps): React
   return (
     <div className="stage wf-stage">
       <div className="wf-main">
+        {shots.length === 0 ? (
+          <VideoOnboarding
+            topicDraft={topicDraft}
+            durationDraft={durationDraft}
+            aspectDraft={aspectDraft}
+            busy={busy}
+            onTopicDraft={setTopicDraft}
+            onDurationDraft={setDurationDraft}
+            onAspectDraft={setAspectDraft}
+            onGenerateStoryboard={() => void generateStoryboard()}
+            onOpenTemplates={() => onTab('templates')}
+          />
+        ) : null}
         <WorkflowCanvas
           root={state.root}
           selected={selected}
@@ -171,7 +189,7 @@ export function WorkflowView({ state, busy, run, onTab }: VideoViewProps): React
           </div>
           <div className="est">
             <b>预计 {formatDuration(totalDuration)} · ¥{pictureCost.toFixed(2)}</b>
-            <span>画面 ¥{pictureCost.toFixed(2)} + 配音待接入 + 音乐待接入</span>
+            <span>画面 ¥{pictureCost.toFixed(2)} + 配音 {voicedCount} 镜（本地 TTS）+ 音乐待接入</span>
           </div>
         </div>
       </div>

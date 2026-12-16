@@ -1842,6 +1842,102 @@
   }
 }
 
+/* 空项目的第一步引导：摆在画布上方，取代「用户自己猜该点哪个节点」。 */
+.video-workbench .wf-onboard {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--line);
+  background: linear-gradient(180deg, rgba(47, 93, 80, 0.06), rgba(47, 93, 80, 0));
+}
+
+.video-workbench .wf-onboard-lead {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.video-workbench .wf-onboard-lead .step {
+  flex: none;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--accent, #2f5d50);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.video-workbench .wf-onboard-lead .text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.video-workbench .wf-onboard-lead .text b {
+  font-size: var(--fs-13, 13px);
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.video-workbench .wf-onboard-lead .text span {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.video-workbench .wf-onboard-form {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* 按钮不许被输入框挤扁：空项目里「生成分镜」是唯一主操作。 */
+.video-workbench .wf-onboard-form .btn {
+  flex: none;
+  white-space: nowrap;
+}
+
+.video-workbench .wf-onboard-form .wf-onboard-topic {
+  flex: 1 1 200px;
+  min-width: 160px;
+}
+
+.video-workbench .wf-onboard-form .wf-onboard-duration {
+  flex: 0 0 64px;
+  width: 64px;
+  text-align: center;
+}
+
+.video-workbench .wf-onboard-form .wf-onboard-aspect {
+  flex: 0 0 86px;
+  width: 86px;
+}
+
+.video-workbench .wf-onboard-hint {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.video-workbench .wf-onboard-hint span {
+  min-width: 0;
+}
+
+/* 「用模板开始」是次要入口：贴右侧，别和主按钮抢一行。 */
+.video-workbench .wf-onboard-hint .btn {
+  flex: none;
+  margin-left: auto;
+  white-space: nowrap;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .video-workbench *,
   .video-workbench *::before,
