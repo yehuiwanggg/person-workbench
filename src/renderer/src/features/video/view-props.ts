@@ -16,6 +16,8 @@ export interface VideoViewProps {
   exportProgress: { progress: number; phase: string } | null
   /** 素材体检进度；不在体检时为 null。 */
   inspectProgress: { progress: number; phase: string } | null
+  /** 一键成片进度：当前步骤与整体比例；没在跑时为 null。 */
+  pipelineProgress?: { progress: number; step: string } | null
   run: VideoRun
   onTab: (tab: VideoWorkbenchTab) => void
   onHandoff: (text: string) => Promise<boolean>

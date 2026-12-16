@@ -379,6 +379,17 @@ export interface VideoPublishResult {
   warnings: string[]
 }
 
+/** 一键成片的结果：每步做了什么、最终成片在哪。 */
+export interface VideoPipelineResult {
+  state: VideoWorkbenchState
+  /** 各步骤的执行摘要（按顺序）。 */
+  steps: Array<{ step: string; note: string }>
+  /** 成片绝对路径；失败时为 null。 */
+  file: string | null
+  cancelled: boolean
+  message: string
+}
+
 export interface VideoExportEntry {
   /** 文件名（不含目录）。 */
   file: string
@@ -494,13 +505,15 @@ export interface VideoMutationResult {
 }
 
 export interface VideoEvent {
-  type: 'state' | 'task' | 'provider' | 'export' | 'inspect'
+  type: 'state' | 'task' | 'provider' | 'export' | 'inspect' | 'pipeline'
   root: string | null
   taskId?: string
   /** 导出进度（0–1），只在 type === 'export' 时有值。 */
   progress?: number
   /** 当前导出阶段的中文说明。 */
   phase?: string
+  /** 一键成片：当前步骤名，以及整条流水线的完成比例（0–1）。 */
+  step?: string
   at: number
 }
 
@@ -571,6 +584,12 @@ export interface VideoApi {
   fitShotsToVoice: (input: { root: string; shotIds?: string[] }) => Promise<VideoMutationResult>
   /** 把成片 + 字幕 + 封面打成一个发布包，附一份平台说明。 */
   packageExport: (input: { root: string; file: string; platform: VideoPublishPlatformId }) => Promise<VideoPublishResult>
+  /**
+   * 一键成片：生成画面 → 配音 → 配乐 → 字幕 → 体检 → 导出。
+   * 已经完成的步骤会跳过（只看还缺什么），中途可用 cancelPipeline 取消。
+   */
+  runPipeline: (input: { root: string; fileName?: string; includeStoryboard?: boolean }) => Promise<VideoPipelineResult>
+  cancelPipeline: () => Promise<{ cancelled: boolean }>
   cancelTask: (input: { root: string; taskId: string }) => Promise<VideoMutationResult>
   retryTask: (input: { root: string; taskId: string }) => Promise<VideoMutationResult>
   exportVideo: (input: { root: string; fileName?: string }) => Promise<VideoMutationResult & { path: string }>

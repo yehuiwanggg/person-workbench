@@ -47,6 +47,7 @@ import {
   type VideoAssetIssue,
   type VideoAssetReport,
   type VideoProjectSummary,
+  type VideoPipelineResult,
   type VideoPublishResult,
   type VideoVoiceOption,
   type VideoShareState,
@@ -534,6 +535,7 @@ export class VideoService {
   private readonly share = new VideoShareServer()
   /** 正在进行的导出：用来支持中途取消。 */
   private exportRun: { root: string; controller: AbortController; outputs: string[] } | null = null
+  private pipelineRun: { root: string; controller: AbortController } | null = null
   private tasks: VideoTaskView[] = []
   private settings: StoredSettings = { ffmpegPath: '', monthlyBudget: 300 }
   private readonly active = new Map<string, TaskRuntime>()
@@ -633,6 +635,15 @@ export class VideoService {
       this.onEvent({ type, root, ...(taskId ? { taskId } : {}), at: now() })
     } catch {
       // 事件推送失败不能影响任务写盘。
+    }
+  }
+
+  /** 一键成片的步骤进度：只带步骤名与整体比例。 */
+  private emitPipeline(root: string, step: string, progress: number): void {
+    try {
+      this.onEvent({ type: 'pipeline', root, step, progress: Math.min(1, Math.max(0, progress)), at: now() })
+    } catch {
+      // 同上。
     }
   }
 
@@ -2232,6 +2243,134 @@ export class VideoService {
     if (!run) return { cancelled: false }
     run.controller.abort(new Error('导出已取消'))
     return { cancelled: true }
+  }
+
+  /**
+   * 一键成片：生成画面 → 配音 → 配乐 → 字幕 → 体检 → 导出。
+   *
+   * 只处理「还缺什么」：已经完成的分镜不再重生成、已经配过音的镜头不重复调 TTS，
+   * 所以第二次点它通常就是「重新导出」。
+   */
+  async runPipeline(input: {
+    root: string
+    fileName?: string
+    includeStoryboard?: boolean
+  }): Promise<VideoPipelineResult> {
+    await this.start()
+    const root = await this.validateRoot(input.root)
+    if (this.pipelineRun) throw new Error('已经有一条一键成片在跑了')
+    const controller = new AbortController()
+    this.pipelineRun = { root, controller }
+    const steps: Array<{ step: string; note: string }> = []
+    const total = 6
+    let done = 0
+    const tick = (step: string): void => {
+      done += 1
+      this.emitPipeline(root, step, Math.min(0.99, done / total))
+    }
+    const ensureNotCancelled = (): void => {
+      if (controller.signal.aborted) throw new Error('已取消一键成片')
+    }
+    const summary = async (): Promise<VideoPipelineResult> => {
+      const state = await this.stateOf(root)
+      return {
+        state,
+        steps,
+        file: state.project.exportFile,
+        cancelled: controller.signal.aborted,
+        message: controller.signal.aborted ? '已取消一键成片' : steps.map((item) => `${item.step}：${item.note}`).join('；'),
+      }
+    }
+    try {
+      let shots = await this.loadShots(root)
+      if (!shots.length) {
+        if (input.includeStoryboard === false) throw new Error('还没有分镜，先生成脚本和分镜')
+        const storyboard = await this.generateStoryboard({ root })
+        steps.push({ step: '生成分镜', note: storyboard.message ?? '' })
+        shots = await this.loadShots(root)
+        if (!shots.length) throw new Error('分镜还是空的，检查一下脚本内容')
+      }
+      tick('分镜就绪')
+      ensureNotCancelled()
+
+      const pending = shots.filter((shot) => shot.status === 'idle' || shot.status === 'error')
+      if (pending.length) {
+        const queued = await this.generateShots({ root })
+        steps.push({ step: '生成画面', note: queued.message ?? '' })
+        await this.waitForShotTasks(root, controller.signal)
+      } else {
+        steps.push({ step: '生成画面', note: '已有画面，跳过' })
+      }
+      tick('画面就绪')
+      ensureNotCancelled()
+
+      const voiced = await this.generateVoice({ root })
+      steps.push({ step: '配音', note: voiced.message ?? '' })
+      tick('配音就绪')
+      ensureNotCancelled()
+
+      const music = await this.generateMusic({ root })
+      steps.push({ step: '配乐', note: music.message ?? '' })
+      tick('配乐就绪')
+      ensureNotCancelled()
+
+      const subtitles = await this.generateSubtitles({ root })
+      steps.push({ step: '字幕', note: subtitles.message ?? '' })
+      tick('字幕就绪')
+      ensureNotCancelled()
+
+      const report = await this.inspectAssets({ root })
+      const blocking = report.issues.filter((issue) => issue.kind === 'missing')
+      steps.push({
+        step: '体检',
+        note: report.issues.length
+          ? `${String(report.issues.length)} 条问题${blocking.length ? `（其中 ${String(blocking.length)} 条会挡住导出）` : ''}`
+          : (report.note || '没问题'),
+      })
+      tick('体检完成')
+      ensureNotCancelled()
+      if (blocking.length) {
+        throw new Error(`体检发现 ${String(blocking.length)} 条问题会挡住导出，先去时间线页处理`)
+      }
+
+      const exported = await this.exportVideo({ root, ...(input.fileName ? { fileName: input.fileName } : {}) })
+      steps.push({ step: '导出', note: exported.message ?? '' })
+      this.emitPipeline(root, '完成', 1)
+      const result = await summary()
+      return { ...result, message: `一键成片完成：${exported.message}` }
+    } catch (error) {
+      const result = await summary()
+      const message = errorMessage(error)
+      return {
+        ...result,
+        message: controller.signal.aborted ? '已取消一键成片' : `一键成片中断：${message}`,
+      }
+    } finally {
+      this.pipelineRun = null
+      this.emitPipeline(root, '', 0)
+    }
+  }
+
+  async cancelPipeline(): Promise<{ cancelled: boolean }> {
+    const run = this.pipelineRun
+    if (!run) return { cancelled: false }
+    run.controller.abort(new Error('已取消一键成片'))
+    // 正在导出的话一并中断，否则会等到导出跑完才停。
+    await this.cancelExport().catch(() => undefined)
+    return { cancelled: true }
+  }
+
+  /** 等这批镜头的生成任务全部结束（成功或失败），超过 30 分钟按超时处理。 */
+  private async waitForShotTasks(root: string, signal: AbortSignal): Promise<void> {
+    const startedAt = now()
+    for (;;) {
+      if (signal.aborted) throw new Error('已取消一键成片')
+      if (now() - startedAt > 30 * 60 * 1000) throw new Error('生成画面超时（30 分钟）')
+      const running = this.tasks.some((task) => task.projectRoot === root
+        && (task.status === 'queued' || task.status === 'running'))
+      if (!running) return
+      await new Promise<void>((resolve) => setTimeout(resolve, 400))
+    }
   }
 
   /**

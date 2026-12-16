@@ -11,6 +11,7 @@ export interface VideoWorkbenchController {
   exportProgress: { progress: number; phase: string } | null
   /** 素材体检进度（只在体检进行中非空）。 */
   inspectProgress: { progress: number; phase: string } | null
+  pipelineProgress: { progress: number; step: string } | null
   refresh: () => Promise<void>
   run: <T extends VideoMutationResult>(action: (root: string) => Promise<T>) => Promise<T | null>
   setNotice: (text: string | null) => void
@@ -32,6 +33,7 @@ export function useVideoWorkbench(
   const [busy, setBusy] = useState(false)
   const [exportProgress, setExportProgress] = useState<{ progress: number; phase: string } | null>(null)
   const [inspectProgress, setInspectProgress] = useState<{ progress: number; phase: string } | null>(null)
+  const [pipelineProgress, setPipelineProgress] = useState<{ progress: number; step: string } | null>(null)
   const rootRef = useRef(workspaceRoot)
   rootRef.current = workspaceRoot
   const refreshTimerRef = useRef<number | null>(null)
@@ -101,6 +103,13 @@ export function useVideoWorkbench(
         }
         return
       }
+      // 一键成片：步骤文案 + 整体比例，同样不刷新整份状态。
+      if (event.type === 'pipeline') {
+        if (typeof event.progress === 'number') {
+          setPipelineProgress(event.step ? { progress: event.progress, step: event.step } : null)
+        }
+        return
+      }
       if (refreshTimerRef.current !== null) window.clearTimeout(refreshTimerRef.current)
       refreshTimerRef.current = window.setTimeout(() => {
         refreshTimerRef.current = null
@@ -152,5 +161,5 @@ export function useVideoWorkbench(
 
   const clearError = useCallback(() => setError(null), [])
 
-  return { state, loading, error, notice, busy, exportProgress, inspectProgress, refresh, run, setNotice, clearError }
+  return { state, loading, error, notice, busy, exportProgress, inspectProgress, pipelineProgress, refresh, run, setNotice, clearError }
 }

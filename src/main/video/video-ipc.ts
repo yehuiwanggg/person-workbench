@@ -183,6 +183,21 @@ export function registerVideoIpc(service: VideoService, getWindow: WindowProvide
     return service.fitShotsToVoice({ root: ensureRoot(input.root), shotIds })
   })
 
+  handle('video:run-pipeline', (_event, raw) => {
+    const input = (raw && typeof raw === 'object' ? raw : {}) as {
+      root?: unknown
+      fileName?: unknown
+      includeStoryboard?: unknown
+    }
+    return service.runPipeline({
+      root: ensureRoot(input.root),
+      ...(typeof input.fileName === 'string' ? { fileName: input.fileName } : {}),
+      ...(typeof input.includeStoryboard === 'boolean' ? { includeStoryboard: input.includeStoryboard } : {}),
+    })
+  })
+
+  handle('video:cancel-pipeline', () => service.cancelPipeline())
+
   handle('video:package-export', (_event, raw) => {
     const input = (raw && typeof raw === 'object' ? raw : {}) as { root?: unknown; file?: unknown; platform?: unknown }
     const platform = isVideoPublishPlatformId(input.platform) ? input.platform : 'douyin'

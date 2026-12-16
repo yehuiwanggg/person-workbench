@@ -55,8 +55,9 @@ function resolutionOptions(aspect: VideoAspect, current: string): string[] {
   return current && !base.includes(current) ? [current, ...base] : base
 }
 
-export function TimelineView({ root, state, busy, exportProgress, inspectProgress, run, onTab, notify }: VideoViewProps): ReactElement {
+export function TimelineView({ root, state, busy, exportProgress, inspectProgress, pipelineProgress, run, onTab, notify }: VideoViewProps): ReactElement {
   const { project, shots, settings } = state
+  const pipelineRunning = Boolean(pipelineProgress) && pipelineProgress!.progress < 1
   const exports = state.exports ?? []
   const [selectedId, setSelectedId] = useState<string | null>(null)
   // 选中的历史成片：在成片页顶部播放，不跳去文件管理器。
@@ -274,6 +275,18 @@ export function TimelineView({ root, state, busy, exportProgress, inspectProgres
     const next = moveShotOrder(ids, shot.id, direction)
     if (next.every((id, index) => id === ids[index])) return
     await run((projectRoot) => window.personWorkbench.video.reorderShots({ root: projectRoot, shotIds: next }))
+  }
+
+  /** 一键成片：整套流程跑完后刷一次体检，并提示最终结果。 */
+  const runPipeline = async (): Promise<void> => {
+    const result = await run((projectRoot) => window.personWorkbench.video.runPipeline({ root: projectRoot, includeStoryboard: true }))
+    if (!result) return
+    notify(result.message)
+    if (result.file) void refreshInspection()
+  }
+
+  const cancelPipeline = async (): Promise<void> => {
+    await window.personWorkbench.video.cancelPipeline().catch(() => undefined)
   }
 
   /** 打成发布包：成片 + 字幕 + 封面 + 平台说明，生成后在面板里显示路径与提示。 */
@@ -813,6 +826,18 @@ export function TimelineView({ root, state, busy, exportProgress, inspectProgres
           ) : (
             <button className="btn sm ghost" type="button" onClick={() => onTab('storyboard')}>编辑分镜</button>
           )}
+          <button
+            className="btn sm"
+            type="button"
+            disabled={busy || checkingExport || !settings.ffmpegAvailable || pipelineRunning}
+            title="生成画面 → 配音 → 配乐 → 字幕 → 体检 → 导出，已经完成的部分自动跳过"
+            onClick={() => void runPipeline()}
+          >
+            {pipelineRunning ? `一键成片 ${Math.round((pipelineProgress?.progress ?? 0) * 100)}%` : '一键成片'}
+          </button>
+          {pipelineRunning ? (
+            <button className="btn sm ghost" type="button" onClick={() => void cancelPipeline()}>取消</button>
+          ) : null}
           <button
             className="btn sm primary"
             type="button"
