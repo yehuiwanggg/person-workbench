@@ -38,6 +38,13 @@ import type {
 } from '../shared/preview'
 import type { DevWorkbenchEvent, TreeChangeEvent } from '../shared/dev-workbench'
 import type { LocalTerminalCreateInput, LocalTerminalSession } from '../shared/terminal'
+import type {
+  VideoComfyDiscovery,
+  VideoEvent,
+  VideoMutationResult,
+  VideoProviderTestResult,
+  VideoWorkbenchState,
+} from '../shared/video'
 import type { DesignExportRequest, DesignExportResult, DesignSignal } from '../shared/design'
 import type { ChatAppearanceSettings, NotificationSettings, SettingsState } from '../shared/settings'
 import type { MobileRemoteApi, MobileRemoteDevice, MobileRemoteState } from '../shared/mobile-remote'
@@ -104,6 +111,44 @@ const api: PersonWorkbenchApi = {
       const listener = (_event: unknown, root: string): void => callback(root)
       ipcRenderer.on('development-record:changed', listener)
       return () => ipcRenderer.removeListener('development-record:changed', listener)
+    },
+  },
+  video: {
+    openProject: (root) => ipcRenderer.invoke('video:open', root) as Promise<VideoWorkbenchState>,
+    generateStoryboard: (input) =>
+      ipcRenderer.invoke('video:generate-storyboard', input) as Promise<VideoMutationResult>,
+    updateProject: (input) =>
+      ipcRenderer.invoke('video:update-project', input) as Promise<VideoMutationResult>,
+    updateShots: (input) =>
+      ipcRenderer.invoke('video:update-shots', input) as Promise<VideoMutationResult>,
+    generateShots: (input) =>
+      ipcRenderer.invoke('video:generate-shots', input) as Promise<VideoMutationResult>,
+    cancelTask: (input) =>
+      ipcRenderer.invoke('video:cancel-task', input) as Promise<VideoMutationResult>,
+    retryTask: (input) =>
+      ipcRenderer.invoke('video:retry-task', input) as Promise<VideoMutationResult>,
+    exportVideo: (input) =>
+      ipcRenderer.invoke('video:export', input) as Promise<VideoMutationResult & { path: string }>,
+    applyTemplate: (input) =>
+      ipcRenderer.invoke('video:apply-template', input) as Promise<VideoMutationResult>,
+    saveProvider: (input) =>
+      ipcRenderer.invoke('video:save-provider', input) as Promise<VideoMutationResult>,
+    testProvider: (input) =>
+      ipcRenderer.invoke('video:test-provider', input) as Promise<VideoProviderTestResult>,
+    saveSettings: (input) =>
+      ipcRenderer.invoke('video:save-settings', input) as Promise<VideoMutationResult>,
+    chooseExportDir: (input) =>
+      ipcRenderer.invoke('video:choose-export-dir', input) as Promise<string | null>,
+    openExportDir: (input) =>
+      ipcRenderer.invoke('video:open-export-dir', input) as Promise<void>,
+    discoverComfyUI: (input) =>
+      ipcRenderer.invoke('video:discover-comfyui', input) as Promise<VideoComfyDiscovery>,
+    onEvent: (callback) => {
+      const listener = (_event: Electron.IpcRendererEvent, payload: VideoEvent): void => {
+        callback(payload)
+      }
+      ipcRenderer.on('video:event', listener)
+      return () => ipcRenderer.removeListener('video:event', listener)
     },
   },
   devWorkbench: {

@@ -12,19 +12,22 @@ import {
   workbenchTitle,
 } from '../src/shared/workbench'
 
-test('工作台定义固定为开发、设计、记忆三项', () => {
-  assert.deepEqual(WORKBENCHES.map(item => item.id), ['dev', 'design', 'memory'])
+test('工作台定义固定为开发、设计、视频、记忆四项', () => {
+  assert.deepEqual(WORKBENCHES.map(item => item.id), ['dev', 'design', 'video', 'memory'])
   assert.equal(DEFAULT_WORKBENCH, 'dev')
   assert.equal(WORKBENCHES.find(item => item.id === 'design')?.status, 'ready')
+  assert.equal(WORKBENCHES.find(item => item.id === 'video')?.status, 'ready')
   assert.equal(WORKBENCHES.find(item => item.id === 'memory')?.status, 'ready')
 })
 
-test('工作台 id 只接受三个已知值，其余回退开发', () => {
+test('工作台 id 只接受四个已知值，其余回退开发', () => {
   assert.equal(isWorkbenchId('dev'), true)
   assert.equal(isWorkbenchId('design'), true)
+  assert.equal(isWorkbenchId('video'), true)
   assert.equal(isWorkbenchId('memory'), true)
   assert.equal(isWorkbenchId('shell'), false)
   assert.equal(isWorkbenchId(null), false)
+  assert.equal(parseWorkbenchId('video'), 'video')
   assert.equal(parseWorkbenchId('memory'), 'memory')
   assert.equal(parseWorkbenchId('unknown'), 'dev')
   assert.equal(parseWorkbenchId(undefined), 'dev')
@@ -53,6 +56,8 @@ test('能力清单 id 唯一、所属区域合法', () => {
   assert.ok(ids.has('memory.project'))
   assert.equal(ids.has('memory.hindsight'), false)
   assert.ok(ids.has('shell.screenshot'))
+  assert.ok(ids.has('video.storyboard'))
+  assert.equal(APP_CAPABILITIES.find(item => item.id === 'video.providers')?.status, 'ready')
 })
 
 test('设计画布、素材与原型均已落地', () => {

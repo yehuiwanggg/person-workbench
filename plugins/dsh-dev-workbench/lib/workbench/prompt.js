@@ -62,6 +62,7 @@ export function capabilitySectionText(files = []) {
     '【Person Workbench 工作台】这个会话跑在 person-workbench 桌面壳里：左侧是原生工作台，右侧是当前对话。',
     '- 开发工作台：启动/停止项目（端口探活、日志、预览由工作台管理）、构建（npm / mvn clean|install）、Git（提交/推送/拉取在「源代码管理」弹窗）、服务器（SSH/SFTP）、文件树与编辑器、环境（JDK/Maven 等工具链）。',
     '- 设计工作台：项目 design/ 下的静态 HTML 屏，画布可点选、预览、导出；用 design_open 打开。',
+    '- 视频工作台：与项目绑定，工作区就是 `<项目>/video/` 本身，`project.json`、`storyboard.json`、`assets/`、`exports/` 直接放在工作区根下；支持脚本分镜、逐镜生成、本地/云模型（Mock/ComfyUI/Ollama/可灵/即梦/通义万相 Token Plan）、FFmpeg 导出。导出目录可在「成片」页选择。Provider 密钥在 userData/video/ 经 safeStorage 加密，不要读取或写入明文。',
     '- 记忆：工作台「记忆」页按项目保存规则、决策、进度、笔记，相关条目每轮会自动注入。长期有效的要求要写进项目记忆，不要只写在回复里。',
     '- 会话中心：同一台机器上跨项目的历史会话。',
     '工具：design_open（打开设计画布）、workbench_run（启动/停止/查询本地服务）、workbench_preview（在后台验证本地页面并快照/点击/输入/截图，做页面功能测试）。workbench_preview 默认在隐藏窗口里跑，open 时给出本地 url 即可，不会打断用户；只有用户明确要一起看时才传 visible=true。需要常驻的服务用 workbench_run，不要自己在 shell 里后台起 npm run dev / java -jar 这类命令。',

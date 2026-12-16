@@ -1,0 +1,171 @@
+import { useEffect, useMemo, useState } from 'react'
+import type { ReactElement } from 'react'
+import type { VideoProviderId } from '../../../../shared/video'
+import { formatDuration, providerKind } from './video-ui'
+import type { VideoViewProps } from './view-props'
+import { WorkflowCanvas } from './workflow/WorkflowCanvas'
+import { WorkflowInspector } from './workflow/WorkflowInspector'
+import type { WorkflowNodeKey, WorkflowNodeStatus } from './workflow/workflow-layout'
+
+export function WorkflowView({ state, busy, run, onTab }: VideoViewProps): ReactElement {
+  const { project, shots, providers, settings } = state
+  const [selected, setSelected] = useState<WorkflowNodeKey>('画面生成')
+  const [topicDraft, setTopicDraft] = useState(project.topic)
+  const [styleDraft, setStyleDraft] = useState(project.style)
+  const [durationDraft, setDurationDraft] = useState(String(project.targetDuration))
+  const [aspectDraft, setAspectDraft] = useState<string>(project.aspect)
+
+  useEffect(() => {
+    setTopicDraft(project.topic)
+    setStyleDraft(project.style)
+    setDurationDraft(String(project.targetDuration))
+    setAspectDraft(project.aspect)
+  }, [project.id, project.topic, project.style, project.targetDuration, project.aspect])
+
+  const scriptProvider = providers.find((item) => item.id === project.assignments.script)
+  const imageProvider = providers.find((item) => item.id === project.assignments.image)
+  const running = shots.filter((shot) => shot.status === 'running' || shot.status === 'queued')
+  const done = shots.filter((shot) => shot.status === 'done')
+  const failed = shots.filter((shot) => shot.status === 'error')
+  const localCount = shots.filter((shot) => providerKind(shot.provider) === 'local').length
+  const cloudCount = shots.length - localCount
+  const pictureCost = shots.reduce((sum, shot) => sum + shot.costEstimate, 0)
+  const totalDuration = shots.reduce((sum, shot) => sum + shot.durationSec, 0) || project.targetDuration
+
+  const statuses = useMemo<Record<WorkflowNodeKey, WorkflowNodeStatus>>(() => ({
+    '主题与脚本': {
+      dot: 'run', text: '已就绪', cost: '¥0.00', badge: '输入',
+      sub: `${project.targetDuration}s · ${project.aspect} · ${project.style ? '已设置风格' : '未设置风格'}`,
+    },
+    '剧本拆解': {
+      dot: shots.length ? 'run' : 'idle', text: shots.length ? '已完成' : '待运行', cost: '¥0.00',
+      badge: scriptProvider ? `${scriptProvider.kind === 'local' ? '本地' : '云'} · ${scriptProvider.label.replace(/本地|云端/g, '').slice(0, 6)}` : '—',
+      sub: '拆解主题为分镜脚本',
+    },
+    '分镜设计': {
+      dot: shots.length ? 'run' : 'idle', text: shots.length ? '已完成' : '待运行', cost: '¥0.00',
+      badge: `${shots.length} 镜`, sub: `${shots.length} 镜 · ${formatDuration(totalDuration)}`,
+    },
+    '画面生成': {
+      dot: running.length ? 'start' : failed.length ? 'err' : shots.length && done.length === shots.length ? 'run' : 'idle',
+      text: running.length ? `生成中 ${done.length}/${shots.length}` : failed.length ? `${failed.length} 镜失败` : done.length === shots.length && shots.length ? '已完成' : '待运行',
+      cost: `¥${pictureCost.toFixed(2)}`, badge: imageProvider ? (imageProvider.kind === 'local' ? '本地' : '云') : '—',
+      sub: `本地 ${localCount} · 云 ${cloudCount}`,
+    },
+    '配音生成': { dot: 'idle', text: '待接入', cost: '¥0.00', badge: 'TTS', sub: '后续迭代接入配音' },
+    '音乐生成': { dot: 'idle', text: '待接入', cost: '¥0.00', badge: '音乐', sub: '后续迭代接入音乐' },
+    '字幕生成': { dot: 'idle', text: '待接入', cost: '¥0.00', badge: '字幕', sub: '后续迭代接入字幕' },
+    '合成剪辑': {
+      dot: settings.ffmpegAvailable ? 'run' : 'err', text: settings.ffmpegAvailable ? '可用' : '未配置 FFmpeg',
+      cost: '¥0.00', badge: '本地 FFmpeg', sub: `${project.resolution} · ${project.fps}fps`,
+    },
+    '成片导出': {
+      dot: project.exportFile ? 'run' : 'idle', text: project.exportFile ? '已导出' : '待运行',
+      cost: '¥0.00', badge: 'MP4', sub: `${project.resolution} · ${project.fps}fps`,
+    },
+  }), [done.length, failed.length, imageProvider, localCount, cloudCount, pictureCost, project.aspect, project.exportFile, project.fps, project.resolution, project.style, project.targetDuration, running.length, scriptProvider, settings.ffmpegAvailable, shots.length, totalDuration])
+
+  const saveParameters = async (): Promise<void> => {
+    const duration = Number(durationDraft)
+    await run((projectRoot) => window.personWorkbench.video.updateProject({
+      root: projectRoot,
+      patch: {
+        topic: topicDraft,
+        style: styleDraft,
+        targetDuration: Number.isFinite(duration) ? duration : project.targetDuration,
+        aspect: aspectDraft as typeof project.aspect,
+      },
+    }))
+  }
+
+  const generateStoryboard = async (): Promise<void> => {
+    if (!topicDraft.trim()) return
+    if (shots.length && !window.confirm('重新生成分镜会覆盖当前分镜表和已有生成状态（素材文件仍保留在磁盘），继续吗？')) return
+    const duration = Number(durationDraft)
+    const result = await run((projectRoot) => window.personWorkbench.video.generateStoryboard({
+      root: projectRoot,
+      topic: topicDraft,
+      style: styleDraft,
+      duration: Number.isFinite(duration) ? duration : project.targetDuration,
+      aspect: aspectDraft as typeof project.aspect,
+    }))
+    if (result) onTab('storyboard')
+  }
+
+  const generateShots = async (): Promise<void> => {
+    const result = await run((projectRoot) => window.personWorkbench.video.generateShots({ root: projectRoot }))
+    if (result && shots.length) onTab('storyboard')
+  }
+
+  const assignProvider = (kind: 'script' | 'image', id: VideoProviderId): void => {
+    void run((projectRoot) => window.personWorkbench.video.updateProject({
+      root: projectRoot,
+      patch: { assignments: { [kind]: id } },
+    }))
+  }
+
+  const isEdgeActive = (from: WorkflowNodeKey, to: WorkflowNodeKey): boolean => {
+    if (from === '主题与脚本' || from === '剧本拆解') return shots.length > 0
+    if (from === '分镜设计') return shots.length > 0 && to !== '配音生成' && to !== '音乐生成' && to !== '字幕生成'
+    if (to === '合成剪辑') return done.length > 0 && from === '画面生成'
+    if (from === '合成剪辑') return Boolean(project.exportFile)
+    return false
+  }
+
+  return (
+    <div className="stage wf-stage">
+      <div className="wf-main">
+        <WorkflowCanvas
+          root={state.root}
+          selected={selected}
+          statuses={statuses}
+          isEdgeActive={isEdgeActive}
+          onSelect={setSelected}
+        />
+        <div className="wf-runbar">
+          <div className="checks">
+            <span className="check">
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="m3 8.5 3.2 3L13 4.5" /></svg>
+              {shots.length ? `${shots.length} 镜已分镜` : '尚未生成分镜'}
+            </span>
+            <span className={`check${settings.ffmpegAvailable ? '' : ' warn'}`}>
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="m3 8.5 3.2 3L13 4.5" /></svg>
+              {settings.ffmpegAvailable ? 'FFmpeg 就绪' : 'FFmpeg 未配置'}
+            </span>
+            <span className="check">
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="m3 8.5 3.2 3L13 4.5" /></svg>
+              模型来源 本地 {localCount} · 云 {cloudCount}
+            </span>
+          </div>
+          <div className="est">
+            <b>预计 {formatDuration(totalDuration)} · ¥{pictureCost.toFixed(2)}</b>
+            <span>画面 ¥{pictureCost.toFixed(2)} + 配音待接入 + 音乐待接入</span>
+          </div>
+        </div>
+      </div>
+      <WorkflowInspector
+        selected={selected}
+        status={statuses[selected]}
+        project={project}
+        shots={shots}
+        providers={providers}
+        settings={settings}
+        busy={busy}
+        topicDraft={topicDraft}
+        styleDraft={styleDraft}
+        durationDraft={durationDraft}
+        aspectDraft={aspectDraft}
+        imageProvider={imageProvider}
+        onTopicDraft={setTopicDraft}
+        onStyleDraft={setStyleDraft}
+        onDurationDraft={setDurationDraft}
+        onAspectDraft={setAspectDraft}
+        onSaveParameters={() => void saveParameters()}
+        onGenerateStoryboard={() => void generateStoryboard()}
+        onGenerateShots={() => void generateShots()}
+        onAssignProvider={assignProvider}
+        onTab={onTab}
+      />
+    </div>
+  )
+}

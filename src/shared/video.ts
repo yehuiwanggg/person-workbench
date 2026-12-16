@@ -1,0 +1,453 @@
+/**
+ * 视频工作台前后端共用的类型与静态模板。
+ *
+ * 只放纯数据/纯类型，不依赖 Electron 或 Node：主进程、预加载和渲染层
+ * 都从这里取契约，避免字段在两边各写一份后对不上。
+ */
+
+export type VideoWorkbenchTab = 'workflow' | 'storyboard' | 'timeline' | 'templates' | 'models'
+
+export type VideoProviderId = 'mock' | 'template' | 'comfyui' | 'ollama' | 'kling' | 'jimeng' | 'wanxiang'
+export type VideoProviderKind = 'local' | 'cloud'
+export type VideoProviderCapability = 'video' | 'text'
+export type VideoRoutePolicy = 'local-first' | 'cloud-first' | 'manual'
+export type VideoAspect = '16:9' | '9:16' | '1:1'
+export type VideoShotStatus = 'idle' | 'queued' | 'running' | 'done' | 'error'
+export type VideoTaskStatus = 'queued' | 'running' | 'done' | 'error' | 'cancelled'
+
+export interface VideoPricing {
+  /** 按 unit 计费的参考价；仅用于提交前预估，不代表厂商实际账单。 */
+  amount: number
+  unit: string
+  note: string
+}
+
+export interface VideoProviderTestResult {
+  ok: boolean
+  message: string
+  at: number
+}
+
+export interface VideoProviderSummary {
+  id: VideoProviderId
+  label: string
+  kind: VideoProviderKind
+  capability: VideoProviderCapability
+  builtIn: boolean
+  enabled: boolean
+  baseUrl: string
+  model: string
+  workflowJson: string
+  hasSecret: boolean
+  pricing: VideoPricing
+  lastTest: VideoProviderTestResult | null
+  description: string
+}
+
+export interface VideoProviderSaveInput {
+  root: string
+  id: VideoProviderId
+  enabled?: boolean
+  baseUrl?: string
+  model?: string
+  workflowJson?: string
+  secrets?: Record<string, string>
+}
+
+export interface VideoModelAssignments {
+  script: VideoProviderId
+  image: VideoProviderId
+  /** 配音/音乐尚未接入真实 Provider，先保留字段，渲染层会标成待接入。 */
+  voice: string
+  music: string
+}
+
+export interface VideoProject {
+  version: 1
+  id: string
+  name: string
+  topic: string
+  style: string
+  aspect: VideoAspect
+  resolution: string
+  fps: number
+  targetDuration: number
+  budgetLimit: number
+  routePolicy: VideoRoutePolicy
+  fallbackOnFailure: boolean
+  requireUploadConfirm: boolean
+  workflowName: string
+  assignments: VideoModelAssignments
+  createdAt: number
+  updatedAt: number
+  exportedAt: number | null
+  exportFile: string | null
+  /** 用户选择的视频导出目录；留空时使用当前视频工作区的 `exports/`。 */
+  exportDir: string
+}
+
+export type VideoProjectPatch = Partial<Pick<
+  VideoProject,
+  | 'name'
+  | 'topic'
+  | 'style'
+  | 'aspect'
+  | 'resolution'
+  | 'fps'
+  | 'targetDuration'
+  | 'budgetLimit'
+  | 'routePolicy'
+  | 'fallbackOnFailure'
+  | 'requireUploadConfirm'
+  | 'workflowName'
+  | 'exportDir'
+>> & {
+  assignments?: Partial<VideoModelAssignments>
+}
+
+export interface VideoShot {
+  id: string
+  index: number
+  title: string
+  prompt: string
+  negativePrompt: string
+  durationSec: number
+  shotSize: string
+  cameraMove: string
+  narration: string
+  subtitle: string
+  provider: VideoProviderId
+  model: string
+  status: VideoShotStatus
+  progress: number
+  costEstimate: number
+  seed: number | null
+  error: string | null
+  locked: boolean
+  /** 持久化时是 assets/ 下的相对文件名，返回渲染层时同时带 assetUrl。 */
+  assetFile: string | null
+  previewFile: string | null
+  assetKind: 'video' | 'image' | null
+  assetUrl: string | null
+  previewUrl: string | null
+  taskId: string | null
+  createdAt: number
+  updatedAt: number
+}
+
+export type VideoShotPatch = Partial<Pick<
+  VideoShot,
+  | 'title'
+  | 'prompt'
+  | 'negativePrompt'
+  | 'durationSec'
+  | 'shotSize'
+  | 'cameraMove'
+  | 'narration'
+  | 'subtitle'
+  | 'provider'
+  | 'model'
+  | 'seed'
+  | 'locked'
+>>
+
+export interface VideoTaskView {
+  id: string
+  projectRoot: string
+  shotId: string
+  shotIndex: number
+  shotTitle: string
+  provider: VideoProviderId
+  model: string
+  status: VideoTaskStatus
+  progress: number
+  attempts: number
+  cost: number
+  error: string | null
+  createdAt: number
+  updatedAt: number
+  finishedAt: number | null
+}
+
+export interface VideoSettings {
+  ffmpegPath: string
+  monthlyBudget: number
+}
+
+export interface VideoRuntimeSettings extends VideoSettings {
+  ffmpegAvailable: boolean
+  ffmpegResolved: string | null
+  monthlyCost: number
+}
+
+export interface VideoTemplate {
+  id: string
+  name: string
+  category: string
+  description: string
+  flow: string[]
+  durationRange: string
+  defaultDuration: number
+  defaultAspect: VideoAspect
+  defaultStyle: string
+  defaultTopic: string
+  builtIn: boolean
+}
+
+export interface VideoWorkbenchState {
+  root: string
+  project: VideoProject
+  shots: VideoShot[]
+  providers: VideoProviderSummary[]
+  tasks: VideoTaskView[]
+  settings: VideoRuntimeSettings
+  templates: VideoTemplate[]
+  updatedAt: number
+}
+
+export interface VideoMutationResult {
+  state: VideoWorkbenchState
+  message?: string
+}
+
+export interface VideoEvent {
+  type: 'state' | 'task' | 'provider'
+  root: string | null
+  taskId?: string
+  at: number
+}
+
+export interface VideoComfyDiscovery {
+  installed: boolean
+  rootDir: string | null
+  baseUrl: string
+  checkpoints: string[]
+  suggestedModel: string | null
+  workflowJson: string
+  /** 本机 Pony / SDXL 想定参数，用于界面提示与测试。 */
+  width: number
+  height: number
+  steps: number
+  note: string
+}
+
+export interface VideoApi {
+  openProject: (root: string) => Promise<VideoWorkbenchState>
+  generateStoryboard: (input: {
+    root: string
+    topic?: string
+    style?: string
+    duration?: number
+    aspect?: VideoAspect
+  }) => Promise<VideoMutationResult>
+  updateProject: (input: { root: string; patch: VideoProjectPatch }) => Promise<VideoMutationResult>
+  updateShots: (input: {
+    root: string
+    patches: Array<{ id: string; patch: VideoShotPatch }>
+  }) => Promise<VideoMutationResult>
+  generateShots: (input: { root: string; shotIds?: string[] }) => Promise<VideoMutationResult>
+  cancelTask: (input: { root: string; taskId: string }) => Promise<VideoMutationResult>
+  retryTask: (input: { root: string; taskId: string }) => Promise<VideoMutationResult>
+  exportVideo: (input: { root: string; fileName?: string }) => Promise<VideoMutationResult & { path: string }>
+  applyTemplate: (input: { root: string; templateId: string }) => Promise<VideoMutationResult>
+  saveProvider: (input: VideoProviderSaveInput) => Promise<VideoMutationResult>
+  testProvider: (input: { root: string; id: VideoProviderId }) => Promise<VideoProviderTestResult>
+  saveSettings: (input: {
+    root: string
+    ffmpegPath?: string
+    monthlyBudget?: number
+  }) => Promise<VideoMutationResult>
+  /** 打开系统目录选择器；取消时返回 null。 */
+  chooseExportDir: (input: { root: string; current?: string }) => Promise<string | null>
+  /** 在系统文件管理器中打开导出目录。 */
+  openExportDir: (input: { path: string }) => Promise<void>
+  /** 查找本机 ComfyUI 与 Pony 类 checkpoint，并给出低显存默认工作流。 */
+  discoverComfyUI: (input: { root?: string }) => Promise<VideoComfyDiscovery>
+  onEvent: (callback: (event: VideoEvent) => void) => () => void
+}
+
+/**
+ * 内置模板只固化「工作流名称 + 默认参数 + 开题提示」，不偷偷替换用户已经写好的脚本。
+ * 用户点模板后再点「生成分镜」才会按模板默认值重写分镜。
+ */
+export const VIDEO_TEMPLATES: readonly VideoTemplate[] = [
+  {
+    id: 'product-seeding',
+    name: '产品种草',
+    category: '种草',
+    description: '从卖点拆解到多镜分镜，适合 30–60 秒新品短片，强调使用场景与产品细节。',
+    flow: ['卖点', '分镜', '画面', '配音', '合成'],
+    durationRange: '30–60s',
+    defaultDuration: 45,
+    defaultAspect: '16:9',
+    defaultStyle: '自然 · 温暖 · 治愈',
+    defaultTopic: '山野咖啡 45 秒品牌短片',
+    builtIn: true,
+  },
+  {
+    id: 'talking-head',
+    name: '口播讲解',
+    category: '口播',
+    description: '一段口播稿自动拆句、配画面与字幕，适合知识讲解、产品测评与经验分享。',
+    flow: ['口播稿', '拆句', '画面', '配音', '字幕'],
+    durationRange: '15–60s',
+    defaultDuration: 30,
+    defaultAspect: '9:16',
+    defaultStyle: '清晰 · 直接 · 信息密度高',
+    defaultTopic: '新品 3 个卖点，30 秒讲清楚',
+    builtIn: true,
+  },
+  {
+    id: 'story',
+    name: '故事短片',
+    category: '故事',
+    description: '三幕式分镜与角色一致性，适合 60–180 秒品牌故事、短剧与情绪向内容。',
+    flow: ['大纲', '角色', '分镜', '画面', '配乐'],
+    durationRange: '60–180s',
+    defaultDuration: 60,
+    defaultAspect: '16:9',
+    defaultStyle: '电影感 · 叙事 · 低饱和',
+    defaultTopic: '一场发生在雨夜咖啡馆的重逢',
+    builtIn: true,
+  },
+  {
+    id: 'article-video',
+    name: '图文成片',
+    category: '图文',
+    description: '粘贴文章或链接，提炼要点并生成配图短视频，适合资讯、公众号与小红书。',
+    flow: ['文章', '要点', '配图', '旁白', '合成'],
+    durationRange: '15–45s',
+    defaultDuration: 30,
+    defaultAspect: '9:16',
+    defaultStyle: '图文卡片 · 干净 · 易读',
+    defaultTopic: '把一篇文章讲成 30 秒短视频',
+    builtIn: true,
+  },
+  {
+    id: 'music-beat',
+    name: '音乐卡点',
+    category: '卡点',
+    description: '按音乐节拍切分镜头，适合产品混剪、旅行 vlog 与活动回顾。',
+    flow: ['音乐', '卡点', '素材', '混剪', '导出'],
+    durationRange: '15–30s',
+    defaultDuration: 30,
+    defaultAspect: '9:16',
+    defaultStyle: '节奏感 · 高对比 · 快切',
+    defaultTopic: '周末山野 vlog 音乐卡点',
+    builtIn: true,
+  },
+  {
+    id: 'live-clip',
+    name: '直播切片',
+    category: '切片',
+    description: '从长视频里挑高光片段，自动裁剪、加字幕与封面，适合直播回放二次分发。',
+    flow: ['长视频', '高光', '裁剪', '字幕', '导出'],
+    durationRange: '15–60s',
+    defaultDuration: 30,
+    defaultAspect: '9:16',
+    defaultStyle: '高光 · 标题醒目 · 竖屏',
+    defaultTopic: '直播里最值得回放的 3 个瞬间',
+    builtIn: true,
+  },
+]
+
+export function isVideoAspect(value: unknown): value is VideoAspect {
+  return value === '16:9' || value === '9:16' || value === '1:1'
+}
+
+export function isVideoRoutePolicy(value: unknown): value is VideoRoutePolicy {
+  return value === 'local-first' || value === 'cloud-first' || value === 'manual'
+}
+
+export function isVideoProviderId(value: unknown): value is VideoProviderId {
+  return value === 'mock'
+    || value === 'template'
+    || value === 'comfyui'
+    || value === 'ollama'
+    || value === 'kling'
+    || value === 'jimeng'
+    || value === 'wanxiang'
+}
+
+/** 视频尺寸按「短边 720」取整，导出与 ComfyUI 占位符都从这里取，避免两边不一致。 */
+export function videoDimensions(aspect: VideoAspect): { width: number; height: number } {
+  if (aspect === '9:16') return { width: 720, height: 1280 }
+  if (aspect === '1:1') return { width: 720, height: 720 }
+  return { width: 1280, height: 720 }
+}
+
+/**
+ * Pony / SDXL 的安全生成尺寸：采用官方常用的 1024 级分辨率桶。
+ * 8GB 显存下 1344×768 ≈ 1.03MP，比直接跑 1280×720 的更宽画幅更稳定，
+ * 导出时 FFmpeg 会统一缩放到项目要求的 1280×720 / 720×1280。
+ */
+export function comfyDimensions(aspect: VideoAspect): { width: number; height: number } {
+  if (aspect === '9:16') return { width: 768, height: 1344 }
+  if (aspect === '1:1') return { width: 1024, height: 1024 }
+  return { width: 1344, height: 768 }
+}
+
+function trimVideoRoot(root: string): string {
+  return root.trim().replace(/[\\/]+$/, '')
+}
+
+/** 视频工作台的项目目录：项目根下的 video/，与 design/ 同级。 */
+export function videoDirOf(projectRoot: string): string {
+  const base = trimVideoRoot(projectRoot)
+  if (!base) return ''
+  const separator = base.includes('\\') ? '\\' : '/'
+  return `${base}${separator}video`
+}
+
+/** 从 video 目录反推项目根；只去掉最后一段 video。 */
+export function projectRootOfVideo(videoRoot: string): string {
+  const base = trimVideoRoot(videoRoot)
+  if (!base) return ''
+  const separator = base.includes('\\') ? '\\' : '/'
+  const cut = base.lastIndexOf(separator)
+  const last = cut >= 0 ? base.slice(cut + 1) : base
+  if (last.toLowerCase() !== 'video') return base
+  return cut > 0 ? base.slice(0, cut) : base
+}
+
+/**
+ * 项目根：如果开发页当前选中的是 design/ 或 video/ 子目录
+ * （常见于单独打开设计稿文件夹），视频页仍回到真正的项目根，
+ * 避免生成 `design/video/` 这种嵌套目录。
+ */
+export function videoProjectRootOf(root: string): string {
+  const base = trimVideoRoot(root)
+  if (!base) return ''
+  const separator = base.includes('\\') ? '\\' : '/'
+  const cut = base.lastIndexOf(separator)
+  const last = cut >= 0 ? base.slice(cut + 1) : base
+  const lower = last.toLowerCase()
+  if ((lower === 'design' || lower === 'video') && cut > 0) return base.slice(0, cut)
+  return base
+}
+
+/**
+ * 视频工作台自己的工作区：项目根下的 video/ 目录本身，与 design/ 同级。
+ * 传入项目根、design/、video/ 都统一得到这个目录；project.json、assets/、
+ * exports/ 直接放在该工作区根下，不再额外套一层 video/。
+ */
+export function videoWorkspaceOf(root: string): string {
+  const projectRoot = videoProjectRootOf(root)
+  return projectRoot ? videoDirOf(projectRoot) : ''
+}
+
+export function providerKindOf(id: VideoProviderId): VideoProviderKind {
+  return id === 'kling' || id === 'jimeng' || id === 'wanxiang' ? 'cloud' : 'local'
+}
+
+/** 把任意项目名清成可用作文件名的单段文本。 */
+export function videoFileStem(value: string): string {
+  const cleaned = Array.from(value)
+    .map((char) => (char.charCodeAt(0) < 32 || /[<>:"/\\|?*]/.test(char) ? '-' : char))
+    .join('')
+  return cleaned
+    .replace(/\s+/g, '-')
+    .replace(/-+/g, '-')
+    .replace(/^[-.]+|[-.]+$/g, '')
+    .slice(0, 48) || 'video'
+}

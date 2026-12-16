@@ -3,12 +3,14 @@ import type { ReactElement, RefObject } from 'react'
 import type { BootProgress } from '../../shared/boot'
 import { matchesAccelerator } from '../../shared/settings'
 import type { SettingsState } from '../../shared/settings'
+import { videoWorkspaceOf } from '../../shared/video'
 import type { DshState } from '../../shared/types'
 import { WORKBENCHES } from '../../shared/workbench'
 import { DesignPane } from './features/design/DesignPane'
 import { DevWorkbenchPane } from './features/dev-workbench/DevWorkbenchPane'
 import { LaunchScreen } from './LaunchScreen'
 import { MemoryPane } from './features/memory/MemoryPane'
+import { VideoWorkbenchPane } from './features/video/VideoWorkbenchPane'
 import { ResourcesPage } from './features/resources/ResourcesPage'
 import { SessionCenter } from './features/sessions/SessionCenter'
 import { SettingsDialog } from './features/settings/SettingsDialog'
@@ -639,6 +641,13 @@ export function App(): ReactElement {
                 projectRoot={devRoot}
                 active={activeWorkbench === 'design'}
                 changeSeq={designChangeSeq}
+                onHandoff={handoffToChat}
+              />
+            ) : null}
+            {activeWorkbench === 'video' ? (
+              <VideoWorkbenchPane
+                workspaceRoot={devRoot ? videoWorkspaceOf(devRoot) : null}
+                active={activeWorkbench === 'video'}
                 onHandoff={handoffToChat}
               />
             ) : null}

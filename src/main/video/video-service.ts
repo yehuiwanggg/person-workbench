@@ -1,0 +1,1521 @@
+import { randomInt, randomUUID } from 'node:crypto'
+import { existsSync, readdirSync } from 'node:fs'
+import { copyFile, mkdir, mkdtemp, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
+import {
+  comfyDimensions,
+  isVideoAspect,
+  isVideoProviderId,
+  isVideoRoutePolicy,
+  projectRootOfVideo,
+  providerKindOf,
+  VIDEO_TEMPLATES,
+  videoDimensions,
+  videoFileStem,
+  type VideoAspect,
+  type VideoComfyDiscovery,
+  type VideoEvent,
+  type VideoModelAssignments,
+  type VideoMutationResult,
+  type VideoPricing,
+  type VideoProject,
+  type VideoProjectPatch,
+  type VideoProviderCapability,
+  type VideoProviderId,
+  type VideoProviderSaveInput,
+  type VideoProviderSummary,
+  type VideoProviderTestResult,
+  type VideoRuntimeSettings,
+  type VideoShot,
+  type VideoShotPatch,
+  type VideoShotStatus,
+  type VideoTaskView,
+  type VideoWorkbenchState,
+} from '../../shared/video'
+import { VideoMediaServer } from './media-server'
+import { ProviderError } from './http'
+import { errorMessage } from './providers/types'
+import type { ProviderRuntimeConfig, VideoProviderAdapter, VideoShotDraft } from './providers/types'
+import { mockProvider } from './providers/mock'
+import { ollamaProvider } from './providers/ollama'
+import { comfyuiProvider } from './providers/comfyui'
+import { klingProvider } from './providers/kling'
+import { jimengProvider } from './providers/ark'
+import { wanxiangProvider } from './providers/wanxiang'
+import { VideoSecretStore } from './secrets'
+import { buildTemplateStoryboard } from './storyboard'
+import { buildPonyWorkflow, PONY_STEPS } from './providers/pony-workflow'
+import { encodeImageClip, exportConcat, resolveFfmpeg } from './render/ffmpeg'
+
+const MAX_TASKS = 300
+const MAX_WORKFLOW_JSON = 1_500_000
+const MAX_CONCURRENT_TASKS = 2
+const MAX_EXPORT_DIR = 500
+const PROJECT_FILE = 'project.json'
+const STORYBOARD_FILE = 'storyboard.json'
+const PROVIDERS_FILE = 'providers.json'
+const SETTINGS_FILE = 'settings.json'
+const TASKS_FILE = 'tasks.json'
+
+interface ProviderMeta {
+  label: string
+  kind: 'local' | 'cloud'
+  capability: VideoProviderCapability
+  builtIn: boolean
+  enabled: boolean
+  baseUrl: string
+  model: string
+  workflowJson: string
+  pricing: VideoPricing
+  description: string
+  secretKeys: string[]
+}
+
+const PROVIDER_META: Record<VideoProviderId, ProviderMeta> = {
+  mock: {
+    label: '本地演示（内置）',
+    kind: 'local',
+    capability: 'video',
+    builtIn: true,
+    enabled: true,
+    baseUrl: '',
+    model: 'mock',
+    workflowJson: '',
+    pricing: { amount: 0, unit: '镜', note: '内置占位画面，不产生费用' },
+    description: '无需配置，生成占位首帧/视频片段，用于在未接入模型时走通流程',
+    secretKeys: [],
+  },
+  template: {
+    label: '本地模板（内置）',
+    kind: 'local',
+    capability: 'text',
+    builtIn: true,
+    enabled: true,
+    baseUrl: '',
+    model: 'template',
+    workflowJson: '',
+    pricing: { amount: 0, unit: '次', note: '内置分镜模板' },
+    description: '内置分镜模板，不依赖网络或本地模型',
+    secretKeys: [],
+  },
+  comfyui: {
+    label: 'ComfyUI 本地执行器',
+    kind: 'local',
+    capability: 'video',
+    builtIn: false,
+    enabled: false,
+    baseUrl: 'http://127.0.0.1:8188',
+    model: 'local',
+    workflowJson: '',
+    pricing: { amount: 0, unit: '镜', note: '本机算力/电费，不产生 API 费用' },
+    description: '本地 ComfyUI API 工作流；需要粘贴含 {{prompt}} 等占位符的 API 格式 JSON',
+    secretKeys: [],
+  },
+  ollama: {
+    label: 'Ollama 本地文本模型',
+    kind: 'local',
+    capability: 'text',
+    builtIn: false,
+    enabled: false,
+    baseUrl: 'http://127.0.0.1:11434',
+    model: 'qwen2.5:7b',
+    workflowJson: '',
+    pricing: { amount: 0, unit: '次', note: '本机推理，不产生 API 费用' },
+    description: '本地 Ollama，用于生成脚本和分镜 JSON',
+    secretKeys: [],
+  },
+  kling: {
+    label: '可灵 AI',
+    kind: 'cloud',
+    capability: 'video',
+    builtIn: false,
+    enabled: false,
+    baseUrl: 'https://api-beijing.klingai.com',
+    model: 'kling-v1-6',
+    workflowJson: '',
+    pricing: { amount: 2.8, unit: '5s 1080p', note: '参考价，按 5 秒折算；实际以厂商账单为准' },
+    description: '云端可灵文生视频；需要 Access Key 与 Secret Key',
+    secretKeys: ['accessKey', 'secretKey'],
+  },
+  jimeng: {
+    label: '即梦 Seedance',
+    kind: 'cloud',
+    capability: 'video',
+    builtIn: false,
+    enabled: false,
+    baseUrl: 'https://ark.cn-beijing.volces.com/api/v3',
+    model: 'doubao-seedance-1-0-pro-250528',
+    workflowJson: '',
+    pricing: { amount: 1.9, unit: '5s 720p', note: '参考价，按 5 秒折算；实际以厂商账单为准' },
+    description: '火山方舟 Seedance 视频生成；需要 API Key',
+    secretKeys: ['apiKey'],
+  },
+  wanxiang: {
+    label: '通义万相（Token Plan）',
+    kind: 'cloud',
+    capability: 'video',
+    builtIn: false,
+    enabled: false,
+    baseUrl: 'https://token-plan.cn-beijing.maas.aliyuncs.com',
+    model: 'wan3.0-video',
+    workflowJson: '',
+    pricing: { amount: 0, unit: 'Token Plan Credits', note: '按 Token Plan Credits 消耗，以百炼订阅用量统计为准；不按 API 调用费另计' },
+    description: '阿里云百炼 Token Plan 的万相视频模型（wan3.0-video / happyhorse / happywan）；需要 sk-sp- 开头的 Token Plan API Key，走独立异步视频接口。',
+    secretKeys: ['apiKey'],
+  },
+}
+
+const PROVIDER_IDS = Object.keys(PROVIDER_META) as VideoProviderId[]
+
+interface ProviderRecord {
+  enabled?: boolean
+  baseUrl?: string
+  model?: string
+  workflowJson?: string
+  lastTest?: VideoProviderTestResult | null
+}
+
+interface ProvidersFile {
+  version?: unknown
+  providers?: Partial<Record<VideoProviderId, ProviderRecord>>
+}
+
+interface StoredSettings {
+  ffmpegPath: string
+  monthlyBudget: number
+}
+
+interface TasksFile {
+  version?: unknown
+  tasks?: VideoTaskView[]
+}
+
+interface StoryboardFile {
+  version?: unknown
+  shots?: VideoShot[]
+}
+
+interface TaskRuntime {
+  controller: AbortController
+}
+
+const templateAdapter: VideoProviderAdapter = {
+  id: 'template',
+  capability: 'text',
+  async test() {
+    return { ok: true, message: '内置本地模板可用，无需配置' }
+  },
+  async generateStoryboard(input) {
+    return buildTemplateStoryboard(input)
+  },
+}
+
+const ADAPTERS: Record<VideoProviderId, VideoProviderAdapter> = {
+  mock: mockProvider,
+  template: templateAdapter,
+  comfyui: comfyuiProvider,
+  ollama: ollamaProvider,
+  kling: klingProvider,
+  jimeng: jimengProvider,
+  wanxiang: wanxiangProvider,
+}
+
+const COMFY_BASE_URL = 'http://127.0.0.1:8188'
+const COMFY_FIXED_DIRS = [
+  'D:\\AI\\ComfyUI',
+  'D:\\下载\\ComfyUI-master',
+  'D:\\ComfyUI',
+  'C:\\ComfyUI',
+]
+
+function isComfyRoot(dir: string): boolean {
+  return existsSync(join(dir, 'main.py')) && existsSync(join(dir, 'models'))
+}
+
+/** 在本机找 ComfyUI：先看环境变量，再扫 AI/下载目录与常见固定位置。 */
+function findComfyUiRoot(): string | null {
+  const candidates = new Set<string>()
+  for (const value of [process.env.PERSON_WORKBENCH_COMFYUI_DIR, process.env.COMFYUI_DIR]) {
+    if (typeof value === 'string' && value.trim()) candidates.add(resolve(value.trim()))
+  }
+  for (const parent of ['D:\\AI', 'D:\\下载', 'D:\\', 'C:\\']) {
+    try {
+      for (const entry of readdirSync(parent, { withFileTypes: true })) {
+        if (!entry.isDirectory()) continue
+        if (!entry.name.toLowerCase().includes('comfyui')) continue
+        candidates.add(join(parent, entry.name))
+      }
+    } catch {
+      // 盘符/目录不存在时跳过。
+    }
+  }
+  for (const dir of COMFY_FIXED_DIRS) candidates.add(dir)
+  for (const candidate of candidates) {
+    if (isComfyRoot(candidate)) return resolve(candidate)
+  }
+  return null
+}
+
+function listComfyCheckpoints(root: string | null): string[] {
+  if (!root) return []
+  const dir = join(root, 'models', 'checkpoints')
+  try {
+    const files = readdirSync(dir, { withFileTypes: true })
+      .filter((entry) => entry.isFile() && /\.(safetensors|ckpt|pt|pth)$/i.test(entry.name))
+      .map((entry) => entry.name)
+      .sort((left, right) => {
+        const lp = /pony/i.test(left) ? 0 : 1
+        const rp = /pony/i.test(right) ? 0 : 1
+        if (lp !== rp) return lp - rp
+        return left.localeCompare(right)
+      })
+    return files
+  } catch {
+    return []
+  }
+}
+
+function discoverComfyUILocal(): VideoComfyDiscovery {
+  const rootDir = findComfyUiRoot()
+  const checkpoints = listComfyCheckpoints(rootDir)
+  const suggestedModel = checkpoints.find((name) => /pony/i.test(name)) ?? checkpoints[0] ?? null
+  const dims = comfyDimensions('16:9')
+  return {
+    installed: Boolean(rootDir),
+    rootDir,
+    baseUrl: COMFY_BASE_URL,
+    checkpoints,
+    suggestedModel,
+    workflowJson: rootDir && suggestedModel ? buildPonyWorkflow() : '',
+    width: dims.width,
+    height: dims.height,
+    steps: PONY_STEPS,
+    note: rootDir
+      ? (suggestedModel
+        ? `已找到本机 ComfyUI 与 Pony 类模型，默认低显存工作流 ${PONY_STEPS} 步，适合 8GB 显存。请确保 ComfyUI 运行在 ${COMFY_BASE_URL}（--lowvram --fp16-vae）。`
+        : `已找到 ComfyUI（${rootDir}），但 models/checkpoints 下没有可用模型。`)
+      : `未找到本机 ComfyUI；可设置 PERSON_WORKBENCH_COMFYUI_DIR，或在模型页手动填写地址和工作流。`,
+  }
+}
+
+function now(): number {
+  return Date.now()
+}
+
+function clampString(value: unknown, max: number, fallback = ''): string {
+  if (typeof value !== 'string') return fallback
+  const text = value.trim()
+  return text.slice(0, max)
+}
+
+function clampNumber(value: unknown, min: number, max: number, fallback: number): number {
+  const n = Number(value)
+  if (!Number.isFinite(n)) return fallback
+  return Math.min(max, Math.max(min, Math.round(n * 100) / 100))
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
+}
+
+async function readJsonFile<T>(file: string, fallback: T): Promise<T> {
+  try {
+    const raw = await readFile(file, 'utf8')
+    return JSON.parse(raw) as T
+  } catch {
+    return fallback
+  }
+}
+
+async function writeJsonAtomic(file: string, value: unknown): Promise<void> {
+  await mkdir(dirname(file), { recursive: true })
+  const temp = `${file}.${process.pid}.${Date.now()}.tmp`
+  await writeFile(temp, `${JSON.stringify(value, null, 2)}\n`, 'utf8')
+  await rename(temp, file)
+}
+
+function defaultProject(root: string, imageProvider: VideoProviderId = 'mock'): VideoProject {
+  // root 是视频工作区（<项目>/video）；新项目展示名取项目根目录名，而不是 video。
+  const name = basename(projectRootOfVideo(root)) || basename(root) || '未命名项目'
+  const stamp = now()
+  return {
+    version: 1,
+    id: randomUUID(),
+    name,
+    topic: name,
+    style: imageProvider === 'comfyui' ? 'anime, detailed illustration, soft lighting' : '自然 · 温暖 · 治愈',
+    aspect: '16:9',
+    resolution: '1280x720',
+    fps: 30,
+    targetDuration: 45,
+    budgetLimit: 300,
+    routePolicy: 'local-first',
+    fallbackOnFailure: true,
+    requireUploadConfirm: true,
+    workflowName: '自由创作',
+    assignments: { script: 'template', image: imageProvider, voice: 'planned', music: 'planned' },
+    createdAt: stamp,
+    updatedAt: stamp,
+    exportedAt: null,
+    exportFile: null,
+    exportDir: '',
+  }
+}
+
+function normalizeProject(raw: unknown, root: string, imageProvider: VideoProviderId = 'mock'): VideoProject {
+  const base = defaultProject(root, imageProvider)
+  if (!isRecord(raw)) return base
+  const aspect: VideoAspect = isVideoAspect(raw.aspect) ? raw.aspect : base.aspect
+  const assignmentsRaw = isRecord(raw.assignments) ? raw.assignments : {}
+  const pickProvider = (value: unknown, fallback: VideoProviderId): VideoProviderId =>
+    isVideoProviderId(value) ? value : fallback
+  const assignments: VideoModelAssignments = {
+    script: pickProvider(assignmentsRaw.script, base.assignments.script),
+    image: pickProvider(assignmentsRaw.image, base.assignments.image),
+    voice: typeof assignmentsRaw.voice === 'string' ? assignmentsRaw.voice : base.assignments.voice,
+    music: typeof assignmentsRaw.music === 'string' ? assignmentsRaw.music : base.assignments.music,
+  }
+  const resolution = aspect === '9:16'
+    ? '720x1280'
+    : aspect === '1:1' ? '720x720' : '1280x720'
+  return {
+    version: 1,
+    id: typeof raw.id === 'string' && raw.id ? raw.id : base.id,
+    name: clampString(raw.name, 80, base.name),
+    topic: clampString(raw.topic, 200, base.topic),
+    style: clampString(raw.style, 160, base.style),
+    aspect,
+    resolution: clampString(raw.resolution, 30, resolution),
+    fps: clampNumber(raw.fps, 12, 60, base.fps),
+    targetDuration: clampNumber(raw.targetDuration, 3, 600, base.targetDuration),
+    budgetLimit: clampNumber(raw.budgetLimit, 0, 1_000_000, base.budgetLimit),
+    routePolicy: isVideoRoutePolicy(raw.routePolicy) ? raw.routePolicy : base.routePolicy,
+    fallbackOnFailure: typeof raw.fallbackOnFailure === 'boolean' ? raw.fallbackOnFailure : base.fallbackOnFailure,
+    requireUploadConfirm: typeof raw.requireUploadConfirm === 'boolean' ? raw.requireUploadConfirm : base.requireUploadConfirm,
+    workflowName: clampString(raw.workflowName, 80, base.workflowName),
+    assignments,
+    createdAt: typeof raw.createdAt === 'number' ? raw.createdAt : base.createdAt,
+    updatedAt: typeof raw.updatedAt === 'number' ? raw.updatedAt : base.updatedAt,
+    exportedAt: typeof raw.exportedAt === 'number' ? raw.exportedAt : null,
+    exportFile: typeof raw.exportFile === 'string' ? raw.exportFile : null,
+    exportDir: typeof raw.exportDir === 'string' ? raw.exportDir.trim().slice(0, MAX_EXPORT_DIR) : '',
+  }
+}
+
+function normalizeShot(raw: unknown, index: number): VideoShot | null {
+  if (!isRecord(raw) || typeof raw.id !== 'string' || !raw.id) return null
+  const stamp = typeof raw.updatedAt === 'number' ? raw.updatedAt : now()
+  const status: VideoShotStatus = raw.status === 'queued' || raw.status === 'running' || raw.status === 'done' || raw.status === 'error'
+    ? raw.status
+    : 'idle'
+  return {
+    id: raw.id,
+    index: typeof raw.index === 'number' && Number.isFinite(raw.index) ? Math.max(1, Math.round(raw.index)) : index + 1,
+    title: clampString(raw.title, 60, `镜头 ${index + 1}`),
+    prompt: clampString(raw.prompt, 4000, ''),
+    negativePrompt: clampString(raw.negativePrompt, 1000, ''),
+    durationSec: clampNumber(raw.durationSec, 0.5, 60, 3.5),
+    shotSize: clampString(raw.shotSize, 30, ''),
+    cameraMove: clampString(raw.cameraMove, 40, ''),
+    narration: clampString(raw.narration, 600, ''),
+    subtitle: clampString(raw.subtitle, 300, ''),
+    provider: isVideoProviderId(raw.provider) ? raw.provider : 'mock',
+    model: clampString(raw.model, 80, 'mock'),
+    status,
+    progress: clampNumber(raw.progress, 0, 1, status === 'done' ? 1 : 0),
+    costEstimate: clampNumber(raw.costEstimate, 0, 1_000_000, 0),
+    seed: typeof raw.seed === 'number' && Number.isFinite(raw.seed) ? Math.round(raw.seed) : null,
+    error: typeof raw.error === 'string' ? raw.error : null,
+    locked: raw.locked === true,
+    assetFile: typeof raw.assetFile === 'string' && raw.assetFile ? raw.assetFile : null,
+    previewFile: typeof raw.previewFile === 'string' && raw.previewFile ? raw.previewFile : null,
+    assetKind: raw.assetKind === 'video' || raw.assetKind === 'image' ? raw.assetKind : null,
+    assetUrl: null,
+    previewUrl: null,
+    taskId: typeof raw.taskId === 'string' && raw.taskId ? raw.taskId : null,
+    createdAt: typeof raw.createdAt === 'number' ? raw.createdAt : stamp,
+    updatedAt: stamp,
+  }
+}
+
+function estimateCost(provider: VideoProviderId, durationSec: number): number {
+  const meta = PROVIDER_META[provider]
+  if (!meta || meta.pricing.amount <= 0) return 0
+  const scale = provider === 'kling' || provider === 'jimeng'
+    ? Math.max(1, Math.round(durationSec / 5))
+    : 1
+  return Math.round(meta.pricing.amount * scale * 100) / 100
+}
+
+function monthKey(ts: number): string {
+  const d = new Date(ts)
+  return `${d.getFullYear()}-${d.getMonth()}`
+}
+
+/**
+ * 视频工作台的主进程服务。
+ *
+ * 数据边界：
+ * - 项目数据落在 `<项目根>/video/`（project/storyboard/assets/exports），可被 Agent 读取和版本化；
+ * - 全局配置/密钥/任务落在 `userData/video/`，其中密钥只有 safeStorage 密文；
+ * - 任务队列是内存 + JSON 持久化；真实 Provider 调用在锁外执行，完成后再回到互斥区写文件，
+ *   避免长时间网络请求把用户的编辑操作全部卡住。
+ */
+export class VideoService {
+  private readonly userData: string
+  private readonly videoHome: string
+  private readonly onEvent: (event: VideoEvent) => void
+  private readonly secrets: VideoSecretStore
+  private readonly media = new VideoMediaServer()
+  private tasks: VideoTaskView[] = []
+  private settings: StoredSettings = { ffmpegPath: '', monthlyBudget: 300 }
+  private readonly active = new Map<string, TaskRuntime>()
+  private mutationChain: Promise<void> = Promise.resolve()
+  private started = false
+  private startPromise: Promise<void> | null = null
+  private readonly ffmpegCache = new Map<string, string | null>()
+  private comfyCache: { at: number; value: VideoComfyDiscovery } | null = null
+  private readonly tempRoot: string | null
+
+  constructor(userData: string, onEvent: (event: VideoEvent) => void = () => undefined, tempRoot?: string) {
+    this.userData = userData
+    this.videoHome = join(userData, 'video')
+    this.onEvent = onEvent
+    this.secrets = new VideoSecretStore(join(this.videoHome, 'credentials.json'))
+    this.tempRoot = tempRoot ?? null
+  }
+
+  async start(): Promise<void> {
+    if (this.started) return
+    if (!this.startPromise) {
+      this.startPromise = (async () => {
+        await mkdir(this.videoHome, { recursive: true })
+        await this.media.start()
+        const storedSettings = await readJsonFile<Partial<StoredSettings>>(join(this.videoHome, SETTINGS_FILE), {})
+        this.settings = {
+          ffmpegPath: typeof storedSettings.ffmpegPath === 'string' ? storedSettings.ffmpegPath : '',
+          monthlyBudget: clampNumber(storedSettings.monthlyBudget, 0, 1_000_000, 300),
+        }
+        const taskFile = await readJsonFile<TasksFile>(join(this.videoHome, TASKS_FILE), {})
+        const restored = Array.isArray(taskFile.tasks) ? taskFile.tasks : []
+        // 上次进程退出时未完成的任务无法自动续跑（远端可能已扣费/已有结果），
+        // 标成 error 让用户在任务面板手动重试；对应镜头在打开项目时也会恢复为空闲。
+        this.tasks = restored
+          .filter((task): task is VideoTaskView => isRecord(task) && typeof task.id === 'string' && typeof task.projectRoot === 'string')
+          .map((task): VideoTaskView => {
+            if (task.status === 'queued' || task.status === 'running') {
+              return { ...task, status: 'error', progress: 0, error: '应用重启，任务已中断，可重试', updatedAt: now(), finishedAt: now() }
+            }
+            return task
+          })
+          .slice(-MAX_TASKS)
+        if (this.tasks.length) await writeJsonAtomic(join(this.videoHome, TASKS_FILE), { version: 1, tasks: this.tasks })
+        this.started = true
+      })().finally(() => { this.startPromise = null })
+    }
+    await this.startPromise
+  }
+
+  async dispose(): Promise<void> {
+    for (const runtime of this.active.values()) {
+      try { runtime.controller.abort(new Error('应用退出')) } catch { /* ignore */ }
+    }
+    this.active.clear()
+    await this.media.close().catch(() => undefined)
+  }
+
+  private exclusive<T>(task: () => Promise<T>): Promise<T> {
+    const run = this.mutationChain.then(task, task)
+    this.mutationChain = run.then(() => undefined, () => undefined)
+    return run
+  }
+
+  private emit(type: VideoEvent['type'], root: string | null, taskId?: string): void {
+    try {
+      this.onEvent({ type, root, ...(taskId ? { taskId } : {}), at: now() })
+    } catch {
+      // 事件推送失败不能影响任务写盘。
+    }
+  }
+
+  private ffmpegResolved(): string | null {
+    const key = this.settings.ffmpegPath
+    if (this.ffmpegCache.has(key)) return this.ffmpegCache.get(key) ?? null
+    const extras = [
+      join(this.userData, 'video', process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg'),
+    ]
+    const resolved = resolveFfmpeg(this.settings.ffmpegPath, extras)
+    this.ffmpegCache.set(key, resolved)
+    return resolved
+  }
+
+  private providerRecords(): Promise<Partial<Record<VideoProviderId, ProviderRecord>>> {
+    return readJsonFile<ProvidersFile>(join(this.videoHome, PROVIDERS_FILE), {})
+      .then((file) => (isRecord(file.providers) ? file.providers : {}))
+  }
+
+  private async saveProviderRecords(records: Partial<Record<VideoProviderId, ProviderRecord>>): Promise<void> {
+    await writeJsonAtomic(join(this.videoHome, PROVIDERS_FILE), { version: 1, providers: records })
+  }
+
+  private comfyDefaults(): { model: string; workflowJson: string } {
+    const meta = PROVIDER_META.comfyui
+    const discovered = this.comfyDiscovery()
+    return {
+      model: discovered.installed && discovered.suggestedModel ? discovered.suggestedModel : meta.model,
+      workflowJson: discovered.installed && discovered.workflowJson ? discovered.workflowJson : meta.workflowJson,
+    }
+  }
+
+  private providerEnabled(id: VideoProviderId, records: Partial<Record<VideoProviderId, ProviderRecord>>): boolean {
+    const meta = PROVIDER_META[id]
+    if (meta.builtIn) return true
+    const record = records[id] ?? {}
+    if (typeof record.enabled === 'boolean') return record.enabled
+    // 本机自动发现 ComfyUI + Pony 模型时默认开启；用户显式停用后仍以保存的 false 为准。
+    if (id === 'comfyui') {
+      const discovered = this.comfyDiscovery()
+      return Boolean(discovered.installed && discovered.suggestedModel)
+    }
+    return false
+  }
+
+  private providerConfig(id: VideoProviderId, records: Partial<Record<VideoProviderId, ProviderRecord>>): ProviderRuntimeConfig {
+    const meta = PROVIDER_META[id]
+    const record = records[id] ?? {}
+    const comfy = id === 'comfyui' ? this.comfyDefaults() : null
+    const savedModel = clampString(record.model, 200, '')
+    const savedWorkflow = typeof record.workflowJson === 'string' ? record.workflowJson : ''
+    return {
+      id,
+      baseUrl: clampString(record.baseUrl, 500, meta.baseUrl),
+      model: comfy ? (savedModel && savedModel !== 'local' ? savedModel : comfy.model) : (savedModel || meta.model),
+      workflowJson: (savedWorkflow.trim() ? savedWorkflow.slice(0, MAX_WORKFLOW_JSON) : (comfy?.workflowJson ?? meta.workflowJson)),
+      secrets: meta.secretKeys.length ? this.secrets.get(id) : {},
+      pricing: meta.pricing,
+      ffmpegPath: this.ffmpegResolved() ?? undefined,
+    }
+  }
+
+  private isProviderReady(id: VideoProviderId, records: Partial<Record<VideoProviderId, ProviderRecord>>): { ok: boolean; reason?: string } {
+    const meta = PROVIDER_META[id]
+    if (!meta) return { ok: false, reason: `未知 Provider：${id}` }
+    if (meta.builtIn) return { ok: true }
+    if (!this.providerEnabled(id, records)) return { ok: false, reason: `${meta.label} 未启用，请在「模型」页开启并配置` }
+    if (meta.secretKeys.length && !this.secrets.has(id, meta.secretKeys)) {
+      return { ok: false, reason: `${meta.label} 缺少密钥，请在「模型」页填写` }
+    }
+    return { ok: true }
+  }
+
+  private providerSummaries(records: Partial<Record<VideoProviderId, ProviderRecord>>): VideoProviderSummary[] {
+    return PROVIDER_IDS.map((id) => {
+      const meta = PROVIDER_META[id]
+      const record = records[id] ?? {}
+      const comfy = id === 'comfyui' ? this.comfyDefaults() : null
+      const hasSecret = meta.secretKeys.length
+        ? this.secrets.has(id, meta.secretKeys)
+        : true
+      const savedModel = clampString(record.model, 200, '')
+      const savedWorkflow = typeof record.workflowJson === 'string' ? record.workflowJson : ''
+      return {
+        id,
+        label: meta.label,
+        kind: providerKindOf(id),
+        capability: meta.capability,
+        builtIn: meta.builtIn,
+        enabled: this.providerEnabled(id, records),
+        baseUrl: clampString(record.baseUrl, 500, meta.baseUrl),
+        model: comfy ? (savedModel && savedModel !== 'local' ? savedModel : comfy.model) : (savedModel || meta.model),
+        workflowJson: (savedWorkflow.trim() ? savedWorkflow.slice(0, MAX_WORKFLOW_JSON) : (comfy?.workflowJson ?? meta.workflowJson)),
+        hasSecret,
+        pricing: meta.pricing,
+        lastTest: record.lastTest ?? null,
+        description: meta.description,
+      }
+    })
+  }
+
+  private projectPaths(root: string): {
+    root: string
+    videoDir: string
+    assetsDir: string
+    exportsDir: string
+    projectFile: string
+    storyboardFile: string
+  } {
+    // root 就是视频工作区（<项目>/video），数据文件直接放在工作区根下。
+    const videoDir = resolve(root)
+    return {
+      root,
+      videoDir,
+      assetsDir: join(videoDir, 'assets'),
+      exportsDir: join(videoDir, 'exports'),
+      projectFile: join(videoDir, PROJECT_FILE),
+      storyboardFile: join(videoDir, STORYBOARD_FILE),
+    }
+  }
+
+  private async validateRoot(raw: string): Promise<string> {
+    if (typeof raw !== 'string' || !raw.trim()) throw new Error('缺少项目目录')
+    const root = resolve(raw.trim())
+    const info = await stat(root).catch(() => null)
+    if (info?.isDirectory()) return root
+    if (info) throw new Error('视频工作区不是文件夹')
+    // 视频工作区可能还没有创建（新项目第一次打开视频页）；父目录存在就自动建出来。
+    const parent = await stat(dirname(root)).catch(() => null)
+    if (!parent?.isDirectory()) throw new Error('视频工作区不存在或无法创建')
+    await mkdir(root, { recursive: true })
+    return root
+  }
+
+  private comfyDiscovery(force = false): VideoComfyDiscovery {
+    if (!force && this.comfyCache && now() - this.comfyCache.at < 30_000) return this.comfyCache.value
+    const value = discoverComfyUILocal()
+    this.comfyCache = { at: now(), value }
+    return value
+  }
+
+  private defaultImageProvider(): VideoProviderId {
+    const discovered = this.comfyDiscovery()
+    return discovered.installed && discovered.suggestedModel ? 'comfyui' : 'mock'
+  }
+
+  async discoverComfyUI(): Promise<VideoComfyDiscovery> {
+    await this.start()
+    return this.comfyDiscovery(true)
+  }
+
+  private async ensureProject(root: string): Promise<VideoProject> {
+    const paths = this.projectPaths(root)
+    await mkdir(paths.assetsDir, { recursive: true })
+    await mkdir(paths.exportsDir, { recursive: true })
+    const raw = await readJsonFile<unknown>(paths.projectFile, null)
+    const project = normalizeProject(raw, root, this.defaultImageProvider())
+    if (!raw) await writeJsonAtomic(paths.projectFile, project)
+    // 即使还没有生成分镜，也先落一个空 storyboard.json，方便用户/Agent 直接看到项目数据结构。
+    const storyboardInfo = await stat(paths.storyboardFile).catch(() => null)
+    if (!storyboardInfo?.isFile()) await writeJsonAtomic(paths.storyboardFile, { version: 1, shots: [] })
+    return project
+  }
+
+  private async loadProject(root: string): Promise<VideoProject> {
+    const paths = this.projectPaths(root)
+    const raw = await readJsonFile<unknown>(paths.projectFile, null)
+    if (!raw) return this.ensureProject(root)
+    return normalizeProject(raw, root, this.defaultImageProvider())
+  }
+
+  private async saveProject(root: string, project: VideoProject): Promise<void> {
+    await writeJsonAtomic(this.projectPaths(root).projectFile, project)
+  }
+
+  private async loadShots(root: string): Promise<VideoShot[]> {
+    const paths = this.projectPaths(root)
+    const file = await readJsonFile<StoryboardFile>(paths.storyboardFile, {})
+    const list = Array.isArray(file.shots) ? file.shots : []
+    const shots = list
+      .map((item, index) => normalizeShot(item, index))
+      .filter((item): item is VideoShot => Boolean(item))
+    return shots.sort((a, b) => a.index - b.index)
+  }
+
+  private async saveShots(root: string, shots: VideoShot[]): Promise<void> {
+    // 只持久化磁盘字段，URL 和临时状态不落盘。
+    const list = shots.map((shot) => ({
+      ...shot,
+      assetUrl: null,
+      previewUrl: null,
+    }))
+    await writeJsonAtomic(this.projectPaths(root).storyboardFile, { version: 1, shots: list })
+  }
+
+  private taskView(task: VideoTaskView): VideoTaskView {
+    return { ...task }
+  }
+
+  private shotsWithUrls(root: string, shots: VideoShot[]): VideoShot[] {
+    const assetsDir = this.projectPaths(root).assetsDir
+    return shots.map((shot) => {
+      const assetUrl = shot.assetFile ? this.media.register(join(assetsDir, shot.assetFile)) : null
+      const previewUrl = shot.previewFile ? this.media.register(join(assetsDir, shot.previewFile)) : null
+      return { ...shot, assetUrl, previewUrl }
+    })
+  }
+
+  private monthlyCost(): number {
+    const current = monthKey(now())
+    return Math.round(
+      this.tasks
+        .filter((task) => task.status === 'done' && monthKey(task.finishedAt ?? task.updatedAt) === current)
+        .reduce((sum, task) => sum + (Number(task.cost) || 0), 0) * 100,
+    ) / 100
+  }
+
+  private async stateOf(root: string): Promise<VideoWorkbenchState> {
+    const project = await this.loadProject(root)
+    const shots = await this.loadShots(root)
+    const records = await this.providerRecords()
+    const ffmpegResolved = this.ffmpegResolved()
+    const runtimeSettings: VideoRuntimeSettings = {
+      ...this.settings,
+      ffmpegAvailable: Boolean(ffmpegResolved),
+      ffmpegResolved,
+      monthlyCost: this.monthlyCost(),
+    }
+    const tasks = this.tasks
+      .filter((task) => task.projectRoot === root)
+      .slice(-80)
+      .reverse()
+      .map((task) => this.taskView(task))
+    return {
+      root,
+      project,
+      shots: this.shotsWithUrls(root, shots),
+      providers: this.providerSummaries(records),
+      tasks,
+      settings: runtimeSettings,
+      templates: [...VIDEO_TEMPLATES],
+      updatedAt: now(),
+    }
+  }
+
+  async openProject(rawRoot: string): Promise<VideoWorkbenchState> {
+    await this.start()
+    const root = await this.validateRoot(rawRoot)
+    return this.exclusive(async () => {
+      const project = await this.ensureProject(root)
+      const shots = await this.loadShots(root)
+      // 只在“磁盘上的 running/queued”没有对应活动任务时才恢复成空闲：
+      // 正常轮询刷新期间不能把正在生成的镜头重置掉，否则 UI 会失去转圈/进度。
+      let repaired = false
+      for (const shot of shots) {
+        if (shot.status !== 'queued' && shot.status !== 'running') continue
+        const task = shot.taskId
+          ? this.tasks.find((item) => item.id === shot.taskId && item.projectRoot === root)
+          : this.tasks.find((item) => item.projectRoot === root && item.shotId === shot.id && (item.status === 'queued' || item.status === 'running'))
+        const live = Boolean(task && (task.status === 'queued' || task.status === 'running'))
+        if (!live) {
+          shot.status = 'idle'
+          shot.progress = 0
+          shot.taskId = null
+          repaired = true
+        }
+      }
+      if (repaired) await this.saveShots(root, shots)
+      void project
+      return this.stateOf(root)
+    })
+  }
+
+  async generateStoryboard(input: {
+    root: string
+    topic?: string
+    style?: string
+    duration?: number
+    aspect?: VideoAspect
+  }): Promise<VideoMutationResult> {
+    await this.start()
+    const root = await this.validateRoot(input.root)
+    let providerId: VideoProviderId = 'template'
+    let preflightNote = ''
+    let config!: ProviderRuntimeConfig
+    let textInput!: { topic: string; style: string; targetDuration: number; aspect: VideoAspect; shotCount: number }
+    await this.exclusive(async () => {
+      const project = await this.ensureProject(root)
+      if (typeof input.topic === 'string') project.topic = clampString(input.topic, 200, project.topic)
+      if (typeof input.style === 'string') project.style = clampString(input.style, 160, project.style)
+      if (typeof input.duration === 'number' && Number.isFinite(input.duration)) {
+        project.targetDuration = clampNumber(input.duration, 3, 600, project.targetDuration)
+      }
+      if (input.aspect && isVideoAspect(input.aspect)) {
+        project.aspect = input.aspect
+        project.resolution = project.aspect === '9:16' ? '720x1280' : project.aspect === '1:1' ? '720x720' : '1280x720'
+      }
+      project.updatedAt = now()
+      await this.saveProject(root, project)
+      providerId = project.assignments.script
+      const adapter = ADAPTERS[providerId]
+      if (!adapter || adapter.capability !== 'text') {
+        providerId = 'template'
+      }
+      const records = await this.providerRecords()
+      const readiness = this.isProviderReady(providerId, records)
+      if (!readiness.ok) {
+        const blockedLabel = PROVIDER_META[providerId].label
+        providerId = 'template'
+        preflightNote = `${blockedLabel} 未就绪（${readiness.reason ?? '缺少配置'}），已用本地模板生成分镜`
+        config = this.providerConfig(providerId, records)
+      } else {
+        config = this.providerConfig(providerId, records)
+      }
+      const shotCount = Math.min(30, Math.max(3, Math.ceil(project.targetDuration / 4)))
+      textInput = {
+        topic: project.topic,
+        style: project.style,
+        targetDuration: project.targetDuration,
+        aspect: project.aspect,
+        shotCount,
+      }
+    })
+    const usedProvider: VideoProviderId = providerId
+    const adapter = ADAPTERS[usedProvider]
+    let message = preflightNote
+    let drafts: VideoShotDraft[] = []
+    try {
+      if (!adapter.generateStoryboard) throw new ProviderError('当前脚本 Provider 不支持生成分镜')
+      const draft = await adapter.generateStoryboard(textInput, config, new AbortController().signal)
+      drafts = draft.shots
+      if (draft.source === 'ollama') message = `已用 Ollama（${config.model}）生成 ${drafts.length} 个分镜`
+    } catch (error) {
+      const reason = errorMessage(error)
+      const fallback = templateAdapter.generateStoryboard
+      if (fallback) {
+        const draft = await fallback.call(templateAdapter, textInput, config, new AbortController().signal)
+        drafts = draft.shots
+      }
+      // providerId 在 exclusive 回调里才被改写，TS 的控制流分析仍把它收窄为初始值，这里显式转成字符串比较。
+      message = `${String(usedProvider) === 'ollama' ? 'Ollama' : '分镜 Provider'} 调用失败，已用本地模板兜底（${reason.slice(0, 120)}）`
+    }
+    await this.exclusive(async () => {
+      const project = await this.ensureProject(root)
+      const existing = await this.loadShots(root)
+      const imageRecords = await this.providerRecords()
+      const nowStamp = now()
+      const shots: VideoShot[] = drafts.map((draft, index) => {
+        const provider = this.videoProviderOrFallback(project.assignments.image)
+        return {
+          id: randomUUID(),
+          index: index + 1,
+          title: clampString(draft.title, 60, `镜头 ${index + 1}`),
+          prompt: clampString(draft.prompt, 4000, ''),
+          negativePrompt: clampString(draft.negativePrompt, 1000, ''),
+          durationSec: clampNumber(draft.durationSec, 0.5, 60, project.targetDuration / Math.max(1, drafts.length)),
+          shotSize: clampString(draft.shotSize, 30, ''),
+          cameraMove: clampString(draft.cameraMove, 40, ''),
+          narration: clampString(draft.narration, 600, ''),
+          subtitle: clampString(draft.subtitle, 300, ''),
+          provider,
+          model: provider === 'mock' ? 'mock' : this.providerConfig(provider, imageRecords).model,
+          status: 'idle',
+          progress: 0,
+          costEstimate: estimateCost(provider, clampNumber(draft.durationSec, 0.5, 60, 3.5)),
+          seed: randomInt(10000, 99999),
+          error: null,
+          locked: false,
+          assetFile: null,
+          previewFile: null,
+          assetKind: null,
+          assetUrl: null,
+          previewUrl: null,
+          taskId: null,
+          createdAt: nowStamp,
+          updatedAt: nowStamp,
+        }
+      })
+      // 旧分镜的生成产物不再被新分镜引用；保留磁盘文件作为历史，但清理旧任务的运行状态。
+      for (const old of existing) {
+        if (old.status === 'queued' || old.status === 'running') {
+          this.cancelActiveForShot(root, old.id)
+        }
+      }
+      await this.saveShots(root, shots)
+      project.updatedAt = now()
+      await this.saveProject(root, project)
+    })
+    this.emit('state', root)
+    const state = await this.stateOf(root)
+    return { state, message }
+  }
+
+  private videoProviderOrFallback(value: VideoProviderId): VideoProviderId {
+    return PROVIDER_META[value]?.capability === 'video' ? value : 'mock'
+  }
+
+  private cancelActiveForShot(root: string, shotId: string): void {
+    for (const task of this.tasks) {
+      if (task.projectRoot === root && task.shotId === shotId && (task.status === 'running' || task.status === 'queued')) {
+        task.status = 'cancelled'
+        task.updatedAt = now()
+        task.finishedAt = now()
+        const runtime = this.active.get(task.id)
+        try { runtime?.controller.abort(new Error('分镜已重新生成')) } catch { /* ignore */ }
+      }
+    }
+  }
+
+  async updateProject(input: { root: string; patch: VideoProjectPatch }): Promise<VideoMutationResult> {
+    await this.start()
+    const root = await this.validateRoot(input.root)
+    await this.exclusive(async () => {
+      const project = await this.ensureProject(root)
+      const patch = input.patch ?? {}
+      if (typeof patch.name === 'string') project.name = clampString(patch.name, 80, project.name)
+      if (typeof patch.topic === 'string') project.topic = clampString(patch.topic, 200, project.topic)
+      if (typeof patch.style === 'string') project.style = clampString(patch.style, 160, project.style)
+      if (patch.aspect && isVideoAspect(patch.aspect)) {
+        project.aspect = patch.aspect
+        project.resolution = project.aspect === '9:16' ? '720x1280' : project.aspect === '1:1' ? '720x720' : '1280x720'
+      }
+      if (typeof patch.resolution === 'string') project.resolution = clampString(patch.resolution, 30, project.resolution)
+      if (typeof patch.fps === 'number') project.fps = clampNumber(patch.fps, 12, 60, project.fps)
+      if (typeof patch.targetDuration === 'number') project.targetDuration = clampNumber(patch.targetDuration, 3, 600, project.targetDuration)
+      if (typeof patch.budgetLimit === 'number') project.budgetLimit = clampNumber(patch.budgetLimit, 0, 1_000_000, project.budgetLimit)
+      if (patch.routePolicy && isVideoRoutePolicy(patch.routePolicy)) project.routePolicy = patch.routePolicy
+      if (typeof patch.fallbackOnFailure === 'boolean') project.fallbackOnFailure = patch.fallbackOnFailure
+      if (typeof patch.requireUploadConfirm === 'boolean') project.requireUploadConfirm = patch.requireUploadConfirm
+      if (typeof patch.workflowName === 'string') project.workflowName = clampString(patch.workflowName, 80, project.workflowName)
+      if (typeof patch.exportDir === 'string') {
+        const nextDir = patch.exportDir.trim()
+        if (nextDir && !isAbsolute(nextDir)) throw new Error('导出目录必须是绝对路径，例如 D:\\video-exports')
+        project.exportDir = nextDir.slice(0, MAX_EXPORT_DIR)
+      }
+      if (patch.assignments) {
+        const next = { ...project.assignments }
+        if (isVideoProviderId(patch.assignments.script) && PROVIDER_META[patch.assignments.script].capability === 'text') next.script = patch.assignments.script
+        if (isVideoProviderId(patch.assignments.image) && PROVIDER_META[patch.assignments.image].capability === 'video') next.image = patch.assignments.image
+        if (typeof patch.assignments.voice === 'string') next.voice = patch.assignments.voice.slice(0, 30)
+        if (typeof patch.assignments.music === 'string') next.music = patch.assignments.music.slice(0, 30)
+        project.assignments = next
+      }
+      project.updatedAt = now()
+      await this.saveProject(root, project)
+    })
+    this.emit('state', root)
+    return { state: await this.stateOf(root), message: '项目设置已保存' }
+  }
+
+  async applyTemplate(input: { root: string; templateId: string }): Promise<VideoMutationResult> {
+    await this.start()
+    const root = await this.validateRoot(input.root)
+    const template = VIDEO_TEMPLATES.find((item) => item.id === input.templateId)
+    if (!template) throw new Error('模板不存在')
+    await this.exclusive(async () => {
+      const project = await this.ensureProject(root)
+      project.workflowName = template.name
+      project.topic = template.defaultTopic
+      project.style = template.defaultStyle
+      project.aspect = template.defaultAspect
+      project.resolution = template.defaultAspect === '9:16' ? '720x1280' : template.defaultAspect === '1:1' ? '720x720' : '1280x720'
+      project.targetDuration = template.defaultDuration
+      project.updatedAt = now()
+      await this.saveProject(root, project)
+    })
+    this.emit('state', root)
+    return { state: await this.stateOf(root), message: `已套用「${template.name}」模板；可继续修改主题后生成分镜` }
+  }
+
+  async updateShots(input: {
+    root: string
+    patches: Array<{ id: string; patch: VideoShotPatch }>
+  }): Promise<VideoMutationResult> {
+    await this.start()
+    const root = await this.validateRoot(input.root)
+    let changed = 0
+    await this.exclusive(async () => {
+      const shots = await this.loadShots(root)
+      const byId = new Map(shots.map((shot) => [shot.id, shot]))
+      for (const item of input.patches ?? []) {
+        const shot = byId.get(item.id)
+        if (!shot) continue
+        changed += 1
+        const patch = item.patch ?? {}
+        if (typeof patch.title === 'string') shot.title = clampString(patch.title, 60, shot.title)
+        if (typeof patch.prompt === 'string') shot.prompt = clampString(patch.prompt, 4000, shot.prompt)
+        if (typeof patch.negativePrompt === 'string') shot.negativePrompt = clampString(patch.negativePrompt, 1000, shot.negativePrompt)
+        if (typeof patch.durationSec === 'number') shot.durationSec = clampNumber(patch.durationSec, 0.5, 60, shot.durationSec)
+        if (typeof patch.shotSize === 'string') shot.shotSize = clampString(patch.shotSize, 30, shot.shotSize)
+        if (typeof patch.cameraMove === 'string') shot.cameraMove = clampString(patch.cameraMove, 40, shot.cameraMove)
+        if (typeof patch.narration === 'string') shot.narration = clampString(patch.narration, 600, shot.narration)
+        if (typeof patch.subtitle === 'string') shot.subtitle = clampString(patch.subtitle, 300, shot.subtitle)
+        if (isVideoProviderId(patch.provider) && PROVIDER_META[patch.provider].capability === 'video') {
+          shot.provider = patch.provider
+          const meta = PROVIDER_META[patch.provider]
+          if (patch.model === undefined) shot.model = patch.provider === 'mock' ? 'mock' : meta.model
+        }
+        if (typeof patch.model === 'string') shot.model = clampString(patch.model, 80, shot.model)
+        if (patch.seed === null || typeof patch.seed === 'number') {
+          shot.seed = patch.seed === null ? null : clampNumber(patch.seed, 0, 2_147_483_647, shot.seed ?? randomInt(10000, 99999))
+        }
+        if (typeof patch.locked === 'boolean') shot.locked = patch.locked
+        shot.costEstimate = estimateCost(shot.provider, shot.durationSec)
+        shot.updatedAt = now()
+      }
+      await this.saveShots(root, shots)
+    })
+    this.emit('state', root)
+    return {
+      state: await this.stateOf(root),
+      message: changed ? `已保存 ${changed} 个镜头的修改` : '没有可修改的镜头',
+    }
+  }
+
+  async generateShots(input: { root: string; shotIds?: string[] }): Promise<VideoMutationResult> {
+    await this.start()
+    const root = await this.validateRoot(input.root)
+    let submitted = 0
+    let skippedLocked = 0
+    await this.exclusive(async () => {
+      const project = await this.ensureProject(root)
+      const shots = await this.loadShots(root)
+      const records = await this.providerRecords()
+      const wanted = Array.isArray(input.shotIds) && input.shotIds.length
+        ? new Set(input.shotIds)
+        : null
+      const stamp = now()
+      for (const shot of shots) {
+        if (wanted && !wanted.has(shot.id)) continue
+        // 锁定镜头对批量、所选和单镜重新生成都一视同仁，避免误覆盖用户满意的镜头。
+        if (shot.locked) {
+          if (wanted || shot.status === 'idle' || shot.status === 'error') skippedLocked += 1
+          continue
+        }
+        if (!wanted && shot.status !== 'idle' && shot.status !== 'error') continue
+        if (shot.status === 'queued' || shot.status === 'running') continue
+        if (this.tasks.some((task) => task.projectRoot === root && task.shotId === shot.id && (task.status === 'queued' || task.status === 'running'))) continue
+        shot.provider = this.videoProviderOrFallback(shot.provider)
+        const providerModel = shot.provider === 'mock' ? 'mock' : this.providerConfig(shot.provider, records).model
+        const currentModel = shot.model && shot.model !== 'local' ? shot.model : providerModel
+        shot.model = shot.provider === 'mock' ? 'mock' : clampString(currentModel, 80, providerModel)
+        shot.status = 'queued'
+        shot.progress = 0
+        shot.error = null
+        shot.updatedAt = stamp
+        shot.costEstimate = estimateCost(shot.provider, shot.durationSec)
+        const task: VideoTaskView = {
+          id: randomUUID(),
+          projectRoot: root,
+          shotId: shot.id,
+          shotIndex: shot.index,
+          shotTitle: shot.title,
+          provider: shot.provider,
+          model: shot.model,
+          status: 'queued',
+          progress: 0,
+          attempts: 0,
+          cost: 0,
+          error: null,
+          createdAt: stamp,
+          updatedAt: stamp,
+          finishedAt: null,
+        }
+        this.tasks.push(task)
+        shot.taskId = task.id
+        submitted += 1
+        // 提前检查配置，避免生成任务在队列里等到执行才报“未启用”；这里只记录提示不阻止提交，
+        // 真正失败会标红并让用户到模型页补配置。
+        const ready = this.isProviderReady(shot.provider, records)
+        if (!ready.ok) shot.error = ready.reason ?? null
+      }
+      this.tasks = this.tasks.slice(-MAX_TASKS)
+      await this.saveShots(root, shots)
+      await writeJsonAtomic(join(this.videoHome, TASKS_FILE), { version: 1, tasks: this.tasks })
+      project.updatedAt = stamp
+      await this.saveProject(root, project)
+    })
+    if (submitted) this.emit('state', root)
+    this.pump()
+    const message = submitted
+      ? `已提交 ${submitted} 个生成任务${skippedLocked ? `，${skippedLocked} 个锁定镜头已跳过` : ''}`
+      : skippedLocked
+        ? `选中的镜头已锁定，取消锁定后再生成（跳过 ${skippedLocked} 个）`
+        : '没有待生成的镜头'
+    return { state: await this.stateOf(root), message }
+  }
+
+  async retryTask(input: { root: string; taskId: string }): Promise<VideoMutationResult> {
+    await this.start()
+    const root = await this.validateRoot(input.root)
+    const task = this.tasks.find((item) => item.id === input.taskId && item.projectRoot === root)
+    if (!task) throw new Error('任务不存在')
+    if (task.status === 'running' || task.status === 'queued') throw new Error('任务仍在进行中')
+    return this.generateShots({ root, shotIds: [task.shotId] })
+  }
+
+  async cancelTask(input: { root: string; taskId: string }): Promise<VideoMutationResult> {
+    await this.start()
+    const root = await this.validateRoot(input.root)
+    await this.exclusive(async () => {
+      const task = this.tasks.find((item) => item.id === input.taskId && item.projectRoot === root)
+      if (!task) throw new Error('任务不存在')
+      if (task.status === 'done' || task.status === 'error' || task.status === 'cancelled') return
+      task.status = 'cancelled'
+      task.error = null
+      task.progress = 0
+      task.updatedAt = now()
+      task.finishedAt = now()
+      const runtime = this.active.get(task.id)
+      try { runtime?.controller.abort(new Error('用户取消')) } catch { /* ignore */ }
+      const shots = await this.loadShots(root)
+      const shot = shots.find((item) => item.id === task.shotId)
+      if (shot) {
+        shot.status = 'idle'
+        shot.progress = 0
+        shot.taskId = null
+        shot.error = null
+        shot.updatedAt = now()
+        await this.saveShots(root, shots)
+      }
+      await writeJsonAtomic(join(this.videoHome, TASKS_FILE), { version: 1, tasks: this.tasks })
+    })
+    this.emit('state', root)
+    return { state: await this.stateOf(root), message: '已取消任务' }
+  }
+
+  async exportVideo(input: { root: string; fileName?: string }): Promise<VideoMutationResult & { path: string }> {
+    await this.start()
+    const root = await this.validateRoot(input.root)
+    const project = await this.loadProject(root)
+    const shots = await this.loadShots(root)
+    const ffmpeg = this.ffmpegResolved()
+    if (!ffmpeg) {
+      throw new Error('未找到 FFmpeg。请安装 FFmpeg 并在「模型」页填写 ffmpeg.exe 路径，或设置 PERSON_WORKBENCH_FFMPEG')
+    }
+    const paths = this.projectPaths(root)
+    const exportDir = project.exportDir ? resolve(project.exportDir) : paths.exportsDir
+    try {
+      await mkdir(exportDir, { recursive: true })
+    } catch (error) {
+      throw new Error(`无法创建导出目录：${exportDir}（${errorMessage(error)}）`)
+    }
+    const done = shots.filter((shot) => shot.status === 'done')
+    if (!done.length) throw new Error('还没有生成完成的镜头，不能导出')
+    const missing = done.filter((shot) => !shot.assetFile && !shot.previewFile)
+    if (missing.length) throw new Error(`分镜 ${missing.map((shot) => `#${String(shot.index).padStart(2, '0')}`).join('、')} 没有可用素材`)
+    const dimensions = videoDimensions(project.aspect)
+    const inputs: string[] = []
+    const temporary: string[] = []
+    const tempDir = await mkdtemp(join(tmpdir(), 'person-workbench-export-'))
+    try {
+      let index = 0
+      for (const shot of done) {
+        index += 1
+        const assetPath = shot.assetFile ? join(paths.assetsDir, shot.assetFile) : null
+        const previewPath = shot.previewFile ? join(paths.assetsDir, shot.previewFile) : null
+        if (assetPath && shot.assetKind === 'video') {
+          inputs.push(assetPath)
+          continue
+        }
+        if (!previewPath) throw new Error(`分镜 #${String(shot.index).padStart(2, '0')} 缺少预览帧，无法编码`)
+        const clip = join(tempDir, `shot-${index}.mp4`)
+        await encodeImageClip(ffmpeg, previewPath, clip, shot.durationSec, {
+          width: dimensions.width,
+          height: dimensions.height,
+          fps: project.fps,
+        })
+        temporary.push(clip)
+        inputs.push(clip)
+      }
+      const stem = videoFileStem(input.fileName?.trim() || `${project.name}_${String(project.targetDuration)}s`)
+      const stamp = new Date()
+      const pad = (value: number): string => String(value).padStart(2, '0')
+      const outputName = `${stem}_${stamp.getFullYear()}${pad(stamp.getMonth() + 1)}${pad(stamp.getDate())}-${pad(stamp.getHours())}${pad(stamp.getMinutes())}${pad(stamp.getSeconds())}.mp4`
+      const outputPath = join(exportDir, outputName)
+      await exportConcat(ffmpeg, inputs, outputPath, {
+        width: dimensions.width,
+        height: dimensions.height,
+        fps: project.fps,
+      })
+      await this.exclusive(async () => {
+        const latest = await this.loadProject(root)
+        latest.exportedAt = now()
+        latest.exportFile = outputName
+        latest.updatedAt = now()
+        await this.saveProject(root, latest)
+      })
+      this.emit('state', root)
+      return {
+        state: await this.stateOf(root),
+        path: outputPath,
+        message: `已导出成片：${outputPath}`,
+      }
+    } finally {
+      await rm(tempDir, { recursive: true, force: true }).catch(() => undefined)
+    }
+  }
+
+  private pump(): void {
+    if (!this.started) return
+    while (this.active.size < MAX_CONCURRENT_TASKS) {
+      const next = this.tasks.find((task) => task.status === 'queued')
+      if (!next) break
+      // 必须在启动异步任务前把内存状态改成 running：runTask 第一个 await 之前还没写盘，
+      // 如果仍留在 queued，下一次 find 会再次选中同一个任务，导致 pump 死循环。
+      next.status = 'running'
+      next.updatedAt = now()
+      const runtime: TaskRuntime = { controller: new AbortController() }
+      this.active.set(next.id, runtime)
+      void this.runTask(next, runtime).catch(() => undefined)
+    }
+  }
+
+  private async runTask(task: VideoTaskView, runtime: TaskRuntime): Promise<void> {
+    const root = task.projectRoot
+    let tempDir = ''
+    try {
+      tempDir = await mkdtemp(join(this.tempRoot ?? tmpdir(), 'person-workbench-video-task-'))
+      await this.exclusive(async () => {
+        if (runtime.controller.signal.aborted || task.status === 'cancelled') return
+        task.status = 'running'
+        task.progress = 0
+        task.attempts += 1
+        task.error = null
+        task.updatedAt = now()
+        const shots = await this.loadShots(root)
+        const shot = shots.find((item) => item.id === task.shotId)
+        if (shot) {
+          shot.status = 'running'
+          shot.progress = 0
+          shot.error = null
+          shot.updatedAt = now()
+          await this.saveShots(root, shots)
+        }
+        await writeJsonAtomic(join(this.videoHome, TASKS_FILE), { version: 1, tasks: this.tasks })
+      })
+      if (runtime.controller.signal.aborted || task.status === 'cancelled') throw new Error('已取消')
+      this.emit('task', root, task.id)
+      const records = await this.providerRecords()
+      const ready = this.isProviderReady(task.provider, records)
+      if (!ready.ok) throw new ProviderError(ready.reason ?? 'Provider 不可用')
+      const config = this.providerConfig(task.provider, records)
+      const adapter = ADAPTERS[task.provider]
+      if (!adapter.generate) throw new ProviderError('当前 Provider 不支持生成视频')
+      const shots = await this.loadShots(root)
+      const shot = shots.find((item) => item.id === task.shotId)
+      if (!shot) throw new Error('分镜已不存在')
+      const project = await this.ensureProject(root)
+      const dimensions = videoDimensions(project.aspect)
+      const result = await adapter.generate({
+        shotId: shot.id,
+        title: shot.title,
+        prompt: shot.prompt,
+        negativePrompt: shot.negativePrompt,
+        durationSec: shot.durationSec,
+        aspect: project.aspect,
+        resolution: project.resolution,
+        width: dimensions.width,
+        height: dimensions.height,
+        seed: shot.seed ?? randomInt(10000, 99999),
+        model: shot.model,
+      }, config, {
+        signal: runtime.controller.signal,
+        tempDir,
+        onProgress: (progress, note) => {
+          if (runtime.controller.signal.aborted) return
+          task.progress = clampNumber(progress, 0, 1, task.progress)
+          task.updatedAt = now()
+          if (note) task.error = null
+          this.emit('task', root, task.id)
+        },
+      })
+      if (runtime.controller.signal.aborted) throw new Error('已取消')
+      const paths = this.projectPaths(root)
+      const stamp = now()
+      const stem = `${String(shot.index).padStart(2, '0')}-${shot.id.slice(0, 8)}-${stamp}`
+      const assetName = `${stem}.${result.ext.replace(/[^a-z0-9]/gi, '') || 'bin'}`
+      await copyFile(result.filePath, join(paths.assetsDir, assetName))
+      let previewName: string | null = null
+      if (result.previewPath) {
+        if (result.previewPath === result.filePath) previewName = assetName
+        else {
+          const ext = result.previewPath.split('.').pop()?.replace(/[^a-z0-9]/gi, '') || 'png'
+          previewName = `${stem}-preview.${ext}`
+          await copyFile(result.previewPath, join(paths.assetsDir, previewName))
+        }
+      }
+      await this.exclusive(async () => {
+        task.status = 'done'
+        task.progress = 1
+        task.cost = Math.max(0, result.cost)
+        task.error = null
+        task.updatedAt = now()
+        task.finishedAt = now()
+        const latestShots = await this.loadShots(root)
+        const target = latestShots.find((item) => item.id === task.shotId)
+        if (target) {
+          target.status = 'done'
+          target.progress = 1
+          target.error = null
+          target.costEstimate = task.cost
+          target.assetKind = result.kind
+          target.assetFile = assetName
+          target.previewFile = previewName
+          target.assetUrl = null
+          target.previewUrl = null
+          target.taskId = null
+          target.updatedAt = now()
+          await this.saveShots(root, latestShots)
+        }
+        await writeJsonAtomic(join(this.videoHome, TASKS_FILE), { version: 1, tasks: this.tasks })
+      })
+      this.emit('state', root)
+    } catch (error) {
+      if (runtime.controller.signal.aborted || task.status === 'cancelled') {
+        await this.exclusive(async () => {
+          if (task.status !== 'cancelled') {
+            task.status = 'cancelled'
+            task.updatedAt = now()
+            task.finishedAt = now()
+          }
+          const shots = await this.loadShots(root)
+          const shot = shots.find((item) => item.id === task.shotId)
+          if (shot && shot.status === 'running') {
+            shot.status = 'idle'
+            shot.progress = 0
+            shot.taskId = null
+            shot.updatedAt = now()
+            await this.saveShots(root, shots)
+          }
+          await writeJsonAtomic(join(this.videoHome, TASKS_FILE), { version: 1, tasks: this.tasks })
+        })
+        this.emit('state', root)
+        return
+      }
+      const reason = errorMessage(error)
+      let fallbackTask: VideoTaskView | null = null
+      await this.exclusive(async () => {
+        task.status = 'error'
+        task.error = reason
+        task.updatedAt = now()
+        task.finishedAt = now()
+        const shots = await this.loadShots(root)
+        const shot = shots.find((item) => item.id === task.shotId)
+        let shotResolved = false
+        if (shot) {
+          const project = await this.ensureProject(root)
+          const canFallback = PROVIDER_META[task.provider].kind === 'local'
+            && project.fallbackOnFailure
+            && !project.requireUploadConfirm
+            && (shot.status === 'running' || shot.status === 'queued')
+          if (canFallback) {
+            const records = await this.providerRecords()
+            const candidate = this.findCloudFallback(project.assignments.image, records)
+            if (candidate && candidate !== task.provider) {
+              const fallbackModel = clampString(records[candidate]?.model, 200, PROVIDER_META[candidate].model)
+              const fallback: VideoTaskView = {
+                id: randomUUID(),
+                projectRoot: root,
+                shotId: shot.id,
+                shotIndex: shot.index,
+                shotTitle: shot.title,
+                provider: candidate,
+                model: fallbackModel,
+                status: 'queued',
+                progress: 0,
+                attempts: 0,
+                cost: 0,
+                error: null,
+                createdAt: now(),
+                updatedAt: now(),
+                finishedAt: null,
+              }
+              shot.status = 'queued'
+              shot.progress = 0
+              shot.provider = candidate
+              shot.model = fallbackModel
+              shot.error = null
+              shot.taskId = fallback.id
+              shot.costEstimate = estimateCost(candidate, shot.durationSec)
+              shot.updatedAt = now()
+              this.tasks.push(fallback)
+              fallbackTask = fallback
+              task.error = `本地生成失败，已按路由策略自动切换云端（${reason.slice(0, 160)}）`
+              shotResolved = true
+            }
+          }
+          if (!shotResolved) {
+            shot.status = 'error'
+            shot.progress = 0
+            shot.error = reason
+            shot.taskId = null
+            shot.updatedAt = now()
+          }
+          await this.saveShots(root, shots)
+        }
+        await writeJsonAtomic(join(this.videoHome, TASKS_FILE), { version: 1, tasks: this.tasks })
+      })
+      this.emit('state', root)
+      if (fallbackTask) this.pump()
+    } finally {
+      if (tempDir) await rm(tempDir, { recursive: true, force: true }).catch(() => undefined)
+      this.active.delete(task.id)
+      this.pump()
+    }
+  }
+
+  private findCloudFallback(assigned: VideoProviderId, records: Partial<Record<VideoProviderId, ProviderRecord>>): VideoProviderId | null {
+    const candidates: VideoProviderId[] = [assigned, 'kling', 'jimeng', 'wanxiang']
+    for (const candidate of candidates) {
+      if (!isVideoProviderId(candidate) || PROVIDER_META[candidate].kind !== 'cloud') continue
+      if (this.isProviderReady(candidate, records).ok) return candidate
+    }
+    return null
+  }
+
+  async saveProvider(input: VideoProviderSaveInput): Promise<VideoMutationResult> {
+    await this.start()
+    const root = await this.validateRoot(input.root)
+    if (!isVideoProviderId(input.id)) throw new Error('未知 Provider')
+    const meta = PROVIDER_META[input.id]
+    if (meta.builtIn) return { state: await this.stateOf(root), message: '内置 Provider 无需配置' }
+    await this.exclusive(async () => {
+      const records = await this.providerRecords()
+      const current = { ...(records[input.id] ?? {}) }
+      if (typeof input.enabled === 'boolean') current.enabled = input.enabled
+      if (typeof input.baseUrl === 'string') current.baseUrl = clampString(input.baseUrl, 500, meta.baseUrl)
+      if (typeof input.model === 'string') current.model = clampString(input.model, 200, meta.model)
+      if (typeof input.workflowJson === 'string') {
+        if (input.workflowJson.length > MAX_WORKFLOW_JSON) throw new Error('ComfyUI 工作流 JSON 过大（上限约 1.5MB）')
+        current.workflowJson = input.workflowJson
+      }
+      const next = { ...records, [input.id]: current }
+      await this.saveProviderRecords(next)
+      this.secrets.set(input.id, input.secrets)
+    })
+    this.emit('provider', root)
+    return { state: await this.stateOf(root), message: `${meta.label} 配置已保存` }
+  }
+
+  async testProvider(input: { root: string; id: VideoProviderId }): Promise<VideoProviderTestResult> {
+    await this.start()
+    const root = await this.validateRoot(input.root)
+    if (!isVideoProviderId(input.id)) throw new Error('未知 Provider')
+    const records = await this.providerRecords()
+    const config = this.providerConfig(input.id, records)
+    const adapter = ADAPTERS[input.id]
+    let result: { ok: boolean; message: string }
+    try {
+      result = await adapter.test(config)
+    } catch (error) {
+      result = { ok: false, message: errorMessage(error) }
+    }
+    const testedAt = now()
+    await this.exclusive(async () => {
+      const latest = await this.providerRecords()
+      await this.saveProviderRecords({ ...latest, [input.id]: { ...(latest[input.id] ?? {}), lastTest: { ...result, at: testedAt } } })
+    })
+    this.emit('provider', root)
+    return { ...result, at: testedAt }
+  }
+
+  async saveSettings(input: { root: string; ffmpegPath?: string; monthlyBudget?: number }): Promise<VideoMutationResult> {
+    await this.start()
+    const root = await this.validateRoot(input.root)
+    await this.exclusive(async () => {
+      if (typeof input.ffmpegPath === 'string') {
+        const next = input.ffmpegPath.trim().slice(0, 500)
+        if (next !== this.settings.ffmpegPath) {
+          this.settings.ffmpegPath = next
+          this.ffmpegCache.clear()
+        }
+      }
+      if (typeof input.monthlyBudget === 'number') {
+        this.settings.monthlyBudget = clampNumber(input.monthlyBudget, 0, 1_000_000, this.settings.monthlyBudget)
+      }
+      await writeJsonAtomic(join(this.videoHome, SETTINGS_FILE), { version: 1, ...this.settings })
+    })
+    this.emit('state', root)
+    return { state: await this.stateOf(root), message: '设置已保存' }
+  }
+}

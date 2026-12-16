@@ -1,0 +1,507 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="dsh-design" content="web 1440x900">
+<title>02 视频工作台 · 分镜板</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="studio.css">
+</head>
+<body>
+<div class="win">
+  <header class="topbar">
+    <div class="brand"><span class="brand-dot"></span><span class="brand-name">开发工作台</span></div>
+    <button class="select" type="button" data-toast="切换项目：山野咖啡 / 双十一口播 / 周末 vlog">山野咖啡 · 45 秒品牌短片</button>
+    <button class="btn" type="button" data-toast="已在资源管理器中打开项目目录">打开文件夹</button>
+    <button class="btn" type="button" data-toast="已刷新分镜与生成进度">刷新</button>
+    <button class="btn" type="button" data-toast="环境：本地 ComfyUI / Ollama 已连接；云 可灵 / 豆包语音 已配置">环境</button>
+    <div class="topbar-spacer"></div>
+    <span class="meter">CPU <b>21%</b></span>
+    <span class="meter">内存 <b>66%</b></span>
+    <span class="meter">DSH <b>3180</b></span>
+    <span class="meter">余额 <b>¥126.40</b></span>
+  </header>
+
+  <div class="body">
+    <main class="work">
+      <nav class="wtabs" role="tablist" aria-label="工作台">
+        <a class="wtab" href="../dev-workbench-prototype/01-run.html">开发</a>
+        <a class="wtab" href="../dev-workbench-prototype/10-design.html">设计</a>
+        <span class="wtab is-on">视频</span>
+        <a class="wtab" href="../dev-workbench-prototype/11-memory.html">记忆</a>
+        <span class="wtab" data-toast="资源：按项目归档工具链、模型密钥与素材库">资源</span>
+        <div class="wtabs-right"><span class="dot run"></span>1 个任务生成中 · 本地队列空闲</div>
+      </nav>
+
+      <div class="projbar">
+        <span class="proj-ico"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="4" width="8.5" height="8" rx="2"/><path d="m10.5 7 3.5-2v6l-3.5-2Z"/></svg></span>
+        <span class="proj-name">山野咖啡 · 45 秒品牌短片</span>
+        <span class="tag">16:9</span>
+        <span class="tag">45s</span>
+        <span class="tag">12 镜</span>
+        <span class="sep"></span>
+        <span class="proj-meta">工作流 <b>产品种草 v2</b></span>
+        <span class="proj-save"><span class="dot run"></span>已保存 17:12</span>
+        <div class="grow"></div>
+        <button class="btn sm" type="button" data-toast="已导出分镜表（CSV）与首帧图">导出分镜表</button>
+        <button class="btn sm" type="button" data-toast="已回到工作流：可调整分镜生成节点">编辑工作流</button>
+        <button class="btn sm primary" type="button" data-toast="已提交 2 个待生成镜头（云 · 可灵 1.6），预计 2 分 20 秒 · ¥5.60">生成待生成（2）</button>
+      </div>
+
+      <nav class="vtabs" aria-label="视频工作台视图">
+        <a class="vtab" href="01-workflow.html">工作流</a>
+        <a class="vtab is-on" href="02-storyboard.html">分镜<span class="n">12</span></a>
+        <a class="vtab" href="03-timeline.html">成片</a>
+        <span class="vtab" data-toast="素材库：38 个文件（图片 21 · 视频 11 · 音频 6），可在分镜里直接引用">素材<span class="n">38</span></span>
+        <a class="vtab" href="04-templates.html">模板与任务</a>
+        <a class="vtab" href="05-models.html">模型<span class="n">5</span></a>
+        <div class="vtabs-right">分镜板 · 本地 1 / 云 11 · 每镜 3–4 秒</div>
+      </nav>
+
+      <div class="sb-toolbar">
+        <div class="seg" role="group" aria-label="按状态筛选">
+          <button class="is-on" type="button" data-filter="all">全部<span class="n">12</span></button>
+          <button type="button" data-filter="done">已完成<span class="n">8</span></button>
+          <button type="button" data-filter="running">生成中<span class="n">1</span></button>
+          <button type="button" data-filter="todo">待生成<span class="n">2</span></button>
+          <button type="button" data-filter="error">失败<span class="n">1</span></button>
+        </div>
+        <select class="select sm" id="source-filter" aria-label="按模型来源筛选">
+          <option value="all">全部来源</option>
+          <option value="local">本地模型</option>
+          <option value="cloud">云模型</option>
+        </select>
+        <div class="grow"></div>
+        <select class="select sm" aria-label="排序">
+          <option>按镜号排序</option>
+          <option>按状态排序</option>
+          <option>按生成时间排序</option>
+        </select>
+        <div class="seg" role="group" aria-label="视图">
+          <button class="is-on" type="button" data-view="grid">分镜板</button>
+          <button type="button" data-view="list">列表</button>
+        </div>
+      </div>
+
+      <div class="stage">
+        <section class="sb-wrap" aria-label="分镜列表">
+          <div class="sb-grid" id="sb-grid">
+            <!-- 01 -->
+            <article class="shot" tabindex="0" data-no="01" data-state="done" data-source="cloud" data-title="清晨窗边" data-cam="全景 · 固定" data-dur="4.0s" data-model="可灵 1.6" data-seed="48213" data-cost="¥2.80" data-prompt="清晨窗边，阳光斜照在木桌上，一杯热咖啡冒着白汽；浅景深，暖色调，胶片颗粒。" data-vo="清晨的第一缕光，从一杯咖啡开始。">
+              <div class="shot-thumb">
+                <svg viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice" role="img" aria-label="清晨窗边，一杯热咖啡">
+                  <defs>
+                    <linearGradient id="f1-sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f8ecd8"/><stop offset="1" stop-color="#f1d9b8"/></linearGradient>
+                    <linearGradient id="f1-table" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#c79a6b"/><stop offset="1" stop-color="#9c6f47"/></linearGradient>
+                    <radialGradient id="f1-glow" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#fff3d8" stop-opacity=".95"/><stop offset="1" stop-color="#fff3d8" stop-opacity="0"/></radialGradient>
+                  </defs>
+                  <rect width="320" height="180" fill="#e9d6bb"/>
+                  <rect x="22" y="12" width="168" height="118" rx="6" fill="url(#f1-sky)"/>
+                  <circle cx="138" cy="46" r="19" fill="#f6c987"/>
+                  <circle cx="138" cy="46" r="34" fill="url(#f1-glow)"/>
+                  <path d="M22 96c22-18 44-20 62-8 16-14 38-16 60-6 14-9 30-10 46-4v52H22Z" fill="#cdd8c0"/>
+                  <path d="M22 112c26-12 48-12 66-2 20-11 44-11 68 0 12-5 24-5 34-1v21H22Z" fill="#b8c7a8"/>
+                  <g stroke="#f6ecd9" stroke-width="4"><path d="M106 12v118M22 70h168"/></g>
+                  <rect x="22" y="12" width="168" height="118" rx="6" fill="none" stroke="#c9ae88" stroke-width="5"/>
+                  <rect x="0" y="124" width="320" height="56" fill="url(#f1-table)"/>
+                  <path d="M0 124h320v6H0z" fill="#d9b184" opacity=".55"/>
+                  <ellipse cx="232" cy="142" rx="52" ry="9" fill="#6f4b2c" opacity=".28"/>
+                  <path d="M206 96h52l-6 42a10 10 0 0 1-10 8h-20a10 10 0 0 1-10-8Z" fill="#fbf6ec"/>
+                  <path d="M258 106h8a10 10 0 0 1 0 20h-9" fill="none" stroke="#fbf6ec" stroke-width="7" stroke-linecap="round"/>
+                  <ellipse cx="232" cy="97" rx="26" ry="7" fill="#6b452c"/>
+                  <ellipse cx="232" cy="96" rx="26" ry="7" fill="none" stroke="#efe3cf" stroke-width="3"/>
+                  <g fill="none" stroke="#fffaf0" stroke-width="3" stroke-linecap="round" opacity=".8"><path d="M220 82c-5-8 5-11 1-19"/><path d="M234 78c-5-8 5-12 1-20"/><path d="M247 84c-4-7 4-10 1-17"/></g>
+                  <path d="M62 128c-3-16 2-28 12-36 6 12 4 26-2 36Z" fill="#5d7f5e"/>
+                  <path d="M72 130c1-12 8-20 18-24-1 11-7 20-14 24Z" fill="#73976f"/>
+                  <path d="M58 128h26l-4 16H62Z" fill="#e8dcc8"/>
+                </svg>
+                <span class="shot-no">01</span>
+                <span class="shot-state ok"><i></i>已完成</span>
+                <span class="shot-dur">4.0s</span>
+              </div>
+              <div class="shot-body">
+                <div class="shot-line"><b>清晨窗边</b><span class="shot-cam">全景 · 固定</span></div>
+                <p class="shot-prompt">清晨窗边，阳光斜照在木桌上，一杯热咖啡冒着白汽；浅景深，暖色调，胶片颗粒。</p>
+                <div class="shot-foot">
+                  <span class="model-chip cloud">云 · 可灵 1.6</span><span class="shot-cost">¥2.80</span>
+                  <button class="shot-re" type="button" aria-label="重新生成 01" data-toast="已提交重新生成：分镜 #01 · ¥2.80"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M13 8a5 5 0 1 1-1.5-3.6"/><path d="M13 3v3h-3"/></svg></button>
+                </div>
+              </div>
+            </article>
+
+            <!-- 02 -->
+            <article class="shot" tabindex="0" data-no="02" data-state="done" data-source="cloud" data-title="咖啡粉落入杯中" data-cam="特写 · 俯拍" data-dur="3.5s" data-model="可灵 1.6" data-seed="48213" data-cost="¥2.80" data-prompt="俯拍特写，冻干咖啡粉从罐口落入白色瓷杯，粉末细腻，暖色侧光，慢动作。" data-vo="3 秒即溶，冷萃锁鲜。">
+              <div class="shot-thumb">
+                <svg viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice" role="img" aria-label="咖啡粉落入杯中">
+                  <defs>
+                    <radialGradient id="f2-bg" cx=".55" cy=".42" r=".7"><stop offset="0" stop-color="#5a4331"/><stop offset="1" stop-color="#1e1814"/></radialGradient>
+                  </defs>
+                  <rect width="320" height="180" fill="url(#f2-bg)"/>
+                  <rect x="0" y="132" width="320" height="48" fill="#2b211a"/>
+                  <ellipse cx="164" cy="142" rx="78" ry="12" fill="#0f0c0a" opacity=".55"/>
+                  <path d="M120 96h88l-10 42a14 14 0 0 1-14 10h-40a14 14 0 0 1-14-10Z" fill="#e9ddcb"/>
+                  <ellipse cx="164" cy="97" rx="44" ry="11" fill="#3a2a1e"/>
+                  <ellipse cx="164" cy="97" rx="44" ry="11" fill="none" stroke="#f6efe3" stroke-width="4"/>
+                  <g transform="rotate(-32 92 42)">
+                    <rect x="60" y="18" width="64" height="46" rx="9" fill="#3f5d50"/>
+                    <rect x="66" y="8" width="52" height="14" rx="5" fill="#d9c7a8"/>
+                    <rect x="70" y="34" width="44" height="16" rx="3" fill="#e8dcc4" opacity=".9"/>
+                  </g>
+                  <g fill="#6b4a30">
+                    <circle cx="118" cy="64" r="3"/><circle cx="126" cy="72" r="2.4"/><circle cx="134" cy="78" r="3"/><circle cx="142" cy="84" r="2.6"/><circle cx="150" cy="88" r="3.2"/><circle cx="158" cy="91" r="2.4"/><circle cx="166" cy="93" r="3"/><circle cx="174" cy="94" r="2.2"/><circle cx="182" cy="93" r="2.6"/><circle cx="190" cy="91" r="2"/><circle cx="198" cy="89" r="2.4"/>
+                  </g>
+                  <g fill="#8a6545" opacity=".8"><circle cx="130" cy="68" r="1.6"/><circle cx="146" cy="82" r="1.8"/><circle cx="162" cy="86" r="1.6"/><circle cx="178" cy="88" r="1.8"/><circle cx="192" cy="86" r="1.4"/></g>
+                  <path d="M60 20 104 44" stroke="#f3c98a" stroke-width="2" opacity=".45" stroke-linecap="round"/>
+                </svg>
+                <span class="shot-no">02</span>
+                <span class="shot-state ok"><i></i>已完成</span>
+                <span class="shot-dur">3.5s</span>
+              </div>
+              <div class="shot-body">
+                <div class="shot-line"><b>咖啡粉落入杯中</b><span class="shot-cam">特写 · 俯拍</span></div>
+                <p class="shot-prompt">俯拍特写，冻干咖啡粉从罐口落入白色瓷杯，粉末细腻，暖色侧光，慢动作。</p>
+                <div class="shot-foot">
+                  <span class="model-chip cloud">云 · 可灵 1.6</span><span class="shot-cost">¥2.80</span>
+                  <button class="shot-re" type="button" aria-label="重新生成 02" data-toast="已提交重新生成：分镜 #02 · ¥2.80"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M13 8a5 5 0 1 1-1.5-3.6"/><path d="M13 3v3h-3"/></svg></button>
+                </div>
+              </div>
+            </article>
+
+            <!-- 03 selected -->
+            <article class="shot is-sel" tabindex="0" data-no="03" data-state="done" data-source="cloud" data-title="雨天窗边" data-cam="中景 · 缓慢推近" data-dur="3.5s" data-model="可灵 1.6" data-seed="48213" data-cost="¥2.80" data-prompt="雨天窗边，玻璃上水珠滑落，女孩捧着热咖啡，暖色室内光，浅景深，胶片颗粒。" data-vo="雨声落在窗沿，一杯热咖啡刚好。">
+              <div class="shot-thumb">
+                <svg viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice" role="img" aria-label="雨天窗边，女孩捧着热咖啡">
+                  <defs>
+                    <linearGradient id="f3-bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7c9098"/><stop offset="1" stop-color="#4c6068"/></linearGradient>
+                    <linearGradient id="f3-win" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#b9c9cd"/><stop offset="1" stop-color="#8ea4ab"/></linearGradient>
+                    <radialGradient id="f3-lamp" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#ffd9a0" stop-opacity=".95"/><stop offset="1" stop-color="#ffd9a0" stop-opacity="0"/></radialGradient>
+                  </defs>
+                  <rect width="320" height="180" fill="url(#f3-bg)"/>
+                  <rect x="28" y="10" width="176" height="128" rx="5" fill="url(#f3-win)"/>
+                  <g fill="#6d858d" opacity=".8">
+                    <rect x="40" y="86" width="26" height="52"/><rect x="74" y="70" width="32" height="68"/><rect x="116" y="80" width="24" height="58"/><rect x="150" y="64" width="34" height="74"/>
+                  </g>
+                  <g fill="#f4d7a4" opacity=".65"><rect x="48" y="96" width="6" height="6"/><rect x="84" y="82" width="6" height="6"/><rect x="124" y="92" width="6" height="6"/><rect x="160" y="78" width="6" height="6"/><rect x="92" y="100" width="6" height="6"/></g>
+                  <g stroke="#eaf2f4" stroke-width="1.2" opacity=".55" stroke-linecap="round">
+                    <path d="M44 24l-6 18M72 16l-7 20M104 28l-6 16M136 18l-7 20M168 26l-6 18M190 40l-6 18M58 52l-6 16M96 60l-6 16M132 56l-6 16M170 62l-6 16M78 84l-5 14M118 88l-5 14M160 90l-5 14"/>
+                  </g>
+                  <rect x="28" y="10" width="176" height="128" rx="5" fill="none" stroke="#e6dfd2" stroke-width="6"/>
+                  <path d="M116 10v128M28 74h176" stroke="#e6dfd2" stroke-width="6"/>
+                  <g fill="#e9f1f3" opacity=".8">
+                    <circle cx="52" cy="40" r="2.6"/><circle cx="58" cy="48" r="1.6"/><circle cx="86" cy="30" r="2"/><circle cx="92" cy="38" r="1.4"/><circle cx="146" cy="34" r="2.4"/><circle cx="152" cy="44" r="1.5"/><circle cx="180" cy="54" r="2.2"/><circle cx="174" cy="64" r="1.4"/><circle cx="68" cy="102" r="2"/><circle cx="74" cy="110" r="1.3"/>
+                  </g>
+                  <circle cx="276" cy="46" r="44" fill="url(#f3-lamp)"/>
+                  <rect x="268" y="40" width="16" height="18" rx="4" fill="#f3c98a"/>
+                  <rect x="275" y="58" width="2" height="26" fill="#3f4f55"/>
+                  <rect x="0" y="138" width="320" height="42" fill="#3a3a34"/>
+                  <rect x="0" y="138" width="320" height="5" fill="#5c5a4f"/>
+                  <g fill="#2e3a3d">
+                    <circle cx="248" cy="104" r="20"/>
+                    <path d="M208 180c0-36 16-58 40-58s40 22 40 58Z"/>
+                  </g>
+                  <path d="M240 84c8-6 20-6 28 0-4-10-24-12-28 0Z" fill="#2e3a3d"/>
+                  <path d="M238 124h24l-3 16a6 6 0 0 1-6 5h-6a6 6 0 0 1-6-5Z" fill="#f4efe4"/>
+                  <ellipse cx="250" cy="124" rx="12" ry="3.4" fill="#6b452c"/>
+                  <g fill="none" stroke="#fff7ea" stroke-width="2.4" stroke-linecap="round" opacity=".7"><path d="M244 116c-3-5 3-7 1-12"/><path d="M254 114c-3-5 3-7 1-12"/></g>
+                  <path d="M226 138c6-6 14-8 20-8v12h-20Z" fill="#2e3a3d"/>
+                  <path d="M274 138c-6-6-14-8-20-8v12h20Z" fill="#2e3a3d"/>
+                  <path d="M28 132h176v6H28z" fill="#e9b877" opacity=".25"/>
+                </svg>
+                <span class="shot-no">03</span>
+                <span class="shot-state ok"><i></i>已完成</span>
+                <span class="shot-dur">3.5s</span>
+              </div>
+              <div class="shot-body">
+                <div class="shot-line"><b>雨天窗边</b><span class="shot-cam">中景 · 缓慢推近</span></div>
+                <p class="shot-prompt">雨天窗边，玻璃上水珠滑落，女孩捧着热咖啡，暖色室内光，浅景深，胶片颗粒。</p>
+                <div class="shot-foot">
+                  <span class="model-chip cloud">云 · 可灵 1.6</span><span class="shot-cost">¥2.80</span>
+                  <button class="shot-re" type="button" aria-label="重新生成 03" data-toast="已提交重新生成：分镜 #03 · ¥2.80"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M13 8a5 5 0 1 1-1.5-3.6"/><path d="M13 3v3h-3"/></svg></button>
+                </div>
+              </div>
+            </article>
+
+            <!-- 04 generating -->
+            <article class="shot" tabindex="0" data-no="04" data-state="running" data-source="cloud" data-title="冰块落入玻璃杯" data-cam="特写 · 慢动作" data-dur="3.0s" data-model="可灵 1.6" data-seed="—" data-cost="¥2.80" data-prompt="冰块落入玻璃杯，咖啡液溅起细小水花，冷色调，高速摄影，水珠清晰。" data-vo="加冰，更清爽。">
+              <div class="shot-thumb">
+                <svg viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice" role="img" aria-label="冰块落入玻璃杯">
+                  <defs>
+                    <linearGradient id="f4-bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3c6663"/><stop offset="1" stop-color="#17302f"/></linearGradient>
+                  </defs>
+                  <rect width="320" height="180" fill="url(#f4-bg)"/>
+                  <ellipse cx="160" cy="158" rx="92" ry="14" fill="#0c1c1b" opacity=".6"/>
+                  <path d="M104 52h112l-12 104a12 12 0 0 1-12 11h-64a12 12 0 0 1-12-11Z" fill="#bfe0db" opacity=".28"/>
+                  <path d="M104 52h112l-12 104a12 12 0 0 1-12 11h-64a12 12 0 0 1-12-11Z" fill="none" stroke="#d7efeb" stroke-width="3"/>
+                  <ellipse cx="160" cy="54" rx="56" ry="10" fill="#d9f0ec" opacity=".35"/>
+                  <path d="M112 96h96l-8 60a12 12 0 0 1-12 11h-56a12 12 0 0 1-12-11Z" fill="#7fb8b1" opacity=".5"/>
+                  <rect x="126" y="108" width="34" height="32" rx="5" fill="#e8f6f3" opacity=".82" transform="rotate(-10 143 124)"/>
+                  <rect x="160" y="100" width="36" height="34" rx="5" fill="#dff2ee" opacity=".9" transform="rotate(12 178 117)"/>
+                  <rect x="142" y="132" width="32" height="28" rx="5" fill="#f1fbf9" opacity=".75" transform="rotate(4 158 146)"/>
+                  <rect x="176" y="26" width="30" height="28" rx="5" fill="#eef9f7" opacity=".92" transform="rotate(18 191 40)"/>
+                  <rect x="146" y="12" width="24" height="22" rx="4" fill="#e3f4f1" opacity=".8" transform="rotate(-14 158 23)"/>
+                  <g fill="#eaf8f6">
+                    <path d="M196 60c8-12 12-18 14-28 4 12 4 22-2 32Z" opacity=".9"/>
+                    <circle cx="216" cy="42" r="3"/><circle cx="206" cy="34" r="2.2"/><circle cx="132" cy="44" r="2.4"/><circle cx="122" cy="52" r="1.8"/>
+                  </g>
+                  <path d="M112 62 106 146" stroke="#ffffff" stroke-width="4" opacity=".28" stroke-linecap="round"/>
+                </svg>
+                <div class="gen-mask">
+                  <span class="pct">生成中 62%</span>
+                  <span class="gen-bar"><i></i></span>
+                  <span class="sub">可灵 1.6 · 约 25 秒后完成</span>
+                </div>
+                <span class="shot-no">04</span>
+                <span class="shot-state run"><i></i>生成中</span>
+                <span class="shot-dur">3.0s</span>
+              </div>
+              <div class="shot-body">
+                <div class="shot-line"><b>冰块落入玻璃杯</b><span class="shot-cam">特写 · 慢动作</span></div>
+                <p class="shot-prompt">冰块落入玻璃杯，咖啡液溅起细小水花，冷色调，高速摄影，水珠清晰。</p>
+                <div class="shot-foot">
+                  <span class="model-chip cloud">云 · 可灵 1.6</span><span class="shot-cost">¥2.80</span>
+                  <button class="shot-re" type="button" aria-label="重新生成 04" data-toast="分镜 #04 正在生成中，完成后可重试"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M13 8a5 5 0 1 1-1.5-3.6"/><path d="M13 3v3h-3"/></svg></button>
+                </div>
+              </div>
+            </article>
+
+            <!-- 05 -->
+            <article class="shot" tabindex="0" data-no="05" data-state="done" data-source="local" data-title="牛奶倒入" data-cam="特写 · 慢动作" data-dur="3.5s" data-model="Wan 2.2" data-seed="48213" data-cost="¥0.00" data-prompt="牛奶缓缓倒入咖啡，形成大理石纹路，暖色晨光，微距镜头，质感细腻。" data-vo="加奶，更顺滑。">
+              <div class="shot-thumb">
+                <svg viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice" role="img" aria-label="牛奶倒入咖啡">
+                  <defs>
+                    <linearGradient id="f5-bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e8d8c2"/><stop offset="1" stop-color="#b98f66"/></linearGradient>
+                    <linearGradient id="f5-cup" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f6efe2"/><stop offset="1" stop-color="#d8c6ad"/></linearGradient>
+                  </defs>
+                  <rect width="320" height="180" fill="url(#f5-bg)"/>
+                  <ellipse cx="164" cy="154" rx="96" ry="14" fill="#6b4a2c" opacity=".32"/>
+                  <path d="M98 64h132l-14 84a14 14 0 0 1-14 12h-76a14 14 0 0 1-14-12Z" fill="url(#f5-cup)"/>
+                  <path d="M230 82h10a22 22 0 0 1 0 44h-14" fill="none" stroke="#e3d3bc" stroke-width="11" stroke-linecap="round"/>
+                  <ellipse cx="164" cy="66" rx="66" ry="14" fill="#5d3d26"/>
+                  <ellipse cx="164" cy="66" rx="66" ry="14" fill="none" stroke="#f4ead9" stroke-width="5"/>
+                  <path d="M112 66c14-12 36-12 52-2 16-10 38-8 52 2-12 8-30 10-52 8-22 2-40-2-52-8Z" fill="#efe2cd"/>
+                  <path d="M136 64c10-6 24-6 34 0-8 6-24 6-34 0Z" fill="#c89a68"/>
+                  <path d="M170 70c10-5 22-4 30 2-10 4-22 4-30-2Z" fill="#d7b184"/>
+                  <path d="M246 0c-8 22-22 38-44 52-8 6-16 10-24 12 12 4 26 2 40-8 18-12 30-30 36-56Z" fill="#fffaf1" opacity=".95"/>
+                  <path d="M238 0c-8 20-20 34-38 46" stroke="#ffffff" stroke-width="3" opacity=".8" fill="none" stroke-linecap="round"/>
+                  <path d="M262 0h58v34l-40 12-18-20Z" fill="#f2ede2"/>
+                  <path d="M280 8h30v16h-30z" fill="#2f5d50" opacity=".85"/>
+                  <path d="M286 12h18v3h-18zM286 18h12v3h-12z" fill="#f2ede2" opacity=".8"/>
+                  <ellipse cx="176" cy="68" rx="22" ry="6" fill="none" stroke="#fffaf1" stroke-width="2" opacity=".7"/>
+                </svg>
+                <span class="shot-no">05</span>
+                <span class="shot-state ok"><i></i>已完成</span>
+                <span class="shot-dur">3.5s</span>
+              </div>
+              <div class="shot-body">
+                <div class="shot-line"><b>牛奶倒入</b><span class="shot-cam">特写 · 慢动作</span></div>
+                <p class="shot-prompt">牛奶缓缓倒入咖啡，形成大理石纹路，暖色晨光，微距镜头，质感细腻。</p>
+                <div class="shot-foot">
+                  <span class="model-chip local">本地 · Wan 2.2</span><span class="shot-cost">¥0.00</span>
+                  <button class="shot-re" type="button" aria-label="重新生成 05" data-toast="已提交本地重生成：分镜 #05 · 本地 Wan 2.2 · ¥0.00"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M13 8a5 5 0 1 1-1.5-3.6"/><path d="M13 3v3h-3"/></svg></button>
+                </div>
+              </div>
+            </article>
+
+            <!-- 06 failed -->
+            <article class="shot" tabindex="0" data-no="06" data-state="error" data-source="cloud" data-title="女孩端杯看雪" data-cam="中景 · 固定" data-dur="3.5s" data-model="可灵 1.6" data-seed="48213" data-cost="¥2.80" data-prompt="女孩端着咖啡站在窗前，窗外飘雪，室内暖光，人物侧脸，电影感。" data-vo="这个冬天，把山野捧在手里。">
+              <div class="shot-thumb">
+                <svg viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice" role="img" aria-label="女孩端杯看雪">
+                  <defs>
+                    <linearGradient id="f6-bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#dfe9ec"/><stop offset="1" stop-color="#a9c0c8"/></linearGradient>
+                    <linearGradient id="f6-wood" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#c9a47a"/><stop offset="1" stop-color="#96714c"/></linearGradient>
+                  </defs>
+                  <rect width="320" height="180" fill="url(#f6-bg)"/>
+                  <rect x="152" y="10" width="150" height="124" rx="6" fill="#eef5f7"/>
+                  <path d="M152 104c30-18 58-22 82-8 24-14 48-14 68-2v40H152Z" fill="#ffffff"/>
+                  <path d="M152 116c24-12 46-12 64-2 26-12 54-10 86 4v16H152Z" fill="#d7e4e8"/>
+                  <g fill="#7e9aa2" opacity=".65"><path d="M182 100l10-24 10 24Z"/><path d="M214 104l12-30 12 30Z"/><path d="M252 100l10-22 10 22Z"/></g>
+                  <rect x="152" y="10" width="150" height="124" rx="6" fill="none" stroke="#f4efe4" stroke-width="7"/>
+                  <path d="M227 10v124M152 72h150" stroke="#f4efe4" stroke-width="6"/>
+                  <g fill="#ffffff"><circle cx="176" cy="36" r="2.4"/><circle cx="204" cy="54" r="1.8"/><circle cx="246" cy="32" r="2.2"/><circle cx="270" cy="60" r="2.6"/><circle cx="192" cy="84" r="1.8"/><circle cx="262" cy="92" r="2"/><circle cx="284" cy="40" r="1.6"/><circle cx="222" cy="24" r="1.6"/></g>
+                  <rect x="0" y="0" width="152" height="180" fill="#d8c2a2"/>
+                  <rect x="0" y="0" width="152" height="180" fill="#c98a4e" opacity=".18"/>
+                  <circle cx="62" cy="42" r="52" fill="#f3c98a" opacity=".35"/>
+                  <circle cx="92" cy="66" r="26" fill="#3b3129"/>
+                  <path d="M64 180c0-48 12-76 28-76s28 28 28 76Z" fill="#3f5d50"/>
+                  <path d="M76 90c8-14 24-14 32 0-4-16-28-16-32 0Z" fill="#3b3129"/>
+                  <path d="M80 122h26l-3 20a7 7 0 0 1-7 6h-6a7 7 0 0 1-7-6Z" fill="#f6efe2"/>
+                  <ellipse cx="93" cy="122" rx="13" ry="3.6" fill="#6b452c"/>
+                  <g fill="none" stroke="#fff8ec" stroke-width="2.6" stroke-linecap="round" opacity=".75"><path d="M87 114c-3-6 3-8 1-14"/><path d="M98 112c-3-6 3-8 1-14"/></g>
+                  <path d="M68 140c6-8 14-12 22-12v14H68Z" fill="#3f5d50"/>
+                  <path d="M118 140c-6-8-14-12-22-12v14h22Z" fill="#3f5d50"/>
+                  <rect x="0" y="140" width="320" height="40" fill="url(#f6-wood)"/>
+                  <rect x="0" y="140" width="320" height="5" fill="#dfc09b" opacity=".7"/>
+                  <ellipse cx="93" cy="146" rx="40" ry="7" fill="#5b3e24" opacity=".3"/>
+                </svg>
+                <div class="err-mask">
+                  <span class="t">生成超时 · 已重试 1 次</span>
+                  <span class="s">首帧与提示词已保留，可直接重试</span>
+                  <button class="btn sm" type="button" data-toast="已重新提交分镜 #06（云 · 可灵 1.6），预计 40 秒 · ¥2.80">重试</button>
+                </div>
+                <span class="shot-no">06</span>
+                <span class="shot-state err"><i></i>失败</span>
+                <span class="shot-dur">3.5s</span>
+              </div>
+              <div class="shot-body">
+                <div class="shot-line"><b>女孩端杯看雪</b><span class="shot-cam">中景 · 固定</span></div>
+                <p class="shot-prompt">女孩端着咖啡站在窗前，窗外飘雪，室内暖光，人物侧脸，电影感。</p>
+                <div class="shot-foot">
+                  <span class="model-chip cloud">云 · 可灵 1.6</span><span class="shot-cost">¥2.80</span>
+                  <button class="shot-re" type="button" aria-label="重新生成 06" data-toast="已重新提交分镜 #06（云 · 可灵 1.6）· ¥2.80"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M13 8a5 5 0 1 1-1.5-3.6"/><path d="M13 3v3h-3"/></svg></button>
+                </div>
+              </div>
+            </article>
+          </div>
+
+          <div class="sb-empty" id="sb-empty" hidden>
+            <b>当前筛选下没有镜头</b>
+            <span>当前筛选下没有镜头；可调整状态或模型来源，07–12 镜在下方。</span>
+            <button class="btn sm" type="button" data-filter="all">查看全部</button>
+          </div>
+
+          <div class="sb-more">
+            <span>已显示 <b>01–06</b> · 还有 6 镜（07–12）</span>
+            <button class="btn sm ghost" type="button" data-toast="向下滚动查看 07–12 镜（原型仅展示前 6 镜）">显示全部 12 镜</button>
+          </div>
+        </section>
+
+        <aside class="inspector" aria-label="镜头详情">
+          <div class="ins-head"><span>镜头详情</span><span class="grow"></span><span class="mono" id="ins-no">#03</span></div>
+          <div class="ins-body">
+            <div class="ins-preview">
+              <div class="preview-frame" id="ins-preview-frame" aria-label="雨天窗边 预览">
+                <svg viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice" role="img" aria-label="雨天窗边，女孩捧着热咖啡">
+                  <defs>
+                    <linearGradient id="f3-bg-p" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7c9098"/><stop offset="1" stop-color="#4c6068"/></linearGradient>
+                    <linearGradient id="f3-win-p" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#b9c9cd"/><stop offset="1" stop-color="#8ea4ab"/></linearGradient>
+                    <radialGradient id="f3-lamp-p" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#ffd9a0" stop-opacity=".95"/><stop offset="1" stop-color="#ffd9a0" stop-opacity="0"/></radialGradient>
+                  </defs>
+                  <rect width="320" height="180" fill="url(#f3-bg-p)"/>
+                  <rect x="28" y="10" width="176" height="128" rx="5" fill="url(#f3-win-p)"/>
+                  <g fill="#6d858d" opacity=".8">
+                    <rect x="40" y="86" width="26" height="52"/><rect x="74" y="70" width="32" height="68"/><rect x="116" y="80" width="24" height="58"/><rect x="150" y="64" width="34" height="74"/>
+                  </g>
+                  <g fill="#f4d7a4" opacity=".65"><rect x="48" y="96" width="6" height="6"/><rect x="84" y="82" width="6" height="6"/><rect x="124" y="92" width="6" height="6"/><rect x="160" y="78" width="6" height="6"/><rect x="92" y="100" width="6" height="6"/></g>
+                  <g stroke="#eaf2f4" stroke-width="1.2" opacity=".55" stroke-linecap="round">
+                    <path d="M44 24l-6 18M72 16l-7 20M104 28l-6 16M136 18l-7 20M168 26l-6 18M190 40l-6 18M58 52l-6 16M96 60l-6 16M132 56l-6 16M170 62l-6 16M78 84l-5 14M118 88l-5 14M160 90l-5 14"/>
+                  </g>
+                  <rect x="28" y="10" width="176" height="128" rx="5" fill="none" stroke="#e6dfd2" stroke-width="6"/>
+                  <path d="M116 10v128M28 74h176" stroke="#e6dfd2" stroke-width="6"/>
+                  <g fill="#e9f1f3" opacity=".8">
+                    <circle cx="52" cy="40" r="2.6"/><circle cx="58" cy="48" r="1.6"/><circle cx="86" cy="30" r="2"/><circle cx="92" cy="38" r="1.4"/><circle cx="146" cy="34" r="2.4"/><circle cx="152" cy="44" r="1.5"/><circle cx="180" cy="54" r="2.2"/><circle cx="174" cy="64" r="1.4"/><circle cx="68" cy="102" r="2"/><circle cx="74" cy="110" r="1.3"/>
+                  </g>
+                  <circle cx="276" cy="46" r="44" fill="url(#f3-lamp-p)"/>
+                  <rect x="268" y="40" width="16" height="18" rx="4" fill="#f3c98a"/>
+                  <rect x="275" y="58" width="2" height="26" fill="#3f4f55"/>
+                  <rect x="0" y="138" width="320" height="42" fill="#3a3a34"/>
+                  <rect x="0" y="138" width="320" height="5" fill="#5c5a4f"/>
+                  <g fill="#2e3a3d">
+                    <circle cx="248" cy="104" r="20"/>
+                    <path d="M208 180c0-36 16-58 40-58s40 22 40 58Z"/>
+                  </g>
+                  <path d="M240 84c8-6 20-6 28 0-4-10-24-12-28 0Z" fill="#2e3a3d"/>
+                  <path d="M238 124h24l-3 16a6 6 0 0 1-6 5h-6a6 6 0 0 1-6-5Z" fill="#f4efe4"/>
+                  <ellipse cx="250" cy="124" rx="12" ry="3.4" fill="#6b452c"/>
+                  <g fill="none" stroke="#fff7ea" stroke-width="2.4" stroke-linecap="round" opacity=".7"><path d="M244 116c-3-5 3-7 1-12"/><path d="M254 114c-3-5 3-7 1-12"/></g>
+                  <path d="M226 138c6-6 14-8 20-8v12h-20Z" fill="#2e3a3d"/>
+                  <path d="M274 138c-6-6-14-8-20-8v12h20Z" fill="#2e3a3d"/>
+                  <path d="M28 132h176v6H28z" fill="#e9b877" opacity=".25"/>
+                </svg>
+              </div>
+              <div class="corner"><button class="is-on" type="button">首帧</button><button type="button" data-toast="播放成片片段（原型）">成片</button></div>
+              <button class="play" type="button" aria-label="播放镜头" data-toast="播放分镜 #03（原型）"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M5 3.4v9.2L12.6 8Z"/></svg></button>
+              <span class="dur" id="ins-dur">3.5s</span>
+            </div>
+            <div class="ins-title"><b id="ins-title">雨天窗边</b><span class="tag ok" id="ins-state">已完成</span></div>
+            <div class="ins-sec">
+              <div class="kv"><span>景别 · 运镜</span><b id="ins-cam">中景 · 缓慢推近</b></div>
+              <div class="kv"><span>时长</span><b class="mono" id="ins-shot-dur">3.5s</b></div>
+              <div class="kv"><span>生成模型</span><b id="ins-model">可灵 1.6</b></div>
+              <div class="kv"><span>模型来源</span><b id="ins-source">云 · 按量计费</b></div>
+              <div class="kv"><span>随机种子</span><b class="mono" id="ins-seed">48213</b></div>
+              <div class="kv"><span>成本</span><b class="mono" id="ins-cost">¥2.80</b></div>
+            </div>
+            <div class="ins-sec">
+              <div class="ins-sec-h"><span>切换生成模型</span><span class="grow"></span><span class="more">本地 / 云</span></div>
+              <select class="select sm block" id="ins-model-select" aria-label="切换生成模型">
+                <optgroup label="本地模型">
+                  <option value="local" data-source="local" data-model="Wan 2.2" data-cost="¥0.00">本地 · Wan 2.2</option>
+                </optgroup>
+                <optgroup label="云模型">
+                  <option value="cloud-keling" data-source="cloud" data-model="可灵 1.6" data-cost="¥2.80">云 · 可灵 1.6</option>
+                  <option value="cloud-jimeng" data-source="cloud" data-model="即梦 Seedance 1.0" data-cost="¥1.90">云 · 即梦 Seedance</option>
+                </optgroup>
+              </select>
+              <div class="fhint">本地 Wan 2.2 不产生 API 费用，走本机队列；切换只影响当前镜头。</div>
+            </div>
+            <div class="ins-sec">
+              <div class="ins-sec-h"><span>提示词</span><span class="grow"></span><span class="more">可直接编辑 · 自动保存</span></div>
+              <div class="fbox" id="ins-prompt">雨天窗边，玻璃上水珠滑落，女孩捧着热咖啡，暖色室内光，浅景深，胶片颗粒。</div>
+            </div>
+            <div class="ins-sec">
+              <div class="ins-sec-h"><span>旁白</span><span class="grow"></span><span class="more">林晓 · 1.05x</span></div>
+              <div class="vo-row">
+                <span class="wave"><i style="height:6px"></i><i style="height:10px"></i><i style="height:14px"></i><i style="height:8px"></i><i style="height:12px"></i><i style="height:16px"></i><i style="height:9px"></i><i style="height:13px"></i><i style="height:7px"></i><i style="height:11px"></i></span>
+                <span class="txt" id="ins-vo">雨声落在窗沿，一杯热咖啡刚好。</span>
+                <button class="btn sm icon" type="button" aria-label="播放旁白" data-toast="播放旁白（原型）">▶</button>
+              </div>
+            </div>
+            <div class="ins-sec">
+              <div class="ins-sec-h"><span>参考</span></div>
+              <div class="fbox">首帧：分镜 #03 关键帧 · 风格参考：项目风格锚点 v2</div>
+            </div>
+          </div>
+          <div class="ins-foot">
+            <button class="btn sm primary" type="button" data-toast="已提交重新生成：当前分镜 · 云 · 可灵 1.6 · 预计 1 分 10 秒 · ¥2.80">重新生成</button>
+            <button class="btn sm" type="button" data-toast="已提交本地重生成：当前分镜 · 本地 Wan 2.2 · 约 40 秒 · 不占用云额度">本地重生成</button>
+            <button class="btn sm ghost" type="button" data-toast="已复制当前分镜">复制</button>
+          </div>
+        </aside>
+      </div>
+    </main>
+
+    <aside class="dsh" aria-label="DSH 助手">
+      <div class="dsh-head">
+        <span class="dsh-logo">D</span>
+        <div class="who"><b>DSH</b><span>视频助手 · 本地 1 / 云 11 · 2 个任务</span></div>
+        <span class="tag info">当前项目</span>
+      </div>
+      <div class="dsh-body">
+        <div class="dsh-date">今天 17:14</div>
+        <div class="msg me">先重试 #06，其他的等 #04 生成完再说</div>
+        <div class="msg">
+          <span class="who"><i></i>DSH</span>
+          已重新提交 <b>#06「女孩端杯看雪」</b>，保留首帧和种子，预计 <b>40 秒</b>。完成后会自动对齐到时间线。
+          <div class="msg-actions">
+            <button class="btn sm" type="button" data-toast="已定位到分镜 #06">查看任务</button>
+          </div>
+        </div>
+        <div class="msg">
+          <span class="who"><i></i>DSH</span>
+          <b>#04</b> 已生成 <b>62%</b>，大约还要 25 秒。当前 12 镜里有 2 镜待生成（#07、#09）；<b>#05</b> 已由本地 Wan 2.2 完成，不占云额度。
+        </div>
+        <div class="msg msg-suggest">
+          <span class="who"><i></i>DSH · 建议</span>
+          第 10–12 镜都是产品/字幕卡，可以合并成 2 镜，成片 45s → 42s，省 <b>¥2.80</b> 和 3.5 秒。
+          <div class="msg-actions">
+            <button class="btn sm" type="button" data-toast="已生成合并方案：第 10–12 镜 → 2 镜，等待你确认">看合并方案</button>
+            <button class="btn sm ghost" type="button" data-toast="已忽略该建议">先不用</button>
+          </div>
+        </div>
+      </div>
+      <div class="dsh-foot">
+        <div class="composer"><span>比如：把 #05 改成俯拍，或重试失败的镜头…</span><button class="send" type="button" data-toast="原型示意：发送给 DSH 视频助手">↑</button></div>
+        <div class="dsh-hint">Enter 发送 · 重跑与改词会先展示影响范围</div>
+      </div>
+    </aside>
+  </div>
+</div>
+
+<div class="scene">
+  <b>视频工作台 · 分镜板</b>
+  <span>01 工作流 → 02 分镜板 → 03 成片导出 → 04 模板与任务 → 05 模型与供应商</span>
+  <a href="03-timeline.html">下一屏：成片导出 →</a>
+</div>
+<script src="proto.js"></script>
+</body>
+</html>

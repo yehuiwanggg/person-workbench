@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="dsh-design" content="web 1440x900">
+<title>01 视频工作台 · 工作流编辑</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="studio.css">
+</head>
+<body>
+<div class="win">
+  <header class="topbar">
+    <div class="brand"><span class="brand-dot"></span><span class="brand-name">开发工作台</span></div>
+    <button class="select" type="button" data-toast="切换项目：山野咖啡 / 双十一口播 / 周末 vlog">山野咖啡 · 45 秒品牌短片</button>
+    <button class="btn" type="button" data-toast="已在资源管理器中打开项目目录">打开文件夹</button>
+    <button class="btn" type="button" data-toast="已刷新项目素材与任务状态">刷新</button>
+    <button class="btn" type="button" data-toast="环境：本地 ComfyUI / Ollama 已连接；云 可灵 / 豆包语音 已配置">环境</button>
+    <div class="topbar-spacer"></div>
+    <span class="meter">CPU <b>18%</b></span>
+    <span class="meter">内存 <b>64%</b></span>
+    <span class="meter">DSH <b>3180</b></span>
+    <span class="meter">余额 <b>¥126.40</b></span>
+  </header>
+
+  <div class="body">
+    <main class="work">
+      <nav class="wtabs" role="tablist" aria-label="工作台">
+        <a class="wtab" href="../dev-workbench-prototype/01-run.html">开发</a>
+        <a class="wtab" href="../dev-workbench-prototype/10-design.html">设计</a>
+        <span class="wtab is-on">视频</span>
+        <a class="wtab" href="../dev-workbench-prototype/11-memory.html">记忆</a>
+        <span class="wtab" data-toast="资源：按项目归档工具链、模型密钥与素材库">资源</span>
+        <div class="wtabs-right"><span class="dot run"></span>本地引擎 · 本地 2 / 云 2 已连接</div>
+      </nav>
+
+      <div class="projbar">
+        <span class="proj-ico"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="4" width="8.5" height="8" rx="2"/><path d="m10.5 7 3.5-2v6l-3.5-2Z"/></svg></span>
+        <span class="proj-name">山野咖啡 · 45 秒品牌短片</span>
+        <span class="tag">16:9</span>
+        <span class="tag">45s</span>
+        <span class="tag">12 镜</span>
+        <span class="sep"></span>
+        <span class="proj-meta">工作流 <b>产品种草 v2</b></span>
+        <span class="proj-save"><span class="dot run"></span>已保存 17:12</span>
+        <div class="grow"></div>
+        <button class="btn sm" type="button" data-toast="已另存为模板：我的模板 / 山野咖啡 45s">另存为模板</button>
+        <button class="btn sm" type="button" data-toast="已保存工作流与分镜">保存</button>
+        <button class="btn sm primary" type="button" data-toast="已提交工作流：12 镜 · 预计 6 分 20 秒 · ¥40.40 · 本地 1 / 云 11">运行工作流</button>
+      </div>
+
+      <nav class="vtabs" aria-label="视频工作台视图">
+        <a class="vtab is-on" href="01-workflow.html">工作流</a>
+        <a class="vtab" href="02-storyboard.html">分镜<span class="n">12</span></a>
+        <a class="vtab" href="03-timeline.html">成片</a>
+        <span class="vtab" data-toast="素材库：38 个文件（图片 21 · 视频 11 · 音频 6），可在分镜里直接引用">素材<span class="n">38</span></span>
+        <a class="vtab" href="04-templates.html">模板与任务</a>
+        <a class="vtab" href="05-models.html">模型<span class="n">5</span></a>
+        <div class="vtabs-right">画布 100% · 自动保存 · 模型 本地优先</div>
+      </nav>
+
+      <div class="stage">
+        <section class="wf-canvas" aria-label="工作流画布">
+          <div class="wf-legend">双击节点编辑参数 · 拖拽端口连线</div>
+
+          <div class="wf-world">
+            <svg class="wf-edges" viewBox="0 0 824 452" aria-hidden="true">
+              <defs>
+                <marker id="arr" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                  <path d="M1.2 1.6 6.4 4 1.2 6.4" fill="none" stroke="#aebdb3" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
+                </marker>
+                <marker id="arr-a" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                  <path d="M1.2 1.6 6.4 4 1.2 6.4" fill="none" stroke="#2f5d50" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
+                </marker>
+              </defs>
+              <path d="M192 184 C 208 184, 206 98, 222 98" marker-end="url(#arr)"/>
+              <path d="M309 132 L309 180" marker-end="url(#arr)"/>
+              <path class="is-active" d="M396 214 C 412 214, 410 70, 426 70" marker-end="url(#arr-a)"/>
+              <path d="M396 214 C 412 214, 410 180, 426 180" marker-end="url(#arr)"/>
+              <path d="M396 214 C 412 214, 410 290, 426 290" marker-end="url(#arr)"/>
+              <path d="M396 214 C 412 214, 410 400, 426 400" marker-end="url(#arr)"/>
+              <path d="M600 70 C 616 70, 614 164, 630 164" marker-end="url(#arr)"/>
+              <path d="M600 180 C 616 180, 614 164, 630 164" marker-end="url(#arr)"/>
+              <path d="M600 290 C 616 290, 614 164, 630 164" marker-end="url(#arr)"/>
+              <path d="M600 400 C 616 400, 614 164, 630 164" marker-end="url(#arr)"/>
+              <path d="M717 198 L717 280" marker-end="url(#arr)"/>
+            </svg>
+
+            <button type="button" class="node" style="left:18px;top:150px" data-node="主题与脚本">
+              <span class="port r"></span>
+              <span class="node-top"><span class="node-ico alt"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="2" width="10" height="12" rx="2"/><path d="M5.5 6h5M5.5 9h3.5"/></svg></span><span class="node-name">主题与脚本</span><span class="node-badge">输入</span></span>
+              <span class="node-sub">45s · 16:9 · 自然治愈</span>
+              <span class="node-foot"><span class="dot run"></span>已就绪<span class="node-cost free">¥0.00</span></span>
+            </button>
+
+            <button type="button" class="node" style="left:222px;top:64px" data-node="剧本拆解">
+              <span class="port l"></span><span class="port r"></span><span class="port" style="left:50%;top:auto;bottom:-4px;margin:0 0 0 -3.5px"></span>
+              <span class="node-top"><span class="node-ico plain"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M3 4h10M3 8h7M3 12h5"/></svg></span><span class="node-name">剧本拆解</span><span class="node-badge">本地 Ollama</span></span>
+              <span class="node-sub">3 段式 · 12 镜分镜表</span>
+              <span class="node-foot"><span class="dot run"></span>已完成<span class="node-cost free">¥0.00</span></span>
+            </button>
+
+            <button type="button" class="node" style="left:222px;top:180px" data-node="分镜设计">
+              <span class="port l"></span><span class="port r"></span><span class="port" style="left:50%;top:-4px;margin-left:-3.5px"></span>
+              <span class="node-top"><span class="node-ico plain"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2.5" y="3" width="4.5" height="4.5" rx="1"/><rect x="9" y="3" width="4.5" height="4.5" rx="1"/><rect x="2.5" y="9" width="4.5" height="4.5" rx="1"/><rect x="9" y="9" width="4.5" height="4.5" rx="1"/></svg></span><span class="node-name">分镜设计</span><span class="node-badge">本地 Ollama</span></span>
+              <span class="node-sub">画面 · 景别 · 运镜 · 旁白</span>
+              <span class="node-foot"><span class="dot run"></span>已完成<span class="node-cost free">¥0.00</span></span>
+            </button>
+
+            <button type="button" class="node is-sel" style="left:426px;top:36px" data-node="画面生成">
+              <span class="port l"></span><span class="port r"></span>
+              <span class="node-top"><span class="node-ico"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="3.5" width="12" height="9" rx="2"/><path d="M6.6 6.2v3.6L10 8Z" fill="currentColor" stroke="none"/></svg></span><span class="node-name">画面生成</span><span class="node-badge">本地1·云11</span></span>
+              <span class="node-sub">首帧图 + 提示词 · 12 镜</span>
+              <span class="node-foot"><span class="dot idle"></span>待运行<span class="node-cost">¥30.80</span></span>
+            </button>
+
+            <button type="button" class="node" style="left:426px;top:146px" data-node="配音生成">
+              <span class="port l"></span><span class="port r"></span>
+              <span class="node-top"><span class="node-ico alt"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="6" y="2.5" width="4" height="7" rx="2"/><path d="M4 8.5a4 4 0 0 0 8 0M8 12.5V14"/></svg></span><span class="node-name">配音生成</span><span class="node-badge">云 · 豆包</span></span>
+              <span class="node-sub">林晓 · 12 段旁白</span>
+              <span class="node-foot"><span class="dot idle"></span>待运行<span class="node-cost">¥3.60</span></span>
+            </button>
+
+            <button type="button" class="node" style="left:426px;top:256px" data-node="音乐生成">
+              <span class="port l"></span><span class="port r"></span>
+              <span class="node-top"><span class="node-ico alt"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M6 12V4l6-1.5v8"/><circle cx="4.5" cy="12" r="1.7"/><circle cx="10.5" cy="10.5" r="1.7"/></svg></span><span class="node-name">音乐生成</span><span class="node-badge">云 · 曲库AI</span></span>
+              <span class="node-sub">轻快民谣 · 92 BPM · 45s</span>
+              <span class="node-foot"><span class="dot idle"></span>待运行<span class="node-cost">¥6.00</span></span>
+            </button>
+
+            <button type="button" class="node" style="left:426px;top:366px" data-node="字幕生成">
+              <span class="port l"></span><span class="port r"></span>
+              <span class="node-top"><span class="node-ico plain"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><rect x="2.5" y="4" width="11" height="8" rx="2"/><path d="M5 9h2.5M9 9h2"/></svg></span><span class="node-name">字幕生成</span><span class="node-badge">本地对齐</span></span>
+              <span class="node-sub">18 条 · 底部居中</span>
+              <span class="node-foot"><span class="dot idle"></span>待运行<span class="node-cost free">¥0.00</span></span>
+            </button>
+
+            <button type="button" class="node" style="left:630px;top:130px" data-node="合成剪辑">
+              <span class="port l"></span><span class="port" style="left:50%;top:auto;bottom:-4px;margin:0 0 0 -3.5px"></span>
+              <span class="node-top"><span class="node-ico plain"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M8 2.5 13.5 5.5 8 8.5 2.5 5.5Z"/><path d="M3 8.5 8 11.3l5-2.8"/></svg></span><span class="node-name">合成剪辑</span><span class="node-badge">本地 FFmpeg</span></span>
+              <span class="node-sub">淡入淡出 0.4s · -14 LUFS</span>
+              <span class="node-foot"><span class="dot idle"></span>待运行<span class="node-cost free">¥0.00</span></span>
+            </button>
+
+            <button type="button" class="node" style="left:630px;top:280px" data-node="成片导出">
+              <span class="port" style="left:50%;top:-4px;margin-left:-3.5px"></span>
+              <span class="node-top"><span class="node-ico"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M8 2.5v7M5 6.5 8 9.5l3-3M3 12.5h10"/></svg></span><span class="node-name">成片导出</span><span class="node-badge">本地导出</span></span>
+              <span class="node-sub">1080p · 30fps · 约 42 MB</span>
+              <span class="node-foot"><span class="dot idle"></span>待运行<span class="node-cost free">¥0.00</span></span>
+            </button>
+          </div>
+
+          <div class="wf-note">
+            <span class="dot run"></span>上次运行 <b>12/12 镜完成 · 5 分 48 秒 · ¥43.20</b> · 今天 17:02
+            <a href="#" data-toast="打开运行日志：12 个节点全部成功，2 次自动重试">查看日志</a>
+          </div>
+
+          <div class="runbar">
+            <div class="checks">
+              <span class="check"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m3 8.5 3.2 3L13 4.5"/></svg>12 镜已分镜</span>
+              <span class="check"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m3 8.5 3.2 3L13 4.5"/></svg>模型来源 本地 1 · 云 11</span>
+              <span class="check warn"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.8 14 13H2Z"/><path d="M8 6.6v3M8 11.4v.2"/></svg>2 镜使用默认运镜</span>
+            </div>
+            <div class="est"><b>预计 6 分 20 秒 · ¥40.40</b><span>画面 ¥30.80 + 配音 ¥3.60 + 音乐 ¥6.00</span></div>
+            <button class="btn" type="button" data-toast="试运行：只生成第 01–03 镜，预计 1 分 40 秒 · ¥11.20">试运行</button>
+            <button class="btn primary" type="button" data-toast="已提交工作流：12 镜 · 预计 6 分 20 秒 · ¥40.40（本地 1 / 云 11），可在「模板与任务」查看进度">
+              <svg viewBox="0 0 16 16" fill="currentColor"><path d="M5 3.6v8.8L12.4 8Z"/></svg>运行工作流
+            </button>
+          </div>
+        </section>
+
+        <aside class="inspector" aria-label="节点属性">
+          <div class="ins-head"><span>节点属性</span><span class="grow"></span><span class="mono">画面生成</span></div>
+          <div class="ins-body" id="ins-body">
+            <div class="ins-title"><b>画面生成</b><span class="tag info">图生视频 · 混合</span></div>
+            <div class="ins-sec">
+              <div class="frow"><span class="flabel">生成方式</span><div class="fctrl"><select class="select"><option>首帧图 + 提示词</option><option>文生视频</option><option>首尾帧</option></select></div></div>
+              <div class="frow"><span class="flabel">模型</span><div class="fctrl"><select class="select" data-model-select><option data-cost="30.80" data-badge="本地1·云11" data-source="mixed" data-note="11 镜云 × ¥2.80 + 1 镜本地 ¥0.00 · 占预算 76%" data-time="预计 4 分 30 秒" selected>按镜头路由（本地优先）</option><option data-cost="0.00" data-badge="本地 Wan2.2" data-source="local" data-note="12 镜本地 Wan 2.2 · 不产生 API 费用" data-time="预计 18 分 40 秒">本地 · Wan 2.2 图生视频</option><option data-cost="33.60" data-badge="云 · 可灵" data-source="cloud" data-note="12 镜 × ¥2.80 · 占工作流预算 78%" data-time="预计 4 分 30 秒">云 · 可灵 1.6</option><option data-cost="22.80" data-badge="云 · 即梦" data-source="cloud" data-note="12 镜 × ¥1.90 · 占预算 56%" data-time="预计 5 分 10 秒">云 · 即梦 Seedance 1.0</option></select></div></div>
+              <div class="frow"><span class="flabel">模型来源</span><div class="fctrl"><div class="source-tags" id="node-source-tags"><span class="source-tag local">本地 1 镜</span><span class="source-tag cloud">云 11 镜</span><span class="faint">本地素材不出机</span></div></div></div>
+              <div class="frow"><span class="flabel">分辨率</span><div class="fctrl"><div class="seg"><button>720p</button><button class="is-on">1080p</button></div></div></div>
+              <div class="frow"><span class="flabel">时长</span><div class="fctrl"><div class="seg"><button class="is-on">5s</button><button>10s</button></div></div></div>
+              <div class="frow"><span class="flabel">运镜</span><div class="fctrl"><select class="select"><option>跟随分镜（缓慢推近）</option><option>固定机位</option><option>缓慢拉远</option><option>横移</option></select></div></div>
+              <div class="frow"><span class="flabel">随机种子</span><div class="fctrl"><input class="finput mono" value="48213" aria-label="随机种子"></div></div>
+              <div class="frow"><span class="flabel">失败重试</span><div class="fctrl"><select class="select"><option>自动重试 2 次</option><option>自动重试 1 次</option><option>不重试</option></select></div></div>
+              <div class="frow"><span class="flabel">提示词</span><div class="fctrl"><div class="fbox">沿用分镜描述；追加风格词：自然光、暖色调、胶片颗粒、浅景深。</div></div></div>
+              <div class="frow"><span class="flabel">首帧图</span><div class="fctrl"><div class="fbox">分镜 #03 关键帧（自动生成）</div></div></div>
+            </div>
+            <div class="ins-sec">
+              <div class="ins-sec-h"><span>成本与耗时</span><span class="grow"></span><span class="more" id="node-cost-time">预计 4 分 30 秒</span></div>
+              <div class="cost-box">
+                <div class="big" id="node-cost-big">¥30.80<small id="node-cost-label">预估</small></div>
+                <div class="sub" id="node-cost-sub">11 镜云 × ¥2.80 + 1 镜本地 ¥0.00 · 占预算 76%</div>
+              </div>
+            </div>
+          </div>
+          <div class="ins-foot">
+            <button class="btn sm" type="button" data-toast="已复制节点及其参数">复制节点</button>
+            <button class="btn sm danger" type="button" data-toast="删除前会确认：该节点有 1 个下游依赖">删除</button>
+          </div>
+        </aside>
+      </div>
+    </main>
+
+    <aside class="dsh" aria-label="DSH 助手">
+      <div class="dsh-head">
+        <span class="dsh-logo">D</span>
+        <div class="who"><b>DSH</b><span>视频助手 · 本地 2 / 云 2 已连接</span></div>
+        <span class="tag info">当前项目</span>
+      </div>
+      <div class="dsh-body">
+        <div class="dsh-date">今天 17:08</div>
+        <div class="msg me">帮我把第 3 镜改成雨天窗边，其他镜头不动</div>
+        <div class="msg">
+          <span class="who"><i></i>DSH</span>
+          已定位到分镜 <b>#03</b>，保留原种子和运镜，只重跑「画面生成」1 个节点。预计 <b>1 分 10 秒</b>、<b>¥2.80</b>。
+          <div class="msg-actions">
+            <button class="btn sm primary" type="button" data-toast="已应用变更并提交 1 个生成任务：分镜 #03">应用并重跑</button>
+            <button class="btn sm" type="button" data-toast="变更对比：窗边晨光 → 雨天窗边，其余参数不变">查看变更</button>
+          </div>
+        </div>
+        <div class="msg msg-suggest">
+          <span class="who"><i></i>DSH · 建议</span>
+          画面生成 <b>¥30.80</b> 里 11 镜走云端；本地 ComfyUI 队列空闲。建议 #07–#09 切到本地 <b>Wan 2.2</b>，预计再省 <b>¥8.40</b>，慢约 4 分钟。
+          <div class="msg-actions">
+            <button class="btn sm" type="button" data-toast="已把 #07–#09 设为本地 Wan 2.2，云端保持其余镜头">设为本地优先</button>
+            <button class="btn sm ghost" type="button" data-toast="保持云端可灵 1.6，不调整路由">保持云</button>
+          </div>
+        </div>
+      </div>
+      <div class="dsh-foot">
+        <div class="composer"><span>描述想改的镜头或工作流…</span><button class="send" type="button" data-toast="原型示意：发送给 DSH 视频助手">↑</button></div>
+        <div class="dsh-hint">Enter 发送 · 修改工作流前会先预览影响范围</div>
+      </div>
+    </aside>
+  </div>
+</div>
+
+<div class="scene">
+  <b>视频工作台 · 工作流编辑</b>
+  <span>01 工作流 → 02 分镜板 → 03 成片导出 → 04 模板与任务 → 05 模型与供应商</span>
+  <a href="02-storyboard.html">下一屏：分镜板 →</a>
+</div>
+<script src="proto.js"></script>
+</body>
+</html>

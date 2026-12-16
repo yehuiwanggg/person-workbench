@@ -19,6 +19,7 @@ import type { SshApi } from './ssh'
 import type { SystemApi } from './system'
 import type { TaskApi } from './task'
 import type { LocalTerminalApi } from './terminal'
+import type { VideoApi } from './video'
 import type { MemoryApi, WorkbenchApi } from './workbench'
 import type { MobileRemoteApi } from './mobile-remote'
 import type { RemoteGatewayApi } from './remote-gateway'
@@ -75,6 +76,7 @@ export interface PersonWorkbenchApi {
   design: DesignApi
   workbench: WorkbenchApi
   memory: MemoryApi
+  video: VideoApi
   ssh: SshApi
   localTerminal: LocalTerminalApi
 }

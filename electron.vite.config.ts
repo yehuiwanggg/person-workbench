@@ -20,6 +20,7 @@ function cspPlugin(): Plugin {
         "font-src 'self' data:",
         dev ? "connect-src 'self' ws://localhost:* ws://127.0.0.1:*" : "connect-src 'none'",
         "frame-src http://localhost:* http://127.0.0.1:*",
+        "media-src 'self' blob: http://127.0.0.1:* http://localhost:*",
         "object-src 'none'",
         "base-uri 'none'",
         "form-action 'none'",

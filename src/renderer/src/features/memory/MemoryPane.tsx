@@ -35,7 +35,7 @@ interface MemoryPaneProps {
   sessionId: string | null
 }
 
-const AREA_ORDER: WorkbenchArea[] = ['dev', 'design', 'memory', 'shell']
+const AREA_ORDER: WorkbenchArea[] = ['dev', 'design', 'video', 'memory', 'shell']
 const ACTIVITY_PAGE = 10
 const KIND_ORDER: ProjectMemoryKind[] = ['rule', 'decision', 'gotcha', 'progress', 'note']
 const KIND_LABEL: Record<ProjectMemoryKind, string> = {

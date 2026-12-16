@@ -1,0 +1,182 @@
+import type { ReactElement } from 'react'
+import type {
+  VideoProject,
+  VideoProviderId,
+  VideoProviderSummary,
+  VideoRuntimeSettings,
+  VideoShot,
+  VideoWorkbenchTab,
+} from '../../../../../shared/video'
+import { formatDuration, providerIsReady, providerKind } from '../video-ui'
+import type { WorkflowNodeKey, WorkflowNodeStatus } from './workflow-layout'
+
+interface WorkflowInspectorProps {
+  selected: WorkflowNodeKey
+  status: WorkflowNodeStatus
+  project: VideoProject
+  shots: VideoShot[]
+  providers: VideoProviderSummary[]
+  settings: VideoRuntimeSettings
+  busy: boolean
+  topicDraft: string
+  styleDraft: string
+  durationDraft: string
+  aspectDraft: string
+  imageProvider: VideoProviderSummary | undefined
+  onTopicDraft: (value: string) => void
+  onStyleDraft: (value: string) => void
+  onDurationDraft: (value: string) => void
+  onAspectDraft: (value: string) => void
+  onSaveParameters: () => void
+  onGenerateStoryboard: () => void
+  onGenerateShots: () => void
+  onAssignProvider: (kind: 'script' | 'image', id: VideoProviderId) => void
+  onTab: (tab: VideoWorkbenchTab) => void
+}
+
+export function WorkflowInspector(props: WorkflowInspectorProps): ReactElement {
+  const {
+    selected, status, project, shots, providers, settings, busy,
+    topicDraft, styleDraft, durationDraft, aspectDraft, imageProvider,
+    onTopicDraft, onStyleDraft, onDurationDraft, onAspectDraft,
+    onSaveParameters, onGenerateStoryboard, onGenerateShots, onAssignProvider, onTab,
+  } = props
+  const scriptProviders = providers.filter((item) => item.capability === 'text')
+  const videoProviders = providers.filter((item) => item.capability === 'video')
+  const scriptProvider = providers.find((item) => item.id === project.assignments.script)
+  const running = shots.filter((shot) => shot.status === 'running' || shot.status === 'queued')
+  const done = shots.filter((shot) => shot.status === 'done')
+  const failed = shots.filter((shot) => shot.status === 'error')
+  const localCount = shots.filter((shot) => providerKind(shot.provider) === 'local').length
+
+  return (
+    <aside className="inspector wf-inspector" aria-label="节点属性">
+      <div className="ins-head"><span>节点属性</span><span className="grow" /><span className="mono">{selected}</span></div>
+      <div className="ins-body">
+        <div className="ins-title"><b>{selected}</b><span className="tag info">{status.badge}</span></div>
+        {selected === '主题与脚本' ? (
+          <>
+            <div className="ins-sec">
+              <div className="frow"><span className="flabel">主题</span><div className="fctrl"><textarea className="finput prompt-edit" rows={3} value={topicDraft} onChange={(event) => onTopicDraft(event.target.value)} aria-label="项目主题" /></div></div>
+              <div className="frow"><span className="flabel">风格</span><div className="fctrl"><input className="finput" value={styleDraft} onChange={(event) => onStyleDraft(event.target.value)} aria-label="画面风格" /></div></div>
+              <div className="frow"><span className="flabel">时长</span><div className="fctrl"><input className="finput mono" value={durationDraft} onChange={(event) => onDurationDraft(event.target.value)} aria-label="目标时长（秒）" inputMode="decimal" /></div></div>
+              <div className="frow"><span className="flabel">画幅</span><div className="fctrl"><select className="select" value={aspectDraft} onChange={(event) => onAspectDraft(event.target.value)}><option value="16:9">16:9</option><option value="9:16">9:16</option><option value="1:1">1:1</option></select></div></div>
+              <div className="frow"><span className="flabel">项目</span><div className="fctrl"><div className="fbox">{project.name}</div></div></div>
+            </div>
+            <div className="ins-sec">
+              <div className="ins-sec-h"><span>生成设置</span><span className="grow" /><span className="more">输入节点</span></div>
+              <div className="ins-tip">主题、风格、时长和画幅修改后，点击下方「生成分镜」才会写入项目并生效。</div>
+            </div>
+          </>
+        ) : null}
+
+        {selected === '剧本拆解' || selected === '分镜设计' ? (
+          <>
+            <div className="ins-sec">
+              <div className="frow">
+                <span className="flabel">拆解模型</span>
+                <div className="fctrl">
+                  <select className="select" value={project.assignments.script} disabled={busy} onChange={(event) => onAssignProvider('script', event.target.value as VideoProviderId)} aria-label="剧本拆解模型">
+                    {scriptProviders.map((provider) => (
+                      <option key={provider.id} value={provider.id}>
+                        {provider.kind === 'local' ? '本地' : '云'} · {provider.label}{providerIsReady(provider) ? '' : '（未就绪）'}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+              <div className="frow"><span className="flabel">当前状态</span><div className="fctrl"><div className="fbox">{shots.length ? `已生成 ${shots.length} 镜，共 ${formatDuration(shots.reduce((sum, shot) => sum + shot.durationSec, 0))}` : '尚未生成分镜；先保存主题并生成分镜'}</div></div></div>
+              <div className="frow"><span className="flabel">说明</span><div className="fctrl"><div className="fbox">{scriptProvider?.id === 'ollama' ? '调用 Ollama 生成 JSON 分镜；失败自动回退本地模板。' : '使用内置本地模板生成分镜，不依赖外部模型。'}</div></div></div>
+            </div>
+            <div className="ins-sec">
+              <div className="ins-sec-h"><span>成本</span><span className="grow" /><span className="more">本机生成</span></div>
+              <div className="cost-box"><div className="big">¥0.00<small>无额外费用</small></div><div className="sub">本地文本模型不产生 API 费用；云模型计费后续接入</div></div>
+            </div>
+          </>
+        ) : null}
+
+        {selected === '画面生成' ? (
+          <>
+            <div className="ins-sec">
+              <div className="frow">
+                <span className="flabel">画面模型</span>
+                <div className="fctrl">
+                  <select className="select" value={project.assignments.image} disabled={busy} onChange={(event) => onAssignProvider('image', event.target.value as VideoProviderId)} aria-label="画面生成模型">
+                    {videoProviders.map((provider) => (
+                      <option key={provider.id} value={provider.id}>
+                        {provider.kind === 'local' ? '本地' : '云'} · {provider.label}{providerIsReady(provider) ? '' : '（未就绪）'}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+              <div className="frow"><span className="flabel">镜头状态</span><div className="fctrl"><div className="source-tags"><span className="source-tag local">本地 {localCount} 镜</span><span className="source-tag cloud">云 {shots.length - localCount} 镜</span><span className="faint">{done.length} 完成 · {running.length} 进行中 · {failed.length} 失败</span></div></div></div>
+              <div className="frow"><span className="flabel">模型状态</span><div className="fctrl"><div className={`fbox${imageProvider && !providerIsReady(imageProvider) ? ' warn' : ''}`}>{imageProvider ? (providerIsReady(imageProvider) ? `${imageProvider.label} 已就绪` : `${imageProvider.label} 尚未启用或缺少密钥，请到「模型」页配置`) : '未选择'}</div></div></div>
+              <div className="frow"><span className="flabel">生成说明</span><div className="fctrl"><div className="fbox">按镜头提交队列；失败可单镜重试，锁定镜头不参与批量生成。</div></div></div>
+            </div>
+            <div className="ins-sec">
+              <div className="ins-sec-h"><span>成本与耗时</span><span className="grow" /><span className="more">按当前镜头估算</span></div>
+              <div className="cost-box"><div className="big">¥{shots.reduce((sum, shot) => sum + shot.costEstimate, 0).toFixed(2)}<small>预估</small></div><div className="sub">共 {shots.length} 镜 · 目标 {formatDuration(project.targetDuration)}；实际以厂商账单为准</div></div>
+            </div>
+          </>
+        ) : null}
+
+        {selected === '配音生成' || selected === '音乐生成' || selected === '字幕生成' ? (
+          <div className="ins-sec">
+            <div className="fbox">配音、音乐、字幕 Provider 属于后续迭代；当前版本先打通脚本 → 分镜 → 画面生成 → FFmpeg 视频导出。</div>
+            <div className="fhint">现有镜头旁白、字幕文本已保存在分镜数据中，导出时不会丢失。</div>
+          </div>
+        ) : null}
+
+        {selected === '合成剪辑' ? (
+          <div className="ins-sec">
+            <div className="kv"><span>FFmpeg</span><b>{settings.ffmpegAvailable ? '已就绪' : '未找到'}</b></div>
+            <div className="kv"><span>输出规格</span><b className="mono">{project.resolution} · {project.fps}fps</b></div>
+            <div className="fbox ins-gap">{settings.ffmpegAvailable ? `路径：${settings.ffmpegResolved ?? 'PATH'}` : '请到「模型」页填写 ffmpeg.exe 路径，或安装 FFmpeg 后刷新。'}</div>
+            <div className="fhint">当前导出按镜头顺序拼接视频轨；配音、字幕、音乐轨道后续接入。</div>
+          </div>
+        ) : null}
+
+        {selected === '成片导出' ? (
+          <div className="ins-sec">
+            <div className="kv"><span>导出状态</span><b>{project.exportFile ? '已导出' : '尚未导出'}</b></div>
+            <div className="kv"><span>输出文件</span><b className="mono">{project.exportFile ?? '—'}</b></div>
+            <div className="fbox ins-gap">在「成片」页检查镜头就绪情况、选择导出目录并导出 MP4。</div>
+          </div>
+        ) : null}
+      </div>
+      <div className="ins-foot">
+        {selected === '主题与脚本' ? (
+          <>
+            <button className="btn sm" type="button" disabled={busy} onClick={onSaveParameters}>保存参数</button>
+            <button className="btn sm primary" type="button" disabled={busy || !topicDraft.trim()} onClick={onGenerateStoryboard}>{shots.length ? '重新生成分镜' : '生成分镜'}</button>
+          </>
+        ) : null}
+        {selected === '剧本拆解' ? (
+          <>
+            <button className="btn sm ghost" type="button" onClick={() => onTab('models')}>去模型页</button>
+            <button className="btn sm primary" type="button" disabled={busy || !topicDraft.trim()} onClick={onGenerateStoryboard}>{shots.length ? '重新生成分镜' : '生成分镜'}</button>
+          </>
+        ) : null}
+        {selected === '分镜设计' ? (
+          <>
+            <button className="btn sm" type="button" onClick={() => onTab('storyboard')} disabled={!shots.length}>打开分镜板</button>
+            <button className="btn sm primary" type="button" disabled={busy || !topicDraft.trim()} onClick={onGenerateStoryboard}>{shots.length ? '重新生成分镜' : '生成分镜'}</button>
+          </>
+        ) : null}
+        {selected === '画面生成' ? (
+          <>
+            <button className="btn sm ghost" type="button" onClick={() => onTab('models')}>去模型页</button>
+            <button className="btn sm primary" type="button" disabled={busy || !shots.length} onClick={onGenerateShots}>生成待生成镜头</button>
+          </>
+        ) : null}
+        {selected === '合成剪辑' || selected === '成片导出' ? (
+          <button className="btn sm primary" type="button" onClick={() => onTab('timeline')}>打开成片页</button>
+        ) : null}
+        {selected === '配音生成' || selected === '音乐生成' || selected === '字幕生成' ? (
+          <button className="btn sm" type="button" onClick={() => onTab('models')}>查看模型分配</button>
+        ) : null}
+      </div>
+    </aside>
+  )
+}

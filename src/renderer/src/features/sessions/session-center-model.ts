@@ -94,7 +94,9 @@ export function buildSessionTree(
   sessions: WorkbenchSessionSummary[],
   currentRoot: string | null,
 ): SessionWorkbenchNode[] {
-  return WORKBENCHES.map((workbench) => {
+  // 视频工作台与开发/设计共用项目会话（workbench 仍登记为 dev），
+  // 不存在独立的 video 会话组；这里过滤掉，避免会话中心出现永远为空的分类。
+  return WORKBENCHES.filter((workbench) => workbench.id !== 'video').map((workbench) => {
     const scoped = sessions.filter((session) => session.workbench === workbench.id)
     return {
       id: workbench.id,
@@ -106,9 +108,11 @@ export function buildSessionTree(
 }
 
 export function defaultSelection(activeWorkbench: WorkbenchId, devRoot: string | null): SessionSelection {
+  // 视频工作台复用项目会话，会话中心打开时落在「开发」分类。
+  const workbench: WorkbenchId = activeWorkbench === 'video' ? 'dev' : activeWorkbench
   return {
-    workbench: activeWorkbench,
-    cwd: activeWorkbench === 'dev' ? devRoot : null,
+    workbench,
+    cwd: workbench === 'dev' ? devRoot : null,
   }
 }
 

@@ -1,0 +1,332 @@
+import { useEffect, useMemo, useState } from 'react'
+import type { ReactElement } from 'react'
+import type { VideoShot } from '../../../../shared/video'
+import {
+  errorText,
+  formatClock,
+  formatClockDuration,
+  joinPath,
+  providerKind,
+  shotSourceLabel,
+  shotStatusLabel,
+} from './video-ui'
+import type { VideoViewProps } from './view-props'
+
+function padNo(value: number): string {
+  return String(value).padStart(2, '0')
+}
+
+export function TimelineView({ root, state, busy, run, onTab, notify }: VideoViewProps): ReactElement {
+  const { project, shots, settings } = state
+  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [exportNameDraft, setExportNameDraft] = useState(`${project.name}_${String(project.targetDuration)}s`)
+  const exportDir = project.exportDir?.trim() || joinPath(root, 'exports')
+
+  useEffect(() => {
+    setExportNameDraft(`${project.name}_${String(project.targetDuration)}s`)
+  }, [project.id, project.name, project.targetDuration])
+
+  useEffect(() => {
+    if (!shots.length) {
+      setSelectedId(null)
+      return
+    }
+    if (!selectedId || !shots.some((shot) => shot.id === selectedId)) {
+      setSelectedId((shots.find((shot) => shot.status === 'done') ?? shots[0]).id)
+    }
+  }, [shots, selectedId])
+
+  const ordered = useMemo(() => [...shots].sort((a, b) => a.index - b.index), [shots])
+  const selected = ordered.find((shot) => shot.id === selectedId) ?? null
+  const totalDuration = ordered.reduce((sum, shot) => sum + shot.durationSec, 0)
+  const done = ordered.filter((shot) => shot.status === 'done')
+  const failed = ordered.filter((shot) => shot.status === 'error')
+  const pending = ordered.filter((shot) => shot.status !== 'done' && shot.status !== 'error')
+  const imageOnly = done.filter((shot) => shot.assetKind === 'image' && shot.previewFile)
+  const localCount = ordered.filter((shot) => providerKind(shot.provider) === 'local').length
+  const cloudCount = ordered.length - localCount
+  const allDone = ordered.length > 0 && done.length === ordered.length
+
+  const clipPositions = useMemo(() => {
+    let cursor = 0
+    const denom = Math.max(0.1, totalDuration)
+    return ordered.map((shot) => {
+      const left = cursor / denom * 100
+      const width = shot.durationSec / denom * 100
+      cursor += shot.durationSec
+      return { shot, left, width }
+    })
+  }, [ordered, totalDuration])
+
+  const exportVideo = async (): Promise<void> => {
+    const result = await run((projectRoot) => window.personWorkbench.video.exportVideo({
+      root: projectRoot,
+      fileName: exportNameDraft.trim() || undefined,
+    }))
+    if (result) notify(result.message ?? '导出完成')
+  }
+
+  const openExportDir = async (): Promise<void> => {
+    try {
+      await window.personWorkbench.video.openExportDir({ path: exportDir })
+    } catch (failure) {
+      notify(errorText(failure))
+    }
+  }
+
+  const chooseExportDir = async (): Promise<void> => {
+    try {
+      const chosen = await window.personWorkbench.video.chooseExportDir({ root, current: exportDir })
+      if (!chosen) return
+      await run((projectRoot) => window.personWorkbench.video.updateProject({
+        root: projectRoot,
+        patch: { exportDir: chosen },
+      }))
+    } catch (failure) {
+      notify(errorText(failure))
+    }
+  }
+
+  const resetExportDir = async (): Promise<void> => {
+    await run((projectRoot) => window.personWorkbench.video.updateProject({
+      root: projectRoot,
+      patch: { exportDir: '' },
+    }))
+  }
+
+  const selectClip = (shot: VideoShot): void => {
+    setSelectedId(shot.id)
+  }
+
+  return (
+    <div className="stage">
+      <section className="tl-wrap" aria-label="成片预览与导出">
+        <div className="tl-toolbar">
+          <span className="tag">{project.aspect}</span>
+          <span className="tag mono">{project.resolution}</span>
+          <span className="tag mono">{project.fps}fps</span>
+          <div className="grow" />
+          <span className="muted" style={{ fontSize: 11 }}>
+            {project.exportFile ? `上次导出 ${project.exportFile}` : '尚未导出'}
+          </span>
+        </div>
+
+        {!ordered.length ? (
+          <div className="video-empty">
+            <b>还没有可预览的镜头</b>
+            <span>先到「工作流」生成分镜，再到「分镜」生成镜头。</span>
+            <button className="btn sm primary" type="button" onClick={() => onTab('storyboard')}>去分镜板</button>
+          </div>
+        ) : (
+          <>
+            <div className="player-row">
+              <div className="timeline-player">
+                {selected?.assetKind === 'video' && selected.assetUrl ? (
+                  <video controls src={selected.assetUrl} poster={selected.previewUrl ?? undefined} />
+                ) : (selected?.previewUrl ?? selected?.assetUrl) ? (
+                  <img src={selected.previewUrl ?? selected.assetUrl ?? ''} alt={`${selected?.title ?? ''} 预览`} />
+                ) : (
+                  <div className="ins-preview-fallback">
+                    <span>{selected ? padNo(selected.index) : '—'}</span>
+                    <small>{selected ? shotStatusLabel(selected.status) : '未选择镜头'}</small>
+                  </div>
+                )}
+                <div className="player-chip-row">
+                  <span className="pchip">
+                    {selected ? `分镜 #${padNo(selected.index)} · ${selected.title}` : '预览'}
+                  </span>
+                  <span className="pchip">{project.aspect} · {project.resolution}</span>
+                </div>
+              </div>
+              <div className="tl-now">
+                <div className="tl-now-head">
+                  <span>当前片段</span>
+                  <b>{selected ? `分镜 #${padNo(selected.index)}` : '未选择'}</b>
+                  {selected ? <span className={`tag ${selected.status === 'done' ? 'ok' : selected.status === 'error' ? 'err' : selected.status === 'idle' ? '' : 'warn'}`}>{shotStatusLabel(selected.status)}</span> : null}
+                </div>
+                <div className="tl-now-body">
+                  {selected ? (
+                    <>
+                      <div className="ins-title"><b>{selected.title}</b></div>
+                      <div className="kv"><span>时长</span><b className="mono">{selected.durationSec}s</b></div>
+                      <div className="kv"><span>生成模型</span><b>{shotSourceLabel(selected.provider)} · {selected.model}</b></div>
+                      <div className="kv"><span>景别 / 运镜</span><b>{selected.shotSize} · {selected.cameraMove}</b></div>
+                      <div className="kv"><span>旁白</span><b>{selected.narration || '—'}</b></div>
+                      <div className="kv"><span>字幕</span><b>{selected.subtitle || '—'}</b></div>
+                      {selected.error ? <div className="fbox err" style={{ marginTop: 6 }}>{selected.error}</div> : null}
+                      <div className="fhint">点击时间线片段可切换当前镜头；修改提示词、时长或模型请到「分镜」页。</div>
+                    </>
+                  ) : (
+                    <div className="fhint">点击下方时间线片段查看镜头。</div>
+                  )}
+                </div>
+                <div className="tl-now-foot">
+                  <button className="btn sm" type="button" onClick={() => onTab('storyboard')}>编辑分镜</button>
+                  <button className="btn sm ghost" type="button" onClick={() => onTab('models')}>模型与 FFmpeg</button>
+                </div>
+              </div>
+            </div>
+
+            <div className="timeline">
+              <div className="tl-head">
+                <span className="title">时间线</span>
+                <span className="tag">{ordered.length} 镜</span>
+                <span className="tag mono">{totalDuration.toFixed(1)}s</span>
+                <span className="tag ok">顺序拼接</span>
+                <div className="grow" />
+                <span className="muted" style={{ fontSize: 10 }}>点击片段选中当前镜头</span>
+              </div>
+              <div className="tl-body">
+                <div className="track">
+                  <div className="trk-head"><span>画面</span><span className="grow" /></div>
+                  <div className="lane">
+                    {clipPositions.map(({ shot, left, width }) => (
+                      <span
+                        key={shot.id}
+                        className={`clip v${selected?.id === shot.id ? ' is-sel' : ''}`}
+                        style={{ left: `${left}%`, width: `${Math.max(2, width)}%` }}
+                        title={`分镜 #${padNo(shot.index)} · ${shot.title} · ${shot.durationSec}s · ${shotStatusLabel(shot.status)}`}
+                        onClick={() => selectClip(shot)}
+                      >
+                        <span className="no">{padNo(shot.index)}</span>
+                        <span className="nm">{shot.title}</span>
+                      </span>
+                    ))}
+                  </div>
+                </div>
+                <div className="track">
+                  <div className="trk-head"><span>旁白文本</span><span className="grow" /><span className="mini">未生成音频</span></div>
+                  <div className="lane">
+                    {clipPositions.filter(({ shot }) => Boolean(shot.narration)).map(({ shot, left, width }) => (
+                      <span
+                        key={shot.id}
+                        className="clip vo"
+                        style={{ left: `${left}%`, width: `${Math.max(2, width)}%` }}
+                        title={shot.narration}
+                        onClick={() => selectClip(shot)}
+                      >
+                        <span className="no">{padNo(shot.index)}</span>
+                        <span className="nm">{shot.narration}</span>
+                      </span>
+                    ))}
+                  </div>
+                </div>
+                <div className="track">
+                  <div className="trk-head"><span>字幕 / 配乐</span><span className="grow" /><span className="mini">待接入</span></div>
+                  <div className="lane">
+                    <span className="clip sub" style={{ left: '0%', width: '100%' }} title="配音、字幕、配乐 Provider 尚未接入">
+                      <span className="nm">配音、字幕、配乐 Provider 属于后续迭代；当前导出为视频轨</span>
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </>
+        )}
+      </section>
+
+      <aside className="inspector" aria-label="导出设置">
+        <div className="ins-head">
+          <span>导出成片</span>
+          <span className="grow" />
+          <span className={`tag ${allDone && settings.ffmpegAvailable ? 'ok' : 'warn'}`}>
+            {allDone && settings.ffmpegAvailable ? '可导出' : '需检查'}
+          </span>
+        </div>
+        <div className="ins-body">
+          <div className="ins-sec">
+            <div className="ins-sec-h"><span>文件名</span><span className="grow" /><span className="more">保存到导出目录</span></div>
+            <div className="frow">
+              <span className="flabel">名称</span>
+              <div className="fctrl"><input className="finput mono" value={exportNameDraft} onChange={(event) => setExportNameDraft(event.target.value)} aria-label="导出文件名" spellCheck={false} /></div>
+            </div>
+            <div className="fhint">最终会追加日期时间，避免覆盖旧成片。</div>
+          </div>
+          <div className="ins-sec">
+            <div className="ins-sec-h"><span>导出位置</span><span className="grow" /><span className="more">{project.exportDir ? '自定义目录' : '默认目录'}</span></div>
+            <div className="fbox mono export-dir-path" title={exportDir}>{exportDir}</div>
+            <div className="fhint">可以导出到任意有写入权限的目录；留空时使用当前视频工作区 exports/。</div>
+            <div className="export-dir-actions">
+              <button className="btn sm" type="button" disabled={busy} onClick={() => void chooseExportDir()}>选择目录</button>
+              {project.exportDir ? (
+                <button className="btn sm ghost" type="button" disabled={busy} onClick={() => void resetExportDir()}>恢复默认</button>
+              ) : null}
+              <span className="grow" />
+              <button className="btn sm ghost" type="button" onClick={() => void openExportDir()}>打开目录</button>
+            </div>
+          </div>
+          <div className="ins-sec">
+            <div className="ins-sec-h"><span>规格</span></div>
+            <div className="kv"><span>分辨率</span><b className="mono">{project.resolution}</b></div>
+            <div className="kv"><span>帧率</span><b className="mono">{project.fps} fps</b></div>
+            <div className="kv"><span>时长</span><b className="mono">{formatClockDuration(totalDuration)}</b></div>
+            <div className="kv"><span>镜头数</span><b className="mono">{ordered.length} 镜</b></div>
+            <div className="kv"><span>容器</span><b>MP4 · H.264（FFmpeg 生成）</b></div>
+          </div>
+          <div className="ins-sec">
+            <div className="ins-sec-h"><span>导出检查</span><span className="grow" /><span className="more">6 项</span></div>
+            <div className="check-list">
+              <div className={`check-item${allDone ? '' : ' warn'}`}>
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="m3 8.5 3.2 3L13 4.5" /></svg>
+                镜头就绪<span className="r">{done.length}/{ordered.length}</span>
+              </div>
+              <div className="check-item">
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="m3 8.5 3.2 3L13 4.5" /></svg>
+                模型来源<span className="r">本地 {localCount} · 云 {cloudCount}</span>
+              </div>
+              <div className={`check-item${failed.length || pending.length ? ' warn' : ''}`}>
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="m3 8.5 3.2 3L13 4.5" /></svg>
+                待处理镜头<span className="r">{failed.length + pending.length} 个</span>
+              </div>
+              <div className={`check-item${imageOnly.length ? ' warn' : ''}`}>
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="m3 8.5 3.2 3L13 4.5" /></svg>
+                视频片段 / 预览帧<span className="r">{imageOnly.length ? `${imageOnly.length} 镜仅预览帧` : '全部有视频'}</span>
+              </div>
+              <div className={`check-item${settings.ffmpegAvailable ? '' : ' warn'}`}>
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="m3 8.5 3.2 3L13 4.5" /></svg>
+                FFmpeg<span className="r">{settings.ffmpegAvailable ? '已就绪' : '未配置'}</span>
+              </div>
+              <div className="check-item">
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="m3 8.5 3.2 3L13 4.5" /></svg>
+                导出范围<span className="r">视频轨 · {formatClockDuration(totalDuration)}</span>
+              </div>
+            </div>
+            <div className="fhint">
+              {settings.ffmpegAvailable
+                ? '导出会按镜头顺序拼接并统一分辨率/帧率；配音、字幕、配乐音频尚未接入。'
+                : '尚未检测到 FFmpeg：请到「模型」页填写 ffmpeg.exe 路径，或设置 PERSON_WORKBENCH_FFMPEG。'}
+            </div>
+          </div>
+          <div className="ins-sec">
+            <div className="ins-sec-h"><span>上次导出</span></div>
+            {project.exportFile ? (
+              <>
+                <div className="fbox mono export-dir-path">{joinPath(exportDir, project.exportFile)} · {formatClock(project.exportedAt)}</div>
+                <div className="export-dir-actions">
+                  <button className="btn sm ghost" type="button" onClick={() => void openExportDir()}>打开导出目录</button>
+                </div>
+              </>
+            ) : (
+              <div className="fhint">还没有导出记录。</div>
+            )}
+          </div>
+        </div>
+        <div className="ins-foot">
+          {!settings.ffmpegAvailable ? (
+            <button className="btn sm" type="button" onClick={() => onTab('models')}>配置 FFmpeg</button>
+          ) : (
+            <button className="btn sm ghost" type="button" onClick={() => onTab('storyboard')}>编辑分镜</button>
+          )}
+          <button
+            className="btn sm primary"
+            type="button"
+            disabled={busy || !settings.ffmpegAvailable || !done.length}
+            onClick={() => void exportVideo()}
+          >
+            {busy ? '导出中…' : '导出 MP4'}
+          </button>
+        </div>
+      </aside>
+    </div>
+  )
+}

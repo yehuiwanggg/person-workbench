@@ -1,0 +1,370 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="dsh-design" content="web 1440x900">
+<title>05 视频工作台 · 模型与供应商</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="studio.css">
+</head>
+<body>
+<div class="win">
+  <header class="topbar">
+    <div class="brand"><span class="brand-dot"></span><span class="brand-name">开发工作台</span></div>
+    <button class="select" type="button" data-toast="切换项目：山野咖啡 / 双十一口播 / 周末 vlog">山野咖啡 · 45 秒品牌短片</button>
+    <button class="btn" type="button" data-toast="已在资源管理器中打开项目目录">打开文件夹</button>
+    <button class="btn" type="button" data-toast="已刷新本地与云端模型状态">刷新</button>
+    <button class="btn" type="button" data-toast="环境：本地 ComfyUI / Ollama 已连接；云 可灵 / 豆包语音 已配置">环境</button>
+    <div class="topbar-spacer"></div>
+    <span class="meter">CPU <b>16%</b></span>
+    <span class="meter">内存 <b>63%</b></span>
+    <span class="meter">DSH <b>3180</b></span>
+    <span class="meter">余额 <b>¥125.80</b></span>
+  </header>
+
+  <div class="body">
+    <main class="work">
+      <nav class="wtabs" role="tablist" aria-label="工作台">
+        <a class="wtab" href="../dev-workbench-prototype/01-run.html">开发</a>
+        <a class="wtab" href="../dev-workbench-prototype/10-design.html">设计</a>
+        <span class="wtab is-on">视频</span>
+        <a class="wtab" href="../dev-workbench-prototype/11-memory.html">记忆</a>
+        <span class="wtab" data-toast="资源：按项目归档工具链、模型密钥与素材库">资源</span>
+        <div class="wtabs-right" id="model-summary"><span class="dot run"></span>本地 2 已连接 · 云 2 已配置</div>
+      </nav>
+
+      <div class="projbar">
+        <span class="proj-ico"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="4" width="8.5" height="8" rx="2"/><path d="m10.5 7 3.5-2v6l-3.5-2Z"/></svg></span>
+        <span class="proj-name">山野咖啡 · 45 秒品牌短片</span>
+        <span class="tag">16:9</span>
+        <span class="tag">45s</span>
+        <span class="tag">12 镜</span>
+        <span class="sep"></span>
+        <span class="proj-meta">工作流 <b>产品种草 v2</b></span>
+        <span class="proj-save"><span class="dot run"></span>已保存 17:12</span>
+        <div class="grow"></div>
+        <button class="btn sm" type="button" data-toast="连接测试完成：本地 2 个在线，云 2 个可用，即梦待配置">测试全部连接</button>
+        <button class="btn sm" type="button" data-toast="已刷新模型目录：本地 4 个模型 · 云端 7 个模型">刷新模型目录</button>
+        <button class="btn sm primary" type="button" data-toast="已保存模型与路由配置；新任务将按本地优先运行">保存配置</button>
+      </div>
+
+      <nav class="vtabs" aria-label="视频工作台视图">
+        <a class="vtab" href="01-workflow.html">工作流</a>
+        <a class="vtab" href="02-storyboard.html">分镜<span class="n">12</span></a>
+        <a class="vtab" href="03-timeline.html">成片</a>
+        <span class="vtab" data-toast="素材库：38 个文件（图片 21 · 视频 11 · 音频 6），可在分镜里直接引用">素材<span class="n">38</span></span>
+        <a class="vtab" href="04-templates.html">模板与任务</a>
+        <a class="vtab is-on" href="05-models.html">模型<span class="n">5</span></a>
+        <div class="vtabs-right">模型与供应商 · 本地 2 · 云 3</div>
+      </nav>
+
+      <div class="stage">
+        <section class="models-wrap" aria-label="模型与供应商">
+          <div class="stats">
+            <div class="stat-card">
+              <div class="l"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2.5" y="3" width="11" height="8" rx="2"/><path d="M5 13h6M8 11v2"/></svg>本地模型</div>
+              <div class="v">2<small>个</small><em>在线</em></div>
+            </div>
+            <div class="stat-card">
+              <div class="l"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M8 2.5 13 5.5v5L8 13.5 3 10.5v-5Z"/><path d="M8 8v5.5M3 5.5 8 8l5-2.5"/></svg>云模型</div>
+              <div class="v" id="cloud-model-count">2<small>/ 3 已连接</small></div>
+            </div>
+            <div class="stat-card">
+              <div class="l"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h8M3 8h5M3 11h6"/><path d="m11 5 2 3-2 3"/></svg>默认路由</div>
+              <div class="v">本地优先<em>失败降级</em></div>
+            </div>
+            <div class="stat-card">
+              <div class="l"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="8" r="5.5"/><path d="M8 5.2v6M6.2 6.8c0-1 2.4-1.4 3.4-.2M9.8 9.4c0 1.2-2.6 1.4-3.6.2"/></svg>本月云费用</div>
+              <div class="v">¥126.40<small>/ ¥300</small></div>
+            </div>
+          </div>
+
+          <div class="tpl-sec-h">
+            <b>本地模型</b>
+            <span>本机运行，素材不出本机；占用显存与电费，不产生 API 费用</span>
+            <button class="btn sm" type="button" data-modal="local">＋ 接入本地模型</button>
+          </div>
+          <div class="provider-grid" aria-label="本地模型供应商">
+            <article class="provider is-sel" tabindex="0" data-provider="comfyui" data-source="local" aria-label="ComfyUI 本地执行器">
+              <div class="provider-head">
+                <span class="provider-ico local"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2.5" width="4.5" height="4" rx="1"/><rect x="9.5" y="2.5" width="4.5" height="4" rx="1"/><rect x="2" y="9.5" width="4.5" height="4" rx="1"/><rect x="9.5" y="9.5" width="4.5" height="4" rx="1"/><path d="M6.5 4.5h3M4.2 6.5v3M11.8 6.5v3M6.5 11.5h3"/></svg></span>
+                <div class="provider-name"><b>ComfyUI 本地执行器</b><span>Wan 2.2 · FLUX.1 · CosyVoice 2</span></div>
+                <span class="tag ok">已连接</span>
+              </div>
+              <div class="provider-meta"><span class="mono">127.0.0.1:8188</span><span>RTX 4090 · 24GB</span><span>并发 1 · 队列 0</span></div>
+              <div class="provider-models"><span class="model-pill">Wan 2.2 图生视频</span><span class="model-pill">FLUX.1 关键帧</span><span class="model-pill">CosyVoice 2 配音</span></div>
+              <div class="provider-foot">
+                <span class="provider-price">¥0.00 <small>本机算力</small></span>
+                <div class="grow"></div>
+                <button class="btn sm" type="button" data-toast="ComfyUI 连接测试成功：RTX 4090 · 24GB · 3 个模型可用">测试</button>
+                <label class="switch is-on" aria-label="启用 ComfyUI"><i></i></label>
+              </div>
+            </article>
+
+            <article class="provider" tabindex="0" data-provider="ollama" data-source="local" aria-label="Ollama 本地文本模型">
+              <div class="provider-head">
+                <span class="provider-ico local"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><rect x="2.5" y="3" width="11" height="8" rx="2"/><path d="M5 13h6M6.5 7h3M8 5.5v3"/></svg></span>
+                <div class="provider-name"><b>Ollama 本地文本模型</b><span>Qwen3-14B · DeepSeek-R1-14B</span></div>
+                <span class="tag ok">已连接</span>
+              </div>
+              <div class="provider-meta"><span class="mono">127.0.0.1:11434</span><span>CPU / GPU 推理</span><span>并发 1 · 队列 0</span></div>
+              <div class="provider-models"><span class="model-pill">Qwen3-14B</span><span class="model-pill">DeepSeek-R1-14B</span></div>
+              <div class="provider-foot">
+                <span class="provider-price">¥0.00 <small>本机算力</small></span>
+                <div class="grow"></div>
+                <button class="btn sm" type="button" data-toast="Ollama 连接成功：延迟 18ms · 2 个本地文本模型可用">测试</button>
+                <label class="switch is-on" aria-label="启用 Ollama"><i></i></label>
+              </div>
+            </article>
+
+            <button class="provider provider-add" type="button" data-modal="local" aria-label="接入本地模型">
+              <b>＋ 接入本地模型</b>
+              <span>ComfyUI / Ollama / vLLM<br>本机地址或局域网地址</span>
+            </button>
+          </div>
+
+          <div class="tpl-sec-h">
+            <b>云模型</b>
+            <span>按量计费，密钥加密保存；调用前会提示将素材上传到对应云厂商</span>
+            <button class="btn sm" type="button" data-modal="cloud" data-provider-preset="jimeng">＋ 接入云模型</button>
+          </div>
+          <div class="provider-grid" aria-label="云模型供应商">
+            <article class="provider" tabindex="0" data-provider="keling" data-source="cloud" aria-label="可灵 AI">
+              <div class="provider-head">
+                <span class="provider-ico cloud"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3.5" width="12" height="9" rx="2"/><path d="M6.6 6.2v3.6L10 8Z" fill="currentColor" stroke="none"/></svg></span>
+                <div class="provider-name"><b>可灵 AI</b><span>Kling 1.6 / 2.0 · 图生视频</span></div>
+                <span class="tag ok">已连接</span>
+              </div>
+              <div class="provider-meta"><span class="mono">sk-••••••••4f2a</span><span>并发 2</span><span>最近测试 17:12</span></div>
+              <div class="provider-models"><span class="model-pill">可灵 1.6</span><span class="model-pill">可灵 2.0</span><span class="model-pill">首尾帧</span></div>
+              <div class="provider-foot">
+                <span class="provider-price">¥2.80/镜 <small>5s · 1080p</small></span>
+                <div class="grow"></div>
+                <button class="btn sm" type="button" data-toast="可灵 AI 鉴权成功：账号可用 · 配额正常">测试</button>
+                <label class="switch is-on" aria-label="启用可灵 AI"><i></i></label>
+              </div>
+            </article>
+
+            <article class="provider" tabindex="0" data-provider="doubao" data-source="cloud" aria-label="豆包语音">
+              <div class="provider-head">
+                <span class="provider-ico cloud"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><rect x="6" y="2.5" width="4" height="7" rx="2"/><path d="M4 8.5a4 4 0 0 0 8 0M8 12.5V14"/></svg></span>
+                <div class="provider-name"><b>豆包语音</b><span>TTS 2.0 · 12 段旁白</span></div>
+                <span class="tag ok">已连接</span>
+              </div>
+              <div class="provider-meta"><span class="mono">sk-••••••••7b91</span><span>并发 2</span><span>最近测试 17:12</span></div>
+              <div class="provider-models"><span class="model-pill">豆包语音 2.0</span><span class="model-pill">林晓 · 温暖女声</span><span class="model-pill">48kHz</span></div>
+              <div class="provider-foot">
+                <span class="provider-price">¥0.30/段 <small>按段计费</small></span>
+                <div class="grow"></div>
+                <button class="btn sm" type="button" data-toast="豆包语音鉴权成功：账号可用 · 音色 3 个">测试</button>
+                <label class="switch is-on" aria-label="启用豆包语音"><i></i></label>
+              </div>
+            </article>
+
+            <article class="provider is-off" id="provider-jimeng" tabindex="0" data-provider="jimeng" data-source="cloud" aria-label="即梦 Seedance">
+              <div class="provider-head">
+                <span class="provider-ico cloud"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.2 9.6 6l3.8 1.6-3.8 1.6L8 13l-1.6-3.8L2.6 7.6 6.4 6Z"/></svg></span>
+                <div class="provider-name"><b>即梦 Seedance</b><span>字节跳动 · 图生视频</span></div>
+                <span class="tag">未配置</span>
+              </div>
+              <div class="provider-meta"><span>待填写 API Key</span><span>并发 2</span><span>参考价 ¥1.90/镜</span></div>
+              <div class="provider-models"><span class="model-pill">Seedance 1.0</span><span class="model-pill">首尾帧</span></div>
+              <div class="provider-foot">
+                <span class="provider-price">¥1.90/镜 <small>参考价</small></span>
+                <div class="grow"></div>
+                <button class="btn sm primary" type="button" data-modal="cloud" data-provider-preset="jimeng">配置 Key</button>
+              </div>
+            </article>
+          </div>
+
+          <div class="assign-card">
+            <div class="assign-head">
+              <b>当前项目模型分配</b>
+              <span>按任务类型选择本地 / 云；单镜可在分镜板里单独覆盖</span>
+              <span class="grow"></span>
+              <span class="tag ok">本地优先</span>
+            </div>
+            <div class="assign-grid">
+              <div class="assign-item">
+                <span class="l"><span class="source-tag local">本地</span>剧本 / 分镜</span>
+                <select class="select" aria-label="剧本与分镜模型">
+                  <optgroup label="本地模型（Ollama）">
+                    <option selected>本地 · DeepSeek-R1-14B</option>
+                    <option>本地 · Qwen3-14B</option>
+                  </optgroup>
+                  <optgroup label="云模型">
+                    <option>云 · DeepSeek V3.2</option>
+                    <option>云 · Claude Sonnet 4.5</option>
+                  </optgroup>
+                </select>
+              </div>
+              <div class="assign-item">
+                <span class="l"><span class="source-tag cloud">混合</span>关键帧 / 画面</span>
+                <select class="select" aria-label="关键帧与画面模型">
+                  <option selected>按镜头路由（本地优先）</option>
+                  <option>本地 · Wan 2.2 图生视频</option>
+                  <option>云 · 可灵 1.6</option>
+                  <option>云 · 即梦 Seedance 1.0</option>
+                </select>
+              </div>
+              <div class="assign-item">
+                <span class="l"><span class="source-tag cloud">云</span>配音</span>
+                <select class="select" aria-label="配音模型">
+                  <option selected>云 · 豆包语音 2.0</option>
+                  <option>本地 · CosyVoice 2</option>
+                  <option>云 · MiniMax Speech</option>
+                </select>
+              </div>
+              <div class="assign-item">
+                <span class="l"><span class="source-tag cloud">云</span>音乐</span>
+                <select class="select" aria-label="音乐模型">
+                  <option selected>云 · 曲库匹配 + AI 续写</option>
+                  <option>本地 · 曲库匹配</option>
+                  <option>云 · AI 生成原创配乐</option>
+                </select>
+              </div>
+            </div>
+            <div class="assign-note">
+              <div class="seg" role="group" aria-label="默认路由策略">
+                <button class="is-on" type="button" data-route-policy="local-first">本地优先</button>
+                <button type="button" data-route-policy="cloud-first">云优先</button>
+                <button type="button" data-route-policy="manual">手动</button>
+              </div>
+              <span class="route-chip">超时 / 失败自动降级云端</span>
+              <span class="route-chip">云素材上传前确认</span>
+              <span>单次预算 ¥50 · 本月云预算 ¥300</span>
+              <span class="grow"></span>
+              <button class="btn sm ghost" type="button" data-toast="已打开路由策略：本地优先 · 失败降级 · 单次预算 ¥50">路由策略…</button>
+            </div>
+          </div>
+        </section>
+
+        <aside class="inspector" aria-label="模型详情">
+          <div class="ins-head"><span>模型详情</span><span class="grow"></span><span class="mono" id="provider-ins-label">ComfyUI</span></div>
+          <div class="ins-body provider-ins-body" id="provider-ins-body">
+            <div class="ins-title"><b>ComfyUI 本地执行器</b><span class="tag info">本地</span></div>
+            <div class="ins-sec">
+              <div class="kv"><span>连接状态</span><b id="provider-ins-status">已连接 · 12ms</b></div>
+              <div class="kv"><span>地址</span><b class="mono" id="provider-ins-url">127.0.0.1:8188</b></div>
+              <div class="kv"><span>设备</span><b id="provider-ins-device">RTX 4090 · 24GB</b></div>
+              <div class="kv"><span>队列 / 并发</span><b id="provider-ins-queue">0 个任务 · 并发 1</b></div>
+              <div class="kv"><span>计费</span><b id="provider-ins-price">¥0.00（本机算力）</b></div>
+            </div>
+            <div class="ins-sec">
+              <div class="ins-sec-h"><span>已加载模型</span><span class="grow"></span><span class="more">3 个</span></div>
+              <div class="cap-list">
+                <span class="model-pill">Wan 2.2 图生视频</span><span class="model-pill">FLUX.1 关键帧</span><span class="model-pill">CosyVoice 2 配音</span>
+              </div>
+              <div class="cap-list">
+                <span class="source-tag local">文生视频</span><span class="source-tag local">图生视频</span><span class="source-tag local">首尾帧</span><span class="source-tag local">参考图</span>
+              </div>
+            </div>
+            <div class="ins-sec">
+              <div class="ins-sec-h"><span>当前项目使用</span></div>
+              <div class="provider-use-list">
+                <span>#05 已由本地 Wan 2.2 生成，节省 ¥2.80</span>
+                <span>默认路由：本地优先，超时或失败自动降级云端</span>
+              </div>
+            </div>
+            <div class="ins-sec">
+              <div class="ins-sec-h"><span>连接测试</span><span class="grow"></span><span class="more">今天 17:35</span></div>
+              <div class="fbox">成功 · 延迟 12ms · 3 个模型可用 · 显存剩余 6GB</div>
+              <div class="fhint">本地服务离线时，任务会自动切到云端模型并提示素材上传。</div>
+            </div>
+          </div>
+          <div class="ins-foot">
+            <button class="btn sm primary" type="button" id="provider-test">测试连接</button>
+            <button class="btn sm" type="button" id="provider-edit" data-modal="local">编辑配置</button>
+            <button class="btn sm ghost" type="button" id="provider-default" data-toast="已设为默认本地执行器">设为默认</button>
+          </div>
+        </aside>
+      </div>
+    </main>
+
+    <aside class="dsh" aria-label="DSH 助手">
+      <div class="dsh-head">
+        <span class="dsh-logo">D</span>
+        <div class="who"><b>DSH</b><span>视频助手 · 模型与路由</span></div>
+        <span class="tag info">当前项目</span>
+      </div>
+      <div class="dsh-body">
+        <div class="dsh-date">今天 17:38</div>
+        <div class="msg me">把 #07–#09 切到本地，其他保持云端</div>
+        <div class="msg">
+          <span class="who"><i></i>DSH</span>
+          已为 <b>3 个镜头</b>选择本地 <b>Wan 2.2</b>，云端可灵只保留 <b>#01–#04</b>；画面预计从 ¥22.40 降到 <b>¥14.00</b>（省 ¥8.40），本地队列约多等 <b>4 分钟</b>。
+          <div class="msg-actions">
+            <button class="btn sm primary" type="button" data-toast="已应用路由：#07–#09 走本地 Wan 2.2，云端保持 #01–#04">应用路由</button>
+            <button class="btn sm" type="button" data-toast="影响范围：#07–#09 改走本地队列，云端任务数 11 → 8">查看影响</button>
+          </div>
+        </div>
+        <div class="msg me">以后本地超时就自动切云端</div>
+        <div class="msg">
+          <span class="who"><i></i>DSH</span>
+          已开启 <b>本地优先 · 失败自动降级</b>：本地连续 2 次失败或超时 8 分钟会自动切到云模型，并先提示素材上传。
+          <div class="msg-actions">
+            <button class="btn sm" type="button" data-toast="已把路由策略保存到当前项目：本地优先 · 8 分钟超时 · 自动降级">保存到项目</button>
+            <button class="btn sm ghost" type="button" data-toast="已设为全局默认路由：本地优先 · 失败自动降级">设为全局默认</button>
+          </div>
+        </div>
+        <div class="msg msg-suggest" id="jimeng-suggestion">
+          <span class="who"><i></i>DSH · 建议</span>
+          <b>即梦 Seedance</b> 尚未配置；参考价 ¥1.90/镜，比可灵便宜约 ¥0.90/镜，适合作为云端降级候选。
+          <div class="msg-actions">
+            <button class="btn sm" type="button" data-modal="cloud" data-provider-preset="jimeng">去配置</button>
+            <button class="btn sm ghost" type="button" data-toast="暂不配置即梦 Seedance">暂不</button>
+          </div>
+        </div>
+      </div>
+      <div class="dsh-foot">
+        <div class="composer"><span>比如：把配音换成本地 CosyVoice，或测一下 ComfyUI…</span><button class="send" type="button" data-toast="原型示意：发送给 DSH 视频助手">↑</button></div>
+        <div class="dsh-hint">Enter 发送 · 切换模型前会先展示影响范围</div>
+      </div>
+    </aside>
+  </div>
+</div>
+
+<div class="pw-modal" id="provider-modal" hidden>
+  <div class="pw-dialog" role="dialog" aria-modal="true" aria-labelledby="provider-modal-title">
+    <div class="pw-dialog-head">
+      <b id="provider-modal-title">接入本地模型</b>
+      <span class="tag info" id="provider-modal-badge">本地</span>
+      <span class="grow"></span>
+      <button class="btn sm ghost" type="button" data-modal-close aria-label="关闭">✕</button>
+    </div>
+    <form class="pw-form" id="form-local">
+      <div class="frow"><span class="flabel">执行器</span><div class="fctrl"><select class="select block" id="local-kind"><option>ComfyUI（图生视频 / 图像）</option><option>Ollama（文本模型）</option><option>vLLM（文本模型）</option></select></div></div>
+      <div class="frow"><span class="flabel">服务地址</span><div class="fctrl"><input class="finput mono" id="local-url" value="http://127.0.0.1:8188" aria-label="本地服务地址"></div></div>
+      <div class="frow"><span class="flabel">模型目录</span><div class="fctrl"><input class="finput" id="local-models" value="Wan 2.2 图生视频, FLUX.1 关键帧" aria-label="本地模型目录"></div></div>
+      <div class="pw-hint">本机运行，素材不出本机；生成占用显存和电费，不产生 API 费用。首次接入会自动检测显存与可用模型。</div>
+      <div class="modal-test" id="local-test-result"></div>
+    </form>
+    <form class="pw-form" id="form-cloud" hidden>
+      <div class="frow"><span class="flabel">供应商</span><div class="fctrl"><select class="select block" id="cloud-provider">
+        <option value="jimeng">即梦 Seedance</option>
+        <option value="keling">可灵 AI</option>
+        <option value="doubao">豆包语音</option>
+        <option value="runway">Runway</option>
+        <option value="minimax">MiniMax Speech</option>
+      </select></div></div>
+      <div class="frow"><span class="flabel">API Key</span><div class="fctrl"><input class="finput mono" id="cloud-key" type="password" placeholder="sk-..." aria-label="API Key"></div></div>
+      <div class="frow"><span class="flabel">接入点</span><div class="fctrl"><select class="select block" id="cloud-region"><option>自动选择（国内可达）</option><option>指定区域 / 自建代理</option></select></div></div>
+      <div class="pw-hint">密钥通过 Electron safeStorage 加密保存，只在主进程解密。调用前会提示将素材上传到所选云厂商；默认开启「本地优先、云端降级」。</div>
+      <div class="modal-test" id="cloud-test-result"></div>
+    </form>
+    <div class="pw-dialog-foot">
+      <button class="btn sm" type="button" id="modal-test-btn">测试连接</button>
+      <button class="btn sm ghost" type="button" data-modal-close>取消</button>
+      <button class="btn sm primary" type="button" id="modal-save-btn">保存并接入</button>
+    </div>
+  </div>
+</div>
+
+<div class="scene">
+  <b>视频工作台 · 模型与供应商</b>
+  <span>01 工作流 → 02 分镜板 → 03 成片导出 → 04 模板与任务 → 05 模型与供应商</span>
+  <a href="01-workflow.html">回到 01 工作流 →</a>
+</div>
+<script src="proto.js"></script>
+</body>
+</html>

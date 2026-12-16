@@ -32,6 +32,8 @@ import { registerLocalTerminalIpc } from './terminal/local-terminal-ipc'
 import { SystemService } from './system/system'
 import { registerSystemIpc } from './system/system-ipc'
 import { registerWorkbenchIpc, WorkbenchMemoryService } from './workbench/workbench'
+import { VideoService } from './video/video-service'
+import { registerVideoIpc } from './video/video-ipc'
 import type { DshState } from '../shared/types'
 import type { HotReloadStatus } from '../shared/hot-reload'
 import { matchesAccelerator, DEFAULT_NOTIFICATION_SETTINGS } from '../shared/settings'
@@ -51,6 +53,8 @@ let localTerminalService: LocalTerminalService | null = null
 let previewControlService: PreviewControlService | null = null
 let resourcesService: SqlStudioManager | null = null
 let disposeResourcesIpc: (() => void) | null = null
+let videoService: VideoService | null = null
+let disposeVideoIpc: (() => void) | null = null
 let quitStarted = false
 let quitCleanupDone = false
 
@@ -152,6 +156,12 @@ async function cleanupBeforeQuit(): Promise<void> {
     console.warn('[quit] 停止工作台服务失败', error)
   }
   disposeDevWorkbenchIpc()
+  disposeVideoIpc?.()
+  disposeVideoIpc = null
+  if (videoService) {
+    await videoService.dispose().catch((error: unknown) => console.warn('[video] 退出清理失败', error))
+    videoService = null
+  }
   engine?.stop(true)
   hotReloadService?.dispose()
   sshService?.dispose()
@@ -282,6 +292,14 @@ if (!gotLock) {
       enginePort: () => engine?.state().port ?? null,
     })
     registerWorkbenchIpc(workbenchService)
+
+    // 视频工作台：项目数据和素材落在 <项目>/video/，Provider 配置、密钥和任务队列
+    // 落在 userData/video/；真正的 Provider 调用与 FFmpeg 导出都在主进程完成。
+    videoService = new VideoService(app.getPath('userData'), (event) => {
+      if (!mainWindow || mainWindow.isDestroyed()) return
+      mainWindow.webContents.send('video:event', event)
+    })
+    disposeVideoIpc = registerVideoIpc(videoService, () => mainWindow)
 
     screenshotService = new ScreenshotService({
       isDev,

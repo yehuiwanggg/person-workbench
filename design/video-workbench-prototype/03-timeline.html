@@ -1,0 +1,369 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="dsh-design" content="web 1440x900">
+<title>03 视频工作台 · 成片与导出</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="studio.css">
+</head>
+<body>
+<div class="win">
+  <header class="topbar">
+    <div class="brand"><span class="brand-dot"></span><span class="brand-name">开发工作台</span></div>
+    <button class="select" type="button" data-toast="切换项目：山野咖啡 / 双十一口播 / 周末 vlog">山野咖啡 · 45 秒品牌短片</button>
+    <button class="btn" type="button" data-toast="已在资源管理器中打开项目目录">打开文件夹</button>
+    <button class="btn" type="button" data-toast="已刷新时间线与导出状态">刷新</button>
+    <button class="btn" type="button" data-toast="环境：本地 ComfyUI / Ollama 已连接；云 可灵 / 豆包语音 已配置">环境</button>
+    <div class="topbar-spacer"></div>
+    <span class="meter">CPU <b>34%</b></span>
+    <span class="meter">内存 <b>71%</b></span>
+    <span class="meter">DSH <b>3180</b></span>
+    <span class="meter">余额 <b>¥125.80</b></span>
+  </header>
+
+  <div class="body">
+    <main class="work">
+      <nav class="wtabs" role="tablist" aria-label="工作台">
+        <a class="wtab" href="../dev-workbench-prototype/01-run.html">开发</a>
+        <a class="wtab" href="../dev-workbench-prototype/10-design.html">设计</a>
+        <span class="wtab is-on">视频</span>
+        <a class="wtab" href="../dev-workbench-prototype/11-memory.html">记忆</a>
+        <span class="wtab" data-toast="资源：按项目归档工具链、模型密钥与素材库">资源</span>
+        <div class="wtabs-right"><span class="dot run"></span>12/12 镜已就绪 · 本地合成</div>
+      </nav>
+
+      <div class="projbar">
+        <span class="proj-ico"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="4" width="8.5" height="8" rx="2"/><path d="m10.5 7 3.5-2v6l-3.5-2Z"/></svg></span>
+        <span class="proj-name">山野咖啡 · 45 秒品牌短片</span>
+        <span class="tag">16:9</span>
+        <span class="tag">45s</span>
+        <span class="tag">12 镜</span>
+        <span class="sep"></span>
+        <span class="proj-meta">工作流 <b>产品种草 v2</b></span>
+        <span class="proj-save"><span class="dot run"></span>已保存 17:24</span>
+        <div class="grow"></div>
+        <button class="btn sm" type="button" data-toast="已导出工程文件（含分镜、提示词与时间线 JSON）">导出工程</button>
+        <button class="btn sm" type="button" data-toast="已回到分镜板：可继续调整镜头">编辑分镜</button>
+        <button class="btn sm primary" type="button" data-toast="已开始导出：山野咖啡_45s_1080p.mp4 · 约 42 MB · 预计 1 分 10 秒">导出 MP4</button>
+      </div>
+
+      <nav class="vtabs" aria-label="视频工作台视图">
+        <a class="vtab" href="01-workflow.html">工作流</a>
+        <a class="vtab" href="02-storyboard.html">分镜<span class="n">12</span></a>
+        <a class="vtab is-on" href="03-timeline.html">成片</a>
+        <span class="vtab" data-toast="素材库：38 个文件（图片 21 · 视频 11 · 音频 6），可在分镜里直接引用">素材<span class="n">38</span></span>
+        <a class="vtab" href="04-templates.html">模板与任务</a>
+        <a class="vtab" href="05-models.html">模型<span class="n">5</span></a>
+        <div class="vtabs-right">时间线 · 45.0s · 30fps</div>
+      </nav>
+
+      <div class="tl-toolbar">
+        <span class="faint" style="font-size:11px">画幅</span>
+        <div class="seg" role="group" aria-label="画幅">
+          <button class="is-on" type="button">16:9</button>
+          <button type="button" data-toast="切换为 9:16 竖屏：时间线保持不变，画面自动裁切">9:16</button>
+          <button type="button" data-toast="切换为 1:1 方形：时间线保持不变，画面自动裁切">1:1</button>
+        </div>
+        <select class="select sm" aria-label="分辨率">
+          <option>1080p</option>
+          <option>720p</option>
+          <option>4K</option>
+        </select>
+        <select class="select sm" aria-label="帧率">
+          <option>30fps</option>
+          <option>25fps</option>
+          <option>60fps</option>
+        </select>
+        <span class="sep" style="width:1px;height:16px;background:var(--line);margin:0 2px"></span>
+        <button class="btn sm" type="button" data-toast="已打开全屏预览（原型）">全屏预览</button>
+        <div class="grow"></div>
+        <span class="muted" style="font-size:11px">上次导出 16:52 · <b style="color:var(--text-2);font-weight:500">山野咖啡_45s_v2.mp4</b></span>
+        <button class="btn sm primary" type="button" data-toast="已开始导出：山野咖啡_45s_1080p.mp4 · 约 42 MB · 预计 1 分 10 秒">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M8 2.5v7M5 6.5 8 9.5l3-3M3 12.5h10"/></svg>导出 MP4
+        </button>
+      </div>
+
+      <div class="stage">
+        <section class="tl-wrap" aria-label="成片预览与时间线">
+          <div class="player-row">
+            <div class="player">
+              <svg viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice" role="img" aria-label="成片预览：雨天窗边">
+                <defs>
+                  <linearGradient id="pf-bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7c9098"/><stop offset="1" stop-color="#4c6068"/></linearGradient>
+                  <linearGradient id="pf-win" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#b9c9cd"/><stop offset="1" stop-color="#8ea4ab"/></linearGradient>
+                  <radialGradient id="pf-lamp" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#ffd9a0" stop-opacity=".95"/><stop offset="1" stop-color="#ffd9a0" stop-opacity="0"/></radialGradient>
+                </defs>
+                <rect width="320" height="180" fill="url(#pf-bg)"/>
+                <rect x="28" y="10" width="176" height="128" rx="5" fill="url(#pf-win)"/>
+                <g fill="#6d858d" opacity=".8">
+                  <rect x="40" y="86" width="26" height="52"/><rect x="74" y="70" width="32" height="68"/><rect x="116" y="80" width="24" height="58"/><rect x="150" y="64" width="34" height="74"/>
+                </g>
+                <g fill="#f4d7a4" opacity=".65"><rect x="48" y="96" width="6" height="6"/><rect x="84" y="82" width="6" height="6"/><rect x="124" y="92" width="6" height="6"/><rect x="160" y="78" width="6" height="6"/><rect x="92" y="100" width="6" height="6"/></g>
+                <g stroke="#eaf2f4" stroke-width="1.2" opacity=".55" stroke-linecap="round">
+                  <path d="M44 24l-6 18M72 16l-7 20M104 28l-6 16M136 18l-7 20M168 26l-6 18M190 40l-6 18M58 52l-6 16M96 60l-6 16M132 56l-6 16M170 62l-6 16M78 84l-5 14M118 88l-5 14M160 90l-5 14"/>
+                </g>
+                <rect x="28" y="10" width="176" height="128" rx="5" fill="none" stroke="#e6dfd2" stroke-width="6"/>
+                <path d="M116 10v128M28 74h176" stroke="#e6dfd2" stroke-width="6"/>
+                <g fill="#e9f1f3" opacity=".8">
+                  <circle cx="52" cy="40" r="2.6"/><circle cx="58" cy="48" r="1.6"/><circle cx="86" cy="30" r="2"/><circle cx="92" cy="38" r="1.4"/><circle cx="146" cy="34" r="2.4"/><circle cx="152" cy="44" r="1.5"/><circle cx="180" cy="54" r="2.2"/><circle cx="174" cy="64" r="1.4"/><circle cx="68" cy="102" r="2"/><circle cx="74" cy="110" r="1.3"/>
+                </g>
+                <circle cx="276" cy="46" r="44" fill="url(#pf-lamp)"/>
+                <rect x="268" y="40" width="16" height="18" rx="4" fill="#f3c98a"/>
+                <rect x="275" y="58" width="2" height="26" fill="#3f4f55"/>
+                <rect x="0" y="138" width="320" height="42" fill="#3a3a34"/>
+                <rect x="0" y="138" width="320" height="5" fill="#5c5a4f"/>
+                <g fill="#2e3a3d">
+                  <circle cx="248" cy="104" r="20"/>
+                  <path d="M208 180c0-36 16-58 40-58s40 22 40 58Z"/>
+                </g>
+                <path d="M240 84c8-6 20-6 28 0-4-10-24-12-28 0Z" fill="#2e3a3d"/>
+                <path d="M238 124h24l-3 16a6 6 0 0 1-6 5h-6a6 6 0 0 1-6-5Z" fill="#f4efe4"/>
+                <ellipse cx="250" cy="124" rx="12" ry="3.4" fill="#6b452c"/>
+                <g fill="none" stroke="#fff7ea" stroke-width="2.4" stroke-linecap="round" opacity=".7"><path d="M244 116c-3-5 3-7 1-12"/><path d="M254 114c-3-5 3-7 1-12"/></g>
+                <path d="M226 138c6-6 14-8 20-8v12h-20Z" fill="#2e3a3d"/>
+                <path d="M274 138c-6-6-14-8-20-8v12h20Z" fill="#2e3a3d"/>
+                <path d="M28 132h176v6H28z" fill="#e9b877" opacity=".25"/>
+              </svg>
+              <div class="player-top">
+                <span class="pchip"><span class="dot"></span>预览 · 720p</span>
+                <span class="pchip">分镜 #03 · 雨天窗边</span>
+                <span class="grow"></span>
+                <span class="pchip">16:9 · 30fps</span>
+              </div>
+              <div class="player-sub"><span>雨声落在窗沿，一杯热咖啡刚好。</span></div>
+              <div class="player-progress"><i></i><b></b></div>
+              <div class="player-ctrl">
+                <button class="pbtn" type="button" aria-label="播放" data-toast="播放成片（原型）"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M5 3.4v9.2L12.6 8Z"/></svg></button>
+                <button class="pbtn" type="button" aria-label="上一镜" data-toast="跳到上一镜：分镜 #02"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M4 3.5h1.8v9H4zM12.5 3.5v9L6.6 8Z"/></svg></button>
+                <button class="pbtn" type="button" aria-label="下一镜" data-toast="跳到下一镜：分镜 #04"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M10.2 3.5H12v9h-1.8zM3.5 3.5v9L9.4 8Z"/></svg></button>
+                <span>00:09.2 / 00:45.0</span>
+                <span class="grow"></span>
+                <span class="pchip">原声 100%</span>
+                <button class="pbtn" type="button" aria-label="音量" data-toast="音量：旁白 100% · 音乐 35%"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M3 6.2h2.4L8.5 3.8v8.4L5.4 9.8H3Z"/><path d="M10.6 6a2.8 2.8 0 0 1 0 4M12.3 4.4a5 5 0 0 1 0 7.2"/></svg></button>
+                <button class="pbtn" type="button" aria-label="全屏" data-toast="全屏预览（原型）"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6V3h3M13 6V3h-3M3 10v3h3M13 10v3h-3"/></svg></button>
+              </div>
+            </div>
+
+            <div class="tl-now">
+              <div class="tl-now-head"><span>当前片段</span><b>分镜 #03</b><span class="tag ok">已完成</span></div>
+              <div class="tl-now-body">
+                <div class="ins-title" style="padding-bottom:6px"><b>雨天窗边</b></div>
+                <div class="kv"><span>时长</span><b class="mono">3.5s</b></div>
+                <div class="kv"><span>转场</span><b>淡入淡出 0.4s</b></div>
+                <div class="kv"><span>旁白</span><b>林晓 · 温暖女声</b></div>
+                <div class="kv"><span>字幕</span><b>1 条 · 底部居中</b></div>
+                <div class="kv"><span>混音</span><b>-14 LUFS · 音乐压低 8dB</b></div>
+                <div class="fhint" style="margin-top:8px">拖动片段可调整顺序，自动吸附到 0.1s 与音乐重拍；右键片段可替换、分割或静音。</div>
+              </div>
+              <div class="tl-now-foot">
+                <button class="btn sm" type="button" data-toast="替换镜头：从素材库或分镜板选择新的画面">替换镜头</button>
+                <button class="btn sm" type="button" data-toast="已提交重新生成：分镜 #03 · ¥2.80">重新生成</button>
+                <button class="btn sm ghost icon" type="button" aria-label="更多操作" data-toast="更多：分割 / 静音 / 复制 / 删除">···</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="timeline">
+            <div class="tl-head">
+              <span class="title">时间线</span>
+              <span class="tag">12 镜 + 片尾</span>
+              <span class="tag">45.0s</span>
+              <span class="tag ok"><i class="dot run" style="width:5px;height:5px;box-shadow:none"></i>已对齐</span>
+              <div class="grow"></div>
+              <label class="switch is-on"><i></i>自动对齐节拍</label>
+              <button class="btn sm ghost icon" type="button" aria-label="撤销" data-toast="已撤销上一步">↶</button>
+              <button class="btn sm ghost icon" type="button" aria-label="重做" data-toast="没有可重做的操作">↷</button>
+              <span class="zoom"><button type="button" data-toast="缩小时间线">−</button><b>100%</b><button type="button" data-toast="放大时间线">+</button></span>
+            </div>
+            <div class="tl-body">
+              <div class="tl-ruler-row">
+                <div class="tl-corner"></div>
+                <div class="tl-ruler" aria-hidden="true">
+                  <span class="tick" style="left:0%">0s</span>
+                  <span class="tick minor" style="left:5.56%"></span>
+                  <span class="tick" style="left:11.11%">5s</span>
+                  <span class="tick minor" style="left:16.67%"></span>
+                  <span class="tick" style="left:22.22%">10s</span>
+                  <span class="tick minor" style="left:27.78%"></span>
+                  <span class="tick" style="left:33.33%">15s</span>
+                  <span class="tick minor" style="left:38.89%"></span>
+                  <span class="tick" style="left:44.44%">20s</span>
+                  <span class="tick minor" style="left:50%"></span>
+                  <span class="tick" style="left:55.56%">25s</span>
+                  <span class="tick minor" style="left:61.11%"></span>
+                  <span class="tick" style="left:66.67%">30s</span>
+                  <span class="tick minor" style="left:72.22%"></span>
+                  <span class="tick" style="left:77.78%">35s</span>
+                  <span class="tick minor" style="left:83.33%"></span>
+                  <span class="tick" style="left:88.89%">40s</span>
+                  <span class="tick minor" style="left:94.44%"></span>
+                  <span class="tick end">45s</span>
+                </div>
+              </div>
+
+              <div class="track">
+                <div class="trk-head"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="3.5" width="12" height="9" rx="2"/><path d="M6.6 6.2v3.6L10 8Z" fill="currentColor" stroke="none"/></svg><span>画面</span><span class="grow"></span><span class="mini" data-toast="画面轨：锁定 / 隐藏" aria-label="锁定画面轨"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.2"><rect x="2.5" y="5.5" width="7" height="5" rx="1.2"/><path d="M4 5.5V4a2 2 0 0 1 4 0v1.5"/></svg></span></div>
+                <div class="lane">
+                  <span class="clip v" style="left:0%;width:8.89%" data-toast="分镜 #01 · 清晨窗边 · 4.0s"><span class="no">01</span><span class="nm">清晨</span></span>
+                  <span class="clip v" style="left:8.89%;width:7.78%" data-toast="分镜 #02 · 咖啡粉落入杯中 · 3.5s"><span class="no">02</span><span class="nm">咖啡粉</span></span>
+                  <span class="clip v is-sel" style="left:16.67%;width:7.78%" data-toast="分镜 #03 · 雨天窗边 · 3.5s（当前选中）"><span class="no">03</span><span class="nm">雨天</span></span>
+                  <span class="clip v" style="left:24.44%;width:6.67%" data-toast="分镜 #04 · 冰块落入玻璃杯 · 3.0s"><span class="no">04</span><span class="nm">冰块</span></span>
+                  <span class="clip v" style="left:31.11%;width:7.78%" data-toast="分镜 #05 · 牛奶倒入 · 3.5s"><span class="no">05</span><span class="nm">牛奶</span></span>
+                  <span class="clip v" style="left:38.89%;width:7.78%" data-toast="分镜 #06 · 女孩端杯看雪 · 3.5s"><span class="no">06</span><span class="nm">看雪</span></span>
+                  <span class="clip v" style="left:46.67%;width:7.78%" data-toast="分镜 #07 · 产品包装特写 · 3.5s"><span class="no">07</span><span class="nm">包装</span></span>
+                  <span class="clip v" style="left:54.44%;width:8.89%" data-toast="分镜 #08 · 山间徒步 · 4.0s"><span class="no">08</span><span class="nm">山间</span></span>
+                  <span class="clip v" style="left:63.33%;width:8.89%" data-toast="分镜 #09 · 篝火露营 · 4.0s"><span class="no">09</span><span class="nm">篝火</span></span>
+                  <span class="clip v" style="left:72.22%;width:6.67%" data-toast="分镜 #10 · 字幕卡：0 糖 0 脂 · 3.0s"><span class="no">10</span><span class="nm">卖点</span></span>
+                  <span class="clip v" style="left:78.89%;width:6.67%" data-toast="分镜 #11 · 产品与 Logo · 3.0s"><span class="no">11</span><span class="nm">Logo</span></span>
+                  <span class="clip v" style="left:85.56%;width:8.89%" data-toast="分镜 #12 · 结尾 CTA · 4.0s"><span class="no">12</span><span class="nm">CTA</span></span>
+                  <span class="clip v" style="left:94.44%;width:5.56%" data-toast="片尾包装 · 2.5s"><span class="nm">片尾</span></span>
+                </div>
+              </div>
+
+              <div class="track">
+                <div class="trk-head"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="6" y="2.5" width="4" height="7" rx="2"/><path d="M4 8.5a4 4 0 0 0 8 0M8 12.5V14"/></svg><span>配音</span><span class="grow"></span><span class="mini" data-toast="配音轨：按分镜对齐，可单独替换" aria-label="静音配音轨"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"><path d="M2.5 4.8h1.8L6.5 3v6L4.3 7.2H2.5Z"/><path d="m8.2 4.5 2.2 3M10.4 4.5 8.2 7.5"/></svg></span></div>
+                <div class="lane">
+                  <span class="clip vo" style="left:0%;width:8.5%"><span class="no">01</span><span class="nm">旁白</span></span>
+                  <span class="clip vo" style="left:9.1%;width:7.3%"><span class="no">02</span><span class="nm">旁白</span></span>
+                  <span class="clip vo" style="left:16.9%;width:7.4%"><span class="no">03</span><span class="nm">旁白</span></span>
+                  <span class="clip vo" style="left:24.6%;width:6.3%"><span class="no">04</span><span class="nm">旁白</span></span>
+                  <span class="clip vo" style="left:31.3%;width:7.4%"><span class="no">05</span><span class="nm">旁白</span></span>
+                  <span class="clip vo" style="left:39.1%;width:7.4%"><span class="no">06</span><span class="nm">旁白</span></span>
+                  <span class="clip vo" style="left:46.9%;width:7.4%"><span class="no">07</span><span class="nm">旁白</span></span>
+                  <span class="clip vo" style="left:54.6%;width:8.5%"><span class="no">08</span><span class="nm">旁白</span></span>
+                  <span class="clip vo" style="left:63.5%;width:8.5%"><span class="no">09</span><span class="nm">旁白</span></span>
+                  <span class="clip vo" style="left:72.4%;width:6.3%"><span class="no">10</span><span class="nm">旁白</span></span>
+                  <span class="clip vo" style="left:79.1%;width:6.3%"><span class="no">11</span><span class="nm">旁白</span></span>
+                  <span class="clip vo" style="left:85.8%;width:8.5%"><span class="no">12</span><span class="nm">旁白</span></span>
+                </div>
+              </div>
+
+              <div class="track">
+                <div class="trk-head"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><rect x="2.5" y="4" width="11" height="8" rx="2"/><path d="M5 9h2.5M9 9h2"/></svg><span>字幕</span><span class="grow"></span><span class="mini" data-toast="字幕轨：18 条，可逐条改字与时间" aria-label="编辑字幕轨"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><path d="m7.6 2.6 1.8 1.8-5 5H2.6V7.6Z"/></svg></span></div>
+                <div class="lane">
+                  <span class="clip sub" style="left:0.9%;width:15.1%" data-toast="字幕 1–3：清晨的第一缕光，从一杯咖啡开始"><span class="nm">清晨的第一缕光，从一杯咖啡开始</span></span>
+                  <span class="clip sub" style="left:17.3%;width:13.6%" data-toast="字幕 4–6：雨声落在窗沿，加冰更清爽"><span class="nm">雨声落在窗沿，加冰更清爽</span></span>
+                  <span class="clip sub" style="left:31.6%;width:14.4%" data-toast="字幕 7–9：加奶更顺滑，把山野捧在手里"><span class="nm">加奶更顺滑，把山野捧在手里</span></span>
+                  <span class="clip sub" style="left:54.9%;width:15.6%" data-toast="字幕 10–12：山间徒步，随手一杯"><span class="nm">山间徒步，随手一杯</span></span>
+                  <span class="clip sub" style="left:72.7%;width:21.2%" data-toast="字幕 13–18：0 糖 0 脂，现在下单尝一口山野"><span class="nm">0 糖 0 脂，现在下单尝一口山野</span></span>
+                </div>
+              </div>
+
+              <div class="track">
+                <div class="trk-head"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M6 12V4l6-1.5v8"/><circle cx="4.5" cy="12" r="1.7"/><circle cx="10.5" cy="10.5" r="1.7"/></svg><span>音乐</span><span class="grow"></span><span class="mini" data-toast="音乐轨：旁白时自动压低 8dB" aria-label="静音音乐轨"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"><path d="M2.5 4.8h1.8L6.5 3v6L4.3 7.2H2.5Z"/><path d="m8.2 4.5 2.2 3M10.4 4.5 8.2 7.5"/></svg></span></div>
+                <div class="lane">
+                  <span class="clip mus" style="left:0%;width:100%" data-toast="配乐：轻快民谣 · 92 BPM · 45s · 旁白时压低 8dB"><span class="nm">轻快民谣 · 92 BPM · 山野氛围</span></span>
+                </div>
+              </div>
+
+              <div class="track">
+                <div class="trk-head"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M3 8h2l2-4 2 8 2-5 2 1"/></svg><span>音效</span><span class="grow"></span><span class="mini" data-toast="音效轨：6 个环境音与转场音" aria-label="添加音效"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"><path d="M6 2.5v7M2.5 6h7"/></svg></span></div>
+                <div class="lane">
+                  <span class="clip sfx" style="left:9.11%;width:4.0%" data-toast="音效：撕开包装 · 4.1–5.9s"><span class="nm">撕开</span></span>
+                  <span class="clip sfx" style="left:13.11%;width:3.78%" data-toast="音效：倒水声 · 5.9–7.6s"><span class="nm">水声</span></span>
+                  <span class="clip sfx" style="left:25.33%;width:4.0%" data-toast="音效：冰块碰撞 · 11.4–13.2s"><span class="nm">冰块</span></span>
+                  <span class="clip sfx" style="left:32.0%;width:4.0%" data-toast="音效：倒奶 · 14.4–16.2s"><span class="nm">倒奶</span></span>
+                  <span class="clip sfx" style="left:56.0%;width:4.0%" data-toast="音效：山风 · 25.2–27.0s"><span class="nm">山风</span></span>
+                  <span class="clip sfx" style="left:94.67%;width:5.33%" data-toast="音效：Logo 落版 · 42.6–45.0s"><span class="nm">Logo</span></span>
+                </div>
+              </div>
+
+              <div class="playhead" aria-hidden="true"></div>
+            </div>
+          </div>
+        </section>
+
+        <aside class="inspector" aria-label="导出设置">
+          <div class="ins-head"><span>导出成片</span><span class="grow"></span><span class="tag ok">可导出</span></div>
+          <div class="ins-body">
+            <div class="ins-sec">
+              <div class="ins-sec-h"><span>文件名</span><span class="grow"></span><span class="more">保存到 exports/</span></div>
+              <div class="export-fname"><span>山野咖啡_45s_1080p</span><span class="ext">.mp4</span></div>
+            </div>
+            <div class="ins-sec">
+              <div class="ins-sec-h"><span>规格</span></div>
+              <div class="kv"><span>容器</span><b>MP4 · H.264</b></div>
+              <div class="kv"><span>分辨率</span><b class="mono">1920 × 1080</b></div>
+              <div class="kv"><span>帧率</span><b class="mono">30 fps</b></div>
+              <div class="kv"><span>码率</span><b class="mono">8 Mbps</b></div>
+              <div class="kv"><span>音频</span><b>AAC · 192 kbps · 48 kHz</b></div>
+              <div class="kv"><span>预计大小</span><b class="mono">约 42 MB</b></div>
+            </div>
+            <div class="ins-sec">
+              <div class="ins-sec-h"><span>导出检查</span><span class="grow"></span><span class="more">5 项</span></div>
+              <div class="check-list">
+                <div class="check-item"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m3 8.5 3.2 3L13 4.5"/></svg>12/12 镜头就绪<span class="r">本地 1 · 云 11</span></div>
+                <div class="check-item"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m3 8.5 3.2 3L13 4.5"/></svg>配音与画面对齐<span class="r">12 段</span></div>
+                <div class="check-item"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m3 8.5 3.2 3L13 4.5"/></svg>字幕已生成并烧录<span class="r">18 条</span></div>
+                <div class="check-item"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m3 8.5 3.2 3L13 4.5"/></svg>音乐响度达标<span class="r">-14 LUFS</span></div>
+                <div class="check-item warn"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.8 14 13H2Z"/><path d="M8 6.6v3M8 11.4v.2"/></svg>第 08 镜比音乐重拍晚 0.3s<span class="r">可忽略</span></div>
+              </div>
+              <div class="fhint">云素材已下载到 assets/；导出检查不阻塞导出。</div>
+            </div>
+            <div class="ins-sec">
+              <div class="ins-sec-h"><span>范围</span></div>
+              <div class="kv"><span>时间</span><b class="mono">00:00 – 00:45</b></div>
+              <div class="kv"><span>包含</span><b>正片 + 片尾包装</b></div>
+              <div class="kv"><span>封面</span><b>第 03 镜首帧</b></div>
+            </div>
+            <div class="ins-sec">
+              <div class="ins-sec-h"><span>上次导出</span></div>
+              <div class="fbox">山野咖啡_45s_v2.mp4 · 今天 16:52 · 41.6 MB</div>
+              <div style="margin-top:6px"><button class="btn sm ghost" type="button" data-toast="已在资源管理器中定位上次导出的文件">打开文件夹</button></div>
+            </div>
+          </div>
+          <div class="ins-foot">
+            <button class="btn sm primary" type="button" data-toast="已开始导出：山野咖啡_45s_1080p.mp4 · 约 42 MB · 预计 1 分 10 秒">导出 MP4（约 42 MB）</button>
+            <button class="btn sm ghost" type="button" data-toast="已导出工程文件（含分镜、提示词与时间线 JSON）">仅导出工程</button>
+          </div>
+        </aside>
+      </div>
+    </main>
+
+    <aside class="dsh" aria-label="DSH 助手">
+      <div class="dsh-head">
+        <span class="dsh-logo">D</span>
+        <div class="who"><b>DSH</b><span>视频助手 · 已接管时间线与合成</span></div>
+        <span class="tag info">当前项目</span>
+      </div>
+      <div class="dsh-body">
+        <div class="dsh-date">今天 17:26</div>
+        <div class="msg me">把片尾 CTA 改成「现在下单，尝一口山野」</div>
+        <div class="msg">
+          <span class="who"><i></i>DSH</span>
+          已更新第 12 镜字幕与旁白，并重新生成配音，耗时 <b>18 秒</b>、<b>¥0.60</b>。时间线已自动重排到 <b>45.0s</b>。
+          <div class="msg-actions">
+            <button class="btn sm primary" type="button" data-toast="已重新合成：预计 1 分 10 秒">重新合成</button>
+            <button class="btn sm" type="button" data-toast="差异：第 12 镜字幕与旁白更新，其余 11 镜未变">只看差异</button>
+          </div>
+        </div>
+        <div class="msg">
+          <span class="who"><i></i>DSH</span>
+          已按分镜顺序拼接 12 镜 + 片尾，转场统一为 <b>0.4s 淡入淡出</b>；字幕按旁白断句为 <b>18 条</b>，响度已压到 <b>-14 LUFS</b>。
+        </div>
+        <div class="msg msg-suggest">
+          <span class="who"><i></i>DSH · 建议</span>
+          第 <b>08 镜</b>比音乐重拍晚 <b>0.3s</b>，裁掉开头 0.3s 会更跟拍，也不会影响旁白对齐。
+          <div class="msg-actions">
+            <button class="btn sm" type="button" data-toast="已裁掉第 08 镜开头 0.3s，时间线自动重排为 44.7s">应用对齐</button>
+            <button class="btn sm ghost" type="button" data-toast="已忽略该建议">忽略</button>
+          </div>
+        </div>
+      </div>
+      <div class="dsh-foot">
+        <div class="composer"><span>比如：把第 8 镜对齐重拍，或导出 9:16 版本…</span><button class="send" type="button" data-toast="原型示意：发送给 DSH 视频助手">↑</button></div>
+        <div class="dsh-hint">Enter 发送 · 改时间线前会先展示影响范围</div>
+      </div>
+    </aside>
+  </div>
+</div>
+
+<div class="scene">
+  <b>视频工作台 · 成片与导出</b>
+  <span>01 工作流 → 02 分镜板 → 03 成片导出 → 04 模板与任务 → 05 模型与供应商</span>
+  <a href="04-templates.html">下一屏：模板与任务 →</a>
+</div>
+<script src="proto.js"></script>
+</body>
+</html>

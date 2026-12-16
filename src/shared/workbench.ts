@@ -5,7 +5,7 @@
  * 记忆文件的读取和活动落盘在 main/workbench.ts，避免渲染层直接碰文件系统。
  */
 
-export type WorkbenchId = 'dev' | 'design' | 'memory'
+export type WorkbenchId = 'dev' | 'design' | 'video' | 'memory'
 
 /** 活动可以来自工作台，也可以来自壳层（截图、设置、切换工作台）。 */
 export type WorkbenchArea = WorkbenchId | 'shell'
@@ -36,6 +36,13 @@ export const WORKBENCHES: readonly WorkbenchDefinition[] = [
     status: 'ready',
   },
   {
+    id: 'video',
+    label: '视频',
+    title: '视频工作台',
+    description: '脚本分镜、本地/云模型生成、时间线与导出',
+    status: 'ready',
+  },
+  {
     id: 'memory',
     label: '记忆',
     title: '记忆',
@@ -47,7 +54,7 @@ export const WORKBENCHES: readonly WorkbenchDefinition[] = [
 export const DEFAULT_WORKBENCH: WorkbenchId = 'dev'
 
 export function isWorkbenchId(value: unknown): value is WorkbenchId {
-  return value === 'dev' || value === 'design' || value === 'memory'
+  return value === 'dev' || value === 'design' || value === 'video' || value === 'memory'
 }
 
 export function isWorkbenchArea(value: unknown): value is WorkbenchArea {
@@ -156,6 +163,34 @@ export const APP_CAPABILITIES: readonly AppCapability[] = [
     workbench: 'design',
     title: '原型预览',
     detail: '交互原型与多尺寸预览',
+    status: 'ready',
+  },
+  {
+    id: 'video.storyboard',
+    workbench: 'video',
+    title: '视频脚本与分镜',
+    detail: '主题、脚本拆解、分镜表与镜头提示词编辑',
+    status: 'ready',
+  },
+  {
+    id: 'video.providers',
+    workbench: 'video',
+    title: '本地 / 云模型',
+    detail: 'ComfyUI、Ollama、可灵、即梦的接入、测试与路由设置',
+    status: 'ready',
+  },
+  {
+    id: 'video.generate',
+    workbench: 'video',
+    title: '逐镜生成与队列',
+    detail: '按镜头提交本地/云任务、进度、重试与取消',
+    status: 'ready',
+  },
+  {
+    id: 'video.export',
+    workbench: 'video',
+    title: '成片时间线与导出',
+    detail: '顺序拼接镜头并通过 FFmpeg 导出 MP4',
     status: 'ready',
   },
   {

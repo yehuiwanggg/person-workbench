@@ -1,0 +1,73 @@
+/* 视频工作台原型设计变量：颜色/字体/圆角/阴影只从这里取。 */
+:root {
+  /* 背景与表面：暖绿灰，与开发/设计工作台同一套 */
+  --bg: #f4f6f3;
+  --surface: #ffffff;
+  --surface-2: #fbfcfa;
+  --surface-3: #edf1ec;
+  --surface-4: #e4e9e3;
+
+  /* 文字：正文对比度 ≥ 4.5:1 */
+  --text: #1c211e;
+  --text-2: #3d4742;
+  --muted: #66726b;
+  --faint: #8d978f;
+
+  /* 线与主色 */
+  --line: #dfe5df;
+  --line-strong: #cad3cc;
+  --primary: #2f5d50;
+  --primary-hover: #275045;
+  --primary-weak: #e6efe9;
+  --accent: #c8763f;
+  --accent-weak: #f8ecdf;
+
+  /* 状态 */
+  --ok: #3c7a5b;
+  --ok-weak: #e6f0ea;
+  --warn: #a9761a;
+  --warn-weak: #f8f0dc;
+  --err: #b4453a;
+  --err-weak: #f8e8e5;
+
+  /* 深色播放器与预览区 */
+  --ink: #121714;
+  --ink-2: #1b221e;
+  --ink-3: #273029;
+  --on-ink: #eef3ef;
+  --on-ink-muted: #9eada4;
+  --on-ink-line: rgba(255, 255, 255, 0.13);
+
+  /* 形状 */
+  --r-sm: 6px;
+  --r-md: 10px;
+  --r-lg: 14px;
+  --r-pill: 999px;
+  --sh-1: 0 1px 2px rgba(28, 33, 30, 0.06);
+  --sh-2: 0 10px 28px rgba(28, 33, 30, 0.1);
+
+  /* 排版 */
+  --font: "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Microsoft YaHei", system-ui, sans-serif;
+  --mono: "Cascadia Code", ui-monospace, "JetBrains Mono", Consolas, monospace;
+  --fs-11: 11px;
+  --fs-12: 12px;
+  --fs-13: 13px;
+  --fs-14: 14px;
+  --fs-16: 16px;
+  --fs-20: 20px;
+  --fs-24: 24px;
+
+  /* 间距（4 的倍数） */
+  --s-1: 4px;
+  --s-2: 8px;
+  --s-3: 12px;
+  --s-4: 16px;
+  --s-5: 20px;
+  --s-6: 24px;
+  --s-8: 32px;
+
+  /* 窗口骨架尺寸 */
+  --topbar-h: 50px;
+  --right-w: 340px;
+  --inspector-w: 276px;
+}
