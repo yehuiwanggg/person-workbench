@@ -7,12 +7,25 @@
 // 项目/工作区、发消息、权限切换、模型切换、消息里的图片留给下一刀，避免把
 // 一个还没验证的协议一次写死。
 
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
+import { readFileSync, realpathSync, statSync } from 'node:fs'
+import { basename, extname, isAbsolute, relative, resolve, sep } from 'node:path'
 import { AttentionQueue } from './attention.js'
 
 const DEFAULT_TIMEOUT_MS = 15_000
 const REQUEST_TIMEOUT_MS = 8_000
 const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024
+// 手机端直接把截图显示在回复下方：限制单张大小，避免一次时间线响应把中继打满。
+const MAX_INLINE_IMAGE_BYTES = 10 * 1024 * 1024
+const MAX_MARKDOWN_IMAGES_PER_MESSAGE = 12
+const INLINE_IMAGE_TYPES = new Map([
+  ['.png', 'image/png'],
+  ['.jpg', 'image/jpeg'],
+  ['.jpeg', 'image/jpeg'],
+  ['.webp', 'image/webp'],
+  ['.gif', 'image/gif'],
+])
+const MARKDOWN_IMAGE_RE = /!\[[^\]]*\]\(\s*(?:<([^>\n]+)>|([^)\s]+))(?:\s+["'][^"']*["'])?\s*\)/g
 const MODES = new Set(['passthrough', 'bridge'])
 // 会话列表补 lastReplyAt 时的尾部事件窗口：一个 turn 的 user/assistant/tool 事件
 // 远少于 20 条，够覆盖最近一轮且不会把整条时间线拖回来。
@@ -173,6 +186,105 @@ function imageRefsOf(content) {
 
 /** 时间线正文里的图片引用缓存：App 请求图片字节时按 attachmentId 找回完整引用。 */
 const imageRefCache = new Map()
+
+/** 目标是否位于 root 目录内部（不把 root 本身当文件，也不允许 .. 越界）。 */
+function isWithinDirectory(root, candidate) {
+  const rel = relative(root, candidate)
+  return rel !== '' && rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel)
+}
+
+/**
+ * 解析 Markdown 图片目标。仅接受会话工作区内的本地图片：
+ * 绝对路径与相对路径都先归一化，再同时做词法边界、realpath 边界、文件大小和扩展名校验。
+ * 返回 null 时不转换成图片引用，原文保留，避免把工作区外路径暴露给手机端。
+ */
+function resolveWorkspaceImageFile(rawPath, cwd) {
+  let value = rawPath.trim()
+  if (value === '') return null
+  try {
+    value = decodeURIComponent(value)
+  } catch {
+    // 保留原文再交给路径校验；非法转义最终会因为文件不存在而失败。
+  }
+  if (/[\u0000-\u001f\u007f]/.test(value)) return null
+  // URL / data / file 等非本地路径；Windows 盘符（C:/、C:\）除外。
+  if (!/^[A-Za-z]:[\\/]/.test(value) && !value.startsWith('\\\\') && /^[A-Za-z][A-Za-z0-9+.-]*:/.test(value)) {
+    return null
+  }
+  const root = resolve(cwd)
+  const candidate = isAbsolute(value) ? resolve(value) : resolve(root, value)
+  if (!isWithinDirectory(root, candidate)) return null
+  let realRoot
+  let realPath
+  let info
+  try {
+    realRoot = realpathSync(root)
+    realPath = realpathSync(candidate)
+    info = statSync(realPath)
+  } catch {
+    return null
+  }
+  if (!isWithinDirectory(realRoot, realPath) || !info.isFile() || info.size <= 0 || info.size > MAX_INLINE_IMAGE_BYTES) {
+    return null
+  }
+  const mediaType = INLINE_IMAGE_TYPES.get(extname(realPath).toLowerCase())
+  if (!mediaType) return null
+  return { path: realPath, mediaType, name: basename(realPath) }
+}
+
+function registerWorkspaceImageRef(rawPath, sessionId, cwd) {
+  const resolved = resolveWorkspaceImageFile(rawPath, cwd)
+  if (resolved === null) return null
+  const digest = createHash('sha256').update(`${sessionId}\u0000${resolved.path}`).digest('hex').slice(0, 24)
+  const attachmentId = `file-${digest}`
+  imageRefCache.set(attachmentId, {
+    source: 'file',
+    sessionId,
+    cwd: resolve(cwd),
+    path: resolved.path,
+    mediaType: resolved.mediaType,
+    name: resolved.name,
+  })
+  return { attachmentId, mediaType: resolved.mediaType, name: resolved.name }
+}
+
+/**
+ * 把 assistant 正文里的工作区图片语法转成 imageRefs，并移除对应 Markdown 片段。
+ * 代码围栏内的示例不处理；无法安全转换的路径原样保留，避免静默丢内容。
+ */
+function extractWorkspaceMarkdownImages(text, sessionId, cwd) {
+  if (typeof text !== 'string' || !text.includes('![') || !sessionId || !cwd) return { text, refs: [] }
+  const lines = text.split('\n')
+  const refs = []
+  const seen = new Set()
+  let inFence = false
+  let changed = false
+  const cleaned = lines.map((line) => {
+    const trimmed = line.trim()
+    if (trimmed.startsWith('```')) {
+      inFence = !inFence
+      return line
+    }
+    if (inFence || !line.includes('![')) return line
+    const pattern = new RegExp(MARKDOWN_IMAGE_RE.source, 'g')
+    return line.replace(pattern, (match, anglePath, plainPath) => {
+      if (refs.length >= MAX_MARKDOWN_IMAGES_PER_MESSAGE) return match
+      const rawPath = String(anglePath ?? plainPath ?? '').trim()
+      if (rawPath === '') return match
+      const ref = registerWorkspaceImageRef(rawPath, sessionId, cwd)
+      if (ref === null) return match
+      if (!seen.has(ref.attachmentId)) {
+        seen.add(ref.attachmentId)
+        refs.push(ref)
+      }
+      changed = true
+      return ''
+    })
+  })
+  if (!changed) return { text, refs: [] }
+  const stripped = cleaned.join('\n').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim()
+  return { text: stripped, refs }
+}
 
 /** 工具结果/思考正文截断：手机上展开再长也没意义，还占内存和流量。 */
 function truncateText(text, limit) {
@@ -544,6 +656,9 @@ export class RemoteBridge {
     // 会话列表用的 lastReplyAt 缓存：sessionId -> { promptAt, running, lastReplyAt }。
     // promptAt 记的是算这个值时的 updatedAt，用来判断缓存是否还对得上当前这一轮。
     this.replyTimes = new Map()
+    // 会话工作区缓存：assistant 正文里的本地图片只能从会话 cwd 内读取。
+    this.sessionCwds = new Map()
+    this.sessionCwdPending = new Map()
   }
 
   start() {
@@ -794,6 +909,55 @@ export class RemoteBridge {
     return created
   }
 
+  /** 读取会话工作区；只在 assistant 正文含本地图片语法时才查一次并缓存。 */
+  async #sessionCwd(sessionId) {
+    if (this.sessionCwds.has(sessionId)) return this.sessionCwds.get(sessionId)
+    if (this.sessionCwdPending.has(sessionId)) return this.sessionCwdPending.get(sessionId)
+    const pending = (async () => {
+      try {
+        const controller = this.#service('sessionController', 'list')
+        const result = await controller.list({}, requestSignal())
+        const items = Array.isArray(result?.items) ? result.items : []
+        const found = items.find((item) => String(item?.sessionId ?? '') === sessionId)
+        const cwd = typeof found?.cwd === 'string' ? found.cwd : ''
+        if (cwd !== '') this.sessionCwds.set(sessionId, cwd)
+        return cwd
+      } catch {
+        return ''
+      }
+    })()
+    this.sessionCwdPending.set(sessionId, pending)
+    try {
+      return await pending
+    } finally {
+      this.sessionCwdPending.delete(sessionId)
+    }
+  }
+
+  /** 把 assistant 正文里的工作区本地图片转为手机端可渲染的 imageRefs。 */
+  async #attachMarkdownImages(sessionId, items) {
+    const needsImages = items.some((item) => (
+      item !== null
+      && item !== undefined
+      && item.kind === 'assistant'
+      && typeof item.text === 'string'
+      && item.text.includes('![')
+    ))
+    if (!needsImages) return items
+    const cwd = await this.#sessionCwd(sessionId)
+    if (cwd === '') return items
+    return items.map((item) => {
+      if (item === null || item === undefined || item.kind !== 'assistant' || typeof item.text !== 'string' || !item.text.includes('![')) return item
+      const extracted = extractWorkspaceMarkdownImages(item.text, sessionId, cwd)
+      if (extracted.refs.length === 0) return item
+      return {
+        ...item,
+        text: extracted.text,
+        imageRefs: [...(item.imageRefs ?? []), ...extracted.refs],
+      }
+    })
+  }
+
   async readTimeline(sessionId, options = {}) {
     if (typeof sessionId !== 'string' || sessionId.trim() === '') throw new Error('sessionId 不能为空')
     const controller = this.#service('sessionController', 'events')
@@ -808,9 +972,10 @@ export class RemoteBridge {
     if (Number.isSafeInteger(options.throughSeq) && options.throughSeq >= 0) request.throughSeq = options.throughSeq
     const page = await controller.events(request, requestSignal())
     const records = Array.isArray(page?.records) ? page.records : []
-    const items = records
+    const normalized = records
       .map((record) => normalizeEvent(record?.event))
       .filter((item) => item !== null)
+    const items = await this.#attachMarkdownImages(sessionId, normalized)
     return {
       sessionId,
       cursor: typeof page?.cursor === 'number' ? page.cursor : null,
@@ -888,6 +1053,29 @@ export class RemoteBridge {
     if (typeof attachmentId !== 'string' || attachmentId.trim() === '') throw badRequest('attachmentId 不能为空')
     const ref = imageRefCache.get(attachmentId)
     if (!ref) throw badRequest('图片引用不存在或时间线尚未加载', 'image_not_cached')
+    if (ref.source === 'file') {
+      if (ref.sessionId !== sessionId) throw badRequest('图片引用不属于当前会话', 'image_not_cached')
+      let realRoot
+      let realPath
+      let info
+      try {
+        realRoot = realpathSync(resolve(ref.cwd))
+        realPath = realpathSync(ref.path)
+        info = statSync(realPath)
+      } catch {
+        throw badRequest('图片文件不存在或已被移动', 'image_not_found')
+      }
+      const mediaType = INLINE_IMAGE_TYPES.get(extname(realPath).toLowerCase())
+      if (!mediaType || !isWithinDirectory(realRoot, realPath) || !info.isFile() || info.size <= 0 || info.size > MAX_INLINE_IMAGE_BYTES) {
+        throw badRequest('图片文件不可用', 'image_not_found')
+      }
+      return {
+        sessionId,
+        attachmentId,
+        mediaType,
+        data: readFileSync(realPath).toString('base64'),
+      }
+    }
     const store = this.#service('attachments', 'readImage')
     const stored = await store.readImage(ref, requestSignal(30_000))
     const bytes = stored?.data
@@ -1216,20 +1404,23 @@ export class RemoteBridge {
     )
     for await (const frame of stream) {
       if (frame?.type === 'snapshot') {
+        const normalized = (Array.isArray(frame.records) ? frame.records : [])
+          .map((record) => normalizeEvent(record?.event))
+          .filter((item) => item !== null)
         yield {
           type: 'snapshot',
           sessionId,
           cursor: typeof frame.cursor === 'number' ? frame.cursor : 0,
           hasMore: frame.hasMore === true,
-          items: (Array.isArray(frame.records) ? frame.records : [])
-            .map((record) => normalizeEvent(record?.event))
-            .filter((item) => item !== null),
+          items: await this.#attachMarkdownImages(sessionId, normalized),
         }
         continue
       }
       if (frame?.type === 'event') {
-        const item = normalizeEvent(frame.event)
-        if (item !== null) yield { type: 'event', sessionId, item }
+        const normalized = normalizeEvent(frame.event)
+        if (normalized === null) continue
+        const [item] = await this.#attachMarkdownImages(sessionId, [normalized])
+        if (item !== undefined) yield { type: 'event', sessionId, item }
         continue
       }
       if (frame?.type === 'assistant-stream') {

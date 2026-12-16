@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import test from 'node:test'
 
 import { normalizeEvent, RemoteBridge, textOf } from '../lib/bridge.js'
@@ -1078,6 +1081,71 @@ test('readSessionImage 用时间线缓存引用读字节', async () => {
   assert.equal(result.mediaType, 'image/png')
   assert.equal(result.data, 'AQID')
   bridge.dispose()
+})
+
+test('assistant 正文里的工作区图片转为 imageRefs，并保留越界/非图片原文', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'pw-bridge-image-'))
+  const outside = join(tmpdir(), `pw-bridge-outside-${process.pid}-${Date.now()}.png`)
+  try {
+    mkdirSync(join(root, 'shots'))
+    const bytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3, 4])
+    const imagePath = join(root, 'shots', 'preview.png')
+    const textPath = join(root, 'shots', 'notes.txt')
+    writeFileSync(imagePath, bytes)
+    writeFileSync(textPath, 'not an image')
+    writeFileSync(outside, bytes)
+    const slash = (value) => value.replace(/\\/g, '/')
+    const records = [
+      {
+        type: 'event',
+        event: {
+          type: 'assistant/message',
+          seq: 2,
+          time: 2,
+          data: { message: { content: [{ type: 'text', text: `看截图：\n\n![预览](${slash(imagePath)})\n\n![外链](http://example.com/a.png)\n![外部](${slash(outside)})\n![文本](${slash(textPath)})` }] } },
+        },
+      },
+      {
+        type: 'event',
+        event: {
+          type: 'assistant/message',
+          seq: 3,
+          time: 3,
+          data: { message: { content: [{ type: 'text', text: '相对路径：![相对](shots/preview.png)' }] } },
+        },
+      },
+    ]
+    const { ctx } = fakeHost({ sessions: [{ sessionId: 'session-a', cwd: root }], records })
+    const bridge = new RemoteBridge(ctx)
+    const page = await bridge.readTimeline('session-a', { maxMessages: 10 })
+    const first = page.items[0]
+    const second = page.items[1]
+    assert.equal(first.imageRefs?.length, 1)
+    assert.match(first.imageRefs[0].attachmentId, /^file-[0-9a-f]{24}$/)
+    assert.equal(first.imageRefs[0].mediaType, 'image/png')
+    assert.equal(first.imageRefs[0].name, 'preview.png')
+    assert.ok(!first.text.includes('preview.png'))
+    assert.ok(first.text.includes('看截图'))
+    assert.ok(first.text.includes('![外链](http://example.com/a.png)'))
+    assert.ok(first.text.includes('![外部]('))
+    assert.ok(first.text.includes('![文本]('))
+
+    assert.equal(second.imageRefs?.length, 1)
+    assert.equal(second.imageRefs[0].attachmentId, first.imageRefs[0].attachmentId)
+    assert.equal(second.text, '相对路径：')
+
+    const fetched = await bridge.readSessionImage('session-a', first.imageRefs[0].attachmentId)
+    assert.equal(fetched.mediaType, 'image/png')
+    assert.equal(fetched.data, bytes.toString('base64'))
+    await assert.rejects(
+      () => bridge.readSessionImage('session-b', first.imageRefs[0].attachmentId),
+      (error) => error.code === 'image_not_cached',
+    )
+    bridge.dispose()
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+    rmSync(outside, { force: true })
+  }
 })
 
 test('getSessionChanges 返回一轮的改动清单', async () => {
