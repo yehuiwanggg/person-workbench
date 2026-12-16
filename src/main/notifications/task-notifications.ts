@@ -1,5 +1,6 @@
 import { get as httpGet, type ClientRequest } from 'node:http'
 import type { DesignSignal } from '../../shared/design'
+import type { VideoSignal } from '../../shared/video'
 import { consumeSseChunk, sseFrameData } from '../../shared/sse'
 
 /**
@@ -30,6 +31,7 @@ export class TaskNotificationWatcher {
   private readonly getPort: () => number | null
   private readonly onTurnEnd: (sessionId: string) => void
   private readonly onDesign: ((signal: DesignSignal) => void) | null
+  private readonly onVideo: ((signal: VideoSignal) => void) | null
   private timer: NodeJS.Timeout | null = null
   private reconnectTimer: NodeJS.Timeout | null = null
   private request: ClientRequest | null = null
@@ -41,10 +43,12 @@ export class TaskNotificationWatcher {
     getPort: () => number | null,
     onTurnEnd: (sessionId: string) => void,
     onDesign?: (signal: DesignSignal) => void,
+    onVideo?: (signal: VideoSignal) => void,
   ) {
     this.getPort = getPort
     this.onTurnEnd = onTurnEnd
     this.onDesign = onDesign ?? null
+    this.onVideo = onVideo ?? null
   }
 
   start(): void {
@@ -134,6 +138,14 @@ export class TaskNotificationWatcher {
         const root = (payload as { root?: unknown }).root
         if (this.onDesign && typeof root === 'string' && root) {
           this.onDesign(payload as unknown as DesignSignal)
+        }
+        return
+      }
+      // 视频工作台信号共用同一条 SSE：只负责切 tab，数据仍走 IPC。
+      if (payload.type === 'video') {
+        const root = (payload as { root?: unknown }).root
+        if (this.onVideo && typeof root === 'string' && root) {
+          this.onVideo(payload as unknown as VideoSignal)
         }
         return
       }

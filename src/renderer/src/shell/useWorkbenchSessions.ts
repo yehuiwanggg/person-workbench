@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Dispatch, SetStateAction } from 'react'
 import type { DevSessionCreateResponse } from '../../../shared/dev-workbench'
 import { designDirOf, projectRootOfDesign, sameDesignRoot } from '../../../shared/design'
-import { videoWorkspaceOf } from '../../../shared/video'
+import { projectRootOfVideo, videoWorkspaceOf } from '../../../shared/video'
 import type {
   RootSwitchRequest,
   WorkbenchSessionSummary,
@@ -88,6 +88,8 @@ export function useWorkbenchSessions({ url, port, sendOpenSession, setShellNotic
   const devRootRef = useRef<string | null>(null)
   // 设计信号若来自另一个项目，先请求切根；等 DevWorkbenchPane 切成功后再打开画布。
   const pendingDesignOpenRef = useRef<string | null>(null)
+  // 视频信号来自另一个项目时同理：等根切成功后再打开视频页。
+  const pendingVideoOpenRef = useRef<string | null>(null)
   // 视频页使用项目根下的 video/；若当前开发页停在 design/ 或 video/ 子目录，先切回真正的项目根。
   const designSessionPromiseRef = useRef<Promise<string | null> | null>(null)
   const designSessionPromiseRootRef = useRef<string | null>(null)
@@ -333,6 +335,7 @@ export function useWorkbenchSessions({ url, port, sendOpenSession, setShellNotic
     setDevSessionId(mapped)
     if (!root) {
       pendingDesignOpenRef.current = null
+      pendingVideoOpenRef.current = null
     }
     // 设计稿跟项目根走；根变了画布必须换，否则会继续展示上一个项目的 design/。
     setDesignRoot(root ? designDirOf(root) : null)
@@ -369,10 +372,21 @@ export function useWorkbenchSessions({ url, port, sendOpenSession, setShellNotic
         if (sessionId) sendOpenSession(sessionId)
       })
     }
+    // 视频信号同理：根切到它所属的项目后，再切视频页并打开 <项目>/video 会话。
+    const pendingVideo = pendingVideoOpenRef.current
+    if (pendingVideo && root && devSessionKey(root) === devSessionKey(projectRootOfVideo(pendingVideo))) {
+      pendingVideoOpenRef.current = null
+      workbenchSeqRef.current += 1
+      setWorkbenchSwitching(false)
+      setActiveWorkbench('video')
+      void ensureVideoSession(pendingVideo).then((sessionId) => {
+        if (sessionId) sendOpenSession(sessionId)
+      })
+    }
     if (!root || (activeWorkbench !== 'dev' && !activateDev)) return
     const name = root.split(/[\\/]/).filter(Boolean).pop() ?? root
     recordActivity('dev', `打开工作区 ${name}`, root, 'dev.workspace')
-  }, [activeWorkbench, clearPendingDevHistory, ensureDesignSession, recordActivity, sendOpenSession, setShellNotice])
+  }, [activeWorkbench, clearPendingDevHistory, ensureDesignSession, ensureVideoSession, recordActivity, sendOpenSession, setShellNotice])
 
   // 项目记忆注入由 DSH 插件的 agent/pre-step 完成；主进程需要先把当前项目的
   // 只读快照推给插件。引擎可能比页面晚就绪，所以 port 变化时也补一次。
@@ -479,6 +493,30 @@ export function useWorkbenchSessions({ url, port, sendOpenSession, setShellNotic
       }
     })
   }, [clearPendingDevHistory, ensureDesignSession, recordActivity, sendOpenSession])
+
+  // 模型调 video_open 时插件广播 type=video，主进程转成 video:signal。
+  // 这里只切页并打开 <项目>/video 会话；分镜、生成、导出仍由视频工作台自己做。
+  useEffect(() => {
+    return window.personWorkbench.video.onSignal((signal) => {
+      if (!signal || signal.type !== 'video' || !signal.root) return
+      const projectRoot = projectRootOfVideo(signal.root)
+      const current = devRootRef.current
+      if (!current || devSessionKey(current) !== devSessionKey(projectRoot)) {
+        // 不是当前项目：先请求切根，切成功后在 handleDevRootChange 里落到视频页。
+        pendingVideoOpenRef.current = signal.root
+        setRootRequest({ path: projectRoot, seq: ++rootRequestSeqRef.current })
+        return
+      }
+      pendingVideoOpenRef.current = null
+      workbenchSeqRef.current += 1
+      setWorkbenchSwitching(false)
+      setActiveWorkbench('video')
+      void ensureVideoSession(signal.root).then((sessionId) => {
+        if (sessionId) sendOpenSession(sessionId)
+      })
+      recordActivity('video', '打开视频工作台', signal.root, 'video.workbench')
+    })
+  }, [ensureVideoSession, recordActivity, sendOpenSession])
 
   const createHistorySession = useCallback(async (): Promise<void> => {
     if (!port) throw new Error('DSH 还没有启动')

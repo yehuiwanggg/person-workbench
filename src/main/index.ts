@@ -380,6 +380,12 @@ if (!gotLock) {
           mainWindow.webContents.send('design:signal', signal)
         }
       },
+      (signal) => {
+        // 视频信号同理：模型调 video_open 时让左侧切到视频页，不传业务数据。
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send('video:signal', signal)
+        }
+      },
     )
     taskWatcher.start()
     // 预览只剩设备模拟与系统浏览器两个 IPC；窗口生命周期不再由主进程维护。

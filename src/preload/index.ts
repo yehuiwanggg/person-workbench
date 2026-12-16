@@ -43,6 +43,7 @@ import type {
   VideoEvent,
   VideoMutationResult,
   VideoProviderTestResult,
+  VideoSignal,
   VideoWorkbenchState,
 } from '../shared/video'
 import type { DesignExportRequest, DesignExportResult, DesignSignal } from '../shared/design'
@@ -153,6 +154,13 @@ const api: PersonWorkbenchApi = {
       }
       ipcRenderer.on('video:event', listener)
       return () => ipcRenderer.removeListener('video:event', listener)
+    },
+    onSignal: (callback) => {
+      const listener = (_event: Electron.IpcRendererEvent, payload: VideoSignal): void => {
+        callback(payload)
+      }
+      ipcRenderer.on('video:signal', listener)
+      return () => ipcRenderer.removeListener('video:signal', listener)
     },
   },
   devWorkbench: {

@@ -5,6 +5,7 @@ import { buildMethods } from './lib/workbench/build.js'
 import { designMethods } from './lib/workbench/design.js'
 import { codeFlowMethods } from './lib/workbench/editflow.js'
 import { registerDesignTool } from './lib/design/tool.js'
+import { registerVideoTools } from './lib/video/tool.js'
 import { registerRunTool } from './lib/workbench/tool-run.js'
 import { registerPreviewTool } from './lib/workbench/tool-preview.js'
 import {
@@ -439,6 +440,9 @@ export function apply(ctx, config) {
     if (typeof runDisposer === 'function') inner.effect(() => runDisposer, 'dev-workbench: run tool')
     const previewDisposer = registerPreviewTool(inner)
     if (typeof previewDisposer === 'function') inner.effect(() => previewDisposer, 'dev-workbench: preview tool')
+    // 视频工作台工具：只读状态 + 打开界面；写操作仍然留给用户在面板里点。
+    const videoDisposer = registerVideoTools(inner, workbench)
+    if (typeof videoDisposer === 'function') inner.effect(() => videoDisposer, 'dev-workbench: video tools')
   })
 
   // 系统提示里的工作台能力清单：模型每一步都能看到有哪些面板、该用哪个工具。

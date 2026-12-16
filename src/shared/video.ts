@@ -296,6 +296,21 @@ export interface VideoApi {
   /** 查找本机 ComfyUI 与 Pony 类 checkpoint，并给出低显存默认工作流。 */
   discoverComfyUI: (input: { root?: string }) => Promise<VideoComfyDiscovery>
   onEvent: (callback: (event: VideoEvent) => void) => () => void
+  /** 模型侧 video_open 工具广播的信号：把左侧切到视频页。 */
+  onSignal: (callback: (signal: VideoSignal) => void) => () => void
+}
+
+/**
+ * 视频工作台信号。
+ * 目前只有 `open`：模型调 video_open 时让壳切到视频页；
+ * 具体读写仍走 IPC，不靠信号传数据。
+ */
+export interface VideoSignal {
+  type: 'video'
+  action: 'open'
+  root: string
+  reason?: string
+  at?: number
 }
 
 /**
