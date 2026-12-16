@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { DEFAULT_SUBTITLE_STYLE, subtitleForceStyle } from '../src/main/video/render/ffmpeg'
+import { DEFAULT_SUBTITLE_STYLE, subtitleForceStyle, subtitleStyleOf } from '../src/shared/subtitle-style'
 
 test('默认样式和早期硬编码的一致', () => {
   assert.equal(
@@ -36,4 +36,23 @@ test('位置与对齐映射到 ASS 的 Alignment', () => {
   assert.match(subtitleForceStyle({ position: 'top', align: 'right' }), /Alignment=9$/)
   // 不传位置/对齐时保持原来的底部居中
   assert.match(subtitleForceStyle({}), /Alignment=2$/)
+})
+
+test('subtitleStyleOf 把项目设置原样搬过来（漏字段会编译报错）', () => {
+  const style = subtitleStyleOf({
+    subtitleFontSize: 26,
+    subtitleMargin: 48,
+    subtitleOutline: false,
+    subtitlePosition: 'top',
+    subtitleAlign: 'right',
+  })
+  assert.deepEqual(style, {
+    fontSize: 26,
+    marginV: 48,
+    outline: false,
+    position: 'top',
+    align: 'right',
+  })
+  // 搬过来以后拼串和直接传对象完全等价
+  assert.equal(subtitleForceStyle(style), subtitleForceStyle({ fontSize: 26, marginV: 48, outline: false, position: 'top', align: 'right' }))
 })

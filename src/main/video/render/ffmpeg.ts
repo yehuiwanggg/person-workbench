@@ -2,6 +2,7 @@ import { spawn, spawnSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { subtitleForceStyle, type SubtitleStyle } from '../../../shared/subtitle-style'
 
 /**
  * FFmpeg 检测与导出。
@@ -230,39 +231,6 @@ export async function exportConcat(
  * @param srtName - 相对 `cwd` 的字幕文件名。
  * @param cwd - 字幕所在目录，同时作为 FFmpeg 工作目录。
  */
-export interface SubtitleStyle {
-  /** ASS 的 FontSize，libass 按 PlayRes 缩放，所以换画幅不用重设。 */
-  fontSize: number
-  /** 字幕离画面底部的距离。 */
-  marginV: number
-  /** 是否描边（深色背景上不开会糊）。 */
-  outline: boolean
-  /** 贴底（默认）还是贴顶；贴顶时 marginV 变成离顶距离。 */
-  position?: 'bottom' | 'top'
-  /** 水平对齐。 */
-  align?: 'left' | 'center' | 'right'
-}
-
-export const DEFAULT_SUBTITLE_STYLE: SubtitleStyle = { fontSize: 18, marginV: 24, outline: true }
-
-/** 拼 `force_style` 参数。抽成纯函数，方便单测和界面预览同源。 */
-export function subtitleForceStyle(style?: Partial<SubtitleStyle> | null): string {
-  const fontSize = Math.min(48, Math.max(8, Math.round(style?.fontSize ?? DEFAULT_SUBTITLE_STYLE.fontSize)))
-  const marginV = Math.min(200, Math.max(0, Math.round(style?.marginV ?? DEFAULT_SUBTITLE_STYLE.marginV)))
-  const outline = style?.outline ?? DEFAULT_SUBTITLE_STYLE.outline
-  // ASS 的 Alignment：1–3 贴底左/中/右，7–9 贴顶左/中/右。
-  const column = style?.align === 'left' ? 1 : style?.align === 'right' ? 3 : 2
-  const alignment = style?.position === 'top' ? column + 6 : column
-  return [
-    'FontName=Microsoft YaHei',
-    `FontSize=${String(fontSize)}`,
-    `Outline=${outline ? '1' : '0'}`,
-    'Shadow=0',
-    `MarginV=${String(marginV)}`,
-    `Alignment=${String(alignment)}`,
-  ].join(',')
-}
-
 export async function burnSubtitles(
   ffmpegPath: string,
   videoPath: string,

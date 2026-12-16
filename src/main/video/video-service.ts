@@ -73,6 +73,7 @@ import { wanxiangProvider } from './providers/wanxiang'
 import { VideoSecretStore } from './secrets'
 import { buildTemplateStoryboard } from './storyboard'
 import { buildPonyWorkflow, PONY_STEPS } from './providers/pony-workflow'
+import { subtitleStyleOf } from '../../shared/subtitle-style'
 import { buildAudioMix, buildVoiceTrack, burnSubtitles, encodeImageClip, exportConcat, extractCover, muxAudio, resolveFfmpeg, runFfmpeg } from './render/ffmpeg'
 import { listWindowsVoices, synthesizeToWav } from './voice'
 import { musicTrackSeconds, overflowShots, planVoiceSegments } from '../../shared/audio'
@@ -1930,13 +1931,7 @@ export class VideoService {
             preset: quality.preset,
             cwd: exportDir,
             signal,
-            subtitleStyle: {
-              fontSize: project.subtitleFontSize,
-              marginV: project.subtitleMargin,
-              outline: project.subtitleOutline,
-              position: project.subtitlePosition,
-              align: project.subtitleAlign,
-            },
+            subtitleStyle: subtitleStyleOf(project),
             progress: {
               durationSec: totalSeconds || project.targetDuration,
               onProgress: (ratio) => report(0.72 + ratio * 0.24, `正在烧录字幕 ${Math.round(ratio * 100)}%`),
