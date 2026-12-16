@@ -542,6 +542,7 @@ export class VideoService {
   private startPromise: Promise<void> | null = null
   private readonly ffmpegCache = new Map<string, string | null>()
   private comfyCache: { at: number; value: VideoComfyDiscovery } | null = null
+  private comfyReachCache: { at: number; value: boolean } | null = null
   private voicesCache: { at: number; value: VideoVoiceOption[] } | null = null
   private readonly tempRoot: string | null
 
@@ -765,6 +766,35 @@ export class VideoService {
     return discovered.installed && discovered.suggestedModel ? 'comfyui' : 'mock'
   }
 
+  /**
+   * 和同步版一样，但会先确认 ComfyUI 真的在跑。
+   *
+   * 「装了但没启动」是最常见的情况：老逻辑会把它当默认 Provider，新用户第一次
+   * 「生成画面」就整批失败。探测一次 /system_stats（800ms 超时，结果缓存 30 秒）。
+   */
+  private async defaultImageProviderAsync(): Promise<VideoProviderId> {
+    const discovered = this.comfyDiscovery()
+    if (!discovered.installed || !discovered.suggestedModel) return 'mock'
+    if (await this.comfyReachable(discovered.baseUrl)) return 'comfyui'
+    return 'mock'
+  }
+
+  /** ComfyUI 的 HTTP 端口通不通；缓存 30 秒，避免每次建项目都等一次超时。 */
+  private async comfyReachable(baseUrl: string): Promise<boolean> {
+    if (this.comfyReachCache && now() - this.comfyReachCache.at < 30_000) return this.comfyReachCache.value
+    let value = false
+    try {
+      const response = await fetch(`${baseUrl.replace(/\/+$/, '')}/system_stats`, {
+        signal: AbortSignal.timeout(800),
+      })
+      value = response.ok
+    } catch {
+      value = false
+    }
+    this.comfyReachCache = { at: now(), value }
+    return value
+  }
+
   async discoverComfyUI(): Promise<VideoComfyDiscovery> {
     await this.start()
     return this.comfyDiscovery(true)
@@ -979,7 +1009,9 @@ export class VideoService {
     }
     const root = join(projectsDir, slug)
     await mkdir(root, { recursive: true })
-    const project = { ...defaultProject(root, this.defaultImageProvider()), name: label }
+    // 新项目默认用哪个画面 Provider：只有 ComfyUI 真在跑才选它，否则用 Mock。
+    // 光看「装没装」会让新用户第一次生成画面全军覆没（连不上 8188，8 条全红）。
+    const project = { ...defaultProject(root, await this.defaultImageProviderAsync()), name: label }
     await writeJsonAtomic(join(root, PROJECT_FILE), project)
     await writeJsonAtomic(join(root, STORYBOARD_FILE), { version: 1, shots: [] })
     return { root, state: await this.openProject(root) }
