@@ -49,9 +49,10 @@ import { wanxiangProvider } from './providers/wanxiang'
 import { VideoSecretStore } from './secrets'
 import { buildTemplateStoryboard } from './storyboard'
 import { buildPonyWorkflow, PONY_STEPS } from './providers/pony-workflow'
-import { buildVoiceTrack, burnSubtitles, encodeImageClip, exportConcat, muxAudio, resolveFfmpeg } from './render/ffmpeg'
+import { buildAudioMix, buildVoiceTrack, burnSubtitles, encodeImageClip, exportConcat, muxAudio, resolveFfmpeg } from './render/ffmpeg'
 import { synthesizeToWav } from './voice'
-import { overflowShots, planVoiceSegments } from '../../shared/audio'
+import { musicTrackSeconds, overflowShots, planVoiceSegments } from '../../shared/audio'
+import { isMusicMood, musicMoodLabel, synthesizeMusic, type MusicMood } from './music'
 
 const MAX_TASKS = 300
 const MAX_WORKFLOW_JSON = 1_500_000
@@ -361,6 +362,8 @@ function defaultProject(root: string, imageProvider: VideoProviderId = 'mock'): 
     workflowName: '自由创作',
     assignments: { script: 'template', image: imageProvider, voice: 'planned', music: 'planned' },
     subtitles: false,
+    musicFile: null,
+    musicVolume: 0.4,
     createdAt: stamp,
     updatedAt: stamp,
     exportedAt: null,
@@ -402,6 +405,8 @@ function normalizeProject(raw: unknown, root: string, imageProvider: VideoProvid
     workflowName: clampString(raw.workflowName, 80, base.workflowName),
     assignments,
     subtitles: typeof raw.subtitles === 'boolean' ? raw.subtitles : base.subtitles,
+    musicFile: typeof raw.musicFile === 'string' && raw.musicFile ? raw.musicFile : null,
+    musicVolume: clampNumber(raw.musicVolume, 0, 1, base.musicVolume),
     createdAt: typeof raw.createdAt === 'number' ? raw.createdAt : base.createdAt,
     updatedAt: typeof raw.updatedAt === 'number' ? raw.updatedAt : base.updatedAt,
     exportedAt: typeof raw.exportedAt === 'number' ? raw.exportedAt : null,
@@ -789,6 +794,7 @@ export class VideoService {
       tasks,
       settings: runtimeSettings,
       templates: [...VIDEO_TEMPLATES],
+      musicUrl: project.musicFile ? this.media.register(join(this.projectPaths(root).assetsDir, project.musicFile)) : null,
       exportMissing: this.exportFileMissing(root, project),
       exportStale: exportIsStale(project.exportedAt, shots),
       updatedAt: now(),
@@ -999,6 +1005,10 @@ export class VideoService {
       if (typeof patch.requireUploadConfirm === 'boolean') project.requireUploadConfirm = patch.requireUploadConfirm
       if (typeof patch.workflowName === 'string') project.workflowName = clampString(patch.workflowName, 80, project.workflowName)
       if (typeof patch.subtitles === 'boolean') project.subtitles = patch.subtitles
+      if (patch.musicFile === null || typeof patch.musicFile === 'string') {
+        project.musicFile = typeof patch.musicFile === 'string' && patch.musicFile ? patch.musicFile : null
+      }
+      if (typeof patch.musicVolume === 'number') project.musicVolume = clampNumber(patch.musicVolume, 0, 1, project.musicVolume)
       if (typeof patch.exportDir === 'string') {
         const nextDir = patch.exportDir.trim()
         if (nextDir && !isAbsolute(nextDir)) throw new Error('导出目录必须是绝对路径，例如 D:\\video-exports')
@@ -1229,6 +1239,43 @@ export class VideoService {
   }
 
   /**
+   * 背景音乐：本地合成一条与成片等长的底噪音乐。
+   *
+   * 不接云 Provider——没有账号的机器也要能把整条链路跑完。旧配乐在成功后删除，
+   * 失败则保留原文件，避免点一次「重新生成」把可用的音乐弄丢。
+   */
+  async generateMusic(input: { root: string; mood?: string }): Promise<VideoMutationResult> {
+    await this.start()
+    const root = await this.validateRoot(input.root)
+    const ffmpeg = this.ffmpegResolved()
+    if (!ffmpeg) {
+      throw new Error('未找到 FFmpeg。请安装 FFmpeg 并在「模型」页填写 ffmpeg.exe 路径，或设置 PERSON_WORKBENCH_FFMPEG')
+    }
+    const mood: MusicMood = isMusicMood(input.mood) ? input.mood : 'calm'
+    const shots = await this.loadShots(root)
+    const project = await this.ensureProject(root)
+    const duration = musicTrackSeconds(shots, project.targetDuration)
+    const paths = this.projectPaths(root)
+    const fileName = `music-${Date.now()}.wav`
+    await synthesizeMusic(ffmpeg, join(paths.assetsDir, fileName), duration, mood)
+    const previous = project.musicFile
+    await this.exclusive(async () => {
+      const latest = await this.ensureProject(root)
+      latest.musicFile = fileName
+      latest.updatedAt = now()
+      await this.saveProject(root, latest)
+    })
+    if (previous && previous !== fileName) {
+      await rm(join(paths.assetsDir, previous), { force: true }).catch(() => undefined)
+    }
+    this.emit('state', root)
+    return {
+      state: await this.stateOf(root),
+      message: `已生成${musicMoodLabel(mood)}配乐：${duration.toFixed(1)} 秒（本地合成）`,
+    }
+  }
+
+  /**
    * 配音生成：用本地 TTS（Windows System.Speech）把每镜旁白念出来存成 WAV。
    *
    * 逐条串行合成：起一堆 PowerShell 进程既慢又容易打爆内存，而单条旁白通常
@@ -1381,23 +1428,41 @@ export class VideoService {
       // 配音：有配音的镜头才合成音轨，没有配音的镜头补等长静音保持音画对位。
       const voicePlan = planVoiceSegments(done)
       const voiced = voicePlan.filter((segment) => segment.voiceFile !== null)
+      const musicFile = project.musicFile && existsSync(join(paths.assetsDir, project.musicFile))
+        ? join(paths.assetsDir, project.musicFile)
+        : null
+      const totalSeconds = voicePlan.reduce((sum, segment) => sum + segment.durationSec, 0)
       let sourcePath = concatPath
       let voiceNote = ''
-      if (voiced.length) {
+      // 配音和配乐统一混成一条音轨再合进画面：两条轨各自 mux 会互相覆盖。
+      if (voiced.length || musicFile) {
         try {
-          const trackPath = join(tempDir, 'voice-track.wav')
-          await buildVoiceTrack(ffmpeg, voicePlan.map((segment) => ({
-            voicePath: segment.voiceFile ? join(paths.assetsDir, segment.voiceFile) : null,
-            durationSec: segment.durationSec,
-          })), trackPath, tempDir)
+          let voiceTrack: string | null = null
+          if (voiced.length) {
+            voiceTrack = join(tempDir, 'voice-track.wav')
+            await buildVoiceTrack(ffmpeg, voicePlan.map((segment) => ({
+              voicePath: segment.voiceFile ? join(paths.assetsDir, segment.voiceFile) : null,
+              durationSec: segment.durationSec,
+            })), voiceTrack, tempDir)
+          }
+          const trackPath = join(tempDir, 'audio-track.wav')
+          await buildAudioMix(ffmpeg, {
+            voicePath: voiceTrack,
+            musicPath: musicFile,
+            musicVolume: project.musicVolume,
+            durationSec: totalSeconds || project.targetDuration,
+          }, trackPath)
           const mixedPath = join(tempDir, 'mixed.mp4')
           await muxAudio(ffmpeg, concatPath, trackPath, mixedPath)
           sourcePath = mixedPath
           const overflow = overflowShots(voicePlan).length
-          voiceNote = `（含配音 ${voiced.length} 镜${overflow ? `，${overflow} 镜旁白超出镜头时长已截断` : ''}）`
+          const parts: string[] = []
+          if (voiced.length) parts.push(`配音 ${voiced.length} 镜${overflow ? `（${overflow} 镜旁白超出镜头时长已截断）` : ''}`)
+          if (musicFile) parts.push(`配乐音量 ${Math.round(project.musicVolume * 100)}%`)
+          voiceNote = parts.length ? `（含${parts.join('，')}）` : ''
         } catch (error) {
-          // 配音合不进去时退回无声成片，别让整次导出报废。
-          voiceNote = `（配音合成失败，已导出无声成片：${errorMessage(error).slice(0, 80)}）`
+          // 音轨合不进去时退回无声成片，别让整次导出报废。
+          voiceNote = `（音轨合成失败，已导出无声成片：${errorMessage(error).slice(0, 80)}）`
         }
       }
       const srtText = project.subtitles ? buildSrt(done) : ''

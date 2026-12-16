@@ -66,7 +66,13 @@ export function WorkflowView({ state, busy, run, onTab }: VideoViewProps): React
       badge: '本地 TTS',
       sub: voicedCount ? `${voicedCount} / ${shots.length} 镜有配音` : '用系统语音朗读旁白',
     },
-    '音乐生成': { dot: 'idle', text: '待接入', cost: '¥0.00', badge: '音乐', sub: '后续迭代接入音乐' },
+    '音乐生成': {
+      dot: project.musicFile ? 'run' : 'idle',
+      text: project.musicFile ? '已生成' : '待运行',
+      cost: '¥0.00',
+      badge: '本地合成',
+      sub: project.musicFile ? `音量 ${Math.round(project.musicVolume * 100)}% · 导出时混入` : '合成一条与成片等长的背景音乐',
+    },
     '字幕生成': {
       dot: subtitleCount ? 'run' : 'idle',
       text: subtitleCount ? `${subtitleCount} 条` : '待运行',
@@ -85,7 +91,7 @@ export function WorkflowView({ state, busy, run, onTab }: VideoViewProps): React
         : '待运行',
       cost: '¥0.00', badge: 'MP4', sub: `${project.resolution} · ${project.fps}fps`,
     },
-  }), [done.length, failed.length, imageProvider, localCount, cloudCount, pictureCost, project.aspect, project.exportFile, project.fps, project.resolution, project.style, project.targetDuration, running.length, scriptProvider, settings.ffmpegAvailable, shots.length, state.exportMissing, state.exportStale, totalDuration])
+  }), [done.length, failed.length, imageProvider, localCount, cloudCount, pictureCost, project.aspect, project.exportFile, project.fps, project.musicFile, project.musicVolume, project.resolution, project.style, project.targetDuration, running.length, scriptProvider, settings.ffmpegAvailable, shots.length, state.exportMissing, state.exportStale, totalDuration])
 
   const saveParameters = async (): Promise<void> => {
     const duration = Number(durationDraft)
@@ -125,6 +131,24 @@ export function WorkflowView({ state, busy, run, onTab }: VideoViewProps): React
 
   const generateVoice = async (): Promise<void> => {
     await run((projectRoot) => window.personWorkbench.video.generateVoice({ root: projectRoot }))
+  }
+
+  const generateMusic = async (): Promise<void> => {
+    await run((projectRoot) => window.personWorkbench.video.generateMusic({ root: projectRoot }))
+  }
+
+  const setMusicVolume = (value: number): void => {
+    void run((projectRoot) => window.personWorkbench.video.updateProject({
+      root: projectRoot,
+      patch: { musicVolume: value },
+    }))
+  }
+
+  const clearMusic = (): void => {
+    void run((projectRoot) => window.personWorkbench.video.updateProject({
+      root: projectRoot,
+      patch: { musicFile: null },
+    }))
   }
 
   const toggleSubtitles = (): void => {
@@ -202,6 +226,7 @@ export function WorkflowView({ state, busy, run, onTab }: VideoViewProps): React
         settings={settings}
         exportMissing={state.exportMissing}
         exportStale={state.exportStale}
+        musicUrl={state.musicUrl}
         busy={busy}
         topicDraft={topicDraft}
         styleDraft={styleDraft}
@@ -218,6 +243,9 @@ export function WorkflowView({ state, busy, run, onTab }: VideoViewProps): React
         onGenerateSubtitles={() => void generateSubtitles()}
         onToggleSubtitles={toggleSubtitles}
         onGenerateVoice={() => void generateVoice()}
+        onGenerateMusic={() => void generateMusic()}
+        onMusicVolume={setMusicVolume}
+        onClearMusic={clearMusic}
         onAssignProvider={assignProvider}
         onTab={onTab}
       />

@@ -21,6 +21,8 @@ interface WorkflowInspectorProps {
   exportMissing: boolean
   /** 导出后分镜又改过，成片不是最新内容。 */
   exportStale: boolean
+  /** 配乐的本地可播地址；没有配乐时为 null。 */
+  musicUrl: string | null
   busy: boolean
   topicDraft: string
   styleDraft: string
@@ -37,19 +39,25 @@ interface WorkflowInspectorProps {
   onGenerateSubtitles: () => void
   onToggleSubtitles: () => void
   onGenerateVoice: () => void
+  onGenerateMusic: () => void
+  onMusicVolume: (value: number) => void
+  onClearMusic: () => void
   onAssignProvider: (kind: 'script' | 'image', id: VideoProviderId) => void
   onTab: (tab: VideoWorkbenchTab) => void
 }
 
 export function WorkflowInspector(props: WorkflowInspectorProps): ReactElement {
   const {
-    selected, status, project, shots, providers, settings, exportMissing, exportStale, busy,
+    selected, status, project, shots, providers, settings, exportMissing, exportStale, musicUrl, busy,
     topicDraft, styleDraft, durationDraft, aspectDraft, imageProvider,
     onTopicDraft, onStyleDraft, onDurationDraft, onAspectDraft,
     onSaveParameters, onGenerateStoryboard, onGenerateShots, onAssignProvider, onTab,
     onGenerateSubtitles,
     onToggleSubtitles,
     onGenerateVoice,
+    onGenerateMusic,
+    onMusicVolume,
+    onClearMusic,
   } = props
   const scriptProviders = providers.filter((item) => item.capability === 'text')
   const videoProviders = providers.filter((item) => item.capability === 'video')
@@ -145,8 +153,26 @@ export function WorkflowInspector(props: WorkflowInspectorProps): ReactElement {
 
         {selected === '音乐生成' ? (
           <div className="ins-sec">
-            <div className="fbox">音乐生成属于后续迭代（需要接云音乐 Provider）；当前版本打通脚本 → 分镜 → 画面 → 配音 → 字幕 → FFmpeg 导出。</div>
-            <div className="fhint">背景音乐接入后按音量自动压低旁白，不会盖住配音。</div>
+            <div className="kv"><span>配乐来源</span><b>本地合成（{project.musicFile ? '已生成' : '未生成'}）</b></div>
+            <div className="frow">
+              <span className="flabel">音量</span>
+              <div className="fctrl">
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  step={5}
+                  value={Math.round(project.musicVolume * 100)}
+                  disabled={busy || !project.musicFile}
+                  onChange={(event) => onMusicVolume(Number(event.target.value) / 100)}
+                  aria-label="配乐音量"
+                />
+                <span className="mono">{Math.round(project.musicVolume * 100)}%</span>
+              </div>
+            </div>
+            <div className="fbox ins-gap">导出时配乐和旁白混成一条音轨，配乐按这里的音量压低，不会盖住配音。</div>
+            {musicUrl ? <audio className="voice-preview" controls src={musicUrl} /> : null}
+            <div className="fhint">本地合成用的是几个正弦音叠成的底噪音乐，接真 Provider 前的占位。</div>
           </div>
         ) : null}
 
@@ -231,7 +257,14 @@ export function WorkflowInspector(props: WorkflowInspectorProps): ReactElement {
           </>
         ) : null}
         {selected === '音乐生成' ? (
-          <button className="btn sm" type="button" onClick={() => onTab('models')}>查看模型分配</button>
+          <>
+            {project.musicFile ? (
+              <button className="btn sm ghost" type="button" disabled={busy} onClick={onClearMusic}>移除配乐</button>
+            ) : null}
+            <button className="btn sm primary" type="button" disabled={busy} onClick={onGenerateMusic}>
+              {project.musicFile ? '重新生成' : '生成配乐'}
+            </button>
+          </>
         ) : null}
       </div>
     </aside>

@@ -243,6 +243,58 @@ export async function buildVoiceTrack(
   ], 10 * 60 * 1000)
 }
 
+/**
+ * 把旁白和配乐混成一条最终音轨。
+ *
+ * 老版本 FFmpeg 的 amix 会按输入数自动衰减（两个输入各减半），所以先把两路
+ * 各乘 2 再混，混完正好回到原音量；配乐再按 `musicVolume` 额外压低。
+ * 只有一路时直接转码/调音量，不做混音。
+ */
+export async function buildAudioMix(
+  ffmpegPath: string,
+  input: { voicePath: string | null; musicPath: string | null; musicVolume: number; durationSec: number },
+  outputPath: string,
+): Promise<void> {
+  const volume = Math.min(1, Math.max(0, Number.isFinite(input.musicVolume) ? input.musicVolume : 0.4))
+  const duration = Math.max(0.2, input.durationSec).toFixed(3)
+  if (input.voicePath && input.musicPath) {
+    const filter = [
+      '[0:a]volume=2[voice]',
+      `[1:a]volume=${(volume * 2).toFixed(3)}[music]`,
+      '[voice][music]amix=inputs=2:duration=first[out]',
+    ].join(',')
+    await runFfmpeg(ffmpegPath, [
+      '-y', '-hide_banner', '-loglevel', 'error',
+      '-i', input.voicePath,
+      '-i', input.musicPath,
+      '-filter_complex', filter,
+      '-map', '[out]', '-ac', '1', '-ar', '44100', '-t', duration,
+      outputPath,
+    ], 10 * 60 * 1000)
+    return
+  }
+  if (input.musicPath) {
+    await runFfmpeg(ffmpegPath, [
+      '-y', '-hide_banner', '-loglevel', 'error',
+      '-i', input.musicPath,
+      '-af', `volume=${volume.toFixed(3)},apad`,
+      '-ac', '1', '-ar', '44100', '-t', duration,
+      outputPath,
+    ], 10 * 60 * 1000)
+    return
+  }
+  if (input.voicePath) {
+    await runFfmpeg(ffmpegPath, [
+      '-y', '-hide_banner', '-loglevel', 'error',
+      '-i', input.voicePath,
+      '-af', 'apad', '-ac', '1', '-ar', '44100', '-t', duration,
+      outputPath,
+    ], 10 * 60 * 1000)
+    return
+  }
+  throw new Error('没有可混合的音轨')
+}
+
 /** 把音轨合进成片；画面直接拷贝，不重新编码。 */
 export async function muxAudio(
   ffmpegPath: string,

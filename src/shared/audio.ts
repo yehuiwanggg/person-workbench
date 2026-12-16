@@ -91,3 +91,20 @@ export function planVoiceSegments(
 export function overflowShots(segments: readonly VoiceSegmentPlan[]): VoiceSegmentPlan[] {
   return segments.filter((segment) => segment.voiceFile !== null && segment.voiceDurationSec > segment.durationSec + 0.05)
 }
+
+/**
+ * 配乐该做多长。
+ *
+ * 优先按已完成镜头的总时长来，成片多长音乐就多长；一镜都没有时退回项目目标时长，
+ * 免得用户先在「音乐」节点点生成却拿到一条 0 秒的音轨。
+ */
+export function musicTrackSeconds(
+  shots: readonly Pick<VideoShot, 'durationSec' | 'status'>[],
+  fallbackSeconds: number,
+): number {
+  const total = shots
+    .filter((shot) => shot.status === 'done')
+    .reduce((sum, shot) => sum + (Number.isFinite(shot.durationSec) ? Math.max(0, shot.durationSec) : 0), 0)
+  const value = total > 0 ? total : Number.isFinite(fallbackSeconds) ? fallbackSeconds : 30
+  return Math.min(600, Math.max(3, Math.round(value * 10) / 10))
+}

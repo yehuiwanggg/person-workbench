@@ -128,6 +128,8 @@ const api: PersonWorkbenchApi = {
       ipcRenderer.invoke('video:generate-subtitles', input) as Promise<VideoMutationResult>,
     generateVoice: (input) =>
       ipcRenderer.invoke('video:generate-voice', input) as Promise<VideoMutationResult>,
+    generateMusic: (input) =>
+      ipcRenderer.invoke('video:generate-music', input) as Promise<VideoMutationResult>,
     cancelTask: (input) =>
       ipcRenderer.invoke('video:cancel-task', input) as Promise<VideoMutationResult>,
     retryTask: (input) =>

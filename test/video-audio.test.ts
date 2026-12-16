@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { overflowShots, planVoiceSegments, wavInfo } from '../src/shared/audio'
+import { musicTrackSeconds, overflowShots, planVoiceSegments, wavInfo } from '../src/shared/audio'
 
 /** 造一段最小可用的 PCM WAV 头 + 指定长度的 data。 */
 function makeWav(dataBytes: number, sampleRate = 22050, channels = 1, bits = 16): Uint8Array {
@@ -59,4 +59,17 @@ test('配音超过镜头时长的镜头能被挑出来', () => {
     { index: 3, durationSec: 2, voiceFile: null, voiceDurationSec: 0, status: 'done' },
   ])
   assert.deepEqual(overflowShots(plan).map((item) => item.index), [1])
+})
+
+test('配乐时长按已完成镜头的总时长算，没有镜头时退回目标时长', () => {
+  const done = [
+    { durationSec: 4, status: 'done' as const },
+    { durationSec: 3.5, status: 'done' as const },
+    { durationSec: 9, status: 'idle' as const },
+  ]
+  assert.equal(musicTrackSeconds(done, 20), 7.5)
+  assert.equal(musicTrackSeconds([], 45), 45)
+  // 兜底值也要落在合理区间：太短的音乐没有意义，太长会拖慢导出。
+  assert.equal(musicTrackSeconds([], 0), 3)
+  assert.equal(musicTrackSeconds([], 9999), 600)
 })

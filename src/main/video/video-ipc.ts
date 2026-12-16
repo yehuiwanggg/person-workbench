@@ -93,6 +93,14 @@ export function registerVideoIpc(service: VideoService, getWindow: WindowProvide
     return service.generateVoice({ root: ensureRoot(input.root), shotIds })
   })
 
+  handle<VideoMutationResult>('video:generate-music', (_event, raw) => {
+    const input = (raw && typeof raw === 'object' ? raw : {}) as { root?: unknown; mood?: unknown }
+    return service.generateMusic({
+      root: ensureRoot(input.root),
+      mood: typeof input.mood === 'string' ? input.mood : undefined,
+    })
+  })
+
   handle<VideoMutationResult>('video:retry-task', (_event, raw) => {
     const input = (raw && typeof raw === 'object' ? raw : {}) as { root?: unknown; taskId?: unknown }
     return service.retryTask({ root: ensureRoot(input.root), taskId: String(input.taskId ?? '') })

@@ -80,6 +80,10 @@ export interface VideoProject {
   assignments: VideoModelAssignments
   /** 导出时把字幕烧进成片；关闭时只写 sidecar .srt。 */
   subtitles: boolean
+  /** 背景音乐文件（assets/ 下相对名）；为空表示还没有配乐。 */
+  musicFile: string | null
+  /** 配乐在成片里的音量（相对旁白），0–1。 */
+  musicVolume: number
   createdAt: number
   updatedAt: number
   exportedAt: number | null
@@ -103,6 +107,8 @@ export type VideoProjectPatch = Partial<Pick<
   | 'requireUploadConfirm'
   | 'workflowName'
   | 'subtitles'
+  | 'musicFile'
+  | 'musicVolume'
   | 'exportDir'
 >> & {
   assignments?: Partial<VideoModelAssignments>
@@ -245,6 +251,8 @@ export interface VideoWorkbenchState {
   tasks: VideoTaskView[]
   settings: VideoRuntimeSettings
   templates: VideoTemplate[]
+  /** 配乐的本地可播地址；没有配乐时为 null。 */
+  musicUrl: string | null
   /**
    * 上次导出的成片是否还在导出目录里。
    * 用户可能手工挪走/删掉成片，界面不能继续显示一个不存在的文件。
@@ -300,6 +308,8 @@ export interface VideoApi {
   generateSubtitles: (input: { root: string }) => Promise<VideoMutationResult>
   /** 用本地 TTS 给每镜旁白配音，导出时合成到成片音轨。 */
   generateVoice: (input: { root: string; shotIds?: string[] }) => Promise<VideoMutationResult>
+  /** 本地合成一条与成片等长的背景音乐。 */
+  generateMusic: (input: { root: string; mood?: string }) => Promise<VideoMutationResult>
   cancelTask: (input: { root: string; taskId: string }) => Promise<VideoMutationResult>
   retryTask: (input: { root: string; taskId: string }) => Promise<VideoMutationResult>
   exportVideo: (input: { root: string; fileName?: string }) => Promise<VideoMutationResult & { path: string }>
