@@ -29,7 +29,7 @@ function resolutionOptions(aspect: VideoAspect, current: string): string[] {
   return current && !base.includes(current) ? [current, ...base] : base
 }
 
-export function TimelineView({ root, state, busy, run, onTab, notify }: VideoViewProps): ReactElement {
+export function TimelineView({ root, state, busy, exportProgress, run, onTab, notify }: VideoViewProps): ReactElement {
   const { project, shots, settings } = state
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [exportNameDraft, setExportNameDraft] = useState(`${project.name}_${String(project.targetDuration)}s`)
@@ -424,6 +424,17 @@ export function TimelineView({ root, state, busy, run, onTab, notify }: VideoVie
             {busy ? '导出中…' : '导出 MP4'}
           </button>
         </div>
+        {exportProgress ? (
+          <div className="export-progress" role="status" aria-live="polite">
+            <div className="export-progress-head">
+              <span>{exportProgress.phase || '正在导出'}</span>
+              <span className="mono">{Math.round(exportProgress.progress * 100)}%</span>
+            </div>
+            <div className="export-progress-track">
+              <span style={{ width: `${Math.round(exportProgress.progress * 100)}%` }} />
+            </div>
+          </div>
+        ) : null}
       </aside>
     </div>
   )

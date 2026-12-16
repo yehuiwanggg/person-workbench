@@ -276,9 +276,13 @@ export interface VideoMutationResult {
 }
 
 export interface VideoEvent {
-  type: 'state' | 'task' | 'provider'
+  type: 'state' | 'task' | 'provider' | 'export'
   root: string | null
   taskId?: string
+  /** 导出进度（0–1），只在 type === 'export' 时有值。 */
+  progress?: number
+  /** 当前导出阶段的中文说明。 */
+  phase?: string
   at: number
 }
 

@@ -12,6 +12,8 @@ export interface VideoViewProps {
   root: string
   state: VideoWorkbenchState
   busy: boolean
+  /** 导出进行中的进度（0–1）与阶段说明；不在导出时为 null。 */
+  exportProgress: { progress: number; phase: string } | null
   run: VideoRun
   onTab: (tab: VideoWorkbenchTab) => void
   onHandoff: (text: string) => Promise<boolean>

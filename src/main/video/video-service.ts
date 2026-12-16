@@ -561,6 +561,21 @@ export class VideoService {
     }
   }
 
+  /** 导出进度：只带比例和阶段文案，不刷新整份状态，避免长任务刷屏。 */
+  private emitExport(root: string, progress: number, phase: string): void {
+    try {
+      this.onEvent({
+        type: 'export',
+        root,
+        progress: Math.min(1, Math.max(0, progress)),
+        phase,
+        at: now(),
+      })
+    } catch {
+      // 同上。
+    }
+  }
+
   private ffmpegResolved(): string | null {
     const key = this.settings.ffmpegPath
     if (this.ffmpegCache.has(key)) return this.ffmpegCache.get(key) ?? null
@@ -1403,6 +1418,10 @@ export class VideoService {
     const inputs: string[] = []
     const temporary: string[] = []
     const tempDir = await mkdtemp(join(tmpdir(), 'person-workbench-export-'))
+    // 导出进度按阶段权重折算：拼接占大头，烧字幕次之，其余很快。
+    const totalExportSeconds = done.reduce((sum, shot) => sum + (Number.isFinite(shot.durationSec) ? shot.durationSec : 0), 0)
+    const report = (progress: number, phase: string): void => this.emitExport(root, progress, phase)
+    report(0.02, '准备导出')
     try {
       let index = 0
       for (const shot of done) {
@@ -1437,7 +1456,11 @@ export class VideoService {
         fps: project.fps,
         crf: quality.crf,
         preset: quality.preset,
+      }, {
+        durationSec: totalExportSeconds,
+        onProgress: (ratio) => report(0.05 + ratio * 0.5, `正在拼接画面 ${Math.round(ratio * 100)}%`),
       })
+      report(0.56, '画面拼接完成')
       // 配音：有配音的镜头才合成音轨，没有配音的镜头补等长静音保持音画对位。
       const voicePlan = planVoiceSegments(done)
       const voiced = voicePlan.filter((segment) => segment.voiceFile !== null)
@@ -1449,6 +1472,7 @@ export class VideoService {
       let voiceNote = ''
       // 配音和配乐统一混成一条音轨再合进画面：两条轨各自 mux 会互相覆盖。
       if (voiced.length || musicFile) {
+        report(0.6, '正在合成音轨')
         try {
           let voiceTrack: string | null = null
           if (voiced.length) {
@@ -1468,6 +1492,7 @@ export class VideoService {
           const mixedPath = join(tempDir, 'mixed.mp4')
           await muxAudio(ffmpeg, concatPath, trackPath, mixedPath, quality.audioKbps)
           sourcePath = mixedPath
+          report(0.7, '音轨已合入成片')
           const overflow = overflowShots(voicePlan).length
           const parts: string[] = []
           if (voiced.length) parts.push(`配音 ${voiced.length} 镜${overflow ? `（${overflow} 镜旁白超出镜头时长已截断）` : ''}`)
@@ -1483,6 +1508,7 @@ export class VideoService {
       if (srtText) {
         const srtName = `${stem}.srt`
         await writeFile(join(exportDir, srtName), srtText, 'utf8')
+        report(0.72, '正在烧录字幕')
         try {
           await burnSubtitles(ffmpeg, sourcePath, srtName, outputPath, {
             width: dimensions.width,
@@ -1491,6 +1517,10 @@ export class VideoService {
             crf: quality.crf,
             preset: quality.preset,
             cwd: exportDir,
+            progress: {
+              durationSec: totalSeconds || project.targetDuration,
+              onProgress: (ratio) => report(0.72 + ratio * 0.24, `正在烧录字幕 ${Math.round(ratio * 100)}%`),
+            },
           })
           subtitleNote = `（含字幕 ${srtName}）`
         } catch (error) {
@@ -1499,12 +1529,14 @@ export class VideoService {
           subtitleNote = `（字幕烧录失败，已保留 ${srtName}：${errorMessage(error).slice(0, 80)}）`
         }
       } else {
+        report(0.9, '正在写入成片')
         await copyFile(sourcePath, outputPath)
       }
       // 封面：从成片里抽一帧存成同名 jpg，平台发布时直接拿去当封面。
       let coverNote = ''
       if (project.exportCover) {
         const coverName = `${stem}_cover.jpg`
+        report(0.97, '正在生成封面')
         try {
           await extractCover(ffmpeg, outputPath, join(exportDir, coverName), Math.min(1, totalSeconds / 2))
           coverNote = `（含封面 ${coverName}）`
@@ -1519,6 +1551,7 @@ export class VideoService {
         latest.updatedAt = now()
         await this.saveProject(root, latest)
       })
+      report(1, '导出完成')
       this.emit('state', root)
       return {
         state: await this.stateOf(root),

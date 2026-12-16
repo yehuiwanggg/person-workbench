@@ -8,6 +8,7 @@ export interface VideoWorkbenchController {
   error: string | null
   notice: string | null
   busy: boolean
+  exportProgress: { progress: number; phase: string } | null
   refresh: () => Promise<void>
   run: <T extends VideoMutationResult>(action: (root: string) => Promise<T>) => Promise<T | null>
   setNotice: (text: string | null) => void
@@ -27,9 +28,11 @@ export function useVideoWorkbench(
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [exportProgress, setExportProgress] = useState<{ progress: number; phase: string } | null>(null)
   const rootRef = useRef(workspaceRoot)
   rootRef.current = workspaceRoot
   const refreshTimerRef = useRef<number | null>(null)
+  const exportClearRef = useRef<number | null>(null)
 
   const refresh = useCallback(async (): Promise<void> => {
     const root = rootRef.current
@@ -73,6 +76,21 @@ export function useVideoWorkbench(
     if (!active || !workspaceRoot) return
     const unsubscribe = window.personWorkbench.video.onEvent((event) => {
       if (event.root && event.root !== rootRef.current) return
+      // 导出进度是高频事件：只更新进度条，不触发整份状态刷新。
+      if (event.type === 'export') {
+        if (typeof event.progress === 'number') {
+          setExportProgress({ progress: event.progress, phase: event.phase ?? '' })
+          if (exportClearRef.current !== null) window.clearTimeout(exportClearRef.current)
+          // 100% 之后留一会儿再收起，让用户看到确实完成了。
+          if (event.progress >= 1) {
+            exportClearRef.current = window.setTimeout(() => {
+              exportClearRef.current = null
+              setExportProgress(null)
+            }, 2000)
+          }
+        }
+        return
+      }
       if (refreshTimerRef.current !== null) window.clearTimeout(refreshTimerRef.current)
       refreshTimerRef.current = window.setTimeout(() => {
         refreshTimerRef.current = null
@@ -81,6 +99,10 @@ export function useVideoWorkbench(
     })
     return () => {
       unsubscribe()
+      if (exportClearRef.current !== null) {
+        window.clearTimeout(exportClearRef.current)
+        exportClearRef.current = null
+      }
       if (refreshTimerRef.current !== null) {
         window.clearTimeout(refreshTimerRef.current)
         refreshTimerRef.current = null
@@ -110,6 +132,8 @@ export function useVideoWorkbench(
       return result
     } catch (failure) {
       if (rootRef.current === root) setError(errorText(failure))
+      // 导出失败时进度条不能停在半路。
+      setExportProgress(null)
       return null
     } finally {
       setBusy(false)
@@ -118,5 +142,5 @@ export function useVideoWorkbench(
 
   const clearError = useCallback(() => setError(null), [])
 
-  return { state, loading, error, notice, busy, refresh, run, setNotice, clearError }
+  return { state, loading, error, notice, busy, exportProgress, refresh, run, setNotice, clearError }
 }

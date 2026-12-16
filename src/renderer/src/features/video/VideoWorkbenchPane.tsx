@@ -28,7 +28,7 @@ const TABS: Array<{ id: VideoWorkbenchTab; label: string }> = [
 
 export function VideoWorkbenchPane({ workspaceRoot, active, onHandoff }: VideoWorkbenchPaneProps): ReactElement | null {
   const controller = useVideoWorkbench(workspaceRoot, active)
-  const { state, loading, error, notice, busy, refresh, run, setNotice, clearError } = controller
+  const { state, loading, error, notice, busy, exportProgress, refresh, run, setNotice, clearError } = controller
   const [tab, setTab] = useState<VideoWorkbenchTab>('workflow')
 
   useEffect(() => {
@@ -82,6 +82,7 @@ export function VideoWorkbenchPane({ workspaceRoot, active, onHandoff }: VideoWo
         root={state.root}
         state={state}
         busy={busy}
+        exportProgress={exportProgress}
         run={run}
         onTab={setTab}
         onHandoff={onHandoff}
@@ -94,6 +95,7 @@ export function VideoWorkbenchPane({ workspaceRoot, active, onHandoff }: VideoWo
         root={state.root}
         state={state}
         busy={busy}
+        exportProgress={exportProgress}
         run={run}
         onTab={setTab}
         onHandoff={onHandoff}
@@ -106,6 +108,7 @@ export function VideoWorkbenchPane({ workspaceRoot, active, onHandoff }: VideoWo
         root={state.root}
         state={state}
         busy={busy}
+        exportProgress={exportProgress}
         run={run}
         onTab={setTab}
         onHandoff={onHandoff}
@@ -118,6 +121,7 @@ export function VideoWorkbenchPane({ workspaceRoot, active, onHandoff }: VideoWo
         root={state.root}
         state={state}
         busy={busy}
+        exportProgress={exportProgress}
         run={run}
         onTab={setTab}
         onHandoff={onHandoff}
@@ -130,6 +134,7 @@ export function VideoWorkbenchPane({ workspaceRoot, active, onHandoff }: VideoWo
         root={state.root}
         state={state}
         busy={busy}
+        exportProgress={exportProgress}
         run={run}
         onTab={setTab}
         onHandoff={onHandoff}

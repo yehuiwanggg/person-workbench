@@ -1946,3 +1946,36 @@
     animation-duration: 0.01ms !important;
   }
 }
+
+/* 导出进度：长片导出时给一条会动的进度条，避免让人以为卡死。 */
+.video-workbench .export-progress {
+  flex: none;
+  padding: 10px 14px 12px;
+  border-top: 1px solid var(--line);
+  background: var(--surface-2);
+}
+
+.video-workbench .export-progress-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--muted);
+  margin-bottom: 6px;
+}
+
+.video-workbench .export-progress-track {
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(28, 33, 30, 0.08);
+  overflow: hidden;
+}
+
+.video-workbench .export-progress-track span {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent, #2f5d50);
+  transition: width 0.25s ease-out;
+}

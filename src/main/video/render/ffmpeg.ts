@@ -24,6 +24,13 @@ export interface ExportOptions {
 const DEFAULT_CRF = 20
 const DEFAULT_PRESET = 'veryfast'
 
+/** 单次 FFmpeg 调用上报进度的回调（0–1）。 */
+export interface ProgressSink {
+  onProgress: (ratio: number) => void
+  /** 本次调用处理的总时长，用来把 out_time 换算成比例。 */
+  durationSec: number
+}
+
 export function resolveFfmpeg(preferred: string, extras: string[] = []): string | null {
   const candidates: string[] = []
   const add = (value: string | undefined): void => {
@@ -54,20 +61,48 @@ function tail(value: string, max = 600): string {
   return text.length > max ? text.slice(text.length - max) : text
 }
 
+/**
+ * 从 FFmpeg `-progress` 的输出片段里取最新进度。
+ *
+ * FFmpeg 每 ~0.5 秒写一批 `key=value` 行，其中 `out_time_ms` 实际单位是微秒
+ * （历史命名，至今没改）。解析成 0–1 的比例，供进度条使用。
+ * @returns 解析不到或时长无效时返回 null。
+ */
+export function parseFfmpegProgress(chunk: string, durationSec: number): number | null {
+  if (!Number.isFinite(durationSec) || durationSec <= 0) return null
+  const matches = [...chunk.matchAll(/out_time_ms=(\d+)/g)]
+  if (!matches.length) return null
+  const latest = Number(matches[matches.length - 1][1])
+  if (!Number.isFinite(latest)) return null
+  return Math.min(1, Math.max(0, latest / 1_000_000 / durationSec))
+}
+
 export function runFfmpeg(
   executable: string,
   args: string[],
   timeoutMs = 30 * 60 * 1000,
   signal?: AbortSignal,
-  options: { cwd?: string } = {},
+  options: {
+    cwd?: string
+    /** 需要进度时传入：FFmpeg 会把 `-progress` 的输出写到 stdout。 */
+    onProgress?: (ratio: number) => void
+    /** 进度分母：成片总时长（秒）。 */
+    durationSec?: number
+  } = {},
 ): Promise<{ stderr: string }> {
   return new Promise((resolve, reject) => {
-    const child = spawn(executable, args, {
+    const wantsProgress = typeof options.onProgress === 'function'
+    // -progress 是输出选项，必须放在输出路径前面。
+    const finalArgs = wantsProgress
+      ? [...args.slice(0, -1), '-progress', 'pipe:1', '-nostats', args[args.length - 1]]
+      : args
+    const child = spawn(executable, finalArgs, {
       windowsHide: true,
       stdio: ['ignore', 'pipe', 'pipe'],
       ...(options.cwd ? { cwd: options.cwd } : {}),
     })
     let stderr = ''
+    let stdout = ''
     let settled = false
     const finish = (fn: () => void): void => {
       if (settled) return
@@ -92,6 +127,16 @@ export function runFfmpeg(
       stderr += chunk.toString('utf8')
       if (stderr.length > 40_000) stderr = stderr.slice(-20_000)
     })
+    if (wantsProgress) {
+      // FFmpeg 的 -progress 是 key=value 行流；out_time_ms 实际是微秒（历史命名）。
+      child.stdout?.on('data', (chunk: Buffer) => {
+        stdout += chunk.toString('utf8')
+        if (stdout.length > 8000) stdout = stdout.slice(-4000)
+        const ratio = parseFfmpegProgress(stdout, options.durationSec ?? 0)
+        if (ratio === null) return
+        try { options.onProgress?.(ratio) } catch { /* 进度回调不能影响导出 */ }
+      })
+    }
     child.on('error', (error) => {
       finish(() => reject(new Error(`启动 FFmpeg 失败：${error.message}`)))
     })
@@ -164,10 +209,13 @@ export async function exportConcat(
   inputs: string[],
   outputPath: string,
   options: ExportOptions,
+  progress?: ProgressSink,
 ): Promise<void> {
   if (!inputs.length) throw new Error('没有可导出的镜头素材')
   const args = buildConcatArgs(inputs, outputPath, options)
-  await runFfmpeg(ffmpegPath, args, 45 * 60 * 1000)
+  await runFfmpeg(ffmpegPath, args, 45 * 60 * 1000, undefined, progress
+    ? { onProgress: progress.onProgress, durationSec: progress.durationSec }
+    : {})
 }
 
 /**
@@ -185,7 +233,7 @@ export async function burnSubtitles(
   videoPath: string,
   srtName: string,
   outputPath: string,
-  options: ExportOptions & { cwd: string },
+  options: ExportOptions & { cwd: string } & { progress?: ProgressSink },
 ): Promise<void> {
   const style = [
     'FontName=Microsoft YaHei',
@@ -207,7 +255,12 @@ export async function burnSubtitles(
     '-movflags', '+faststart', '-pix_fmt', 'yuv420p',
     outputPath,
   ]
-  await runFfmpeg(ffmpegPath, args, 45 * 60 * 1000, undefined, { cwd: options.cwd })
+  await runFfmpeg(ffmpegPath, args, 45 * 60 * 1000, undefined, {
+    cwd: options.cwd,
+    ...(options.progress
+      ? { onProgress: options.progress.onProgress, durationSec: options.progress.durationSec }
+      : {}),
+  })
 }
 
 /**
