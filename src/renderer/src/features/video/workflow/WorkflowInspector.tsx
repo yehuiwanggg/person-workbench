@@ -49,6 +49,7 @@ interface WorkflowInspectorProps {
   onGenerateMusic: () => void
   onMusicVolume: (value: number) => void
   onMusicMood: (mood: VideoMusicMood) => void
+  onSubtitleStyle: (patch: { subtitleFontSize?: number; subtitleMargin?: number; subtitleOutline?: boolean }) => void
   onClearMusic: () => void
   onAssignProvider: (kind: 'script' | 'image', id: VideoProviderId) => void
   onTab: (tab: VideoWorkbenchTab) => void
@@ -66,6 +67,7 @@ export function WorkflowInspector(props: WorkflowInspectorProps): ReactElement {
     onGenerateMusic,
     onMusicVolume,
     onMusicMood,
+    onSubtitleStyle,
     onClearMusic,
     voices,
     onVoiceChange,
@@ -253,6 +255,53 @@ export function WorkflowInspector(props: WorkflowInspectorProps): ReactElement {
             <div className="kv"><span>字幕来源</span><b>分镜字幕 / 旁白</b></div>
             <div className="kv"><span>已就绪</span><b className="mono">{shots.filter((shot) => (shot.subtitle || shot.narration).trim() !== '').length} / {shots.length}</b></div>
             <div className="kv"><span>烧进成片</span><b>{project.subtitles ? '开' : '关'}</b></div>
+            <div className="frow">
+              <span className="flabel">字号</span>
+              <div className="fctrl">
+                <input
+                  type="range"
+                  min={12}
+                  max={34}
+                  step={1}
+                  value={project.subtitleFontSize}
+                  disabled={busy || !project.subtitles}
+                  onChange={(event) => onSubtitleStyle({ subtitleFontSize: Number(event.target.value) })}
+                  aria-label="字幕字号"
+                />
+                <span className="mono">{project.subtitleFontSize}</span>
+              </div>
+            </div>
+            <div className="frow">
+              <span className="flabel">底边距</span>
+              <div className="fctrl">
+                <input
+                  type="range"
+                  min={0}
+                  max={80}
+                  step={4}
+                  value={project.subtitleMargin}
+                  disabled={busy || !project.subtitles}
+                  onChange={(event) => onSubtitleStyle({ subtitleMargin: Number(event.target.value) })}
+                  aria-label="字幕底边距"
+                />
+                <span className="mono">{project.subtitleMargin}</span>
+              </div>
+            </div>
+            <div className="frow">
+              <span className="flabel">描边</span>
+              <div className="fctrl">
+                <label className="switch">
+                  <input
+                    type="checkbox"
+                    checked={project.subtitleOutline}
+                    disabled={busy || !project.subtitles}
+                    onChange={(event) => onSubtitleStyle({ subtitleOutline: event.target.checked })}
+                    aria-label="字幕描边"
+                  />
+                  <span>{project.subtitleOutline ? '开' : '关'}</span>
+                </label>
+              </div>
+            </div>
             <div className="fbox ins-gap">{project.subtitles ? '导出时会用 FFmpeg 把字幕烧进画面，同时在导出目录留一份 .srt。' : '当前只在导出目录写一份 .srt；需要烧进画面时打开下方开关。'}</div>
             <div className="fhint">字幕按镜头顺序和时长排列，和成片的时间轴一致。</div>
           </div>

@@ -81,6 +81,12 @@ export interface VideoProject {
   assignments: VideoModelAssignments
   /** 导出时把字幕烧进成片；关闭时只写 sidecar .srt。 */
   subtitles: boolean
+  /** 烧录字幕的字号（ASS 的 FontSize；相对画面高度缩放，16–34 比较好看）。 */
+  subtitleFontSize: number
+  /** 字幕离画面底部的距离（ASS 的 MarginV）。 */
+  subtitleMargin: number
+  /** 给字幕加描边，深色/浅色背景上都更清楚。 */
+  subtitleOutline: boolean
   /** 背景音乐文件（assets/ 下相对名）；为空表示还没有配乐。 */
   musicFile: string | null
   /** 配乐在成片里的音量（相对旁白），0–1。 */
@@ -118,6 +124,9 @@ export type VideoProjectPatch = Partial<Pick<
   | 'requireUploadConfirm'
   | 'workflowName'
   | 'subtitles'
+  | 'subtitleFontSize'
+  | 'subtitleMargin'
+  | 'subtitleOutline'
   | 'musicFile'
   | 'musicVolume'
   | 'musicMood'
@@ -150,6 +159,9 @@ export const VIDEO_PROJECT_PATCH_KEYS: Record<keyof VideoProjectPatch, true> = {
   requireUploadConfirm: true,
   workflowName: true,
   subtitles: true,
+  subtitleFontSize: true,
+  subtitleMargin: true,
+  subtitleOutline: true,
   musicFile: true,
   musicVolume: true,
   musicMood: true,

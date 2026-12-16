@@ -230,21 +230,45 @@ export async function exportConcat(
  * @param srtName - 相对 `cwd` 的字幕文件名。
  * @param cwd - 字幕所在目录，同时作为 FFmpeg 工作目录。
  */
+export interface SubtitleStyle {
+  /** ASS 的 FontSize，libass 按 PlayRes 缩放，所以换画幅不用重设。 */
+  fontSize: number
+  /** 字幕离画面底部的距离。 */
+  marginV: number
+  /** 是否描边（深色背景上不开会糊）。 */
+  outline: boolean
+}
+
+export const DEFAULT_SUBTITLE_STYLE: SubtitleStyle = { fontSize: 18, marginV: 24, outline: true }
+
+/** 拼 `force_style` 参数。抽成纯函数，方便单测和界面预览同源。 */
+export function subtitleForceStyle(style?: Partial<SubtitleStyle> | null): string {
+  const fontSize = Math.min(48, Math.max(8, Math.round(style?.fontSize ?? DEFAULT_SUBTITLE_STYLE.fontSize)))
+  const marginV = Math.min(200, Math.max(0, Math.round(style?.marginV ?? DEFAULT_SUBTITLE_STYLE.marginV)))
+  const outline = style?.outline ?? DEFAULT_SUBTITLE_STYLE.outline
+  return [
+    'FontName=Microsoft YaHei',
+    `FontSize=${String(fontSize)}`,
+    `Outline=${outline ? '1' : '0'}`,
+    'Shadow=0',
+    `MarginV=${String(marginV)}`,
+    'Alignment=2',
+  ].join(',')
+}
+
 export async function burnSubtitles(
   ffmpegPath: string,
   videoPath: string,
   srtName: string,
   outputPath: string,
-  options: ExportOptions & { cwd: string } & { progress?: ProgressSink; signal?: AbortSignal },
+  options: ExportOptions & { cwd: string } & {
+    progress?: ProgressSink
+    signal?: AbortSignal
+    /** 字幕样式；不传时用下面这组默认值（和早期版本一致）。 */
+    subtitleStyle?: SubtitleStyle
+  },
 ): Promise<void> {
-  const style = [
-    'FontName=Microsoft YaHei',
-    'FontSize=18',
-    'Outline=1',
-    'Shadow=0',
-    'MarginV=24',
-    'Alignment=2',
-  ].join(',')
+  const style = subtitleForceStyle(options.subtitleStyle)
   const args = [
     '-y', '-hide_banner', '-loglevel', 'error',
     '-i', videoPath,

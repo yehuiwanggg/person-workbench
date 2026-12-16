@@ -158,6 +158,11 @@ export function WorkflowView({ state, busy, run, onTab }: VideoViewProps): React
     }))
   }
 
+  /** 字幕样式（字号/底边距/描边）：只改设置，下次导出烧字幕时生效。 */
+  const setSubtitleStyle = (patch: { subtitleFontSize?: number; subtitleMargin?: number; subtitleOutline?: boolean }): void => {
+    void run((projectRoot) => window.personWorkbench.video.updateProject({ root: projectRoot, patch }))
+  }
+
   /** 换情绪只改项目设置；重新生成配乐时会用这一档。 */
   const setMusicMood = (mood: VideoMusicMood): void => {
     void run((projectRoot) => window.personWorkbench.video.updateProject({
@@ -271,6 +276,7 @@ export function WorkflowView({ state, busy, run, onTab }: VideoViewProps): React
         onGenerateMusic={() => void generateMusic()}
         onMusicVolume={setMusicVolume}
         onMusicMood={setMusicMood}
+        onSubtitleStyle={setSubtitleStyle}
         onClearMusic={clearMusic}
         onAssignProvider={assignProvider}
         onTab={onTab}

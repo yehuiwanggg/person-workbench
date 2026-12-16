@@ -384,6 +384,9 @@ function defaultProject(root: string, imageProvider: VideoProviderId = 'mock'): 
     workflowName: '自由创作',
     assignments: { script: 'template', image: imageProvider, voice: 'planned', music: 'planned' },
     subtitles: false,
+    subtitleFontSize: 18,
+    subtitleMargin: 24,
+    subtitleOutline: true,
     musicFile: null,
     musicVolume: 0.4,
     musicMood: 'calm',
@@ -432,6 +435,9 @@ function normalizeProject(raw: unknown, root: string, imageProvider: VideoProvid
     workflowName: clampString(raw.workflowName, 80, base.workflowName),
     assignments,
     subtitles: typeof raw.subtitles === 'boolean' ? raw.subtitles : base.subtitles,
+    subtitleFontSize: Math.round(clampNumber(raw.subtitleFontSize, 8, 48, base.subtitleFontSize)),
+    subtitleMargin: Math.round(clampNumber(raw.subtitleMargin, 0, 200, base.subtitleMargin)),
+    subtitleOutline: typeof raw.subtitleOutline === 'boolean' ? raw.subtitleOutline : base.subtitleOutline,
     musicFile: typeof raw.musicFile === 'string' && raw.musicFile ? raw.musicFile : null,
     musicVolume: clampNumber(raw.musicVolume, 0, 1, base.musicVolume),
     musicMood: isVideoMusicMood(raw.musicMood) ? raw.musicMood : base.musicMood,
@@ -1211,6 +1217,9 @@ export class VideoService {
       if (typeof patch.requireUploadConfirm === 'boolean') project.requireUploadConfirm = patch.requireUploadConfirm
       if (typeof patch.workflowName === 'string') project.workflowName = clampString(patch.workflowName, 80, project.workflowName)
       if (typeof patch.subtitles === 'boolean') project.subtitles = patch.subtitles
+      if (typeof patch.subtitleFontSize === 'number') project.subtitleFontSize = Math.round(clampNumber(patch.subtitleFontSize, 8, 48, project.subtitleFontSize))
+      if (typeof patch.subtitleMargin === 'number') project.subtitleMargin = Math.round(clampNumber(patch.subtitleMargin, 0, 200, project.subtitleMargin))
+      if (typeof patch.subtitleOutline === 'boolean') project.subtitleOutline = patch.subtitleOutline
       if (patch.musicFile === null || typeof patch.musicFile === 'string') {
         project.musicFile = typeof patch.musicFile === 'string' && patch.musicFile ? patch.musicFile : null
       }
@@ -1913,6 +1922,11 @@ export class VideoService {
             preset: quality.preset,
             cwd: exportDir,
             signal,
+            subtitleStyle: {
+              fontSize: project.subtitleFontSize,
+              marginV: project.subtitleMargin,
+              outline: project.subtitleOutline,
+            },
             progress: {
               durationSec: totalSeconds || project.targetDuration,
               onProgress: (ratio) => report(0.72 + ratio * 0.24, `正在烧录字幕 ${Math.round(ratio * 100)}%`),
