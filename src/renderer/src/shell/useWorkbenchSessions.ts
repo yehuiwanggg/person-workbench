@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Dispatch, SetStateAction } from 'react'
 import type { DevSessionCreateResponse } from '../../../shared/dev-workbench'
 import { designDirOf, projectRootOfDesign, sameDesignRoot } from '../../../shared/design'
-import { projectRootOfVideo, videoWorkspaceOf } from '../../../shared/video'
+import { projectRootOfVideo, videoProjectsDir, videoWorkspaceOf } from '../../../shared/video'
 import type {
   RootSwitchRequest,
   WorkbenchSessionSummary,
@@ -13,7 +13,7 @@ import {
   type WorkbenchArea,
   type WorkbenchId,
 } from '../../../shared/workbench'
-import { clearDevSessionForRoot, devSessionForRoot, setDevSessionForRoot } from '../features/dev-workbench/project-session'
+import { clearDevSessionForRoot, devSessionForRoot, pruneDevSessionsUnder, setDevSessionForRoot } from '../features/dev-workbench/project-session'
 import { pathKey as devSessionKey } from '../features/dev-workbench/project-path'
 
 const WORKBENCH_STORAGE_KEY = 'person-workbench.workbench.v1'
@@ -374,6 +374,19 @@ export function useWorkbenchSessions({ url, port, sendOpenSession, setShellNotic
     }
     // 换了仓库就把视频项目选择复位：上一条片子的目录不属于新仓库。
     selectedVideoProjectRef.current = null
+    // 顺手对账多项目会话映射：删过（或手工删掉）的视频项目不该继续占着映射。
+    if (root) {
+      const videoWorkspace = videoWorkspaceOf(root)
+      if (videoWorkspace) {
+        void window.personWorkbench.video.listProjects({ workspaceRoot: videoWorkspace })
+          .then((projects) => {
+            pruneDevSessionsUnder(videoProjectsDir(videoWorkspace), projects.map((project) => project.root))
+          })
+          .catch(() => {
+            // 视频工作区可能还没建；对账失败不影响开发页。
+          })
+      }
+    }
     // 设计稿跟项目根走；根变了画布必须换，否则会继续展示上一个项目的 design/。
     setDesignRoot(root ? designDirOf(root) : null)
     // 启动时若停在设计页，根目录是异步恢复的，先前的“请先打开项目”提示要撤掉。

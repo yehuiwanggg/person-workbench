@@ -57,6 +57,13 @@ export function TimelineView({ root, state, busy, exportProgress, run, onTab, no
     setExportNameDraft(`${project.name}_${String(project.targetDuration)}s`)
   }, [project.id, project.name, project.targetDuration])
 
+  // 离开成片页（切 tab、切项目、切工作台）就停掉分享：局域网端口不该在后台一直开着。
+  useEffect(() => () => {
+    void window.personWorkbench.video.stopShare().catch(() => {
+      // 应用正在退出时停止分享失败无需打扰用户。
+    })
+  }, [])
+
   useEffect(() => {
     if (!shots.length) {
       setSelectedId(null)

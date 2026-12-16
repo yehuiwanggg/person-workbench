@@ -52,3 +52,36 @@ export function clearDevSessionForRoot(root: string): void {
   }
   fallback.delete(key)
 }
+
+/**
+ * 清理某个目录下已经不存在的项目映射。
+ *
+ * 只处理 prefix 下面的键：删过视频项目（或手工删了目录）后，映射里会留下指向
+ * 不存在目录的记录；同名目录再建出来时会误用旧会话。
+ */
+export function pruneDevSessionsUnder(prefix: string, validRoots: Iterable<string>): number {
+  const normalized = pathKey(prefix)
+  const valid = new Set([...validRoots].map((root) => pathKey(root)))
+  let removed = 0
+  try {
+    const bindings = readBindings()
+    let changed = false
+    for (const key of Object.keys(bindings)) {
+      if (!key.toLowerCase().startsWith(normalized)) continue
+      if (key.toLowerCase() === normalized) continue
+      if (valid.has(key.toLowerCase())) continue
+      delete bindings[key]
+      removed += 1
+      changed = true
+    }
+    if (changed) localStorage.setItem(STORAGE_KEY, JSON.stringify(bindings))
+  } catch {
+    // localStorage 不可用时跳过，只是少了清理。
+  }
+  for (const key of [...fallback.keys()]) {
+    if (!key.startsWith(normalized) || key === normalized || valid.has(key)) continue
+    fallback.delete(key)
+    removed += 1
+  }
+  return removed
+}
