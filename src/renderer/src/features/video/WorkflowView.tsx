@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { ReactElement } from 'react'
-import type { VideoProviderId, VideoVoiceOption } from '../../../../shared/video'
+import type { VideoMusicMood, VideoProviderId, VideoVoiceOption } from '../../../../shared/video'
 import { formatDuration, providerKind } from './video-ui'
 import type { VideoViewProps } from './view-props'
 import { WorkflowCanvas } from './workflow/WorkflowCanvas'
@@ -158,6 +158,14 @@ export function WorkflowView({ state, busy, run, onTab }: VideoViewProps): React
     }))
   }
 
+  /** 换情绪只改项目设置；重新生成配乐时会用这一档。 */
+  const setMusicMood = (mood: VideoMusicMood): void => {
+    void run((projectRoot) => window.personWorkbench.video.updateProject({
+      root: projectRoot,
+      patch: { musicMood: mood },
+    }))
+  }
+
   const clearMusic = (): void => {
     void run((projectRoot) => window.personWorkbench.video.updateProject({
       root: projectRoot,
@@ -262,6 +270,7 @@ export function WorkflowView({ state, busy, run, onTab }: VideoViewProps): React
         onVoiceRate={(rate) => setVoice({ voiceRate: rate })}
         onGenerateMusic={() => void generateMusic()}
         onMusicVolume={setMusicVolume}
+        onMusicMood={setMusicMood}
         onClearMusic={clearMusic}
         onAssignProvider={assignProvider}
         onTab={onTab}

@@ -85,6 +85,8 @@ export interface VideoProject {
   musicFile: string | null
   /** 配乐在成片里的音量（相对旁白），0–1。 */
   musicVolume: number
+  /** 配乐情绪档位；重新生成配乐时沿用这个值。 */
+  musicMood: VideoMusicMood
   /** 本地配音使用的系统语音名；null 表示自动挑一个中文语音。 */
   voiceName: string | null
   /** 本地配音语速：SAPI 的 -10…10 档，0 为常速。 */
@@ -118,6 +120,7 @@ export type VideoProjectPatch = Partial<Pick<
   | 'subtitles'
   | 'musicFile'
   | 'musicVolume'
+  | 'musicMood'
   | 'voiceName'
   | 'voiceRate'
   | 'exportQuality'
@@ -149,6 +152,7 @@ export const VIDEO_PROJECT_PATCH_KEYS: Record<keyof VideoProjectPatch, true> = {
   subtitles: true,
   musicFile: true,
   musicVolume: true,
+  musicMood: true,
   voiceName: true,
   voiceRate: true,
   exportQuality: true,
@@ -385,6 +389,19 @@ export interface VideoRuntimeSettings extends VideoSettings {
   ffmpegAvailable: boolean
   ffmpegResolved: string | null
   monthlyCost: number
+}
+
+/** 本地配乐的情绪档位。合成参数在 src/main/video/music.ts。 */
+export type VideoMusicMood = 'calm' | 'warm' | 'upbeat'
+
+export const VIDEO_MUSIC_MOODS: ReadonlyArray<{ id: VideoMusicMood; label: string; hint: string }> = [
+  { id: 'calm', label: '舒缓', hint: '安静的五度，适合口播与产品展示' },
+  { id: 'warm', label: '温暖', hint: '低一些的暖色，适合生活与故事' },
+  { id: 'upbeat', label: '轻快', hint: '亮一点、颤音更快，适合卡点与活动' },
+]
+
+export function isVideoMusicMood(value: unknown): value is VideoMusicMood {
+  return value === 'calm' || value === 'warm' || value === 'upbeat'
 }
 
 export interface VideoTemplate {

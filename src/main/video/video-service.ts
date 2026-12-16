@@ -26,6 +26,7 @@ import {
   videoProjectDisplayName,
   videoProjectIdOf,
   VIDEO_PROJECT_PATCH_KEYS,
+  isVideoMusicMood,
   videoProjectSlug,
   videoProjectsDir,
   type VideoAspect,
@@ -385,6 +386,7 @@ function defaultProject(root: string, imageProvider: VideoProviderId = 'mock'): 
     subtitles: false,
     musicFile: null,
     musicVolume: 0.4,
+    musicMood: 'calm',
     voiceName: null,
     voiceRate: 0,
     exportQuality: 'balanced',
@@ -432,6 +434,7 @@ function normalizeProject(raw: unknown, root: string, imageProvider: VideoProvid
     subtitles: typeof raw.subtitles === 'boolean' ? raw.subtitles : base.subtitles,
     musicFile: typeof raw.musicFile === 'string' && raw.musicFile ? raw.musicFile : null,
     musicVolume: clampNumber(raw.musicVolume, 0, 1, base.musicVolume),
+    musicMood: isVideoMusicMood(raw.musicMood) ? raw.musicMood : base.musicMood,
     voiceName: typeof raw.voiceName === 'string' && raw.voiceName.trim() ? raw.voiceName.trim() : null,
     voiceRate: Math.round(clampNumber(raw.voiceRate, -10, 10, base.voiceRate)),
     exportQuality: isVideoExportQuality(raw.exportQuality) ? raw.exportQuality : base.exportQuality,
@@ -1212,6 +1215,7 @@ export class VideoService {
         project.musicFile = typeof patch.musicFile === 'string' && patch.musicFile ? patch.musicFile : null
       }
       if (typeof patch.musicVolume === 'number') project.musicVolume = clampNumber(patch.musicVolume, 0, 1, project.musicVolume)
+      if (isVideoMusicMood(patch.musicMood)) project.musicMood = patch.musicMood
       if (patch.voiceName === null || typeof patch.voiceName === 'string') {
         project.voiceName = typeof patch.voiceName === 'string' && patch.voiceName.trim() ? patch.voiceName.trim() : null
       }
@@ -1632,9 +1636,10 @@ export class VideoService {
     if (!ffmpeg) {
       throw new Error('未找到 FFmpeg。请安装 FFmpeg 并在「模型」页填写 ffmpeg.exe 路径，或设置 PERSON_WORKBENCH_FFMPEG')
     }
-    const mood: MusicMood = isMusicMood(input.mood) ? input.mood : 'calm'
     const shots = await this.loadShots(root)
     const project = await this.ensureProject(root)
+    // 显式传了情绪就用传的；否则沿用项目里选的那档，重新生成不用每次重选。
+    const mood: MusicMood = isMusicMood(input.mood) ? input.mood : project.musicMood
     const duration = musicTrackSeconds(shots, project.targetDuration)
     const paths = this.projectPaths(root)
     const fileName = `music-${Date.now()}.wav`
@@ -1643,6 +1648,7 @@ export class VideoService {
     await this.exclusive(async () => {
       const latest = await this.ensureProject(root)
       latest.musicFile = fileName
+      latest.musicMood = mood
       latest.updatedAt = now()
       await this.saveProject(root, latest)
     })

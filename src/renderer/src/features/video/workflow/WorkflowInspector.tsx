@@ -1,9 +1,10 @@
 import type { ReactElement } from 'react'
-import { shotVoiceStale } from '../../../../../shared/video'
+import { VIDEO_MUSIC_MOODS, shotVoiceStale } from '../../../../../shared/video'
 import type {
   VideoProject,
   VideoProviderId,
   VideoProviderSummary,
+  VideoMusicMood,
   VideoRuntimeSettings,
   VideoShot,
   VideoVoiceOption,
@@ -47,6 +48,7 @@ interface WorkflowInspectorProps {
   onVoiceRate: (rate: number) => void
   onGenerateMusic: () => void
   onMusicVolume: (value: number) => void
+  onMusicMood: (mood: VideoMusicMood) => void
   onClearMusic: () => void
   onAssignProvider: (kind: 'script' | 'image', id: VideoProviderId) => void
   onTab: (tab: VideoWorkbenchTab) => void
@@ -63,6 +65,7 @@ export function WorkflowInspector(props: WorkflowInspectorProps): ReactElement {
     onGenerateVoice,
     onGenerateMusic,
     onMusicVolume,
+    onMusicMood,
     onClearMusic,
     voices,
     onVoiceChange,
@@ -203,6 +206,26 @@ export function WorkflowInspector(props: WorkflowInspectorProps): ReactElement {
         {selected === '音乐生成' ? (
           <div className="ins-sec">
             <div className="kv"><span>配乐来源</span><b>本地合成（{project.musicFile ? '已生成' : '未生成'}）</b></div>
+            <div className="frow">
+              <span className="flabel">情绪</span>
+              <div className="fctrl">
+                <select
+                  className="select"
+                  value={project.musicMood}
+                  disabled={busy}
+                  onChange={(event) => {
+                    const next = VIDEO_MUSIC_MOODS.find((mood) => mood.id === event.target.value)
+                    if (next) onMusicMood(next.id)
+                  }}
+                  aria-label="配乐情绪"
+                >
+                  {VIDEO_MUSIC_MOODS.map((mood) => (
+                    <option key={mood.id} value={mood.id}>{mood.label}</option>
+                  ))}
+                </select>
+              </div>
+            </div>
+            <div className="fhint">{VIDEO_MUSIC_MOODS.find((mood) => mood.id === project.musicMood)?.hint ?? ''}</div>
             <div className="frow">
               <span className="flabel">音量</span>
               <div className="fctrl">
