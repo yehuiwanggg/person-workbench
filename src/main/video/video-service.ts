@@ -1999,6 +1999,19 @@ export class VideoService {
     if (!done.length) throw new Error('还没有生成完成的镜头，不能导出')
     const missing = done.filter((shot) => !shot.assetFile && !shot.previewFile)
     if (missing.length) throw new Error(`分镜 ${missing.map((shot) => `#${String(shot.index).padStart(2, '0')}`).join('、')} 没有可用素材`)
+    // 文件字段还在但文件被删了：以前会一路走到 ffmpeg，报一句「No such file or directory」，
+    // 用户既不知道是哪一镜也不知道该干什么。这里先拦下来，说清楚。
+    const goneShots = done.filter((shot) => {
+      const file = shot.assetFile ?? shot.previewFile
+      return Boolean(file) && !existsSync(join(paths.assetsDir, file as string))
+    })
+    if (goneShots.length) {
+      const files = goneShots.map((shot) => shot.assetFile ?? shot.previewFile).filter(Boolean)
+      throw new Error(
+        `分镜 ${goneShots.map((shot) => `#${String(shot.index).padStart(2, '0')}`).join('、')} 的素材文件不见了`
+        + `（${files.slice(0, 3).join('、')}${files.length > 3 ? ' 等' : ''}），请在分镜页重新生成这几镜`,
+      )
+    }
     // 项目里设的 1080p 之前只是显示用，导出一直写死 720p；这里让它真正生效。
     const dimensions = parseResolution(project.resolution, project.aspect)
     const quality = exportQualityProfile(project.exportQuality)
