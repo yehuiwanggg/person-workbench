@@ -84,6 +84,29 @@ export function VideoWorkbenchPane({
     return () => { cancelled = true }
   }, [workspaceRoot, active])
 
+  /**
+   * 重新拉项目列表。
+   *
+   * 「刷新」原来只重新读当前项目：在别处（DSH 会话、另一半窗口）新建的片子要切一次页
+   * 才会出现在下拉里。改成连同列表一起刷新。
+   */
+  const reloadProjects = async (): Promise<void> => {
+    if (!workspaceRoot) return
+    try {
+      const list = await window.personWorkbench.video.listProjects({ workspaceRoot })
+      setProjects(list)
+      setProjectRoot((current) => (
+        current && list.some((item) => item.root === current) ? current : list[0]?.root ?? workspaceRoot
+      ))
+    } catch {
+      // 列表刷新失败不影响当前项目的内容。
+    }
+  }
+
+  const reloadAll = async (): Promise<void> => {
+    await Promise.all([refresh(), reloadProjects()])
+  }
+
   const createProject = async (): Promise<void> => {
     if (!workspaceRoot || creatingBusy) return
     const name = draftName.trim()
@@ -368,7 +391,7 @@ export function VideoWorkbenchPane({
             {busy ? '处理中…' : `已保存 ${formatClock(state.project.updatedAt)}`}
           </span>
           <div className="grow" />
-          <button className="btn sm" type="button" disabled={busy || loading} onClick={() => void refresh()}>刷新</button>
+          <button className="btn sm" type="button" disabled={busy || loading} onClick={() => void reloadAll()}>刷新</button>
           <span className={`tag ${state.settings.ffmpegAvailable ? 'ok' : 'warn'}`}>
             {state.settings.ffmpegAvailable ? 'FFmpeg 就绪' : 'FFmpeg 未配置'}
           </span>
