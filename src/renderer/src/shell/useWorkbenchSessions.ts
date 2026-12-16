@@ -90,6 +90,9 @@ export function useWorkbenchSessions({ url, port, sendOpenSession, setShellNotic
   const pendingDesignOpenRef = useRef<string | null>(null)
   // 视频信号来自另一个项目时同理：等根切成功后再打开视频页。
   const pendingVideoOpenRef = useRef<string | null>(null)
+  // 当前选中的视频项目目录（<项目>/video 或 <项目>/video/projects/<id>）。
+  // 视频页切换项目时由页面回报，会话跟着它走。
+  const selectedVideoProjectRef = useRef<string | null>(null)
   // 视频页使用项目根下的 video/；若当前开发页停在 design/ 或 video/ 子目录，先切回真正的项目根。
   const designSessionPromiseRef = useRef<Promise<string | null> | null>(null)
   const designSessionPromiseRootRef = useRef<string | null>(null)
@@ -202,6 +205,27 @@ export function useWorkbenchSessions({ url, port, sendOpenSession, setShellNotic
     pendingDevHistoryRef.current = null
   }, [])
 
+  /**
+   * 视频页切换项目时由页面回调进来：记住选中的片子，并把右侧会话切到它的目录。
+   * 只有当前正停在视频页才主动切会话，否则等用户切回来时由 switchWorkbench 处理。
+   */
+  const selectVideoProject = useCallback((projectRoot: string): void => {
+    if (!projectRoot) return
+    selectedVideoProjectRef.current = projectRoot
+    if (activeWorkbenchRef.current !== 'video') return
+    const mapped = devSessionForRoot(projectRoot)
+    if (mapped) {
+      setDevSessionId(mapped)
+      devSessionIdRef.current = mapped
+      sendOpenSession(mapped)
+      return
+    }
+    void ensureVideoSession(projectRoot).then((sessionId) => {
+      if (selectedVideoProjectRef.current !== projectRoot) return
+      if (sessionId) sendOpenSession(sessionId)
+    })
+  }, [ensureVideoSession, sendOpenSession])
+
   const switchWorkbench = useCallback((id: WorkbenchId): void => {
     // 用户手动切 tab 就放弃等待中的跨项目会话激活，避免稍后又把界面抢回开发页。
     clearPendingDevHistory()
@@ -264,8 +288,9 @@ export function useWorkbenchSessions({ url, port, sendOpenSession, setShellNotic
         setShellNotice('请先在左侧打开一个项目')
         return
       }
-      // 视频页固定用 <项目>/video 这个工作区，不再借用项目根的开发会话。
-      const videoRoot = videoWorkspaceOf(devRoot)
+      // 视频页默认用 <项目>/video；用户在工作台里切到 projects/<id> 时以那个为准，
+      // 这样每个视频项目各自有会话，Agent 读到的 cwd 就是当前这条片子。
+      const videoRoot = selectedVideoProjectRef.current ?? videoWorkspaceOf(devRoot)
       if (!videoRoot) {
         setWorkbenchSwitching(false)
         setShellNotice('请先在左侧打开一个项目')
@@ -337,6 +362,8 @@ export function useWorkbenchSessions({ url, port, sendOpenSession, setShellNotic
       pendingDesignOpenRef.current = null
       pendingVideoOpenRef.current = null
     }
+    // 换了仓库就把视频项目选择复位：上一条片子的目录不属于新仓库。
+    selectedVideoProjectRef.current = null
     // 设计稿跟项目根走；根变了画布必须换，否则会继续展示上一个项目的 design/。
     setDesignRoot(root ? designDirOf(root) : null)
     // 启动时若停在设计页，根目录是异步恢复的，先前的“请先打开项目”提示要撤掉。
@@ -596,6 +623,7 @@ export function useWorkbenchSessions({ url, port, sendOpenSession, setShellNotic
     creatingSession,
     switchWorkbench,
     handleDevRootChange,
+    selectVideoProject,
     handleDevSession,
     openHistorySession,
     createSessionFromBar,

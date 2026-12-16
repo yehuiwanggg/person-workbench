@@ -16,6 +16,8 @@ interface VideoWorkbenchPaneProps {
   workspaceRoot: string | null
   active: boolean
   onHandoff: (text: string) => Promise<boolean>
+  /** 当前打开的视频项目目录变化时回报给壳层，让右侧会话跟着切。 */
+  onProjectChange?: (root: string) => void
 }
 
 const TABS: Array<{ id: VideoWorkbenchTab; label: string }> = [
@@ -26,7 +28,7 @@ const TABS: Array<{ id: VideoWorkbenchTab; label: string }> = [
   { id: 'models', label: '模型' },
 ]
 
-export function VideoWorkbenchPane({ workspaceRoot, active, onHandoff }: VideoWorkbenchPaneProps): ReactElement | null {
+export function VideoWorkbenchPane({ workspaceRoot, active, onHandoff, onProjectChange }: VideoWorkbenchPaneProps): ReactElement | null {
   // 一个视频工作区可以有多条片子（projects/<id>/），页面内部记住当前打开哪一条。
   // 切换只换视频项目的数据源，不切右侧 DSH 会话——会话绑定是单独一步。
   const [projects, setProjects] = useState<VideoProjectSummary[]>([])
@@ -41,6 +43,12 @@ export function VideoWorkbenchPane({ workspaceRoot, active, onHandoff }: VideoWo
   useEffect(() => {
     setTab('workflow')
   }, [projectRoot])
+
+  // 项目一变就把目录回报给壳层：右侧会话要跟着换，Agent 的 cwd 才是当前这条片子。
+  useEffect(() => {
+    if (!projectRoot) return
+    onProjectChange?.(projectRoot)
+  }, [projectRoot, onProjectChange])
 
   // 列出工作区里的片子：旧布局（video/ 本身）和多项目（video/projects/<id>）都在内。
   useEffect(() => {
@@ -78,6 +86,7 @@ export function VideoWorkbenchPane({ workspaceRoot, active, onHandoff }: VideoWo
       const list = await window.personWorkbench.video.listProjects({ workspaceRoot })
       setProjects(list)
       setProjectRoot(created.root)
+      onProjectChange?.(created.root)
       setCreating(false)
       setDraftName('')
       setNotice(`已新建视频项目：${name}`)

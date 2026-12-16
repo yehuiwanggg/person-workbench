@@ -228,7 +228,7 @@ export function App(): ReactElement {
     activeWorkbench, workbenchSwitching, taskDots, devRoot, devSessionId,
     designRoot, designChangeSeq, rootRequest, currentSessionId, sessionCenterOpen,
     setSessionCenterOpen, creatingSession, switchWorkbench, handleDevRootChange,
-    handleDevSession, openHistorySession, createSessionFromBar,
+    selectVideoProject, handleDevSession, openHistorySession, createSessionFromBar,
   } = useWorkbenchSessions({ url, port: state?.port ?? null, sendOpenSession, setShellNotice })
 
   // 开发页保持挂载，切回工作台时重新播放入场动画。
@@ -649,6 +649,7 @@ export function App(): ReactElement {
                 workspaceRoot={devRoot ? videoWorkspaceOf(devRoot) : null}
                 active={activeWorkbench === 'video'}
                 onHandoff={handoffToChat}
+                onProjectChange={selectVideoProject}
               />
             ) : null}
             <div className="divider" {...chatDivider} />

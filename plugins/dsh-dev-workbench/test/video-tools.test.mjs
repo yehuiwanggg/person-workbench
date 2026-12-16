@@ -3,7 +3,7 @@ import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import { readVideoState, videoRootFrom, videoSummaryText } from '../lib/video/project.js'
+import { isVideoWorkspaceDir, readVideoState, videoRootFrom, videoSummaryText } from '../lib/video/project.js'
 import { registerVideoTools } from '../lib/video/tool.js'
 import { handleVideoRoute } from '../lib/routes/video.js'
 
@@ -29,6 +29,16 @@ test('videoRootFrom 把项目根/视频目录/文件都收敛到 <项目>/video'
   assert.equal(videoRootFrom('D:\\proj\\demo\\video', 'C:\\'), 'D:\\proj\\demo\\video')
   assert.equal(videoRootFrom('D:\\proj\\demo\\video\\project.json', 'C:\\'), 'D:\\proj\\demo\\video')
   assert.equal(videoRootFrom('', 'D:\\proj\\demo'), join('D:\\proj\\demo', 'video'))
+})
+
+test('多项目下会话 cwd 就是片子目录，不再往下拼 video', () => {
+  const project = 'D:\\proj\\demo\\video\\projects\\促销版'
+  assert.equal(isVideoWorkspaceDir(project), true)
+  assert.equal(isVideoWorkspaceDir('D:\\proj\\demo\\video'), true)
+  assert.equal(isVideoWorkspaceDir('D:\\proj\\demo'), false)
+  assert.equal(videoRootFrom(project, 'C:\\'), project)
+  assert.equal(videoRootFrom('', project), project)
+  assert.equal(videoRootFrom('D:\\proj\\demo\\video\\projects\\促销版\\project.json', 'C:\\'), project)
 })
 
 test('没有项目文件时给出可操作的提示', async (t) => {

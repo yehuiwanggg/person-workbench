@@ -13,6 +13,20 @@ import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 const VIDEO_DIR = 'video'
 
 /**
+ * 这个目录本身是不是一个视频工作区。
+ *
+ * 两种布局都算：`<项目>/video`（单项目），以及
+ * `<项目>/video/projects/<id>`（多项目里某一条片子）。
+ * 多项目下会话 cwd 就是片子目录，不能再往下拼一层 video。
+ */
+export function isVideoWorkspaceDir(dir) {
+  if (typeof dir !== 'string' || !dir) return false
+  const normalized = dir.replace(/\\/g, '/').replace(/\/+$/, '')
+  if (/(^|\/)video$/i.test(normalized)) return true
+  return /(^|\/)video\/projects\/[^/]+$/i.test(normalized)
+}
+
+/**
  * 由任意路径推出视频工作区（`<项目>/video`）。
  * 传入项目根、video 目录或其中的文件都能收敛到同一个目录。
  */
@@ -21,7 +35,7 @@ export function videoRootFrom(inputPath, cwd = process.cwd()) {
   const abs = raw ? (isAbsolute(raw) ? resolve(raw) : resolve(cwd, raw)) : resolve(cwd)
   // 指向 video 目录里的具体文件时，取它所在目录。
   const asDir = /\.(json|mp4|png|jpe?g|webm|wav)$/i.test(abs) ? dirname(abs) : abs
-  if (basename(asDir).toLowerCase() === VIDEO_DIR) return asDir
+  if (isVideoWorkspaceDir(asDir)) return asDir
   return join(asDir, VIDEO_DIR)
 }
 
