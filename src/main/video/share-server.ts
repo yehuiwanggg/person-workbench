@@ -109,6 +109,14 @@ export interface SharePageMeta {
   modifiedAt: number
 }
 
+/** 一次分享可以带多条成片；手机上先进列表页，再点进去看。 */
+export interface ShareIndexMeta {
+  title: string
+  /** 桌面端点的那一条，列表里高亮。 */
+  highlight: string | null
+  items: SharePageMeta[]
+}
+
 function escapeHtml(value: string): string {
   return value
     .replace(/&/g, '&amp;')
@@ -140,27 +148,7 @@ function sharePageHtml(meta: SharePageMeta, urls: { video: string; subtitles: st
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>${title}</title>
-<style>
-  :root { color-scheme: dark light; }
-  * { box-sizing: border-box; }
-  body {
-    margin: 0; padding: 16px 14px 28px;
-    font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
-    background: #0f1115; color: #e8eaed;
-    min-height: 100vh;
-  }
-  h1 { font-size: 17px; font-weight: 650; margin: 0 0 4px; word-break: break-all; }
-  .meta { font-size: 12px; color: #9aa0a6; margin-bottom: 14px; word-break: break-all; }
-  video { width: 100%; border-radius: 12px; background: #000; display: block; }
-  .actions { display: flex; gap: 10px; margin-top: 16px; }
-  a.button {
-    flex: 1; text-align: center; text-decoration: none;
-    padding: 12px 10px; border-radius: 10px; font-weight: 600; font-size: 14px;
-    background: #2f5d50; color: #fff;
-  }
-  a.button.ghost { background: transparent; color: #9aa0a6; border: 1px solid #2a2e35; }
-  .hint { margin-top: 18px; font-size: 12px; color: #6b7280; }
-</style>
+<style>${SHARE_CSS}</style>
 </head>
 <body>
   <h1>${title}</h1>
@@ -179,18 +167,94 @@ function sharePageHtml(meta: SharePageMeta, urls: { video: string; subtitles: st
 </html>`
 }
 
+const SHARE_CSS = `
+  :root { color-scheme: dark light; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 16px 14px 28px;
+    font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    background: #0f1115; color: #e8eaed;
+    min-height: 100vh;
+  }
+  h1 { font-size: 17px; font-weight: 650; margin: 0 0 4px; word-break: break-all; }
+  .meta { font-size: 12px; color: #9aa0a6; margin-bottom: 14px; word-break: break-all; }
+  .hint { margin-top: 18px; font-size: 12px; color: #6b7280; }
+  video { width: 100%; border-radius: 12px; background: #000; display: block; }
+  .actions { display: flex; gap: 10px; margin-top: 16px; }
+  a.button {
+    flex: 1; text-align: center; text-decoration: none;
+    padding: 12px 10px; border-radius: 10px; font-weight: 600; font-size: 14px;
+    background: #2f5d50; color: #fff;
+  }
+  a.button.ghost { background: transparent; color: #9aa0a6; border: 1px solid #2a2e35; }
+  ul.films { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+  ul.films li a {
+    display: flex; gap: 12px; align-items: center; text-decoration: none; color: inherit;
+    background: #171a20; border: 1px solid #22262e; border-radius: 12px; padding: 10px;
+  }
+  ul.films li.current a { border-color: #2f5d50; box-shadow: 0 0 0 1px #2f5d50 inset; }
+  ul.films .thumb {
+    width: 108px; height: 61px; flex: none; border-radius: 8px; overflow: hidden;
+    background: #000; display: flex; align-items: center; justify-content: center;
+    color: #6b7280; font-size: 11px;
+  }
+  ul.films .thumb img { width: 100%; height: 100%; object-fit: cover; }
+  ul.films .film-body { min-width: 0; }
+  ul.films .film-name { font-size: 13px; font-weight: 600; word-break: break-all; }
+  ul.films .film-meta { font-size: 11px; color: #9aa0a6; margin-top: 2px; }
+  .badge {
+    display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 999px;
+    font-size: 10px; line-height: 16px; background: #2f5d50; color: #fff; vertical-align: 1px;
+  }
+`
+
+/** 手机上的成片列表：一次分享可以把整个导出目录都给出去。 */
+function shareIndexHtml(index: ShareIndexMeta, links: { watch: (file: string) => string; cover: (cover: string) => string }): string {
+  const rows = index.items.map((item) => {
+    const current = index.highlight === item.file
+    const when = new Date(item.modifiedAt).toLocaleString('zh-CN', { hour12: false })
+    const thumb = item.cover
+      ? `<img src="${escapeHtml(links.cover(item.cover))}" alt="">`
+      : '无封面'
+    return `<li${current ? ' class="current"' : ''}><a href="${escapeHtml(links.watch(item.file))}">
+  <span class="thumb">${thumb}</span>
+  <span class="film-body">
+    <span class="film-name">${escapeHtml(item.file.replace(/\.mp4$/i, ''))}${current ? '<span class="badge">刚导出</span>' : ''}</span>
+    <span class="film-meta">${formatSize(item.size)} · ${escapeHtml(when)}${item.subtitles ? ' · 有字幕' : ''}</span>
+  </span>
+</a></li>`
+  }).join('\n')
+  return `<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>${escapeHtml(index.title)}</title>
+<style>${SHARE_CSS}</style>
+</head>
+<body>
+  <h1>${escapeHtml(index.title)}</h1>
+  <div class="meta">共 ${index.items.length} 条成片，点一条开始播放</div>
+  <ul class="films">
+${rows}
+  </ul>
+  <p class="hint">链接只在电脑上的分享开启期间有效；手机需要和电脑连同一个局域网。</p>
+</body>
+</html>`
+}
+
 export class VideoShareServer {
   private server: Server | null = null
   private port = 0
   private token = ''
   private files = new Map<string, string>()
   private ip = ''
-  private meta: SharePageMeta | null = null
+  private index: ShareIndexMeta | null = null
 
   /** 启动（或更新）分享：只对外提供这批文件。 */
-  async start(entries: ShareEntry[], meta: SharePageMeta | null = null): Promise<{ ip: string; port: number; token: string }> {
+  async start(entries: ShareEntry[], index: ShareIndexMeta | null = null): Promise<{ ip: string; port: number; token: string }> {
     this.files = new Map(entries.map((entry) => [entry.name, resolve(entry.path)]))
-    this.meta = meta
+    this.index = index
     if (this.server && this.port) {
       return { ip: this.ip, port: this.port, token: this.token }
     }
@@ -203,7 +267,9 @@ export class VideoShareServer {
           return
         }
         const url = new URL(req.url ?? '/', 'http://127.0.0.1')
-        // /s/<token>/ 是手机播放页；/s/<token>/<文件名> 才是文件本身。
+        // /s/<token>/          手机列表页
+        // /s/<token>/w/<文件>  单条成片的播放页
+        // /s/<token>/<文件名>  文件本身（支持 Range 与 ?download=1）
         const match = /^\/s\/([a-f0-9]+)\/(.*)$/.exec(url.pathname)
         if (!match || match[1] !== this.token) {
           res.writeHead(404)
@@ -212,16 +278,33 @@ export class VideoShareServer {
         }
         const name = decodeURIComponent(match[2])
         if (!name) {
-          if (!this.meta) {
+          if (!this.index) {
             res.writeHead(404)
             res.end()
             return
           }
-          const page = sharePageHtml(this.meta, {
-            video: this.urlOf(this.meta.file),
-            subtitles: this.meta.subtitles ? this.urlOf(this.meta.subtitles) : null,
-            cover: this.meta.cover ? this.urlOf(this.meta.cover) : null,
-            download: this.urlOf(this.meta.file, '?download=1'),
+          const page = shareIndexHtml(this.index, {
+            watch: (file) => this.watchUrlOf(file),
+            cover: (cover) => this.urlOf(cover),
+          })
+          res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' })
+          if (req.method === 'HEAD') res.end()
+          else res.end(page)
+          return
+        }
+        if (name.startsWith('w/')) {
+          const file = decodeURIComponent(name.slice(2))
+          const item = this.index?.items.find((entry) => entry.file === file)
+          if (!item) {
+            res.writeHead(404)
+            res.end()
+            return
+          }
+          const page = sharePageHtml(item, {
+            video: this.urlOf(item.file),
+            subtitles: item.subtitles ? this.urlOf(item.subtitles) : null,
+            cover: item.cover ? this.urlOf(item.cover) : null,
+            download: this.urlOf(item.file, '?download=1'),
           })
           res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' })
           if (req.method === 'HEAD') res.end()
@@ -267,6 +350,12 @@ export class VideoShareServer {
     return `http://${this.ip}:${this.port}/s/${this.token}/`
   }
 
+  /** 单条成片的播放页地址。 */
+  watchUrlOf(file: string): string {
+    if (!this.port) return ''
+    return `http://${this.ip}:${this.port}/s/${this.token}/w/${encodeURIComponent(file)}`
+  }
+
   get active(): boolean {
     return Boolean(this.server && this.port)
   }
@@ -280,7 +369,7 @@ export class VideoShareServer {
     this.server = null
     this.port = 0
     this.files.clear()
-    this.meta = null
+    this.index = null
     if (!server) return
     await new Promise<void>((done) => server.close(() => done()))
   }

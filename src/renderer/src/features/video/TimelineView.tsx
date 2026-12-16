@@ -234,7 +234,10 @@ export function TimelineView({ root, state, busy, exportProgress, run, onTab, no
               <b>手机扫码看成片</b>
               <span className="fhint">手机和电脑要连同一个局域网；链接只在本次运行有效。</span>
               <code className="export-share-url" title={share.url}>{share.url}</code>
-              <span className="fhint">可访问文件：{share.files.join(' · ')}</span>
+              <span className="fhint">
+                导出目录里的 {share.files.filter((name) => name.toLowerCase().endsWith('.mp4')).length} 条成片都可访问
+                {share.file ? `，列表里高亮「${share.file}」` : ''}
+              </span>
               <div className="export-share-actions">
                 <button className="btn sm ghost" type="button" onClick={() => void stopShare()}>停止分享</button>
               </div>

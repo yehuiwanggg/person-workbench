@@ -1477,41 +1477,53 @@ export class VideoService {
     return { state: await this.stateOf(root), message: `已删除 ${file}` }
   }
 
-  /** 在系统文件管理器里定位某条成片。 */
   /**
-   * 分享一条成片给手机：起一个局域网服务，只暴露这条成片和它的字幕/封面。
+   * 把导出目录分享给手机：列表页 + 每条的播放页。
    *
-   * 链接带随机 token，停止即失效；文件本身不进任何静态目录列表。
+   * 点某一条分享时高亮那一条，但整个导出目录都会暴露（含字幕/封面），
+   * 这样换一版片子不用重新扫码。链接带随机 token，停止即失效。
    */
   async startShare(input: { root: string; file: string }): Promise<VideoShareState> {
     await this.start()
     const root = await this.validateRoot(input.root)
     const project = await this.loadProject(root)
     const dir = this.exportDirOf(root, project)
-    const file = basename(String(input.file ?? '').trim())
-    if (!file.toLowerCase().endsWith('.mp4')) throw new Error('只能分享 .mp4 成片')
-    const video = join(dir, file)
-    if (!existsSync(video)) throw new Error('这条成片已经不在导出目录里了')
-    const stem = file.replace(/\.mp4$/i, '')
-    const entries = [{ name: file, path: video }]
-    for (const extra of [`${stem}.srt`, `${stem}_cover.jpg`]) {
-      const path = join(dir, extra)
-      if (existsSync(path)) entries.push({ name: extra, path })
+    const current = basename(String(input.file ?? '').trim())
+    const exports = this.listExports(root, project)
+    const items = exports
+      .map((entry) => {
+        const video = join(dir, entry.file)
+        const info = statSync(video, { throwIfNoEntry: false })
+        if (!info?.isFile()) return null
+        const stem = entry.file.replace(/\.mp4$/i, '')
+        return {
+          file: entry.file,
+          subtitles: existsSync(join(dir, `${stem}.srt`)) ? `${stem}.srt` : null,
+          cover: existsSync(join(dir, `${stem}_cover.jpg`)) ? `${stem}_cover.jpg` : null,
+          size: info.size,
+          modifiedAt: info.mtimeMs,
+        }
+      })
+      .filter((item): item is NonNullable<typeof item> => item !== null)
+    if (!items.length) throw new Error('导出目录里还没有可以分享的成片')
+    const entries: Array<{ name: string; path: string }> = []
+    for (const item of items) {
+      entries.push({ name: item.file, path: join(dir, item.file) })
+      if (item.subtitles) entries.push({ name: item.subtitles, path: join(dir, item.subtitles) })
+      if (item.cover) entries.push({ name: item.cover, path: join(dir, item.cover) })
     }
+    const highlight = items.some((item) => item.file === current) ? current : items[0].file
     const { ip, port, token } = await this.share.start(entries, {
-      title: project.name || file,
-      file,
-      subtitles: existsSync(join(dir, `${stem}.srt`)) ? `${stem}.srt` : null,
-      cover: existsSync(join(dir, `${stem}_cover.jpg`)) ? `${stem}_cover.jpg` : null,
-      size: statSync(video).size,
-      modifiedAt: statSync(video).mtimeMs,
+      title: project.name || '视频成片',
+      highlight,
+      items: items.map((item) => ({ ...item, title: project.name || item.file })),
     })
     return {
       on: true,
       ip,
       port,
       url: this.share.pageUrl,
-      file,
+      file: highlight,
       files: this.share.names,
       token,
     }
