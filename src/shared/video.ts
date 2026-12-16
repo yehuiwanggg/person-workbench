@@ -14,6 +14,7 @@ export type VideoRoutePolicy = 'local-first' | 'cloud-first' | 'manual'
 export type VideoAspect = '16:9' | '9:16' | '1:1'
 export type VideoShotStatus = 'idle' | 'queued' | 'running' | 'done' | 'error'
 export type VideoTaskStatus = 'queued' | 'running' | 'done' | 'error' | 'cancelled'
+export type VideoExportQuality = 'high' | 'balanced' | 'small'
 
 export interface VideoPricing {
   /** 按 unit 计费的参考价；仅用于提交前预估，不代表厂商实际账单。 */
@@ -84,6 +85,10 @@ export interface VideoProject {
   musicFile: string | null
   /** 配乐在成片里的音量（相对旁白），0–1。 */
   musicVolume: number
+  /** 导出画质档位：high 保画质、balanced 默认、small 省体积。 */
+  exportQuality: VideoExportQuality
+  /** 导出时抽一帧存成封面图（同名 .jpg）。 */
+  exportCover: boolean
   createdAt: number
   updatedAt: number
   exportedAt: number | null
@@ -109,6 +114,8 @@ export type VideoProjectPatch = Partial<Pick<
   | 'subtitles'
   | 'musicFile'
   | 'musicVolume'
+  | 'exportQuality'
+  | 'exportCover'
   | 'exportDir'
 >> & {
   assignments?: Partial<VideoModelAssignments>
@@ -436,6 +443,49 @@ export function isVideoAspect(value: unknown): value is VideoAspect {
 
 export function isVideoRoutePolicy(value: unknown): value is VideoRoutePolicy {
   return value === 'local-first' || value === 'cloud-first' || value === 'manual'
+}
+
+export function isVideoExportQuality(value: unknown): value is VideoExportQuality {
+  return value === 'high' || value === 'balanced' || value === 'small'
+}
+
+export interface ExportQualityProfile {
+  /** x264 的恒定质量参数，越小越清晰、文件越大。 */
+  crf: number
+  /** 编码预设：越慢越省体积，解码端兼容性都一样。 */
+  preset: string
+  /** 音频码率（kbps）。 */
+  audioKbps: number
+}
+
+/**
+ * 画质档位对应的编码参数。
+ * 只暴露三档，避免让用户直接面对 crf/preset 这些 FFmpeg 术语。
+ */
+export function exportQualityProfile(quality: VideoExportQuality): ExportQualityProfile {
+  if (quality === 'high') return { crf: 18, preset: 'medium', audioKbps: 192 }
+  if (quality === 'small') return { crf: 26, preset: 'veryfast', audioKbps: 96 }
+  return { crf: 20, preset: 'veryfast', audioKbps: 128 }
+}
+
+/**
+ * 解析项目里的 `resolution`（形如 `1920x1080`）。
+ *
+ * 之前导出一直按画幅写死 720p/1280p，用户在项目里设的 1080p 只是显示用的——
+ * 这里让它真正生效：解析失败或超出范围时退回画幅对应的默认尺寸。
+ */
+export function parseResolution(value: unknown, aspect: VideoAspect): { width: number; height: number } {
+  const fallback = videoDimensions(aspect)
+  if (typeof value !== 'string') return fallback
+  const match = /^(\d{2,5})\s*[x×]\s*(\d{2,5})$/i.exec(value.trim())
+  if (!match) return fallback
+  const width = Number(match[1])
+  const height = Number(match[2])
+  if (!Number.isFinite(width) || !Number.isFinite(height)) return fallback
+  // 偶数宽高是 yuv420p 的硬要求；上下限防止手填出离谱尺寸。
+  const safe = (n: number): number => Math.round(n / 2) * 2
+  if (width < 240 || height < 240 || width > 3840 || height > 3840) return fallback
+  return { width: safe(width), height: safe(height) }
 }
 
 export function isVideoProviderId(value: unknown): value is VideoProviderId {

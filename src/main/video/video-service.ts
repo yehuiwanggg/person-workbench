@@ -6,9 +6,12 @@ import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import {
   comfyDimensions,
   exportIsStale,
+  exportQualityProfile,
   isVideoAspect,
+  isVideoExportQuality,
   isVideoProviderId,
   isVideoRoutePolicy,
+  parseResolution,
   projectRootOfVideo,
   providerKindOf,
   shotsToReassign,
@@ -49,7 +52,7 @@ import { wanxiangProvider } from './providers/wanxiang'
 import { VideoSecretStore } from './secrets'
 import { buildTemplateStoryboard } from './storyboard'
 import { buildPonyWorkflow, PONY_STEPS } from './providers/pony-workflow'
-import { buildAudioMix, buildVoiceTrack, burnSubtitles, encodeImageClip, exportConcat, muxAudio, resolveFfmpeg } from './render/ffmpeg'
+import { buildAudioMix, buildVoiceTrack, burnSubtitles, encodeImageClip, exportConcat, extractCover, muxAudio, resolveFfmpeg } from './render/ffmpeg'
 import { synthesizeToWav } from './voice'
 import { musicTrackSeconds, overflowShots, planVoiceSegments } from '../../shared/audio'
 import { isMusicMood, musicMoodLabel, synthesizeMusic, type MusicMood } from './music'
@@ -364,6 +367,8 @@ function defaultProject(root: string, imageProvider: VideoProviderId = 'mock'): 
     subtitles: false,
     musicFile: null,
     musicVolume: 0.4,
+    exportQuality: 'balanced',
+    exportCover: false,
     createdAt: stamp,
     updatedAt: stamp,
     exportedAt: null,
@@ -407,6 +412,8 @@ function normalizeProject(raw: unknown, root: string, imageProvider: VideoProvid
     subtitles: typeof raw.subtitles === 'boolean' ? raw.subtitles : base.subtitles,
     musicFile: typeof raw.musicFile === 'string' && raw.musicFile ? raw.musicFile : null,
     musicVolume: clampNumber(raw.musicVolume, 0, 1, base.musicVolume),
+    exportQuality: isVideoExportQuality(raw.exportQuality) ? raw.exportQuality : base.exportQuality,
+    exportCover: typeof raw.exportCover === 'boolean' ? raw.exportCover : base.exportCover,
     createdAt: typeof raw.createdAt === 'number' ? raw.createdAt : base.createdAt,
     updatedAt: typeof raw.updatedAt === 'number' ? raw.updatedAt : base.updatedAt,
     exportedAt: typeof raw.exportedAt === 'number' ? raw.exportedAt : null,
@@ -1009,6 +1016,8 @@ export class VideoService {
         project.musicFile = typeof patch.musicFile === 'string' && patch.musicFile ? patch.musicFile : null
       }
       if (typeof patch.musicVolume === 'number') project.musicVolume = clampNumber(patch.musicVolume, 0, 1, project.musicVolume)
+      if (isVideoExportQuality(patch.exportQuality)) project.exportQuality = patch.exportQuality
+      if (typeof patch.exportCover === 'boolean') project.exportCover = patch.exportCover
       if (typeof patch.exportDir === 'string') {
         const nextDir = patch.exportDir.trim()
         if (nextDir && !isAbsolute(nextDir)) throw new Error('导出目录必须是绝对路径，例如 D:\\video-exports')
@@ -1388,7 +1397,9 @@ export class VideoService {
     if (!done.length) throw new Error('还没有生成完成的镜头，不能导出')
     const missing = done.filter((shot) => !shot.assetFile && !shot.previewFile)
     if (missing.length) throw new Error(`分镜 ${missing.map((shot) => `#${String(shot.index).padStart(2, '0')}`).join('、')} 没有可用素材`)
-    const dimensions = videoDimensions(project.aspect)
+    // 项目里设的 1080p 之前只是显示用，导出一直写死 720p；这里让它真正生效。
+    const dimensions = parseResolution(project.resolution, project.aspect)
+    const quality = exportQualityProfile(project.exportQuality)
     const inputs: string[] = []
     const temporary: string[] = []
     const tempDir = await mkdtemp(join(tmpdir(), 'person-workbench-export-'))
@@ -1424,6 +1435,8 @@ export class VideoService {
         width: dimensions.width,
         height: dimensions.height,
         fps: project.fps,
+        crf: quality.crf,
+        preset: quality.preset,
       })
       // 配音：有配音的镜头才合成音轨，没有配音的镜头补等长静音保持音画对位。
       const voicePlan = planVoiceSegments(done)
@@ -1453,7 +1466,7 @@ export class VideoService {
             durationSec: totalSeconds || project.targetDuration,
           }, trackPath)
           const mixedPath = join(tempDir, 'mixed.mp4')
-          await muxAudio(ffmpeg, concatPath, trackPath, mixedPath)
+          await muxAudio(ffmpeg, concatPath, trackPath, mixedPath, quality.audioKbps)
           sourcePath = mixedPath
           const overflow = overflowShots(voicePlan).length
           const parts: string[] = []
@@ -1475,6 +1488,8 @@ export class VideoService {
             width: dimensions.width,
             height: dimensions.height,
             fps: project.fps,
+            crf: quality.crf,
+            preset: quality.preset,
             cwd: exportDir,
           })
           subtitleNote = `（含字幕 ${srtName}）`
@@ -1485,6 +1500,17 @@ export class VideoService {
         }
       } else {
         await copyFile(sourcePath, outputPath)
+      }
+      // 封面：从成片里抽一帧存成同名 jpg，平台发布时直接拿去当封面。
+      let coverNote = ''
+      if (project.exportCover) {
+        const coverName = `${stem}_cover.jpg`
+        try {
+          await extractCover(ffmpeg, outputPath, join(exportDir, coverName), Math.min(1, totalSeconds / 2))
+          coverNote = `（含封面 ${coverName}）`
+        } catch (error) {
+          coverNote = `（封面抽取失败：${errorMessage(error).slice(0, 80)}）`
+        }
       }
       await this.exclusive(async () => {
         const latest = await this.loadProject(root)
@@ -1497,7 +1523,7 @@ export class VideoService {
       return {
         state: await this.stateOf(root),
         path: outputPath,
-        message: `已导出成片：${outputPath}${voiceNote}${subtitleNote}`,
+        message: `已导出成片：${outputPath}${voiceNote}${subtitleNote}${coverNote}（${dimensions.width}×${dimensions.height} · ${quality.crf === 18 ? '高' : quality.crf === 26 ? '省体积' : '标准'}画质）`,
       }
     } finally {
       await rm(tempDir, { recursive: true, force: true }).catch(() => undefined)

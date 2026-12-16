@@ -14,7 +14,15 @@ export interface ExportOptions {
   width: number
   height: number
   fps: number
+  /** x264 恒定质量；缺省 20。 */
+  crf?: number
+  /** x264 preset；缺省 veryfast。 */
+  preset?: string
 }
+
+/** 画质相关的默认值集中在这里，导出各阶段保持一致。 */
+const DEFAULT_CRF = 20
+const DEFAULT_PRESET = 'veryfast'
 
 export function resolveFfmpeg(preferred: string, extras: string[] = []): string | null {
   const candidates: string[] = []
@@ -142,7 +150,9 @@ export function buildConcatArgs(
     ...inputs.flatMap((file) => ['-i', file]),
     '-filter_complex', filters.join(';'),
     '-map', '[outv]',
-    '-an', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20',
+    '-an', '-c:v', 'libx264',
+    '-preset', options.preset ?? DEFAULT_PRESET,
+    '-crf', String(options.crf ?? DEFAULT_CRF),
     '-movflags', '+faststart', '-pix_fmt', 'yuv420p',
     outputPath,
   ]
@@ -191,7 +201,9 @@ export async function burnSubtitles(
     '-vf', `subtitles='${srtName.replace(/'/g, "'\\''")}':force_style='${style}'`,
     // 只重编码画面：配音已经在上一步合进去了，这里不能把音轨丢掉。
     '-c:a', 'copy',
-    '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20',
+    '-c:v', 'libx264',
+    '-preset', options.preset ?? DEFAULT_PRESET,
+    '-crf', String(options.crf ?? DEFAULT_CRF),
     '-movflags', '+faststart', '-pix_fmt', 'yuv420p',
     outputPath,
   ]
@@ -301,14 +313,34 @@ export async function muxAudio(
   videoPath: string,
   audioPath: string,
   outputPath: string,
+  audioKbps = 128,
 ): Promise<void> {
   await runFfmpeg(ffmpegPath, [
     '-y', '-hide_banner', '-loglevel', 'error',
     '-i', videoPath,
     '-i', audioPath,
     '-map', '0:v:0', '-map', '1:a:0',
-    '-c:v', 'copy', '-c:a', 'aac', '-b:a', '128k',
+    '-c:v', 'copy', '-c:a', 'aac', '-b:a', `${Math.min(320, Math.max(64, Math.round(audioKbps)))}k`,
     '-shortest', '-movflags', '+faststart',
     outputPath,
   ], 30 * 60 * 1000)
+}
+
+/**
+ * 从成片里抽一帧当封面。
+ * @param atSec 取第几秒的帧；默认 1 秒，避开开头的黑场/淡入。
+ */
+export async function extractCover(
+  ffmpegPath: string,
+  videoPath: string,
+  outputPath: string,
+  atSec = 1,
+): Promise<void> {
+  await runFfmpeg(ffmpegPath, [
+    '-y', '-hide_banner', '-loglevel', 'error',
+    '-ss', Math.max(0, atSec).toFixed(2),
+    '-i', videoPath,
+    '-frames:v', '1', '-q:v', '2',
+    outputPath,
+  ], 60 * 1000)
 }

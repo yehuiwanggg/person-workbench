@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { ReactElement } from 'react'
-import type { VideoShot } from '../../../../shared/video'
+import type { VideoAspect, VideoProject, VideoShot } from '../../../../shared/video'
 import {
   errorText,
   formatClock,
@@ -14,6 +14,19 @@ import type { VideoViewProps } from './view-props'
 
 function padNo(value: number): string {
   return String(value).padStart(2, '0')
+}
+
+/**
+ * 分辨率下拉：按画幅给几个常用档位，横屏/竖屏不会互相串。
+ * 当前值不在列表里（比如项目文件里手改过）时补一项，避免选出一个不存在的值。
+ */
+function resolutionOptions(aspect: VideoAspect, current: string): string[] {
+  const base = aspect === '9:16'
+    ? ['720x1280', '1080x1920', '1440x2560']
+    : aspect === '1:1'
+      ? ['720x720', '1080x1080']
+      : ['1280x720', '1920x1080', '2560x1440']
+  return current && !base.includes(current) ? [current, ...base] : base
 }
 
 export function TimelineView({ root, state, busy, run, onTab, notify }: VideoViewProps): ReactElement {
@@ -100,6 +113,10 @@ export function TimelineView({ root, state, busy, run, onTab, notify }: VideoVie
       root: projectRoot,
       patch: { subtitles: enabled },
     }))
+  }
+
+  const setExportField = async (patch: Partial<Pick<VideoProject, 'resolution' | 'exportQuality' | 'exportCover'>>): Promise<void> => {
+    await run((projectRoot) => window.personWorkbench.video.updateProject({ root: projectRoot, patch }))
   }
 
   const selectClip = (shot: VideoShot): void => {
@@ -270,8 +287,52 @@ export function TimelineView({ root, state, busy, run, onTab, notify }: VideoVie
             </div>
           </div>
           <div className="ins-sec">
-            <div className="ins-sec-h"><span>规格</span></div>
-            <div className="kv"><span>分辨率</span><b className="mono">{project.resolution}</b></div>
+            <div className="ins-sec-h"><span>导出规格</span></div>
+            <div className="frow">
+              <span className="flabel">分辨率</span>
+              <div className="fctrl">
+                <select
+                  className="select mono"
+                  value={project.resolution}
+                  disabled={busy}
+                  onChange={(event) => void setExportField({ resolution: event.target.value })}
+                  aria-label="导出分辨率"
+                >
+                  {resolutionOptions(project.aspect, project.resolution).map((item) => (
+                    <option key={item} value={item}>{item}</option>
+                  ))}
+                </select>
+              </div>
+            </div>
+            <div className="frow">
+              <span className="flabel">画质</span>
+              <div className="fctrl">
+                <select
+                  className="select"
+                  value={project.exportQuality}
+                  disabled={busy}
+                  onChange={(event) => void setExportField({ exportQuality: event.target.value as typeof project.exportQuality })}
+                  aria-label="导出画质"
+                >
+                  <option value="high">高（crf 18，文件大）</option>
+                  <option value="balanced">标准（crf 20）</option>
+                  <option value="small">省体积（crf 26）</option>
+                </select>
+              </div>
+            </div>
+            <label className="frow">
+              <span className="flabel">封面</span>
+              <div className="fctrl">
+                <input
+                  type="checkbox"
+                  checked={project.exportCover}
+                  disabled={busy}
+                  onChange={(event) => void setExportField({ exportCover: event.target.checked })}
+                  aria-label="导出时抽一帧当封面"
+                />
+                <span className="muted" style={{ fontSize: 11 }}>同时生成同名 _cover.jpg</span>
+              </div>
+            </label>
             <div className="kv"><span>帧率</span><b className="mono">{project.fps} fps</b></div>
             <div className="kv"><span>时长</span><b className="mono">{formatClockDuration(totalDuration)}</b></div>
             <div className="kv"><span>镜头数</span><b className="mono">{ordered.length} 镜</b></div>
