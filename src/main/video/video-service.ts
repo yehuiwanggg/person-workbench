@@ -37,6 +37,7 @@ import {
   type VideoProviderSaveInput,
   type VideoProviderSummary,
   type VideoProjectSummary,
+  type VideoShareState,
   type VideoProviderTestResult,
   type VideoRuntimeSettings,
   type VideoShot,
@@ -46,6 +47,7 @@ import {
   type VideoWorkbenchState,
 } from '../../shared/video'
 import { VideoMediaServer } from './media-server'
+import { VideoShareServer } from './share-server'
 import { buildSrt, subtitleTextOf } from '../../shared/subtitles'
 import { ProviderError } from './http'
 import { errorMessage } from './providers/types'
@@ -497,6 +499,7 @@ export class VideoService {
   private readonly onEvent: (event: VideoEvent) => void
   private readonly secrets: VideoSecretStore
   private readonly media = new VideoMediaServer()
+  private readonly share = new VideoShareServer()
   private tasks: VideoTaskView[] = []
   private settings: StoredSettings = { ffmpegPath: '', monthlyBudget: 300 }
   private readonly active = new Map<string, TaskRuntime>()
@@ -552,6 +555,7 @@ export class VideoService {
     }
     this.active.clear()
     await this.media.close().catch(() => undefined)
+    await this.share.stop().catch(() => undefined)
   }
 
   private exclusive<T>(task: () => Promise<T>): Promise<T> {
@@ -1474,6 +1478,44 @@ export class VideoService {
   }
 
   /** 在系统文件管理器里定位某条成片。 */
+  /**
+   * 分享一条成片给手机：起一个局域网服务，只暴露这条成片和它的字幕/封面。
+   *
+   * 链接带随机 token，停止即失效；文件本身不进任何静态目录列表。
+   */
+  async startShare(input: { root: string; file: string }): Promise<VideoShareState> {
+    await this.start()
+    const root = await this.validateRoot(input.root)
+    const project = await this.loadProject(root)
+    const dir = this.exportDirOf(root, project)
+    const file = basename(String(input.file ?? '').trim())
+    if (!file.toLowerCase().endsWith('.mp4')) throw new Error('只能分享 .mp4 成片')
+    const video = join(dir, file)
+    if (!existsSync(video)) throw new Error('这条成片已经不在导出目录里了')
+    const stem = file.replace(/\.mp4$/i, '')
+    const entries = [{ name: file, path: video }]
+    for (const extra of [`${stem}.srt`, `${stem}_cover.jpg`]) {
+      const path = join(dir, extra)
+      if (existsSync(path)) entries.push({ name: extra, path })
+    }
+    const { ip, port, token } = await this.share.start(entries)
+    return {
+      on: true,
+      ip,
+      port,
+      url: this.share.urlOf(file),
+      file,
+      files: this.share.names,
+      token,
+    }
+  }
+
+  /** 停止分享，链接立即失效。 */
+  async stopShare(): Promise<VideoShareState> {
+    await this.share.stop()
+    return { on: false, ip: '', port: 0, url: '', file: null, files: [], token: '' }
+  }
+
   async revealExport(input: { root: string; file: string }): Promise<void> {
     await this.start()
     const root = await this.validateRoot(input.root)

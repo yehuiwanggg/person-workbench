@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { ReactElement } from 'react'
-import type { VideoAspect, VideoProject, VideoShot } from '../../../../shared/video'
+import type { VideoAspect, VideoProject, VideoShareState, VideoShot } from '../../../../shared/video'
+import { qrMatrix, qrPath } from '../../../../shared/qr'
 import {
   errorText,
   formatClock,
@@ -14,6 +15,11 @@ import type { VideoViewProps } from './view-props'
 
 function padNo(value: number): string {
   return String(value).padStart(2, '0')
+}
+
+/** 二维码 viewBox：矩阵边长 + 两侧各 4 格留白（qrPath 已按这个偏移画块）。 */
+function qrSize(url: string): number {
+  return qrMatrix(url).length + 8
 }
 
 /** 文件大小：导出记录里只要一个粗略量级，别摆一长串数字。 */
@@ -42,6 +48,8 @@ export function TimelineView({ root, state, busy, exportProgress, run, onTab, no
   const [selectedId, setSelectedId] = useState<string | null>(null)
   // 选中的历史成片：在成片页顶部播放，不跳去文件管理器。
   const [previewFile, setPreviewFile] = useState<string | null>(null)
+  // 分享状态：只在本页有效，停止分享或切走后链接就失效。
+  const [share, setShare] = useState<VideoShareState | null>(null)
   const [exportNameDraft, setExportNameDraft] = useState(`${project.name}_${String(project.targetDuration)}s`)
   const exportDir = project.exportDir?.trim() || joinPath(root, 'exports')
 
@@ -147,6 +155,26 @@ export function TimelineView({ root, state, busy, exportProgress, run, onTab, no
     if (result) setPreviewFile(file)
   }
 
+  /** 分享当前成片到局域网：手机扫码直接看。 */
+  const startShare = async (file: string): Promise<void> => {
+    try {
+      const state = await window.personWorkbench.video.startShare({ root, file })
+      setShare(state)
+      setPreviewFile(file)
+      notify('分享已开启，链接只在本次运行有效')
+    } catch (failure) {
+      notify(errorText(failure))
+    }
+  }
+
+  const stopShare = async (): Promise<void> => {
+    try {
+      setShare(await window.personWorkbench.video.stopShare())
+    } catch (failure) {
+      notify(errorText(failure))
+    }
+  }
+
   const previewExport = exports.find((item) => item.file === previewFile) ?? null
 
   const selectClip = (shot: VideoShot): void => {
@@ -184,6 +212,26 @@ export function TimelineView({ root, state, busy, exportProgress, run, onTab, no
             ) : (
               <div className="fhint">这个文件已经不在导出目录里了。</div>
             )}
+          </div>
+        ) : null}
+
+        {share?.on ? (
+          <div className="export-share" role="region" aria-label="分享到手机">
+            <div className="export-share-qr" aria-hidden="true">
+              <svg viewBox={`0 0 ${qrSize(share.url)} ${qrSize(share.url)}`} shapeRendering="crispEdges">
+                <rect width="100%" height="100%" fill="#fff" />
+                <path d={qrPath(qrMatrix(share.url))} fill="#111" />
+              </svg>
+            </div>
+            <div className="export-share-body">
+              <b>手机扫码看成片</b>
+              <span className="fhint">手机和电脑要连同一个局域网；链接只在本次运行有效。</span>
+              <code className="export-share-url" title={share.url}>{share.url}</code>
+              <span className="fhint">可访问文件：{share.files.join(' · ')}</span>
+              <div className="export-share-actions">
+                <button className="btn sm ghost" type="button" onClick={() => void stopShare()}>停止分享</button>
+              </div>
+            </div>
           </div>
         ) : null}
 
@@ -465,6 +513,7 @@ export function TimelineView({ root, state, busy, exportProgress, run, onTab, no
                       >
                         预览
                       </button>
+                      <button className="btn xs" type="button" onClick={() => void startShare(item.file)}>分享</button>
                       {item.current ? null : (
                         <button className="btn xs ghost" type="button" onClick={() => void setCurrentExport(item.file)}>
                           设为当前

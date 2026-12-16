@@ -211,6 +211,21 @@ export function exportIsStale(
  * 导出目录里的一条成片记录。
  * 历史来自磁盘扫描而不是 project.json：用户手工丢进来的、拷走的，界面上都能对上。
  */
+export interface VideoShareState {
+  /** 分享服务是否在跑。 */
+  on: boolean
+  ip: string
+  port: number
+  /** 分享的成片地址（手机扫码/打开这个）。 */
+  url: string
+  /** 当前分享的成片文件名。 */
+  file: string | null
+  /** 同时可访问的文件（成片 + 字幕 + 封面）。 */
+  files: string[]
+  /** 链接里的 token；停止后失效。 */
+  token: string
+}
+
 export interface VideoExportEntry {
   /** 文件名（不含目录）。 */
   file: string
@@ -358,6 +373,10 @@ export interface VideoApi {
   createProject: (input: { workspaceRoot: string; name: string }) => Promise<{ root: string; state: VideoWorkbenchState }>
   /** 删除 projects/ 下的某个片子（进回收站），返回剩余的片子列表。 */
   deleteProject: (input: { workspaceRoot: string; root: string }) => Promise<VideoProjectSummary[]>
+  /** 起一个局域网分享服务，让手机直接看成片（只暴露这条成片和它的字幕/封面）。 */
+  startShare: (input: { root: string; file: string }) => Promise<VideoShareState>
+  /** 停止分享。 */
+  stopShare: () => Promise<VideoShareState>
   cancelTask: (input: { root: string; taskId: string }) => Promise<VideoMutationResult>
   retryTask: (input: { root: string; taskId: string }) => Promise<VideoMutationResult>
   exportVideo: (input: { root: string; fileName?: string }) => Promise<VideoMutationResult & { path: string }>

@@ -2121,3 +2121,57 @@
 .video-workbench .btn.sm.danger:hover {
   background: #912018;
 }
+
+/* 分享到手机：二维码 + 链接。 */
+.video-workbench .export-share {
+  flex: none;
+  margin: 0 12px 10px;
+  padding: 12px;
+  display: flex;
+  gap: 14px;
+  align-items: flex-start;
+  border: 1px solid rgba(47, 93, 80, 0.35);
+  border-radius: 10px;
+  background: rgba(47, 93, 80, 0.05);
+}
+
+.video-workbench .export-share-qr {
+  flex: none;
+  width: 132px;
+  height: 132px;
+  padding: 6px;
+  border-radius: 8px;
+  background: #fff;
+  border: 1px solid var(--line);
+}
+
+.video-workbench .export-share-qr svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.video-workbench .export-share-body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  flex: 1;
+}
+
+.video-workbench .export-share-url {
+  display: block;
+  font-size: 11px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  user-select: all;
+}
+
+.video-workbench .export-share-actions {
+  margin-top: 4px;
+}

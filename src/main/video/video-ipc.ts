@@ -145,6 +145,13 @@ export function registerVideoIpc(service: VideoService, getWindow: WindowProvide
     })
   })
 
+  handle('video:start-share', (_event, raw) => {
+    const input = (raw && typeof raw === 'object' ? raw : {}) as { root?: unknown; file?: unknown }
+    return service.startShare({ root: ensureRoot(input.root), file: String(input.file ?? '') })
+  })
+
+  handle('video:stop-share', () => service.stopShare())
+
   handle<VideoMutationResult>('video:retry-task', (_event, raw) => {
     const input = (raw && typeof raw === 'object' ? raw : {}) as { root?: unknown; taskId?: unknown }
     return service.retryTask({ root: ensureRoot(input.root), taskId: String(input.taskId ?? '') })

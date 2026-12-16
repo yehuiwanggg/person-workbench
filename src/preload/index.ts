@@ -45,6 +45,7 @@ import type {
   VideoProviderTestResult,
   VideoProjectSummary,
   VideoSignal,
+  VideoShareState,
   VideoWorkbenchState,
 } from '../shared/video'
 import type { DesignExportRequest, DesignExportResult, DesignSignal } from '../shared/design'
@@ -145,6 +146,10 @@ const api: PersonWorkbenchApi = {
       ipcRenderer.invoke('video:create-project', input) as Promise<{ root: string; state: VideoWorkbenchState }>,
     deleteProject: (input) =>
       ipcRenderer.invoke('video:delete-project', input) as Promise<VideoProjectSummary[]>,
+    startShare: (input) =>
+      ipcRenderer.invoke('video:start-share', input) as Promise<VideoShareState>,
+    stopShare: () =>
+      ipcRenderer.invoke('video:stop-share') as Promise<VideoShareState>,
     cancelTask: (input) =>
       ipcRenderer.invoke('video:cancel-task', input) as Promise<VideoMutationResult>,
     retryTask: (input) =>
