@@ -31,6 +31,7 @@ export function WorkflowView({ state, busy, run, onTab }: VideoViewProps): React
   const cloudCount = shots.length - localCount
   const pictureCost = shots.reduce((sum, shot) => sum + shot.costEstimate, 0)
   const subtitleCount = shots.filter((shot) => (shot.subtitle || shot.narration).trim() !== '').length
+  const voicedCount = shots.filter((shot) => shot.voiceFile !== null).length
   const totalDuration = shots.reduce((sum, shot) => sum + shot.durationSec, 0) || project.targetDuration
 
   const statuses = useMemo<Record<WorkflowNodeKey, WorkflowNodeStatus>>(() => ({
@@ -53,7 +54,13 @@ export function WorkflowView({ state, busy, run, onTab }: VideoViewProps): React
       cost: `¥${pictureCost.toFixed(2)}`, badge: imageProvider ? (imageProvider.kind === 'local' ? '本地' : '云') : '—',
       sub: `本地 ${localCount} · 云 ${cloudCount}`,
     },
-    '配音生成': { dot: 'idle', text: '待接入', cost: '¥0.00', badge: 'TTS', sub: '后续迭代接入配音' },
+    '配音生成': {
+      dot: voicedCount ? 'run' : 'idle',
+      text: voicedCount ? `${voicedCount} 镜` : '待运行',
+      cost: '¥0.00',
+      badge: '本地 TTS',
+      sub: voicedCount ? `${voicedCount} / ${shots.length} 镜有配音` : '用系统语音朗读旁白',
+    },
     '音乐生成': { dot: 'idle', text: '待接入', cost: '¥0.00', badge: '音乐', sub: '后续迭代接入音乐' },
     '字幕生成': {
       dot: subtitleCount ? 'run' : 'idle',
@@ -106,6 +113,10 @@ export function WorkflowView({ state, busy, run, onTab }: VideoViewProps): React
 
   const generateSubtitles = async (): Promise<void> => {
     await run((projectRoot) => window.personWorkbench.video.generateSubtitles({ root: projectRoot }))
+  }
+
+  const generateVoice = async (): Promise<void> => {
+    await run((projectRoot) => window.personWorkbench.video.generateVoice({ root: projectRoot }))
   }
 
   const toggleSubtitles = (): void => {
@@ -183,6 +194,7 @@ export function WorkflowView({ state, busy, run, onTab }: VideoViewProps): React
         onGenerateShots={() => void generateShots()}
         onGenerateSubtitles={() => void generateSubtitles()}
         onToggleSubtitles={toggleSubtitles}
+        onGenerateVoice={() => void generateVoice()}
         onAssignProvider={assignProvider}
         onTab={onTab}
       />

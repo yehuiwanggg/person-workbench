@@ -32,6 +32,7 @@ interface WorkflowInspectorProps {
   onGenerateShots: () => void
   onGenerateSubtitles: () => void
   onToggleSubtitles: () => void
+  onGenerateVoice: () => void
   onAssignProvider: (kind: 'script' | 'image', id: VideoProviderId) => void
   onTab: (tab: VideoWorkbenchTab) => void
 }
@@ -44,6 +45,7 @@ export function WorkflowInspector(props: WorkflowInspectorProps): ReactElement {
     onSaveParameters, onGenerateStoryboard, onGenerateShots, onAssignProvider, onTab,
     onGenerateSubtitles,
     onToggleSubtitles,
+    onGenerateVoice,
   } = props
   const scriptProviders = providers.filter((item) => item.capability === 'text')
   const videoProviders = providers.filter((item) => item.capability === 'video')
@@ -52,6 +54,8 @@ export function WorkflowInspector(props: WorkflowInspectorProps): ReactElement {
   const done = shots.filter((shot) => shot.status === 'done')
   const failed = shots.filter((shot) => shot.status === 'error')
   const localCount = shots.filter((shot) => providerKind(shot.provider) === 'local').length
+  const voicedCount = shots.filter((shot) => shot.voiceFile !== null).length
+  const voiceTotal = shots.reduce((sum, shot) => sum + (shot.voiceDurationSec || 0), 0)
 
   return (
     <aside className="inspector wf-inspector" aria-label="节点属性">
@@ -125,10 +129,20 @@ export function WorkflowInspector(props: WorkflowInspectorProps): ReactElement {
           </>
         ) : null}
 
-        {selected === '配音生成' || selected === '音乐生成' ? (
+        {selected === '配音生成' ? (
           <div className="ins-sec">
-            <div className="fbox">配音、音乐 Provider 属于后续迭代；当前版本先打通脚本 → 分镜 → 画面生成 → 字幕 → FFmpeg 视频导出。</div>
-            <div className="fhint">现有镜头旁白文本已保存在分镜数据中，接入 TTS 后可直接复用。</div>
+            <div className="kv"><span>配音来源</span><b>本地 TTS · 分镜旁白</b></div>
+            <div className="kv"><span>已配音</span><b className="mono">{voicedCount} / {shots.length}</b></div>
+            <div className="kv"><span>总时长</span><b className="mono">{voiceTotal.toFixed(1)}s</b></div>
+            <div className="fbox ins-gap">用 Windows 自带的语音合成朗读每镜旁白，不联网、不花钱；导出时按镜头时长对齐合成音轨。</div>
+            <div className="fhint">旁白超出镜头时长会被截断，导出提示里会标出镜号。</div>
+          </div>
+        ) : null}
+
+        {selected === '音乐生成' ? (
+          <div className="ins-sec">
+            <div className="fbox">音乐生成属于后续迭代（需要接云音乐 Provider）；当前版本打通脚本 → 分镜 → 画面 → 配音 → 字幕 → FFmpeg 导出。</div>
+            <div className="fhint">背景音乐接入后按音量自动压低旁白，不会盖住配音。</div>
           </div>
         ) : null}
 
@@ -200,7 +214,13 @@ export function WorkflowInspector(props: WorkflowInspectorProps): ReactElement {
             <button className="btn sm primary" type="button" disabled={busy || !shots.length} onClick={onGenerateSubtitles}>整理字幕</button>
           </>
         ) : null}
-        {selected === '配音生成' || selected === '音乐生成' ? (
+        {selected === '配音生成' ? (
+          <>
+            <button className="btn sm" type="button" onClick={() => onTab('models')}>查看模型分配</button>
+            <button className="btn sm primary" type="button" disabled={busy || !shots.length} onClick={onGenerateVoice}>生成配音</button>
+          </>
+        ) : null}
+        {selected === '音乐生成' ? (
           <button className="btn sm" type="button" onClick={() => onTab('models')}>查看模型分配</button>
         ) : null}
       </div>

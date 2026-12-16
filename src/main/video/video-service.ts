@@ -48,7 +48,9 @@ import { wanxiangProvider } from './providers/wanxiang'
 import { VideoSecretStore } from './secrets'
 import { buildTemplateStoryboard } from './storyboard'
 import { buildPonyWorkflow, PONY_STEPS } from './providers/pony-workflow'
-import { burnSubtitles, encodeImageClip, exportConcat, resolveFfmpeg } from './render/ffmpeg'
+import { buildVoiceTrack, burnSubtitles, encodeImageClip, exportConcat, muxAudio, resolveFfmpeg } from './render/ffmpeg'
+import { synthesizeToWav } from './voice'
+import { overflowShots, planVoiceSegments } from '../../shared/audio'
 
 const MAX_TASKS = 300
 const MAX_WORKFLOW_JSON = 1_500_000
@@ -437,6 +439,9 @@ function normalizeShot(raw: unknown, index: number): VideoShot | null {
     assetKind: raw.assetKind === 'video' || raw.assetKind === 'image' ? raw.assetKind : null,
     assetUrl: null,
     previewUrl: null,
+    voiceFile: typeof raw.voiceFile === 'string' && raw.voiceFile ? raw.voiceFile : null,
+    voiceDurationSec: clampNumber(raw.voiceDurationSec, 0, 600, 0),
+    voiceUrl: null,
     taskId: typeof raw.taskId === 'string' && raw.taskId ? raw.taskId : null,
     createdAt: typeof raw.createdAt === 'number' ? raw.createdAt : stamp,
     updatedAt: stamp,
@@ -731,6 +736,7 @@ export class VideoService {
       ...shot,
       assetUrl: null,
       previewUrl: null,
+      voiceUrl: null,
     }))
     await writeJsonAtomic(this.projectPaths(root).storyboardFile, { version: 1, shots: list })
   }
@@ -744,7 +750,8 @@ export class VideoService {
     return shots.map((shot) => {
       const assetUrl = shot.assetFile ? this.media.register(join(assetsDir, shot.assetFile)) : null
       const previewUrl = shot.previewFile ? this.media.register(join(assetsDir, shot.previewFile)) : null
-      return { ...shot, assetUrl, previewUrl }
+      const voiceUrl = shot.voiceFile ? this.media.register(join(assetsDir, shot.voiceFile)) : null
+      return { ...shot, assetUrl, previewUrl, voiceUrl }
     })
   }
 
@@ -913,6 +920,9 @@ export class VideoService {
           assetKind: null,
           assetUrl: null,
           previewUrl: null,
+          voiceFile: null,
+          voiceDurationSec: 0,
+          voiceUrl: null,
           taskId: null,
           createdAt: nowStamp,
           updatedAt: nowStamp,
@@ -1205,6 +1215,66 @@ export class VideoService {
   }
 
   /**
+   * 配音生成：用本地 TTS（Windows System.Speech）把每镜旁白念出来存成 WAV。
+   *
+   * 逐条串行合成：起一堆 PowerShell 进程既慢又容易打爆内存，而单条旁白通常
+   * 百来毫秒就够。合成失败的镜头保留原有配音，不会因为一条失败把整批丢掉。
+   */
+  async generateVoice(input: { root: string; shotIds?: string[] }): Promise<VideoMutationResult> {
+    await this.start()
+    const root = await this.validateRoot(input.root)
+    const paths = this.projectPaths(root)
+    const wanted = Array.isArray(input.shotIds) && input.shotIds.length ? new Set(input.shotIds) : null
+    const shots = await this.loadShots(root)
+    const targets = shots.filter((shot) => {
+      if (wanted && !wanted.has(shot.id)) return false
+      return (shot.narration || shot.subtitle || '').trim() !== ''
+    })
+    if (!targets.length) {
+      return { state: await this.stateOf(root), message: '没有可配音的镜头：先在分镜里填旁白' }
+    }
+    let doneCount = 0
+    let failedCount = 0
+    let totalSeconds = 0
+    let lastError = ''
+    const stamp = now()
+    for (const shot of targets) {
+      const text = (shot.narration || shot.subtitle || '').trim()
+      const fileName = `${String(shot.index).padStart(2, '0')}-${shot.id.slice(0, 8)}-voice.wav`
+      try {
+        const result = await synthesizeToWav(text, join(paths.assetsDir, fileName))
+        shot.voiceFile = fileName
+        shot.voiceDurationSec = result.durationSec
+        shot.updatedAt = stamp
+        doneCount += 1
+        totalSeconds += result.durationSec
+      } catch (error) {
+        failedCount += 1
+        lastError = errorMessage(error)
+      }
+    }
+    if (doneCount) {
+      await this.exclusive(async () => {
+        const latest = await this.loadShots(root)
+        const byId = new Map(latest.map((item) => [item.id, item]))
+        for (const shot of targets) {
+          const target = byId.get(shot.id)
+          if (!target || !shot.voiceFile) continue
+          target.voiceFile = shot.voiceFile
+          target.voiceDurationSec = shot.voiceDurationSec
+          target.updatedAt = stamp
+        }
+        await this.saveShots(root, latest)
+      })
+      this.emit('state', root)
+    }
+    const parts = [`已配音 ${doneCount} 镜`]
+    if (doneCount) parts.push(`共 ${totalSeconds.toFixed(1)} 秒`)
+    if (failedCount) parts.push(`${failedCount} 镜失败${lastError ? `（${lastError.slice(0, 80)}）` : ''}`)
+    return { state: await this.stateOf(root), message: parts.join('，') }
+  }
+
+  /**
    * 字幕生成：把每一镜的字幕文案整理成字幕轨（字幕 → 旁白，没有就留空）。
    *
    * 目前不接语音识别：分镜生成时已经把旁白写进了 `subtitle`，这一步负责补齐缺失的、
@@ -1294,13 +1364,35 @@ export class VideoService {
         height: dimensions.height,
         fps: project.fps,
       })
+      // 配音：有配音的镜头才合成音轨，没有配音的镜头补等长静音保持音画对位。
+      const voicePlan = planVoiceSegments(done)
+      const voiced = voicePlan.filter((segment) => segment.voiceFile !== null)
+      let sourcePath = concatPath
+      let voiceNote = ''
+      if (voiced.length) {
+        try {
+          const trackPath = join(tempDir, 'voice-track.wav')
+          await buildVoiceTrack(ffmpeg, voicePlan.map((segment) => ({
+            voicePath: segment.voiceFile ? join(paths.assetsDir, segment.voiceFile) : null,
+            durationSec: segment.durationSec,
+          })), trackPath, tempDir)
+          const mixedPath = join(tempDir, 'mixed.mp4')
+          await muxAudio(ffmpeg, concatPath, trackPath, mixedPath)
+          sourcePath = mixedPath
+          const overflow = overflowShots(voicePlan).length
+          voiceNote = `（含配音 ${voiced.length} 镜${overflow ? `，${overflow} 镜旁白超出镜头时长已截断` : ''}）`
+        } catch (error) {
+          // 配音合不进去时退回无声成片，别让整次导出报废。
+          voiceNote = `（配音合成失败，已导出无声成片：${errorMessage(error).slice(0, 80)}）`
+        }
+      }
       const srtText = project.subtitles ? buildSrt(done) : ''
       let subtitleNote = ''
       if (srtText) {
         const srtName = `${stem}.srt`
         await writeFile(join(exportDir, srtName), srtText, 'utf8')
         try {
-          await burnSubtitles(ffmpeg, concatPath, srtName, outputPath, {
+          await burnSubtitles(ffmpeg, sourcePath, srtName, outputPath, {
             width: dimensions.width,
             height: dimensions.height,
             fps: project.fps,
@@ -1309,11 +1401,11 @@ export class VideoService {
           subtitleNote = `（含字幕 ${srtName}）`
         } catch (error) {
           // 烧字幕失败不能让整次导出报废：保留无字幕成片 + sidecar 字幕，并说明原因。
-          await copyFile(concatPath, outputPath)
+          await copyFile(sourcePath, outputPath)
           subtitleNote = `（字幕烧录失败，已保留 ${srtName}：${errorMessage(error).slice(0, 80)}）`
         }
       } else {
-        await copyFile(concatPath, outputPath)
+        await copyFile(sourcePath, outputPath)
       }
       await this.exclusive(async () => {
         const latest = await this.loadProject(root)
@@ -1326,7 +1418,7 @@ export class VideoService {
       return {
         state: await this.stateOf(root),
         path: outputPath,
-        message: `已导出成片：${outputPath}${subtitleNote}`,
+        message: `已导出成片：${outputPath}${voiceNote}${subtitleNote}`,
       }
     } finally {
       await rm(tempDir, { recursive: true, force: true }).catch(() => undefined)

@@ -161,6 +161,10 @@ export function TimelineView({ root, state, busy, run, onTab, notify }: VideoVie
                       <div className="kv"><span>景别 / 运镜</span><b>{selected.shotSize} · {selected.cameraMove}</b></div>
                       <div className="kv"><span>旁白</span><b>{selected.narration || '—'}</b></div>
                       <div className="kv"><span>字幕</span><b>{selected.subtitle || '—'}</b></div>
+                      <div className="kv"><span>配音</span><b>{selected.voiceFile ? `${selected.voiceDurationSec.toFixed(1)}s` : '未生成'}</b></div>
+                      {selected.voiceUrl ? (
+                        <audio className="voice-preview" controls src={selected.voiceUrl} />
+                      ) : null}
                       {selected.error ? <div className="fbox err" style={{ marginTop: 6 }}>{selected.error}</div> : null}
                       <div className="fhint">点击时间线片段可切换当前镜头；修改提示词、时长或模型请到「分镜」页。</div>
                     </>

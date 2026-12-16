@@ -1,5 +1,7 @@
 import { spawn, spawnSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
+import { writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
 
 /**
  * FFmpeg 检测与导出。
@@ -187,9 +189,74 @@ export async function burnSubtitles(
     '-y', '-hide_banner', '-loglevel', 'error',
     '-i', videoPath,
     '-vf', `subtitles='${srtName.replace(/'/g, "'\\''")}':force_style='${style}'`,
-    '-an', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20',
+    // 只重编码画面：配音已经在上一步合进去了，这里不能把音轨丢掉。
+    '-c:a', 'copy',
+    '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20',
     '-movflags', '+faststart', '-pix_fmt', 'yuv420p',
     outputPath,
   ]
   await runFfmpeg(ffmpegPath, args, 45 * 60 * 1000, undefined, { cwd: options.cwd })
+}
+
+/**
+ * 把各镜配音拼成一条与成片等长的音轨。
+ *
+ * 每一段先对齐到该镜的时长：配音短了补静音、长了截断，这样音画始终对得上；
+ * 没有配音的镜头补等长静音，不会把后面的配音整体提前。
+ */
+export async function buildVoiceTrack(
+  ffmpegPath: string,
+  segments: Array<{ voicePath: string | null; durationSec: number }>,
+  outputPath: string,
+  tempDir: string,
+): Promise<void> {
+  if (!segments.length) throw new Error('没有可用的配音片段')
+  const files: string[] = []
+  for (const [index, segment] of segments.entries()) {
+    const target = join(tempDir, `voice-${String(index + 1).padStart(2, '0')}.wav`)
+    const duration = Math.max(0.2, segment.durationSec).toFixed(3)
+    const args = segment.voicePath
+      ? [
+          '-y', '-hide_banner', '-loglevel', 'error',
+          '-i', segment.voicePath,
+          // apad 无限补静音，交给 -t 截到镜头时长：老版本 FFmpeg 也认这两个参数。
+          '-af', 'apad', '-ac', '1', '-ar', '44100', '-t', duration,
+          target,
+        ]
+      : [
+          '-y', '-hide_banner', '-loglevel', 'error',
+          '-f', 'lavfi', '-i', 'anullsrc=r=44100:cl=mono',
+          '-t', duration, '-ac', '1', '-ar', '44100',
+          target,
+        ]
+    await runFfmpeg(ffmpegPath, args, 5 * 60 * 1000)
+    files.push(target)
+  }
+  const listPath = join(tempDir, 'voice-list.txt')
+  const listBody = files.map((file) => `file '${file.replace(/\\/g, '/').replace(/'/g, "'\\''")}'`).join('\n')
+  await writeFile(listPath, `${listBody}\n`, 'utf8')
+  await runFfmpeg(ffmpegPath, [
+    '-y', '-hide_banner', '-loglevel', 'error',
+    '-f', 'concat', '-safe', '0', '-i', listPath,
+    '-c:a', 'pcm_s16le',
+    outputPath,
+  ], 10 * 60 * 1000)
+}
+
+/** 把音轨合进成片；画面直接拷贝，不重新编码。 */
+export async function muxAudio(
+  ffmpegPath: string,
+  videoPath: string,
+  audioPath: string,
+  outputPath: string,
+): Promise<void> {
+  await runFfmpeg(ffmpegPath, [
+    '-y', '-hide_banner', '-loglevel', 'error',
+    '-i', videoPath,
+    '-i', audioPath,
+    '-map', '0:v:0', '-map', '1:a:0',
+    '-c:v', 'copy', '-c:a', 'aac', '-b:a', '128k',
+    '-shortest', '-movflags', '+faststart',
+    outputPath,
+  ], 30 * 60 * 1000)
 }

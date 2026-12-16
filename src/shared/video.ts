@@ -133,6 +133,10 @@ export interface VideoShot {
   assetKind: 'video' | 'image' | null
   assetUrl: string | null
   previewUrl: string | null
+  /** 配音文件（assets/ 下相对名）与时长；为空表示这一镜还没有配音。 */
+  voiceFile: string | null
+  voiceDurationSec: number
+  voiceUrl: string | null
   taskId: string | null
   createdAt: number
   updatedAt: number
@@ -272,6 +276,8 @@ export interface VideoApi {
   generateShots: (input: { root: string; shotIds?: string[] }) => Promise<VideoMutationResult>
   /** 整理字幕文案（字幕 → 旁白），导出时按开关烧进成片。 */
   generateSubtitles: (input: { root: string }) => Promise<VideoMutationResult>
+  /** 用本地 TTS 给每镜旁白配音，导出时合成到成片音轨。 */
+  generateVoice: (input: { root: string; shotIds?: string[] }) => Promise<VideoMutationResult>
   cancelTask: (input: { root: string; taskId: string }) => Promise<VideoMutationResult>
   retryTask: (input: { root: string; taskId: string }) => Promise<VideoMutationResult>
   exportVideo: (input: { root: string; fileName?: string }) => Promise<VideoMutationResult & { path: string }>
