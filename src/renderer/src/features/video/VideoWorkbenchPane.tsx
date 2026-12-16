@@ -41,6 +41,9 @@ export function VideoWorkbenchPane({
   const [draftName, setDraftName] = useState('')
   const [creatingBusy, setCreatingBusy] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
+  const [renaming, setRenaming] = useState(false)
+  const [renameDraft, setRenameDraft] = useState('')
+  const [renameBusy, setRenameBusy] = useState(false)
   const controller = useVideoWorkbench(projectRoot, active)
   const { state, loading, error, notice, busy, exportProgress, refresh, run, setNotice, clearError } = controller
   const [tab, setTab] = useState<VideoWorkbenchTab>('workflow')
@@ -103,6 +106,26 @@ export function VideoWorkbenchPane({
   }
 
   /** 删除当前这条片子：只有 projects/ 下的才允许，删除后回到列表里剩下的第一条。 */
+  /** 改显示名：只动 project.json 里的 name，目录与会话绑定都不变。 */
+  const renameProject = async (): Promise<void> => {
+    if (!projectRoot || renameBusy) return
+    const name = renameDraft.trim()
+    if (!name) return
+    setRenameBusy(true)
+    try {
+      const result = await window.personWorkbench.video.renameProject({ root: projectRoot, name })
+      if (result?.message) setNotice(result.message)
+      setProjects((current) => current.map((item) => (item.root === projectRoot ? { ...item, name } : item)))
+      setRenaming(false)
+      setRenameDraft('')
+      await refresh()
+    } catch (failure) {
+      setNotice(failure instanceof Error ? failure.message : '改名失败')
+    } finally {
+      setRenameBusy(false)
+    }
+  }
+
   const deleteProject = async (): Promise<void> => {
     if (!workspaceRoot || !projectRoot || creatingBusy) return
     setCreatingBusy(true)
@@ -239,7 +262,26 @@ export function VideoWorkbenchPane({
           <span className="proj-ico">
             <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5"><rect x="2" y="4" width="8.5" height="8" rx="2" /><path d="m10.5 7 3.5-2v6l-3.5-2Z" /></svg>
           </span>
-          {projects.length > 1 ? (
+          {renaming ? (
+            <span className="vproject-create">
+              <input
+                className="finput"
+                autoFocus
+                value={renameDraft}
+                placeholder="视频名称"
+                aria-label="视频名称"
+                onChange={(event) => setRenameDraft(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') void renameProject()
+                  if (event.key === 'Escape') { setRenaming(false); setRenameDraft('') }
+                }}
+              />
+              <button className="btn sm primary" type="button" disabled={renameBusy || !renameDraft.trim()} onClick={() => void renameProject()}>
+                {renameBusy ? '保存中…' : '保存'}
+              </button>
+              <button className="btn sm ghost" type="button" onClick={() => { setRenaming(false); setRenameDraft('') }}>取消</button>
+            </span>
+          ) : projects.length > 1 ? (
             <select
               className="select vproject-select"
               value={projectRoot ?? state.root}
@@ -257,6 +299,17 @@ export function VideoWorkbenchPane({
             </select>
           ) : (
             <span className="proj-name" title={state.root}>{state.project.name}</span>
+          )}
+          {renaming ? null : (
+            <button
+              className="btn sm ghost"
+              type="button"
+              disabled={busy}
+              title="改显示名（不影响目录和已有会话）"
+              onClick={() => { setRenameDraft(state.project.name); setRenaming(true) }}
+            >
+              改名
+            </button>
           )}
           {creating ? (
             <span className="vproject-create">

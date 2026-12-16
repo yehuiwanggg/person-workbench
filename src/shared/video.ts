@@ -373,6 +373,8 @@ export interface VideoApi {
   createProject: (input: { workspaceRoot: string; name: string }) => Promise<{ root: string; state: VideoWorkbenchState }>
   /** 删除 projects/ 下的某个片子（进回收站），返回剩余的片子列表。 */
   deleteProject: (input: { workspaceRoot: string; root: string }) => Promise<VideoProjectSummary[]>
+  /** 给片子改显示名（不动目录名，避免破坏会话映射与分享路径）。 */
+  renameProject: (input: { root: string; name: string }) => Promise<VideoMutationResult>
   /** 起一个局域网分享服务，让手机直接看成片（只暴露这条成片和它的字幕/封面）。 */
   startShare: (input: { root: string; file: string }) => Promise<VideoShareState>
   /** 停止分享。 */

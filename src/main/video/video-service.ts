@@ -981,6 +981,28 @@ export class VideoService {
     return this.listProjects({ workspaceRoot: workspace })
   }
 
+  /**
+   * 给片子改显示名。
+   *
+   * 只改 project.json 里的 name，不动目录名：目录名是会话映射和分享路径的一部分，
+   * 改目录会让已绑定的 DSH 会话失联。
+   */
+  async renameProject(input: { root: string; name: string }): Promise<VideoMutationResult> {
+    await this.start()
+    const root = await this.validateRoot(input.root)
+    const name = String(input.name ?? '').trim().slice(0, 60)
+    if (!name) throw new Error('项目名不能为空')
+    await this.exclusive(async () => {
+      const project = await this.ensureProject(root)
+      if (project.name === name) return
+      project.name = name
+      project.updatedAt = now()
+      await this.saveProject(root, project)
+    })
+    this.emit('state', root)
+    return { state: await this.stateOf(root), message: `已改名为「${name}」` }
+  }
+
   async openProject(rawRoot: string): Promise<VideoWorkbenchState> {
     await this.start()
     const root = await this.validateRoot(rawRoot)

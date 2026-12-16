@@ -145,6 +145,14 @@ export function registerVideoIpc(service: VideoService, getWindow: WindowProvide
     })
   })
 
+  handle<VideoMutationResult>('video:rename-project', (_event, raw) => {
+    const input = (raw && typeof raw === 'object' ? raw : {}) as { root?: unknown; name?: unknown }
+    return service.renameProject({
+      root: ensureRoot(input.root),
+      name: typeof input.name === 'string' ? input.name : '',
+    })
+  })
+
   handle('video:start-share', (_event, raw) => {
     const input = (raw && typeof raw === 'object' ? raw : {}) as { root?: unknown; file?: unknown }
     return service.startShare({ root: ensureRoot(input.root), file: String(input.file ?? '') })
