@@ -30,6 +30,7 @@ export function WorkflowView({ state, busy, run, onTab }: VideoViewProps): React
   const localCount = shots.filter((shot) => providerKind(shot.provider) === 'local').length
   const cloudCount = shots.length - localCount
   const pictureCost = shots.reduce((sum, shot) => sum + shot.costEstimate, 0)
+  const subtitleCount = shots.filter((shot) => (shot.subtitle || shot.narration).trim() !== '').length
   const totalDuration = shots.reduce((sum, shot) => sum + shot.durationSec, 0) || project.targetDuration
 
   const statuses = useMemo<Record<WorkflowNodeKey, WorkflowNodeStatus>>(() => ({
@@ -54,7 +55,13 @@ export function WorkflowView({ state, busy, run, onTab }: VideoViewProps): React
     },
     '配音生成': { dot: 'idle', text: '待接入', cost: '¥0.00', badge: 'TTS', sub: '后续迭代接入配音' },
     '音乐生成': { dot: 'idle', text: '待接入', cost: '¥0.00', badge: '音乐', sub: '后续迭代接入音乐' },
-    '字幕生成': { dot: 'idle', text: '待接入', cost: '¥0.00', badge: '字幕', sub: '后续迭代接入字幕' },
+    '字幕生成': {
+      dot: subtitleCount ? 'run' : 'idle',
+      text: subtitleCount ? `${subtitleCount} 条` : '待运行',
+      cost: '¥0.00',
+      badge: project.subtitles ? '烧进成片' : '仅 .srt',
+      sub: subtitleCount ? `${subtitleCount} / ${shots.length} 镜有字幕` : '按分镜旁白整理字幕轨',
+    },
     '合成剪辑': {
       dot: settings.ffmpegAvailable ? 'run' : 'err', text: settings.ffmpegAvailable ? '可用' : '未配置 FFmpeg',
       cost: '¥0.00', badge: '本地 FFmpeg', sub: `${project.resolution} · ${project.fps}fps`,
@@ -95,6 +102,17 @@ export function WorkflowView({ state, busy, run, onTab }: VideoViewProps): React
   const generateShots = async (): Promise<void> => {
     const result = await run((projectRoot) => window.personWorkbench.video.generateShots({ root: projectRoot }))
     if (result && shots.length) onTab('storyboard')
+  }
+
+  const generateSubtitles = async (): Promise<void> => {
+    await run((projectRoot) => window.personWorkbench.video.generateSubtitles({ root: projectRoot }))
+  }
+
+  const toggleSubtitles = (): void => {
+    void run((projectRoot) => window.personWorkbench.video.updateProject({
+      root: projectRoot,
+      patch: { subtitles: !project.subtitles },
+    }))
   }
 
   const assignProvider = (kind: 'script' | 'image', id: VideoProviderId): void => {
@@ -163,6 +181,8 @@ export function WorkflowView({ state, busy, run, onTab }: VideoViewProps): React
         onSaveParameters={() => void saveParameters()}
         onGenerateStoryboard={() => void generateStoryboard()}
         onGenerateShots={() => void generateShots()}
+        onGenerateSubtitles={() => void generateSubtitles()}
+        onToggleSubtitles={toggleSubtitles}
         onAssignProvider={assignProvider}
         onTab={onTab}
       />

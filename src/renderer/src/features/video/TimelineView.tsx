@@ -40,6 +40,7 @@ export function TimelineView({ root, state, busy, run, onTab, notify }: VideoVie
   const selected = ordered.find((shot) => shot.id === selectedId) ?? null
   const totalDuration = ordered.reduce((sum, shot) => sum + shot.durationSec, 0)
   const done = ordered.filter((shot) => shot.status === 'done')
+  const subtitleCount = ordered.filter((shot) => (shot.subtitle || shot.narration).trim() !== '').length
   const failed = ordered.filter((shot) => shot.status === 'error')
   const pending = ordered.filter((shot) => shot.status !== 'done' && shot.status !== 'error')
   const imageOnly = done.filter((shot) => shot.assetKind === 'image' && shot.previewFile)
@@ -91,6 +92,13 @@ export function TimelineView({ root, state, busy, run, onTab, notify }: VideoVie
     await run((projectRoot) => window.personWorkbench.video.updateProject({
       root: projectRoot,
       patch: { exportDir: '' },
+    }))
+  }
+
+  const toggleSubtitles = async (enabled: boolean): Promise<void> => {
+    await run((projectRoot) => window.personWorkbench.video.updateProject({
+      root: projectRoot,
+      patch: { subtitles: enabled },
     }))
   }
 
@@ -262,6 +270,26 @@ export function TimelineView({ root, state, busy, run, onTab, notify }: VideoVie
             <div className="kv"><span>时长</span><b className="mono">{formatClockDuration(totalDuration)}</b></div>
             <div className="kv"><span>镜头数</span><b className="mono">{ordered.length} 镜</b></div>
             <div className="kv"><span>容器</span><b>MP4 · H.264（FFmpeg 生成）</b></div>
+          </div>
+          <div className="ins-sec">
+            <div className="ins-sec-h"><span>字幕</span><span className="grow" /><span className="more">{subtitleCount} 条可用</span></div>
+            <label className="frow subtitle-toggle">
+              <span className="flabel">烧进成片</span>
+              <div className="fctrl">
+                <input
+                  type="checkbox"
+                  checked={project.subtitles}
+                  disabled={busy || !subtitleCount}
+                  onChange={(event) => void toggleSubtitles(event.target.checked)}
+                  aria-label="导出时把字幕烧进成片"
+                />
+              </div>
+            </label>
+            <div className="fhint">
+              {subtitleCount
+                ? '开启后导出会把字幕烧进画面，同时在导出目录留一份同名 .srt。'
+                : '当前分镜还没有字幕文案：先在分镜里填旁白，或到工作流点「整理字幕」。'}
+            </div>
           </div>
           <div className="ins-sec">
             <div className="ins-sec-h"><span>导出检查</span><span className="grow" /><span className="more">6 项</span></div>

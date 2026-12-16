@@ -49,11 +49,13 @@ export function runFfmpeg(
   args: string[],
   timeoutMs = 30 * 60 * 1000,
   signal?: AbortSignal,
+  options: { cwd?: string } = {},
 ): Promise<{ stderr: string }> {
   return new Promise((resolve, reject) => {
     const child = spawn(executable, args, {
       windowsHide: true,
       stdio: ['ignore', 'pipe', 'pipe'],
+      ...(options.cwd ? { cwd: options.cwd } : {}),
     })
     let stderr = ''
     let settled = false
@@ -154,4 +156,40 @@ export async function exportConcat(
   if (!inputs.length) throw new Error('没有可导出的镜头素材')
   const args = buildConcatArgs(inputs, outputPath, options)
   await runFfmpeg(ffmpegPath, args, 45 * 60 * 1000)
+}
+
+/**
+ * 把 SRT 烧进成片。
+ *
+ * 字幕文件名用「相对路径 + 工作目录」交给 FFmpeg：Windows 路径里的盘符冒号在
+ * filter 参数里必须转义，写错就是一条难懂的 libass 报错；把 cwd 设成字幕所在目录、
+ * 只传文件名可以完全绕开这层转义。
+ *
+ * @param srtName - 相对 `cwd` 的字幕文件名。
+ * @param cwd - 字幕所在目录，同时作为 FFmpeg 工作目录。
+ */
+export async function burnSubtitles(
+  ffmpegPath: string,
+  videoPath: string,
+  srtName: string,
+  outputPath: string,
+  options: ExportOptions & { cwd: string },
+): Promise<void> {
+  const style = [
+    'FontName=Microsoft YaHei',
+    'FontSize=18',
+    'Outline=1',
+    'Shadow=0',
+    'MarginV=24',
+    'Alignment=2',
+  ].join(',')
+  const args = [
+    '-y', '-hide_banner', '-loglevel', 'error',
+    '-i', videoPath,
+    '-vf', `subtitles='${srtName.replace(/'/g, "'\\''")}':force_style='${style}'`,
+    '-an', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20',
+    '-movflags', '+faststart', '-pix_fmt', 'yuv420p',
+    outputPath,
+  ]
+  await runFfmpeg(ffmpegPath, args, 45 * 60 * 1000, undefined, { cwd: options.cwd })
 }

@@ -78,6 +78,8 @@ export interface VideoProject {
   requireUploadConfirm: boolean
   workflowName: string
   assignments: VideoModelAssignments
+  /** 导出时把字幕烧进成片；关闭时只写 sidecar .srt。 */
+  subtitles: boolean
   createdAt: number
   updatedAt: number
   exportedAt: number | null
@@ -100,6 +102,7 @@ export type VideoProjectPatch = Partial<Pick<
   | 'fallbackOnFailure'
   | 'requireUploadConfirm'
   | 'workflowName'
+  | 'subtitles'
   | 'exportDir'
 >> & {
   assignments?: Partial<VideoModelAssignments>
@@ -267,6 +270,8 @@ export interface VideoApi {
     patches: Array<{ id: string; patch: VideoShotPatch }>
   }) => Promise<VideoMutationResult>
   generateShots: (input: { root: string; shotIds?: string[] }) => Promise<VideoMutationResult>
+  /** 整理字幕文案（字幕 → 旁白），导出时按开关烧进成片。 */
+  generateSubtitles: (input: { root: string }) => Promise<VideoMutationResult>
   cancelTask: (input: { root: string; taskId: string }) => Promise<VideoMutationResult>
   retryTask: (input: { root: string; taskId: string }) => Promise<VideoMutationResult>
   exportVideo: (input: { root: string; fileName?: string }) => Promise<VideoMutationResult & { path: string }>

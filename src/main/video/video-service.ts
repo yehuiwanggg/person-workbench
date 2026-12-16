@@ -35,6 +35,7 @@ import {
   type VideoWorkbenchState,
 } from '../../shared/video'
 import { VideoMediaServer } from './media-server'
+import { buildSrt, subtitleTextOf } from '../../shared/subtitles'
 import { ProviderError } from './http'
 import { errorMessage } from './providers/types'
 import type { ProviderRuntimeConfig, VideoProviderAdapter, VideoShotDraft } from './providers/types'
@@ -47,7 +48,7 @@ import { wanxiangProvider } from './providers/wanxiang'
 import { VideoSecretStore } from './secrets'
 import { buildTemplateStoryboard } from './storyboard'
 import { buildPonyWorkflow, PONY_STEPS } from './providers/pony-workflow'
-import { encodeImageClip, exportConcat, resolveFfmpeg } from './render/ffmpeg'
+import { burnSubtitles, encodeImageClip, exportConcat, resolveFfmpeg } from './render/ffmpeg'
 
 const MAX_TASKS = 300
 const MAX_WORKFLOW_JSON = 1_500_000
@@ -356,6 +357,7 @@ function defaultProject(root: string, imageProvider: VideoProviderId = 'mock'): 
     requireUploadConfirm: true,
     workflowName: '自由创作',
     assignments: { script: 'template', image: imageProvider, voice: 'planned', music: 'planned' },
+    subtitles: false,
     createdAt: stamp,
     updatedAt: stamp,
     exportedAt: null,
@@ -396,6 +398,7 @@ function normalizeProject(raw: unknown, root: string, imageProvider: VideoProvid
     requireUploadConfirm: typeof raw.requireUploadConfirm === 'boolean' ? raw.requireUploadConfirm : base.requireUploadConfirm,
     workflowName: clampString(raw.workflowName, 80, base.workflowName),
     assignments,
+    subtitles: typeof raw.subtitles === 'boolean' ? raw.subtitles : base.subtitles,
     createdAt: typeof raw.createdAt === 'number' ? raw.createdAt : base.createdAt,
     updatedAt: typeof raw.updatedAt === 'number' ? raw.updatedAt : base.updatedAt,
     exportedAt: typeof raw.exportedAt === 'number' ? raw.exportedAt : null,
@@ -971,6 +974,7 @@ export class VideoService {
       if (typeof patch.fallbackOnFailure === 'boolean') project.fallbackOnFailure = patch.fallbackOnFailure
       if (typeof patch.requireUploadConfirm === 'boolean') project.requireUploadConfirm = patch.requireUploadConfirm
       if (typeof patch.workflowName === 'string') project.workflowName = clampString(patch.workflowName, 80, project.workflowName)
+      if (typeof patch.subtitles === 'boolean') project.subtitles = patch.subtitles
       if (typeof patch.exportDir === 'string') {
         const nextDir = patch.exportDir.trim()
         if (nextDir && !isAbsolute(nextDir)) throw new Error('导出目录必须是绝对路径，例如 D:\\video-exports')
@@ -1200,6 +1204,39 @@ export class VideoService {
     return { state: await this.stateOf(root), message: '已取消任务' }
   }
 
+  /**
+   * 字幕生成：把每一镜的字幕文案整理成字幕轨（字幕 → 旁白，没有就留空）。
+   *
+   * 目前不接语音识别：分镜生成时已经把旁白写进了 `subtitle`，这一步负责补齐缺失的、
+   * 顺手压成单行并截断超长行。后续接 ASR 时替换这里的实现即可，导出侧不用动。
+   */
+  async generateSubtitles(input: { root: string }): Promise<VideoMutationResult> {
+    await this.start()
+    const root = await this.validateRoot(input.root)
+    let total = 0
+    let updated = 0
+    await this.exclusive(async () => {
+      const shots = await this.loadShots(root)
+      const stamp = now()
+      for (const shot of shots) {
+        const text = subtitleTextOf(shot)
+        if (!text) continue
+        total += 1
+        if (shot.subtitle !== text) {
+          shot.subtitle = text
+          shot.updatedAt = stamp
+          updated += 1
+        }
+      }
+      if (updated) await this.saveShots(root, shots)
+    })
+    this.emit('state', root)
+    const message = total
+      ? `字幕已整理：${total} 条${updated ? `，更新 ${updated} 条` : ''}`
+      : '还没有可用的字幕文案：先在分镜里填旁白或字幕'
+    return { state: await this.stateOf(root), message }
+  }
+
   async exportVideo(input: { root: string; fileName?: string }): Promise<VideoMutationResult & { path: string }> {
     await this.start()
     const root = await this.validateRoot(input.root)
@@ -1249,11 +1286,35 @@ export class VideoService {
       const pad = (value: number): string => String(value).padStart(2, '0')
       const outputName = `${stem}_${stamp.getFullYear()}${pad(stamp.getMonth() + 1)}${pad(stamp.getDate())}-${pad(stamp.getHours())}${pad(stamp.getMinutes())}${pad(stamp.getSeconds())}.mp4`
       const outputPath = join(exportDir, outputName)
-      await exportConcat(ffmpeg, inputs, outputPath, {
+      // 先拼到临时目录：要么烧完字幕再落到导出目录，要么直接拷过去；
+      // 任何一步失败都不会在导出目录留下半截成片。
+      const concatPath = join(tempDir, 'concat.mp4')
+      await exportConcat(ffmpeg, inputs, concatPath, {
         width: dimensions.width,
         height: dimensions.height,
         fps: project.fps,
       })
+      const srtText = project.subtitles ? buildSrt(done) : ''
+      let subtitleNote = ''
+      if (srtText) {
+        const srtName = `${stem}.srt`
+        await writeFile(join(exportDir, srtName), srtText, 'utf8')
+        try {
+          await burnSubtitles(ffmpeg, concatPath, srtName, outputPath, {
+            width: dimensions.width,
+            height: dimensions.height,
+            fps: project.fps,
+            cwd: exportDir,
+          })
+          subtitleNote = `（含字幕 ${srtName}）`
+        } catch (error) {
+          // 烧字幕失败不能让整次导出报废：保留无字幕成片 + sidecar 字幕，并说明原因。
+          await copyFile(concatPath, outputPath)
+          subtitleNote = `（字幕烧录失败，已保留 ${srtName}：${errorMessage(error).slice(0, 80)}）`
+        }
+      } else {
+        await copyFile(concatPath, outputPath)
+      }
       await this.exclusive(async () => {
         const latest = await this.loadProject(root)
         latest.exportedAt = now()
@@ -1265,7 +1326,7 @@ export class VideoService {
       return {
         state: await this.stateOf(root),
         path: outputPath,
-        message: `已导出成片：${outputPath}`,
+        message: `已导出成片：${outputPath}${subtitleNote}`,
       }
     } finally {
       await rm(tempDir, { recursive: true, force: true }).catch(() => undefined)

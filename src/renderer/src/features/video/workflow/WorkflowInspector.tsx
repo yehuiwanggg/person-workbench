@@ -30,6 +30,8 @@ interface WorkflowInspectorProps {
   onSaveParameters: () => void
   onGenerateStoryboard: () => void
   onGenerateShots: () => void
+  onGenerateSubtitles: () => void
+  onToggleSubtitles: () => void
   onAssignProvider: (kind: 'script' | 'image', id: VideoProviderId) => void
   onTab: (tab: VideoWorkbenchTab) => void
 }
@@ -40,6 +42,8 @@ export function WorkflowInspector(props: WorkflowInspectorProps): ReactElement {
     topicDraft, styleDraft, durationDraft, aspectDraft, imageProvider,
     onTopicDraft, onStyleDraft, onDurationDraft, onAspectDraft,
     onSaveParameters, onGenerateStoryboard, onGenerateShots, onAssignProvider, onTab,
+    onGenerateSubtitles,
+    onToggleSubtitles,
   } = props
   const scriptProviders = providers.filter((item) => item.capability === 'text')
   const videoProviders = providers.filter((item) => item.capability === 'video')
@@ -121,10 +125,20 @@ export function WorkflowInspector(props: WorkflowInspectorProps): ReactElement {
           </>
         ) : null}
 
-        {selected === '配音生成' || selected === '音乐生成' || selected === '字幕生成' ? (
+        {selected === '配音生成' || selected === '音乐生成' ? (
           <div className="ins-sec">
-            <div className="fbox">配音、音乐、字幕 Provider 属于后续迭代；当前版本先打通脚本 → 分镜 → 画面生成 → FFmpeg 视频导出。</div>
-            <div className="fhint">现有镜头旁白、字幕文本已保存在分镜数据中，导出时不会丢失。</div>
+            <div className="fbox">配音、音乐 Provider 属于后续迭代；当前版本先打通脚本 → 分镜 → 画面生成 → 字幕 → FFmpeg 视频导出。</div>
+            <div className="fhint">现有镜头旁白文本已保存在分镜数据中，接入 TTS 后可直接复用。</div>
+          </div>
+        ) : null}
+
+        {selected === '字幕生成' ? (
+          <div className="ins-sec">
+            <div className="kv"><span>字幕来源</span><b>分镜字幕 / 旁白</b></div>
+            <div className="kv"><span>已就绪</span><b className="mono">{shots.filter((shot) => (shot.subtitle || shot.narration).trim() !== '').length} / {shots.length}</b></div>
+            <div className="kv"><span>烧进成片</span><b>{project.subtitles ? '开' : '关'}</b></div>
+            <div className="fbox ins-gap">{project.subtitles ? '导出时会用 FFmpeg 把字幕烧进画面，同时在导出目录留一份 .srt。' : '当前只在导出目录写一份 .srt；需要烧进画面时打开下方开关。'}</div>
+            <div className="fhint">字幕按镜头顺序和时长排列，和成片的时间轴一致。</div>
           </div>
         ) : null}
 
@@ -173,7 +187,20 @@ export function WorkflowInspector(props: WorkflowInspectorProps): ReactElement {
         {selected === '合成剪辑' || selected === '成片导出' ? (
           <button className="btn sm primary" type="button" onClick={() => onTab('timeline')}>打开成片页</button>
         ) : null}
-        {selected === '配音生成' || selected === '音乐生成' || selected === '字幕生成' ? (
+        {selected === '字幕生成' ? (
+          <>
+            <button
+              className="btn sm"
+              type="button"
+              disabled={busy || !shots.length}
+              onClick={onToggleSubtitles}
+            >
+              {project.subtitles ? '关闭烧录' : '烧进成片'}
+            </button>
+            <button className="btn sm primary" type="button" disabled={busy || !shots.length} onClick={onGenerateSubtitles}>整理字幕</button>
+          </>
+        ) : null}
+        {selected === '配音生成' || selected === '音乐生成' ? (
           <button className="btn sm" type="button" onClick={() => onTab('models')}>查看模型分配</button>
         ) : null}
       </div>

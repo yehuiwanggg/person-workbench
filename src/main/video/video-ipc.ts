@@ -80,6 +80,11 @@ export function registerVideoIpc(service: VideoService, getWindow: WindowProvide
     return service.cancelTask({ root: ensureRoot(input.root), taskId: String(input.taskId ?? '') })
   })
 
+  handle<VideoMutationResult>('video:generate-subtitles', (_event, raw) => {
+    const input = (raw && typeof raw === 'object' ? raw : {}) as { root?: unknown }
+    return service.generateSubtitles({ root: ensureRoot(input.root) })
+  })
+
   handle<VideoMutationResult>('video:retry-task', (_event, raw) => {
     const input = (raw && typeof raw === 'object' ? raw : {}) as { root?: unknown; taskId?: unknown }
     return service.retryTask({ root: ensureRoot(input.root), taskId: String(input.taskId ?? '') })
