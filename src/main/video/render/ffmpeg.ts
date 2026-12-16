@@ -156,6 +156,7 @@ export async function encodeImageClip(
   outputPath: string,
   durationSec: number,
   options: ExportOptions,
+  signal?: AbortSignal,
 ): Promise<void> {
   const duration = Math.max(0.5, Math.min(60, Number(durationSec) || 3))
   const args = [
@@ -167,7 +168,7 @@ export async function encodeImageClip(
     '-movflags', '+faststart', '-pix_fmt', 'yuv420p',
     outputPath,
   ]
-  await runFfmpeg(ffmpegPath, args, 10 * 60 * 1000)
+  await runFfmpeg(ffmpegPath, args, 10 * 60 * 1000, signal)
 }
 
 /**
@@ -210,10 +211,11 @@ export async function exportConcat(
   outputPath: string,
   options: ExportOptions,
   progress?: ProgressSink,
+  signal?: AbortSignal,
 ): Promise<void> {
   if (!inputs.length) throw new Error('没有可导出的镜头素材')
   const args = buildConcatArgs(inputs, outputPath, options)
-  await runFfmpeg(ffmpegPath, args, 45 * 60 * 1000, undefined, progress
+  await runFfmpeg(ffmpegPath, args, 45 * 60 * 1000, signal, progress
     ? { onProgress: progress.onProgress, durationSec: progress.durationSec }
     : {})
 }
@@ -233,7 +235,7 @@ export async function burnSubtitles(
   videoPath: string,
   srtName: string,
   outputPath: string,
-  options: ExportOptions & { cwd: string } & { progress?: ProgressSink },
+  options: ExportOptions & { cwd: string } & { progress?: ProgressSink; signal?: AbortSignal },
 ): Promise<void> {
   const style = [
     'FontName=Microsoft YaHei',
@@ -255,7 +257,7 @@ export async function burnSubtitles(
     '-movflags', '+faststart', '-pix_fmt', 'yuv420p',
     outputPath,
   ]
-  await runFfmpeg(ffmpegPath, args, 45 * 60 * 1000, undefined, {
+  await runFfmpeg(ffmpegPath, args, 45 * 60 * 1000, options.signal, {
     cwd: options.cwd,
     ...(options.progress
       ? { onProgress: options.progress.onProgress, durationSec: options.progress.durationSec }
@@ -274,6 +276,7 @@ export async function buildVoiceTrack(
   segments: Array<{ voicePath: string | null; durationSec: number }>,
   outputPath: string,
   tempDir: string,
+  signal?: AbortSignal,
 ): Promise<void> {
   if (!segments.length) throw new Error('没有可用的配音片段')
   const files: string[] = []
@@ -294,7 +297,7 @@ export async function buildVoiceTrack(
           '-t', duration, '-ac', '1', '-ar', '44100',
           target,
         ]
-    await runFfmpeg(ffmpegPath, args, 5 * 60 * 1000)
+    await runFfmpeg(ffmpegPath, args, 5 * 60 * 1000, signal)
     files.push(target)
   }
   const listPath = join(tempDir, 'voice-list.txt')
@@ -305,7 +308,7 @@ export async function buildVoiceTrack(
     '-f', 'concat', '-safe', '0', '-i', listPath,
     '-c:a', 'pcm_s16le',
     outputPath,
-  ], 10 * 60 * 1000)
+  ], 10 * 60 * 1000, signal)
 }
 
 /**
@@ -319,6 +322,7 @@ export async function buildAudioMix(
   ffmpegPath: string,
   input: { voicePath: string | null; musicPath: string | null; musicVolume: number; durationSec: number },
   outputPath: string,
+  signal?: AbortSignal,
 ): Promise<void> {
   const volume = Math.min(1, Math.max(0, Number.isFinite(input.musicVolume) ? input.musicVolume : 0.4))
   const duration = Math.max(0.2, input.durationSec).toFixed(3)
@@ -335,7 +339,7 @@ export async function buildAudioMix(
       '-filter_complex', filter,
       '-map', '[out]', '-ac', '1', '-ar', '44100', '-t', duration,
       outputPath,
-    ], 10 * 60 * 1000)
+    ], 10 * 60 * 1000, signal)
     return
   }
   if (input.musicPath) {
@@ -345,7 +349,7 @@ export async function buildAudioMix(
       '-af', `volume=${volume.toFixed(3)},apad`,
       '-ac', '1', '-ar', '44100', '-t', duration,
       outputPath,
-    ], 10 * 60 * 1000)
+    ], 10 * 60 * 1000, signal)
     return
   }
   if (input.voicePath) {
@@ -354,7 +358,7 @@ export async function buildAudioMix(
       '-i', input.voicePath,
       '-af', 'apad', '-ac', '1', '-ar', '44100', '-t', duration,
       outputPath,
-    ], 10 * 60 * 1000)
+    ], 10 * 60 * 1000, signal)
     return
   }
   throw new Error('没有可混合的音轨')
@@ -367,6 +371,7 @@ export async function muxAudio(
   audioPath: string,
   outputPath: string,
   audioKbps = 128,
+  signal?: AbortSignal,
 ): Promise<void> {
   await runFfmpeg(ffmpegPath, [
     '-y', '-hide_banner', '-loglevel', 'error',
@@ -376,7 +381,7 @@ export async function muxAudio(
     '-c:v', 'copy', '-c:a', 'aac', '-b:a', `${Math.min(320, Math.max(64, Math.round(audioKbps)))}k`,
     '-shortest', '-movflags', '+faststart',
     outputPath,
-  ], 30 * 60 * 1000)
+  ], 30 * 60 * 1000, signal)
 }
 
 /**
@@ -388,6 +393,7 @@ export async function extractCover(
   videoPath: string,
   outputPath: string,
   atSec = 1,
+  signal?: AbortSignal,
 ): Promise<void> {
   await runFfmpeg(ffmpegPath, [
     '-y', '-hide_banner', '-loglevel', 'error',
@@ -395,5 +401,5 @@ export async function extractCover(
     '-i', videoPath,
     '-frames:v', '1', '-q:v', '2',
     outputPath,
-  ], 60 * 1000)
+  ], 60 * 1000, signal)
 }

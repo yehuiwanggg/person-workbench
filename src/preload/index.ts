@@ -152,6 +152,8 @@ const api: PersonWorkbenchApi = {
       ipcRenderer.invoke('video:start-share', input) as Promise<VideoShareState>,
     stopShare: () =>
       ipcRenderer.invoke('video:stop-share') as Promise<VideoShareState>,
+    cancelExport: () =>
+      ipcRenderer.invoke('video:cancel-export') as Promise<{ cancelled: boolean }>,
     cancelTask: (input) =>
       ipcRenderer.invoke('video:cancel-task', input) as Promise<VideoMutationResult>,
     retryTask: (input) =>

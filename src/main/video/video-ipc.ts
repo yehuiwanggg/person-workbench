@@ -160,6 +160,8 @@ export function registerVideoIpc(service: VideoService, getWindow: WindowProvide
 
   handle('video:stop-share', () => service.stopShare())
 
+  handle<{ cancelled: boolean }>('video:cancel-export', () => service.cancelExport())
+
   handle<VideoMutationResult>('video:retry-task', (_event, raw) => {
     const input = (raw && typeof raw === 'object' ? raw : {}) as { root?: unknown; taskId?: unknown }
     return service.retryTask({ root: ensureRoot(input.root), taskId: String(input.taskId ?? '') })

@@ -379,6 +379,8 @@ export interface VideoApi {
   startShare: (input: { root: string; file: string }) => Promise<VideoShareState>
   /** 停止分享。 */
   stopShare: () => Promise<VideoShareState>
+  /** 取消正在进行的导出（没有导出在跑时什么也不做）。 */
+  cancelExport: () => Promise<{ cancelled: boolean }>
   cancelTask: (input: { root: string; taskId: string }) => Promise<VideoMutationResult>
   retryTask: (input: { root: string; taskId: string }) => Promise<VideoMutationResult>
   exportVideo: (input: { root: string; fileName?: string }) => Promise<VideoMutationResult & { path: string }>

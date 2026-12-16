@@ -500,6 +500,8 @@ export class VideoService {
   private readonly secrets: VideoSecretStore
   private readonly media = new VideoMediaServer()
   private readonly share = new VideoShareServer()
+  /** 正在进行的导出：用来支持中途取消。 */
+  private exportRun: { root: string; controller: AbortController; outputs: string[] } | null = null
   private tasks: VideoTaskView[] = []
   private settings: StoredSettings = { ffmpegPath: '', monthlyBudget: 300 }
   private readonly active = new Map<string, TaskRuntime>()
@@ -1754,6 +1756,15 @@ export class VideoService {
     const inputs: string[] = []
     const temporary: string[] = []
     const tempDir = await mkdtemp(join(tmpdir(), 'person-workbench-export-'))
+    // 取消导出：中断信号传给每个 ffmpeg 子进程；输出文件记下来，取消后清理。
+    if (this.exportRun) throw new Error('已经有一个导出在进行，等它结束或先取消')
+    const controller = new AbortController()
+    const run: { root: string; controller: AbortController; outputs: string[] } = { root, controller, outputs: [] }
+    this.exportRun = run
+    const signal = controller.signal
+    const throwIfAborted = (): void => {
+      if (signal.aborted) throw new Error('导出已取消')
+    }
     // 导出进度按阶段权重折算：拼接占大头，烧字幕次之，其余很快。
     const totalExportSeconds = done.reduce((sum, shot) => sum + (Number.isFinite(shot.durationSec) ? shot.durationSec : 0), 0)
     const report = (progress: number, phase: string): void => this.emitExport(root, progress, phase)
@@ -1774,11 +1785,12 @@ export class VideoService {
           width: dimensions.width,
           height: dimensions.height,
           fps: project.fps,
-        })
+        }, signal)
         temporary.push(clip)
         inputs.push(clip)
       }
       const stem = videoFileStem(input.fileName?.trim() || `${project.name}_${String(project.targetDuration)}s`)
+      throwIfAborted()
       const names = exportArtifactNames(stem, new Date())
       const outputName = names.video
       const outputPath = join(exportDir, outputName)
@@ -1794,7 +1806,8 @@ export class VideoService {
       }, {
         durationSec: totalExportSeconds,
         onProgress: (ratio) => report(0.05 + ratio * 0.5, `正在拼接画面 ${Math.round(ratio * 100)}%`),
-      })
+      }, signal)
+      throwIfAborted()
       report(0.56, '画面拼接完成')
       // 配音：有配音的镜头才合成音轨，没有配音的镜头补等长静音保持音画对位。
       const voicePlan = planVoiceSegments(done)
@@ -1815,7 +1828,7 @@ export class VideoService {
             await buildVoiceTrack(ffmpeg, voicePlan.map((segment) => ({
               voicePath: segment.voiceFile ? join(paths.assetsDir, segment.voiceFile) : null,
               durationSec: segment.durationSec,
-            })), voiceTrack, tempDir)
+            })), voiceTrack, tempDir, signal)
           }
           const trackPath = join(tempDir, 'audio-track.wav')
           await buildAudioMix(ffmpeg, {
@@ -1825,7 +1838,7 @@ export class VideoService {
             durationSec: totalSeconds || project.targetDuration,
           }, trackPath)
           const mixedPath = join(tempDir, 'mixed.mp4')
-          await muxAudio(ffmpeg, concatPath, trackPath, mixedPath, quality.audioKbps)
+          await muxAudio(ffmpeg, concatPath, trackPath, mixedPath, quality.audioKbps, signal)
           sourcePath = mixedPath
           report(0.7, '音轨已合入成片')
           const overflow = overflowShots(voicePlan).length
@@ -1838,12 +1851,16 @@ export class VideoService {
           voiceNote = `（音轨合成失败，已导出无声成片：${errorMessage(error).slice(0, 80)}）`
         }
       }
+      throwIfAborted()
       const srtText = project.subtitles ? buildSrt(done) : ''
       let subtitleNote = ''
       if (srtText) {
         const srtName = names.subtitles
-        await writeFile(join(exportDir, srtName), srtText, 'utf8')
+        const srtPath = join(exportDir, srtName)
+        run.outputs.push(srtPath)
+        await writeFile(srtPath, srtText, 'utf8')
         report(0.72, '正在烧录字幕')
+        run.outputs.push(outputPath)
         try {
           await burnSubtitles(ffmpeg, sourcePath, srtName, outputPath, {
             width: dimensions.width,
@@ -1852,6 +1869,7 @@ export class VideoService {
             crf: quality.crf,
             preset: quality.preset,
             cwd: exportDir,
+            signal,
             progress: {
               durationSec: totalSeconds || project.targetDuration,
               onProgress: (ratio) => report(0.72 + ratio * 0.24, `正在烧录字幕 ${Math.round(ratio * 100)}%`),
@@ -1860,25 +1878,31 @@ export class VideoService {
           subtitleNote = `（含字幕 ${srtName}）`
         } catch (error) {
           // 烧字幕失败不能让整次导出报废：保留无字幕成片 + sidecar 字幕，并说明原因。
+          run.outputs.push(outputPath)
           await copyFile(sourcePath, outputPath)
           subtitleNote = `（字幕烧录失败，已保留 ${srtName}：${errorMessage(error).slice(0, 80)}）`
         }
       } else {
         report(0.9, '正在写入成片')
+        run.outputs.push(outputPath)
         await copyFile(sourcePath, outputPath)
       }
+      throwIfAborted()
       // 封面：从成片里抽一帧存成同名 jpg，平台发布时直接拿去当封面。
       let coverNote = ''
       if (project.exportCover) {
         const coverName = names.cover
         report(0.97, '正在生成封面')
         try {
-          await extractCover(ffmpeg, outputPath, join(exportDir, coverName), Math.min(1, totalSeconds / 2))
-          coverNote = `（含封面 ${coverName}）`
+          run.outputs.push(join(exportDir, coverName))
+          await extractCover(ffmpeg, outputPath, join(exportDir, coverName), Math.min(1, totalSeconds / 2), signal)
         } catch (error) {
           coverNote = `（封面抽取失败：${errorMessage(error).slice(0, 80)}）`
         }
       }
+      // 最后一道闸：已经取消时不能把项目标成「刚导出」，否则界面上会同时出现
+      // 「导出已取消」和一条新成片。
+      throwIfAborted()
       await this.exclusive(async () => {
         const latest = await this.loadProject(root)
         latest.exportedAt = now()
@@ -1893,9 +1917,30 @@ export class VideoService {
         path: outputPath,
         message: `已导出成片：${outputPath}${voiceNote}${subtitleNote}${coverNote}（${dimensions.width}×${dimensions.height} · ${quality.crf === 18 ? '高' : quality.crf === 26 ? '省体积' : '标准'}画质）`,
       }
+    } catch (error) {
+      // 取消导出：把已经落到导出目录的文件（字幕、半截成片、封面）清掉，
+      // 临时目录由 finally 统一删。不清的话历史列表里会出现打不开的成片。
+      if (signal.aborted) {
+        for (const path of run.outputs) {
+          await rm(path, { force: true }).catch(() => undefined)
+        }
+        report(0, '导出已取消')
+        this.emit('state', root)
+        throw new Error('导出已取消')
+      }
+      throw error
     } finally {
+      if (this.exportRun === run) this.exportRun = null
       await rm(tempDir, { recursive: true, force: true }).catch(() => undefined)
     }
+  }
+
+  /** 取消正在进行的导出；没有导出在跑时什么也不做。 */
+  async cancelExport(): Promise<{ cancelled: boolean }> {
+    const run = this.exportRun
+    if (!run) return { cancelled: false }
+    run.controller.abort(new Error('导出已取消'))
+    return { cancelled: true }
   }
 
   private pump(): void {

@@ -182,6 +182,16 @@ export function TimelineView({ root, state, busy, exportProgress, run, onTab, no
     }
   }
 
+  /** 取消导出：中断主进程里的 ffmpeg，半成品由主进程清掉。 */
+  const cancelExport = async (): Promise<void> => {
+    try {
+      const result = await window.personWorkbench.video.cancelExport()
+      if (!result.cancelled) notify('当前没有正在进行的导出')
+    } catch (failure) {
+      notify(errorText(failure))
+    }
+  }
+
   const previewExport = exports.find((item) => item.file === previewFile) ?? null
 
   const selectClip = (shot: VideoShot): void => {
@@ -560,6 +570,9 @@ export function TimelineView({ root, state, busy, exportProgress, run, onTab, no
           >
             {busy ? '导出中…' : '导出 MP4'}
           </button>
+          {busy && exportProgress ? (
+            <button className="btn sm ghost" type="button" onClick={() => void cancelExport()}>取消导出</button>
+          ) : null}
         </div>
         {exportProgress ? (
           <div className="export-progress" role="status" aria-live="polite">
