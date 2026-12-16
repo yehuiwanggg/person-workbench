@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { MutableRefObject } from 'react'
 import type { DevRunnable, DevScanResponse } from '../../../../shared/dev-workbench'
 import type { ProjectConfigState } from './dev-workbench-ui'
@@ -37,6 +37,31 @@ export function useProjectRunActions({
 }: Options) {
   const [projectConfig, setProjectConfig] = useState<ProjectConfigState | null>(null)
   const [projectSaving, setProjectSaving] = useState(false)
+  const followTimers = useRef<number[]>([])
+
+  // 停掉启动后的补查定时器：组件卸载或下一次启动时不能继续打 /state。
+  const clearFollowUps = useCallback((): void => {
+    for (const timer of followTimers.current) window.clearTimeout(timer)
+    followTimers.current = []
+  }, [])
+
+  useEffect(() => clearFollowUps, [clearFollowUps])
+
+  /**
+   * 启动是异步的：命令起来以后状态由插件 SSE 推过来翻成 running。
+   * 推送偶尔会丢（连接假死、事件被丢弃），只靠它会让卡片永久停在「启动中」。
+   * 这里在启动后补查两次快照，正常情况是幂等的空操作。
+   */
+  const followUpStart = useCallback((): void => {
+    clearFollowUps()
+    for (const delay of [3000, 10000, 25000]) {
+      const timer = window.setTimeout(() => {
+        followTimers.current = followTimers.current.filter((entry) => entry !== timer)
+        void refreshState()
+      }, delay)
+      followTimers.current.push(timer)
+    }
+  }, [clearFollowUps, refreshState])
 
   const startTarget = useCallback(
     (path: string, options?: { keepView?: boolean }): void => {
@@ -57,9 +82,11 @@ export function useProjectRunActions({
           return api().request('/server', 'POST', { action: 'start', path, env })
         },
         '已启动',
-      )
+      ).then((ok) => {
+        if (ok) followUpStart()
+      })
     },
-    [addTab, autoPreviewPathRef, envFor, previewKnownFor, runAction, setActivePath, setView],
+    [addTab, autoPreviewPathRef, envFor, followUpStart, previewKnownFor, runAction, setActivePath, setView],
   )
 
   const openProjectConfig = useCallback(

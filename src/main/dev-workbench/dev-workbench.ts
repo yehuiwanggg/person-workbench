@@ -12,6 +12,11 @@ import { assertMainWindowSender, isMainWindowSender } from '../ipc-trust'
 
 const PREFIX = '/dsh-dev-workbench'
 
+// 插件每 25 秒发一次 `: ping`。超过这个时间一个字节都没收到，说明连接已经半死
+// （对端静默、NAT/代理掉线、休眠唤醒），但 TCP 不会给 close/error，只能靠看门狗。
+const SSE_IDLE_TIMEOUT_MS = 60_000
+const SSE_WATCHDOG_INTERVAL_MS = 10_000
+
 /**
  * 工作台的运行状态本来就由插件 SSE 推送（server/state/logs），
  * 渲染层早期却每 3 秒拉一次 /state、每 1.5 秒拉一次 /logs。
@@ -22,6 +27,8 @@ class WorkbenchEventStream {
   private readonly senders = new Map<WebContents, () => void>()
   private request: ClientRequest | null = null
   private retry: NodeJS.Timeout | null = null
+  private watchdog: NodeJS.Timeout | null = null
+  private lastByteAt = 0
 
   constructor(
     private readonly getPort: () => number | null,
@@ -30,11 +37,14 @@ class WorkbenchEventStream {
   ) {}
 
   add(sender: WebContents): void {
-    if (this.senders.has(sender)) return
-    const onDestroyed = (): void => this.remove(sender)
-    this.senders.set(sender, onDestroyed)
-    sender.once('destroyed', onDestroyed)
-    if (this.senders.size === 1) this.connect()
+    if (!this.senders.has(sender)) {
+      const onDestroyed = (): void => this.remove(sender)
+      this.senders.set(sender, onDestroyed)
+      sender.once('destroyed', onDestroyed)
+    }
+    // 页面重载后同一个 WebContents 会再订阅一次；此时连接可能已经断了，
+    // 不能因为「发送者已存在」就跳过重连，否则事件流会永久停在旧状态。
+    if (!this.request) this.connect()
   }
 
   remove(sender: WebContents): void {
@@ -57,6 +67,7 @@ class WorkbenchEventStream {
       const disconnected = (): void => {
         if (this.request !== request) return
         this.request = null
+        this.clearWatchdog()
         this.scheduleRetry()
       }
       const request = httpGet(
@@ -76,8 +87,10 @@ class WorkbenchEventStream {
           }
           let buffer = ''
           response.setEncoding('utf8')
+          this.lastByteAt = Date.now()
           response.on('data', (chunk: string) => {
             if (this.request !== request) return
+            this.lastByteAt = Date.now()
             const parsed = consumeSseChunk(buffer, chunk)
             buffer = parsed.buffer
             for (const frame of parsed.frames) this.handleFrame(frame)
@@ -95,10 +108,42 @@ class WorkbenchEventStream {
       )
       request.on('error', disconnected)
       this.request = request
+      this.startWatchdog(request, disconnected)
     } catch {
       this.request = null
       this.scheduleRetry()
     }
+  }
+
+  /**
+   * 半死的 SSE 连接收不到任何字节，也不会触发 close/error，
+   * 没有看门狗时界面会一直显示旧状态直到重开应用。
+   */
+  private startWatchdog(request: ClientRequest, disconnected: () => void): void {
+    this.clearWatchdog()
+    const timer = setInterval(() => {
+      if (this.request !== request) {
+        this.clearWatchdog()
+        return
+      }
+      if (Date.now() - this.lastByteAt < SSE_IDLE_TIMEOUT_MS) return
+      this.clearWatchdog()
+      // destroy 会走 close/error，交给同一套重连逻辑。
+      try {
+        request.destroy()
+      } catch {
+        // 已经销毁时直接按断开处理。
+      }
+      disconnected()
+    }, SSE_WATCHDOG_INTERVAL_MS)
+    if (typeof timer.unref === 'function') timer.unref()
+    this.watchdog = timer
+  }
+
+  private clearWatchdog(): void {
+    if (!this.watchdog) return
+    clearInterval(this.watchdog)
+    this.watchdog = null
   }
 
   private handleFrame(frame: string): void {
@@ -148,6 +193,7 @@ class WorkbenchEventStream {
   }
 
   private stop(): void {
+    this.clearWatchdog()
     if (this.retry) clearTimeout(this.retry)
     this.retry = null
     const request = this.request
