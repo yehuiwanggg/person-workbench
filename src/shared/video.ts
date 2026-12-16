@@ -214,6 +214,8 @@ export function exportIsStale(
 export interface VideoExportEntry {
   /** 文件名（不含目录）。 */
   file: string
+  /** 本地可播放地址（经媒体服务登记）；文件被移走时为 null。 */
+  url: string | null
   /** 字节数。 */
   size: number
   /** 修改时间（epoch 毫秒）。 */
@@ -346,6 +348,8 @@ export interface VideoApi {
   deleteExport: (input: { root: string; file: string }) => Promise<VideoMutationResult>
   /** 在系统文件管理器里定位某条成片。 */
   revealExport: (input: { root: string; file: string }) => Promise<void>
+  /** 把历史里的某条成片设为「当前成片」。 */
+  setCurrentExport: (input: { root: string; file: string }) => Promise<VideoMutationResult>
   cancelTask: (input: { root: string; taskId: string }) => Promise<VideoMutationResult>
   retryTask: (input: { root: string; taskId: string }) => Promise<VideoMutationResult>
   exportVideo: (input: { root: string; fileName?: string }) => Promise<VideoMutationResult & { path: string }>

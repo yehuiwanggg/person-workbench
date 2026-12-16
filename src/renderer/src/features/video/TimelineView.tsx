@@ -40,6 +40,8 @@ export function TimelineView({ root, state, busy, exportProgress, run, onTab, no
   const { project, shots, settings } = state
   const exports = state.exports ?? []
   const [selectedId, setSelectedId] = useState<string | null>(null)
+  // 选中的历史成片：在成片页顶部播放，不跳去文件管理器。
+  const [previewFile, setPreviewFile] = useState<string | null>(null)
   const [exportNameDraft, setExportNameDraft] = useState(`${project.name}_${String(project.targetDuration)}s`)
   const exportDir = project.exportDir?.trim() || joinPath(root, 'exports')
 
@@ -140,6 +142,13 @@ export function TimelineView({ root, state, busy, exportProgress, run, onTab, no
     if (result?.message) notify(`${result.message}（已移到回收站）`)
   }
 
+  const setCurrentExport = async (file: string): Promise<void> => {
+    const result = await run((projectRoot) => window.personWorkbench.video.setCurrentExport({ root: projectRoot, file }))
+    if (result) setPreviewFile(file)
+  }
+
+  const previewExport = exports.find((item) => item.file === previewFile) ?? null
+
   const selectClip = (shot: VideoShot): void => {
     setSelectedId(shot.id)
   }
@@ -158,6 +167,25 @@ export function TimelineView({ root, state, busy, exportProgress, run, onTab, no
               : '尚未导出'}
           </span>
         </div>
+
+        {previewExport ? (
+          <div className="export-preview" aria-label="成片预览">
+            <div className="export-preview-head">
+              <b className="mono" title={previewExport.file}>{previewExport.file}</b>
+              <span className="muted">
+                {formatSize(previewExport.size)} · {formatClock(previewExport.modifiedAt)}
+                {previewExport.current ? ' · 当前成片' : ''}
+              </span>
+              <div className="grow" />
+              <button className="btn xs ghost" type="button" onClick={() => setPreviewFile(null)}>收起</button>
+            </div>
+            {previewExport.url ? (
+              <video controls autoPlay src={previewExport.url} />
+            ) : (
+              <div className="fhint">这个文件已经不在导出目录里了。</div>
+            )}
+          </div>
+        ) : null}
 
         {!ordered.length ? (
           <div className="video-empty">
@@ -429,6 +457,19 @@ export function TimelineView({ root, state, busy, exportProgress, run, onTab, no
                       </span>
                     </div>
                     <div className="export-row-actions">
+                      <button
+                        className="btn xs"
+                        type="button"
+                        disabled={!item.url}
+                        onClick={() => setPreviewFile(item.file)}
+                      >
+                        预览
+                      </button>
+                      {item.current ? null : (
+                        <button className="btn xs ghost" type="button" onClick={() => void setCurrentExport(item.file)}>
+                          设为当前
+                        </button>
+                      )}
                       <button className="btn xs" type="button" onClick={() => void revealExport(item.file)}>定位</button>
                       <button className="btn xs ghost" type="button" onClick={() => void removeExport(item.file)}>删除</button>
                     </div>

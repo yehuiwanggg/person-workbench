@@ -2032,3 +2032,43 @@
   gap: 4px;
   flex: none;
 }
+
+/* 成片预览：直接在工作台里看成片，不用跳到文件管理器。 */
+.video-workbench .export-preview {
+  flex: none;
+  margin: 0 12px 10px;
+  padding: 10px 12px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.video-workbench .export-preview-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.video-workbench .export-preview-head b {
+  font-size: 11px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.video-workbench .export-preview-head .muted {
+  font-size: 10px;
+  flex: none;
+}
+
+.video-workbench .export-preview video {
+  width: 100%;
+  max-height: 260px;
+  border-radius: 8px;
+  background: #000;
+}

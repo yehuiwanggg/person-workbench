@@ -111,6 +111,11 @@ export function registerVideoIpc(service: VideoService, getWindow: WindowProvide
     return service.revealExport({ root: ensureRoot(input.root), file: String(input.file ?? '') })
   })
 
+  handle<VideoMutationResult>('video:set-current-export', (_event, raw) => {
+    const input = (raw && typeof raw === 'object' ? raw : {}) as { root?: unknown; file?: unknown }
+    return service.setCurrentExport({ root: ensureRoot(input.root), file: String(input.file ?? '') })
+  })
+
   handle<VideoMutationResult>('video:retry-task', (_event, raw) => {
     const input = (raw && typeof raw === 'object' ? raw : {}) as { root?: unknown; taskId?: unknown }
     return service.retryTask({ root: ensureRoot(input.root), taskId: String(input.taskId ?? '') })

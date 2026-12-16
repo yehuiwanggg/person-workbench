@@ -863,6 +863,7 @@ export class VideoService {
       const stem = name.slice(0, -4)
       entries.push({
         file: name,
+        url: this.media.register(join(dir, name)),
         size: info.size,
         modifiedAt: info.mtimeMs,
         current: project.exportFile === name,
@@ -1344,6 +1345,27 @@ export class VideoService {
     const target = join(this.exportDirOf(root, project), file)
     if (!existsSync(target)) throw new Error('这条成片已经不在导出目录里了')
     shell.showItemInFolder(target)
+  }
+
+  /** 把历史里的某条成片设为「当前成片」，供状态与 Agent 读取。 */
+  async setCurrentExport(input: { root: string; file: string }): Promise<VideoMutationResult> {
+    await this.start()
+    const root = await this.validateRoot(input.root)
+    const project = await this.loadProject(root)
+    const file = basename(String(input.file ?? '').trim())
+    if (!file.toLowerCase().endsWith('.mp4')) throw new Error('只能选择 .mp4 成片')
+    const target = join(this.exportDirOf(root, project), file)
+    const info = statSync(target, { throwIfNoEntry: false })
+    if (!info?.isFile()) throw new Error('这条成片已经不在导出目录里了')
+    await this.exclusive(async () => {
+      const latest = await this.loadProject(root)
+      latest.exportFile = file
+      latest.exportedAt = info.mtimeMs
+      latest.updatedAt = now()
+      await this.saveProject(root, latest)
+    })
+    this.emit('state', root)
+    return { state: await this.stateOf(root), message: `已把 ${file} 设为当前成片` }
   }
 
   /** 进回收站；回收站不可用（网络盘等）时退回直接删除。 */
