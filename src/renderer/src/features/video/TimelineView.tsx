@@ -50,7 +50,7 @@ function resolutionOptions(aspect: VideoAspect, current: string): string[] {
   return current && !base.includes(current) ? [current, ...base] : base
 }
 
-export function TimelineView({ root, state, busy, exportProgress, run, onTab, notify }: VideoViewProps): ReactElement {
+export function TimelineView({ root, state, busy, exportProgress, inspectProgress, run, onTab, notify }: VideoViewProps): ReactElement {
   const { project, shots, settings } = state
   const exports = state.exports ?? []
   const [selectedId, setSelectedId] = useState<string | null>(null)
@@ -620,7 +620,7 @@ export function TimelineView({ root, state, busy, exportProgress, run, onTab, no
             disabled={busy || checkingExport || !settings.ffmpegAvailable || !done.length}
             onClick={() => void exportVideo()}
           >
-            {busy ? '导出中…' : checkingExport ? '体检中…' : '导出 MP4'}
+            {busy ? '导出中…' : checkingExport ? (inspectProgress?.phase || '体检中…') : '导出 MP4'}
           </button>
           {busy && exportProgress ? (
             <button className="btn sm ghost" type="button" onClick={() => void cancelExport()}>取消导出</button>
@@ -631,7 +631,7 @@ export function TimelineView({ root, state, busy, exportProgress, run, onTab, no
             disabled={busy || inspecting || !settings.ffmpegAvailable || !done.length}
             onClick={() => void inspectAssets()}
           >
-            {inspecting ? '体检中…' : '素材体检'}
+            {inspecting ? (inspectProgress?.phase || '体检中…') : '素材体检'}
           </button>
         </div>
         {report ? (

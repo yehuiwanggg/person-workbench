@@ -45,7 +45,7 @@ export function VideoWorkbenchPane({
   const [renameDraft, setRenameDraft] = useState('')
   const [renameBusy, setRenameBusy] = useState(false)
   const controller = useVideoWorkbench(projectRoot, active)
-  const { state, loading, error, notice, busy, exportProgress, refresh, run, setNotice, clearError } = controller
+  const { state, loading, error, notice, busy, exportProgress, inspectProgress, refresh, run, setNotice, clearError } = controller
   const [tab, setTab] = useState<VideoWorkbenchTab>('workflow')
 
   useEffect(() => {
@@ -195,6 +195,7 @@ export function VideoWorkbenchPane({
         state={state}
         busy={busy}
         exportProgress={exportProgress}
+        inspectProgress={inspectProgress}
         run={run}
         onTab={setTab}
         onHandoff={onHandoff}
@@ -208,6 +209,7 @@ export function VideoWorkbenchPane({
         state={state}
         busy={busy}
         exportProgress={exportProgress}
+        inspectProgress={inspectProgress}
         run={run}
         onTab={setTab}
         onHandoff={onHandoff}
@@ -221,6 +223,7 @@ export function VideoWorkbenchPane({
         state={state}
         busy={busy}
         exportProgress={exportProgress}
+        inspectProgress={inspectProgress}
         run={run}
         onTab={setTab}
         onHandoff={onHandoff}
@@ -234,6 +237,7 @@ export function VideoWorkbenchPane({
         state={state}
         busy={busy}
         exportProgress={exportProgress}
+        inspectProgress={inspectProgress}
         run={run}
         onTab={setTab}
         onHandoff={onHandoff}
@@ -247,6 +251,7 @@ export function VideoWorkbenchPane({
         state={state}
         busy={busy}
         exportProgress={exportProgress}
+        inspectProgress={inspectProgress}
         run={run}
         onTab={setTab}
         onHandoff={onHandoff}

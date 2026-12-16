@@ -332,7 +332,7 @@ export interface VideoMutationResult {
 }
 
 export interface VideoEvent {
-  type: 'state' | 'task' | 'provider' | 'export'
+  type: 'state' | 'task' | 'provider' | 'export' | 'inspect'
   root: string | null
   taskId?: string
   /** 导出进度（0–1），只在 type === 'export' 时有值。 */

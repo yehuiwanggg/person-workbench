@@ -1962,6 +1962,24 @@ export class VideoService {
     }
     const issues: VideoAssetIssue[] = []
     let checked = 0
+    let finished = 0
+    const total = done.length
+    const report = (): void => {
+      finished += 1
+      try {
+        this.onEvent({
+          type: 'inspect',
+          root,
+          progress: total ? finished / total : 1,
+          phase: `已检查 ${String(finished)}/${String(total)} 镜`,
+          at: now(),
+        })
+      } catch {
+        // 进度事件发不出去不影响体检。
+      }
+    }
+    // 逐个镜头看文件在不在（这一步是纯 IO，很快），再并行跑 ffmpeg 分析。
+    const analyzable: Array<{ shot: VideoShot; path: string }> = []
     for (const shot of done) {
       const file = shot.assetFile ?? shot.previewFile
       if (!file) {
@@ -1972,6 +1990,7 @@ export class VideoService {
           kind: 'missing',
           detail: '没有可用素材',
         })
+        report()
         continue
       }
       const full = join(paths.assetsDir, file)
@@ -1983,32 +2002,49 @@ export class VideoService {
           kind: 'missing',
           detail: `素材文件不见了：${file}`,
         })
+        report()
         continue
       }
       checked += 1
       // 只对视频素材做黑场/音量分析；纯图片素材没有音轨也没有黑场概念。
-      if (shot.assetKind !== 'video') continue
-      try {
-        const { stderr } = await runFfmpeg(ffmpeg, [
-          '-hide_banner', '-i', full,
-          '-vf', 'blackdetect=d=0.1:pix_th=0.10',
-          '-af', 'volumedetect',
-          '-f', 'null', '-',
-        ], 2 * 60 * 1000)
-        const report = parseMediaReport(stderr)
-        for (const issue of findAssetIssues(report, shot.durationSec)) {
-          issues.push({ shotId: shot.id, index: shot.index, title: shot.title, ...issue })
+      if (shot.assetKind !== 'video') {
+        report()
+        continue
+      }
+      analyzable.push({ shot, path: full })
+    }
+    // 并发跑，但别把 CPU 占满：镜头多的时候一次 4 个。
+    let cursor = 0
+    const worker = async (): Promise<void> => {
+      for (;;) {
+        const index = cursor
+        cursor += 1
+        const item = analyzable[index]
+        if (!item) return
+        try {
+          const { stderr } = await runFfmpeg(ffmpeg, [
+            '-hide_banner', '-i', item.path,
+            '-vf', 'blackdetect=d=0.1:pix_th=0.10',
+            '-af', 'volumedetect',
+            '-f', 'null', '-',
+          ], 2 * 60 * 1000)
+          const media = parseMediaReport(stderr)
+          for (const issue of findAssetIssues(media, item.shot.durationSec)) {
+            issues.push({ shotId: item.shot.id, index: item.shot.index, title: item.shot.title, ...issue })
+          }
+        } catch (error) {
+          issues.push({
+            shotId: item.shot.id,
+            index: item.shot.index,
+            title: item.shot.title,
+            kind: 'missing',
+            detail: `读取素材失败：${errorMessage(error).slice(0, 80)}`,
+          })
         }
-      } catch (error) {
-        issues.push({
-          shotId: shot.id,
-          index: shot.index,
-          title: shot.title,
-          kind: 'missing',
-          detail: `读取素材失败：${errorMessage(error).slice(0, 80)}`,
-        })
+        report()
       }
     }
+    await Promise.all(Array.from({ length: Math.min(4, analyzable.length) }, () => worker()))
     return {
       checked,
       issues,
