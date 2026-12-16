@@ -2345,3 +2345,34 @@
   overflow: visible;
   text-overflow: clip;
 }
+
+/* 发布包：和分享卡片同一套视觉，警告用暖色。 */
+.video-workbench .export-package {
+  flex: none;
+  margin: 0 12px 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.video-workbench .export-package.has-warnings {
+  border-color: rgba(180, 120, 24, 0.5);
+  background: rgba(180, 120, 24, 0.07);
+}
+
+.video-workbench .export-package-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.video-workbench .export-platform {
+  height: 24px;
+  font-size: 11px;
+  max-width: 120px;
+}

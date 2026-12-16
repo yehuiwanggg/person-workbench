@@ -1,3 +1,4 @@
+import type { VideoPublishPlatformId } from './publish'
 /**
  * 视频工作台前后端共用的类型与静态模板。
  *
@@ -365,6 +366,19 @@ export interface VideoAssetReport {
   note: string
 }
 
+/** 发布包生成结果。 */
+export interface VideoPublishResult {
+  /** 包目录（绝对路径）。 */
+  dir: string
+  /** 说明文件路径。 */
+  readme: string
+  platform: VideoPublishPlatformId
+  /** 包内文件（相对包目录）。 */
+  files: string[]
+  /** 需要人工确认的规格问题。 */
+  warnings: string[]
+}
+
 export interface VideoExportEntry {
   /** 文件名（不含目录）。 */
   file: string
@@ -553,6 +567,8 @@ export interface VideoApi {
   inspectAssets: (input: { root: string }) => Promise<VideoAssetReport>
   /** 把旁白超长的镜头时长延长到刚好容纳旁白（一次可以处理多条）。 */
   fitShotsToVoice: (input: { root: string; shotIds?: string[] }) => Promise<VideoMutationResult>
+  /** 把成片 + 字幕 + 封面打成一个发布包，附一份平台说明。 */
+  packageExport: (input: { root: string; file: string; platform: VideoPublishPlatformId }) => Promise<VideoPublishResult>
   cancelTask: (input: { root: string; taskId: string }) => Promise<VideoMutationResult>
   retryTask: (input: { root: string; taskId: string }) => Promise<VideoMutationResult>
   exportVideo: (input: { root: string; fileName?: string }) => Promise<VideoMutationResult & { path: string }>

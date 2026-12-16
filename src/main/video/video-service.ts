@@ -47,6 +47,7 @@ import {
   type VideoAssetIssue,
   type VideoAssetReport,
   type VideoProjectSummary,
+  type VideoPublishResult,
   type VideoVoiceOption,
   type VideoShareState,
   type VideoProviderTestResult,
@@ -57,6 +58,7 @@ import {
   type VideoTaskView,
   type VideoWorkbenchState,
 } from '../../shared/video'
+import { buildPublishManifest, publishPlatformOf, type VideoPublishPlatformId } from '../../shared/publish'
 import { findAssetIssues, parseMediaReport } from './render/quality'
 import { VideoMediaServer } from './media-server'
 import { VideoShareServer } from './share-server'
@@ -1357,6 +1359,89 @@ export class VideoService {
       message: changed
         ? `已把 ${String(changed)} 镜延长到旁白长度（共 +${fixedSeconds.toFixed(1)}s）`
         : '没有需要延长的镜头',
+    }
+  }
+
+  /**
+   * 把一条成片打包成「发布包」：成片 + 字幕 + 封面 + 一份平台说明。
+   *
+   * 发布本身要人去平台点，工作台能做的是把该带的文件凑齐、把规格问题提前说清楚。
+   */
+  async packageExport(input: {
+    root: string
+    file: string
+    platform: VideoPublishPlatformId
+  }): Promise<VideoPublishResult> {
+    await this.start()
+    const root = await this.validateRoot(input.root)
+    const project = await this.loadProject(root)
+    const dir = this.exportDirOf(root, project)
+    const file = basename(String(input.file ?? '').trim())
+    if (!file.toLowerCase().endsWith('.mp4')) throw new Error('只有 .mp4 成片能打包')
+    const video = join(dir, file)
+    const info = statSync(video, { throwIfNoEntry: false })
+    if (!info?.isFile()) throw new Error('这条成片已经不在导出目录里了')
+    const platform = publishPlatformOf(input.platform)
+    const stem = file.replace(/\.mp4$/i, '')
+    const srtName = `${stem}.srt`
+    const coverName = `${stem}_cover.jpg`
+    const hasSrt = existsSync(join(dir, srtName))
+    const hasCover = existsSync(join(dir, coverName))
+    // 包目录：exports/发布包/<成片名>_<平台>；同名先删掉重建，避免残留上一次的文件。
+    const packageDir = join(dir, '发布包', `${stem}_${platform.id}`)
+    await rm(packageDir, { recursive: true, force: true }).catch(() => undefined)
+    await mkdir(packageDir, { recursive: true })
+    const files: string[] = [file]
+    await copyFile(video, join(packageDir, file))
+    if (hasSrt) {
+      await copyFile(join(dir, srtName), join(packageDir, srtName))
+      files.push(srtName)
+    }
+    if (hasCover) {
+      await copyFile(join(dir, coverName), join(packageDir, coverName))
+      files.push(coverName)
+    }
+    const durationSec = await this.probeDuration(file, join(packageDir, file)).catch(() => 0)
+    const readmeName = '发布说明.md'
+    const manifest = buildPublishManifest({
+      platform,
+      title: project.name || stem,
+      file,
+      durationSec,
+      resolution: project.resolution,
+      aspect: project.aspect,
+      files: [...files, readmeName],
+      subtitles: hasSrt ? srtName : null,
+      cover: hasCover ? coverName : null,
+    })
+    await writeFile(join(packageDir, readmeName), manifest, 'utf8')
+    files.push(readmeName)
+    const warnings = manifest
+      .split(/\r?\n/)
+      .filter((line) => line.startsWith('- ⚠️ '))
+      .map((line) => line.replace('- ⚠️ ', '').trim())
+    return {
+      dir: packageDir,
+      readme: join(packageDir, readmeName),
+      platform: platform.id,
+      files,
+      warnings,
+    }
+  }
+
+  /** 用 FFmpeg 读成片时长；读不到时返回 0（说明里就不写时长判断）。 */
+  private async probeDuration(label: string, path: string): Promise<number> {
+    const ffmpeg = this.ffmpegResolved()
+    if (!ffmpeg) return 0
+    try {
+      const { stderr } = await runFfmpeg(ffmpeg, ['-hide_banner', '-i', path, '-f', 'null', '-'], 30_000)
+      const report = parseMediaReport(stderr)
+      return report.durationSec ?? 0
+    } catch (error) {
+      // 只有 stderr 里带 Duration 时才走正常分支；这里吞掉错误，说明里少一行而已。
+      void label
+      void error
+      return 0
     }
   }
 

@@ -44,6 +44,7 @@ import type {
   VideoMutationResult,
   VideoProviderTestResult,
   VideoProjectSummary,
+  VideoPublishResult,
   VideoAssetReport,
   VideoVoiceOption,
   VideoSignal,
@@ -162,6 +163,8 @@ const api: PersonWorkbenchApi = {
       ipcRenderer.invoke('video:list-voices') as Promise<VideoVoiceOption[]>,
     fitShotsToVoice: (input) =>
       ipcRenderer.invoke('video:fit-shots-to-voice', input) as Promise<VideoMutationResult>,
+    packageExport: (input) =>
+      ipcRenderer.invoke('video:package-export', input) as Promise<VideoPublishResult>,
     cancelTask: (input) =>
       ipcRenderer.invoke('video:cancel-task', input) as Promise<VideoMutationResult>,
     retryTask: (input) =>

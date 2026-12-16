@@ -11,6 +11,7 @@ import type {
   VideoShotPatch,
   VideoWorkbenchState,
 } from '../../shared/video'
+import { isVideoPublishPlatformId } from '../../shared/publish'
 import { assertMainWindowSender } from '../ipc-trust'
 import type { VideoService } from './video-service'
 
@@ -175,6 +176,16 @@ export function registerVideoIpc(service: VideoService, getWindow: WindowProvide
       ? input.shotIds.filter((item): item is string => typeof item === 'string')
       : []
     return service.fitShotsToVoice({ root: ensureRoot(input.root), shotIds })
+  })
+
+  handle('video:package-export', (_event, raw) => {
+    const input = (raw && typeof raw === 'object' ? raw : {}) as { root?: unknown; file?: unknown; platform?: unknown }
+    const platform = isVideoPublishPlatformId(input.platform) ? input.platform : 'douyin'
+    return service.packageExport({
+      root: ensureRoot(input.root),
+      file: String(input.file ?? ''),
+      platform,
+    })
   })
 
   handle<VideoMutationResult>('video:retry-task', (_event, raw) => {

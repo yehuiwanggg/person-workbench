@@ -3,6 +3,8 @@ import type { ReactElement } from 'react'
 import type { VideoAspect, VideoAssetReport, VideoProject, VideoShareState, VideoShot } from '../../../../shared/video'
 import { qrMatrix, qrPath } from '../../../../shared/qr'
 import { moveShotOrder, shotVoiceOverflow } from '../../../../shared/video'
+import { VIDEO_PUBLISH_PLATFORMS, type VideoPublishPlatformId } from '../../../../shared/publish'
+import type { VideoPublishResult } from '../../../../shared/video'
 import {
   errorText,
   formatClock,
@@ -69,6 +71,10 @@ export function TimelineView({ root, state, busy, exportProgress, inspectProgres
   const [confirmExport, setConfirmExport] = useState<VideoAssetReport | null>(null)
   // 当前片段时长草稿：编辑后回车/失焦写回，Esc 还原。
   const [durationDraft, setDurationDraft] = useState('')
+  // 发布包：选中的平台、生成中的文件名、最近一次结果。
+  const [publishPlatform, setPublishPlatform] = useState<VideoPublishPlatformId>('douyin')
+  const [packaging, setPackaging] = useState<string | null>(null)
+  const [packageResult, setPackageResult] = useState<VideoPublishResult | null>(null)
   const [exportNameDraft, setExportNameDraft] = useState(`${project.name}_${String(project.targetDuration)}s`)
   const exportDir = project.exportDir?.trim() || joinPath(root, 'exports')
 
@@ -270,6 +276,24 @@ export function TimelineView({ root, state, busy, exportProgress, inspectProgres
     await run((projectRoot) => window.personWorkbench.video.reorderShots({ root: projectRoot, shotIds: next }))
   }
 
+  /** 打成发布包：成片 + 字幕 + 封面 + 平台说明，生成后在面板里显示路径与提示。 */
+  const packageExport = async (file: string): Promise<void> => {
+    setPackaging(file)
+    try {
+      const result = await window.personWorkbench.video.packageExport({ root, file, platform: publishPlatform })
+      setPackageResult(result)
+      notify(
+        result.warnings.length
+          ? `发布包已生成，但有 ${String(result.warnings.length)} 处规格需要确认`
+          : `发布包已生成：${result.dir}`,
+      )
+    } catch (failure) {
+      notify(errorText(failure))
+    } finally {
+      setPackaging(null)
+    }
+  }
+
   /** 按旁白延长镜头（不传 shotIds 时处理所有超长镜头）。 */
   const fitToVoice = async (shotIds: string[] = []): Promise<void> => {
     const result = await run((projectRoot) => window.personWorkbench.video.fitShotsToVoice({ root: projectRoot, shotIds }))
@@ -359,6 +383,39 @@ export function TimelineView({ root, state, busy, exportProgress, inspectProgres
               <div className="export-share-actions">
                 <button className="btn sm ghost" type="button" onClick={() => void stopShare()}>停止分享</button>
               </div>
+            </div>
+          </div>
+        ) : null}
+
+        {packageResult ? (
+          <div className={`export-package ${packageResult.warnings.length ? 'has-warnings' : ''}`} role="status">
+            <div className="export-package-head">
+              <b>发布包已生成</b>
+              <span className="fhint">
+                {VIDEO_PUBLISH_PLATFORMS.find((item) => item.id === packageResult.platform)?.label ?? packageResult.platform}
+                {' · '}
+                {packageResult.files.length} 个文件
+              </span>
+              <div className="grow" />
+              <button className="btn xs ghost" type="button" onClick={() => setPackageResult(null)}>收起</button>
+            </div>
+            <code className="export-share-url" title={packageResult.dir}>{packageResult.dir}</code>
+            {packageResult.warnings.length ? (
+              <ul className="asset-issues">
+                {packageResult.warnings.map((warning) => (
+                  <li key={warning} className="asset-issue"><span>⚠️ {warning}</span></li>
+                ))}
+              </ul>
+            ) : null}
+            <div className="export-share-actions">
+              <button
+                className="btn sm ghost"
+                type="button"
+                onClick={() => void window.personWorkbench.video.revealExport({ root, file: packageResult.readme.split(/[\\/]/).pop() ?? '' }).catch(() => notify('定位失败，可以手动打开目录'))}
+              >
+                打开说明
+              </button>
+              <button className="btn sm ghost" type="button" onClick={() => void openExportDir()}>打开导出目录</button>
             </div>
           </div>
         ) : null}
@@ -548,6 +605,21 @@ export function TimelineView({ root, state, busy, exportProgress, inspectProgres
         <div className="ins-head">
           <span>导出成片</span>
           <span className="grow" />
+          <select
+            className="select export-platform"
+            value={publishPlatform}
+            disabled={busy}
+            onChange={(event) => {
+              const next = VIDEO_PUBLISH_PLATFORMS.find((item) => item.id === event.target.value)
+              if (next) setPublishPlatform(next.id)
+            }}
+            aria-label="发布平台"
+            title="发布包按这个平台的规格检查"
+          >
+            {VIDEO_PUBLISH_PLATFORMS.map((platform) => (
+              <option key={platform.id} value={platform.id}>{platform.label}</option>
+            ))}
+          </select>
           <span className={`tag ${allDone && settings.ffmpegAvailable ? 'ok' : 'warn'}`}>
             {allDone && settings.ffmpegAvailable ? '可导出' : '需检查'}
           </span>
@@ -705,6 +777,14 @@ export function TimelineView({ root, state, busy, exportProgress, inspectProgres
                         预览
                       </button>
                       <button className="btn xs" type="button" onClick={() => void startShare(item.file)}>分享</button>
+                      <button
+                        className="btn xs"
+                        type="button"
+                        disabled={packaging === item.file}
+                        onClick={() => void packageExport(item.file)}
+                      >
+                        {packaging === item.file ? '打包中…' : '发布包'}
+                      </button>
                       {item.current ? null : (
                         <button className="btn xs ghost" type="button" onClick={() => void setCurrentExport(item.file)}>
                           设为当前
