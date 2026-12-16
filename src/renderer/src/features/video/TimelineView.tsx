@@ -61,6 +61,9 @@ export function TimelineView({ root, state, busy, exportProgress, run, onTab, no
   // 素材体检结果：只在点过「素材体检」后显示。
   const [report, setReport] = useState<VideoAssetReport | null>(null)
   const [inspecting, setInspecting] = useState(false)
+  const [checkingExport, setCheckingExport] = useState(false)
+  // 体检发现问题、等用户确认才导出的中间态。
+  const [confirmExport, setConfirmExport] = useState<VideoAssetReport | null>(null)
   const [exportNameDraft, setExportNameDraft] = useState(`${project.name}_${String(project.targetDuration)}s`)
   const exportDir = project.exportDir?.trim() || joinPath(root, 'exports')
 
@@ -108,12 +111,37 @@ export function TimelineView({ root, state, busy, exportProgress, run, onTab, no
     })
   }, [ordered, totalDuration])
 
-  const exportVideo = async (): Promise<void> => {
+  /** 真正开始导出。 */
+  const startExport = async (): Promise<void> => {
+    setConfirmExport(null)
     const result = await run((projectRoot) => window.personWorkbench.video.exportVideo({
       root: projectRoot,
       fileName: exportNameDraft.trim() || undefined,
     }))
     if (result) notify(result.message ?? '导出完成')
+  }
+
+  /**
+   * 导出前先体检：有黑场/静音/时长偏差时先问一句再导。
+   * 体检本身要跑 ffmpeg，所以并发一次「体检中」，别让用户连点。
+   */
+  const exportVideo = async (): Promise<void> => {
+    if (checkingExport) return
+    setCheckingExport(true)
+    try {
+      const report = await window.personWorkbench.video.inspectAssets({ root })
+      setReport(report)
+      if (report.issues.length) {
+        setConfirmExport(report)
+        return
+      }
+    } catch (failure) {
+      // 体检失败不该挡导出：提示一下，继续导。
+      notify(`体检没做完：${errorText(failure)}`)
+    } finally {
+      setCheckingExport(false)
+    }
+    await startExport()
   }
 
   const openExportDir = async (): Promise<void> => {
@@ -589,10 +617,10 @@ export function TimelineView({ root, state, busy, exportProgress, run, onTab, no
           <button
             className="btn sm primary"
             type="button"
-            disabled={busy || !settings.ffmpegAvailable || !done.length}
+            disabled={busy || checkingExport || !settings.ffmpegAvailable || !done.length}
             onClick={() => void exportVideo()}
           >
-            {busy ? '导出中…' : '导出 MP4'}
+            {busy ? '导出中…' : checkingExport ? '体检中…' : '导出 MP4'}
           </button>
           {busy && exportProgress ? (
             <button className="btn sm ghost" type="button" onClick={() => void cancelExport()}>取消导出</button>
@@ -635,6 +663,26 @@ export function TimelineView({ root, state, busy, exportProgress, run, onTab, no
             </div>
             <div className="export-progress-track">
               <span style={{ width: `${Math.round(exportProgress.progress * 100)}%` }} />
+            </div>
+          </div>
+        ) : null}
+        {confirmExport ? (
+          <div className="export-confirm" role="dialog" aria-modal="true" aria-label="导出前体检">
+            <b>这 {confirmExport.issues.length} 处问题要一起导进去吗？</b>
+            <ul className="asset-issues">
+              {confirmExport.issues.slice(0, 4).map((issue) => (
+                <li key={`${issue.shotId}-${issue.kind}`} className={`asset-issue ${issue.kind}`}>
+                  <b>#{padNo(issue.index)} {issue.title}</b>
+                  <span>{ISSUE_LABELS[issue.kind]}：{issue.detail}</span>
+                </li>
+              ))}
+              {confirmExport.issues.length > 4 ? (
+                <li className="asset-issue"><span>还有 {confirmExport.issues.length - 4} 处…</span></li>
+              ) : null}
+            </ul>
+            <div className="export-confirm-actions">
+              <button className="btn sm ghost" type="button" onClick={() => setConfirmExport(null)}>先去修</button>
+              <button className="btn sm primary" type="button" onClick={() => void startExport()}>仍然导出</button>
             </div>
           </div>
         ) : null}
