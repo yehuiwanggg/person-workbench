@@ -411,7 +411,7 @@ export function TimelineView({ root, state, busy, exportProgress, inspectProgres
               <button
                 className="btn sm ghost"
                 type="button"
-                onClick={() => void window.personWorkbench.video.revealExport({ root, file: packageResult.readme.split(/[\\/]/).pop() ?? '' }).catch(() => notify('定位失败，可以手动打开目录'))}
+                onClick={() => void window.personWorkbench.video.revealExportPath({ root, path: packageResult.readme }).catch(() => notify('定位失败，可以手动打开目录'))}
               >
                 打开说明
               </button>

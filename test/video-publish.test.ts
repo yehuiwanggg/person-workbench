@@ -80,3 +80,23 @@ test('没有字幕/封面时不写对应行', () => {
   assert.doesNotMatch(manifest, /- 字幕：/)
   assert.doesNotMatch(manifest, /- 封面：/)
 })
+
+test('调用方补充的警告（成片过期等）排在规格警告前面', () => {
+  const manifest = buildPublishManifest({
+    platform: douyin,
+    title: '标题',
+    file: 'a.mp4',
+    durationSec: 10,
+    resolution: '1080x1920',
+    aspect: '9:16',
+    files: ['a.mp4'],
+    subtitles: null,
+    cover: null,
+    extraWarnings: ['导出之后分镜有改动，成片可能已经过期'],
+  })
+  const warnings = manifest.split(/\r?\n/).filter((line) => line.startsWith('- ⚠️ '))
+  assert.equal(warnings.length, 1)
+  assert.match(warnings[0], /成片可能已经过期/)
+  // 有补充警告时不再输出「全部符合规格」
+  assert.doesNotMatch(manifest, /✅/)
+})

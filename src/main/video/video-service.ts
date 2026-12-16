@@ -2,7 +2,7 @@ import { randomInt, randomUUID } from 'node:crypto'
 import { existsSync, readdirSync, statSync } from 'node:fs'
 import { copyFile, mkdir, mkdtemp, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
+import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path'
 import { shell } from 'electron'
 import {
   comfyDimensions,
@@ -1403,6 +1403,20 @@ export class VideoService {
     }
     const durationSec = await this.probeDuration(file, join(packageDir, file)).catch(() => 0)
     const readmeName = '发布说明.md'
+    // 打包不检查成片新旧的话，用户可能把「改过分镜但没重新导出」的旧片发出去。
+    const shots = await this.loadShots(root)
+    const staleReasons: string[] = []
+    if (project.exportFile && project.exportFile !== file) {
+      staleReasons.push('这条不是当前成片（项目里已经换成更新的版本）')
+    }
+    if (exportIsStale(project.exportedAt, shots)) {
+      staleReasons.push('导出之后分镜有改动，成片可能已经过期')
+    }
+    // 只有「当前成片」才拿导出记录比修改时间：别的历史版本本来就不是那条记录，
+    // 再报一次「时间对不上」只是噪音。
+    if (project.exportFile === file && project.exportedAt && info.mtimeMs > project.exportedAt + 60_000) {
+      staleReasons.push('文件修改时间晚于导出记录，可能被外部替换过')
+    }
     const manifest = buildPublishManifest({
       platform,
       title: project.name || stem,
@@ -1413,6 +1427,7 @@ export class VideoService {
       files: [...files, readmeName],
       subtitles: hasSrt ? srtName : null,
       cover: hasCover ? coverName : null,
+      extraWarnings: staleReasons,
     })
     await writeFile(join(packageDir, readmeName), manifest, 'utf8')
     files.push(readmeName)
@@ -1730,6 +1745,25 @@ export class VideoService {
     if (!file) throw new Error('缺少文件名')
     const target = join(this.exportDirOf(root, project), file)
     if (!existsSync(target)) throw new Error('这条成片已经不在导出目录里了')
+    shell.showItemInFolder(target)
+  }
+
+  /**
+   * 定位导出目录里的任意文件（发布包的说明文件在子目录里，revealExport 只认顶层文件名）。
+   * 只允许导出目录内部：外部路径一律拒绝，避免被当成「打开任意文件」的入口。
+   */
+  async revealExportPath(input: { root: string; path: string }): Promise<void> {
+    await this.start()
+    const root = await this.validateRoot(input.root)
+    const project = await this.loadProject(root)
+    const exportDir = this.exportDirOf(root, project)
+    const target = resolve(String(input.path ?? '').trim())
+    if (!target) throw new Error('缺少文件路径')
+    const normalizedDir = resolve(exportDir).toLowerCase()
+    if (!target.toLowerCase().startsWith(`${normalizedDir}${sep}`) && target.toLowerCase() !== normalizedDir) {
+      throw new Error('只能定位导出目录里的文件')
+    }
+    if (!existsSync(target)) throw new Error('文件已经不在导出目录里了')
     shell.showItemInFolder(target)
   }
 

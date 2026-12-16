@@ -94,12 +94,14 @@ export interface PublishManifestInput {
   subtitles: string | null
   /** 封面文件名；没有封面时为空。 */
   cover: string | null
+  /** 调用方补充的警告（成片过期等），排在规格警告前面。 */
+  extraWarnings?: string[]
 }
 
 /** 生成发布说明（Markdown）。纯函数，方便单测。 */
 export function buildPublishManifest(input: PublishManifestInput): string {
   const { platform } = input
-  const warnings: string[] = []
+  const warnings: string[] = [...(input.extraWarnings ?? [])]
   if (input.aspect !== platform.aspect) {
     warnings.push(`画幅是 ${input.aspect}，${platform.label} 建议 ${platform.aspect}`)
   }

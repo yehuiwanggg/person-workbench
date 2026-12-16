@@ -139,6 +139,8 @@ const api: PersonWorkbenchApi = {
       ipcRenderer.invoke('video:delete-export', input) as Promise<VideoMutationResult>,
     revealExport: (input) =>
       ipcRenderer.invoke('video:reveal-export', input) as Promise<void>,
+    revealExportPath: (input) =>
+      ipcRenderer.invoke('video:reveal-export-path', input) as Promise<void>,
     setCurrentExport: (input) =>
       ipcRenderer.invoke('video:set-current-export', input) as Promise<VideoMutationResult>,
     reorderShots: (input) =>

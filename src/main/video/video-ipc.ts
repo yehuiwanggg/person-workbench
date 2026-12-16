@@ -107,6 +107,11 @@ export function registerVideoIpc(service: VideoService, getWindow: WindowProvide
     return service.deleteExport({ root: ensureRoot(input.root), file: String(input.file ?? '') })
   })
 
+  handle<void>('video:reveal-export-path', (_event, raw) => {
+    const input = (raw && typeof raw === 'object' ? raw : {}) as { root?: unknown; path?: unknown }
+    return service.revealExportPath({ root: ensureRoot(input.root), path: String(input.path ?? '') })
+  })
+
   handle<void>('video:reveal-export', (_event, raw) => {
     const input = (raw && typeof raw === 'object' ? raw : {}) as { root?: unknown; file?: unknown }
     return service.revealExport({ root: ensureRoot(input.root), file: String(input.file ?? '') })

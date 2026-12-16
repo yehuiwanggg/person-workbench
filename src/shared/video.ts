@@ -545,6 +545,8 @@ export interface VideoApi {
   deleteExport: (input: { root: string; file: string }) => Promise<VideoMutationResult>
   /** 在系统文件管理器里定位某条成片。 */
   revealExport: (input: { root: string; file: string }) => Promise<void>
+  /** 在文件管理器里定位导出目录内的任意文件（发布包的说明文件等）。 */
+  revealExportPath: (input: { root: string; path: string }) => Promise<void>
   /** 把历史里的某条成片设为「当前成片」。 */
   setCurrentExport: (input: { root: string; file: string }) => Promise<VideoMutationResult>
   /** 按给定 id 顺序重排镜头（index 从 1 重新编号）。 */
