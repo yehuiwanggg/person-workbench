@@ -10,6 +10,7 @@ import type {
 } from '../../../../shared/dev-workbench'
 import { isMavenTarget, isPathUnder, relativeLabel, serverLabel, tabClosable } from './dev-workbench-ui'
 import { runtimeVersionLabel } from './project-runtime'
+import { logLineTone } from '../../../../shared/log-line'
 
 interface ProjectOverviewProps {
   root: string | null
@@ -357,6 +358,8 @@ export function ProjectOverview({
     (entry) => entry.status === 'starting' || entry.status === 'installing',
   )
   const expandedSelected = expandedServices.find((entry) => entry.key === selectedService) ?? null
+  // 面板只展示最后 80 行，逐行渲染才能按行着色（日志本来就是一行一个元素）。
+  const serviceLines = useMemo(() => serviceLogs.map(logText).slice(-80), [serviceLogs])
 
   return (
     <section className="dev-overview" aria-label="项目总览">
@@ -509,7 +512,19 @@ export function ProjectOverview({
                 <b>日志</b>
                 <span>{expandedSelected ? expandedSelected.name : ''}</span>
               </div>
-              <pre>{serviceLogs.map(logText).slice(-80).join('\n')}</pre>
+              <pre>
+                {serviceLines.map((line, index) => {
+                  // 和底部运行日志共用同一套按行着色：多服务面板以前是整段纯文本，
+                  // 构建失败时的 [ERROR] 堆栈在这里看不出颜色。
+                  const tone = logLineTone(line)
+                  return (
+                    <span key={index} className={tone ? `log-line log-${tone}` : 'log-line'}>
+                      {line}
+                      {index < serviceLines.length - 1 ? '\n' : ''}
+                    </span>
+                  )
+                })}
+              </pre>
             </div>
           </div>
         </section>

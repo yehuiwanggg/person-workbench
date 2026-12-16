@@ -857,3 +857,16 @@
   white-space: pre-wrap;
   word-break: break-all;
 }
+
+/* 与底部运行日志同一套配色；以前这里整段是纯文本，构建失败的堆栈看不出来。 */
+.dev-service-logs .log-error {
+  color: #b42318;
+}
+
+.dev-service-logs .log-warn {
+  color: #9a6700;
+}
+
+.dev-service-logs .log-success {
+  color: #1a7f4b;
+}
