@@ -551,6 +551,8 @@ export interface VideoApi {
   cancelExport: () => Promise<{ cancelled: boolean }>
   /** 导出前体检：逐镜检查黑帧、静音、时长偏差。 */
   inspectAssets: (input: { root: string }) => Promise<VideoAssetReport>
+  /** 把旁白超长的镜头时长延长到刚好容纳旁白（一次可以处理多条）。 */
+  fitShotsToVoice: (input: { root: string; shotIds?: string[] }) => Promise<VideoMutationResult>
   cancelTask: (input: { root: string; taskId: string }) => Promise<VideoMutationResult>
   retryTask: (input: { root: string; taskId: string }) => Promise<VideoMutationResult>
   exportVideo: (input: { root: string; fileName?: string }) => Promise<VideoMutationResult & { path: string }>

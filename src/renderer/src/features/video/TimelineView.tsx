@@ -270,6 +270,14 @@ export function TimelineView({ root, state, busy, exportProgress, inspectProgres
     await run((projectRoot) => window.personWorkbench.video.reorderShots({ root: projectRoot, shotIds: next }))
   }
 
+  /** 按旁白延长镜头（不传 shotIds 时处理所有超长镜头）。 */
+  const fitToVoice = async (shotIds: string[] = []): Promise<void> => {
+    const result = await run((projectRoot) => window.personWorkbench.video.fitShotsToVoice({ root: projectRoot, shotIds }))
+    if (result?.message) notify(result.message)
+    // 体检结果里可能还挂着旧的 overflow 条目，重新体检一次保持一致。
+    if (result) void refreshInspection()
+  }
+
   const inspectAssets = async (): Promise<void> => {
     if (inspecting) return
     setInspecting(true)
@@ -279,6 +287,16 @@ export function TimelineView({ root, state, busy, exportProgress, inspectProgres
       notify(errorText(failure))
     } finally {
       setInspecting(false)
+    }
+  }
+
+  /** 已经显示过体检结果时，动作结束后静默刷新一次，避免面板停在旧数据上。 */
+  const refreshInspection = async (): Promise<void> => {
+    if (!report) return
+    try {
+      setReport(await window.personWorkbench.video.inspectAssets({ root }))
+    } catch {
+      // 刷新失败不影响刚才那次操作。
     }
   }
 
@@ -430,13 +448,26 @@ export function TimelineView({ root, state, busy, exportProgress, inspectProgres
                       <div className="kv"><span>字幕</span><b>{selected.subtitle || '—'}</b></div>
                       <div className="kv">
                         <span>配音</span>
-                        <b className={shotVoiceOverflow(selected) ? 'voice-over' : ''}>
-                          {selected.voiceFile
-                            ? shotVoiceOverflow(selected)
-                              ? `${selected.voiceDurationSec.toFixed(1)}s（超出 ${(selected.voiceDurationSec - selected.durationSec).toFixed(1)}s，导出会截断）`
-                              : `${selected.voiceDurationSec.toFixed(1)}s`
-                            : '未生成'}
-                        </b>
+                        <span className="tl-voice">
+                          <b className={shotVoiceOverflow(selected) ? 'voice-over' : ''}>
+                            {selected.voiceFile
+                              ? shotVoiceOverflow(selected)
+                                ? `${selected.voiceDurationSec.toFixed(1)}s（超出 ${(selected.voiceDurationSec - selected.durationSec).toFixed(1)}s，导出会截断）`
+                                : `${selected.voiceDurationSec.toFixed(1)}s`
+                              : '未生成'}
+                          </b>
+                          {shotVoiceOverflow(selected) ? (
+                            <button
+                              className="btn xs"
+                              type="button"
+                              disabled={busy}
+                              title="把镜头时长延长到刚好容纳这条旁白"
+                              onClick={() => void fitToVoice([selected.id])}
+                            >
+                              按旁白对齐
+                            </button>
+                          ) : null}
+                        </span>
                       </div>
                       {selected.voiceUrl ? (
                         <audio className="voice-preview" controls src={selected.voiceUrl} />
@@ -729,6 +760,11 @@ export function TimelineView({ root, state, busy, exportProgress, inspectProgres
                 体检了 {report.checked} 条素材
                 {report.issues.length ? ` · 发现 ${report.issues.length} 条问题` : ` · ${report.note || '没问题'}`}
               </span>
+              {report.issues.some((issue) => issue.kind === 'overflow') ? (
+                <button className="btn xs" type="button" disabled={busy} onClick={() => void fitToVoice()}>
+                  按旁白延长
+                </button>
+              ) : null}
               <button className="btn xs ghost" type="button" onClick={() => setReport(null)}>收起</button>
             </div>
             {report.issues.length ? (

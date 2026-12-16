@@ -169,6 +169,14 @@ export function registerVideoIpc(service: VideoService, getWindow: WindowProvide
 
   handle('video:list-voices', () => service.listVoices())
 
+  handle<VideoMutationResult>('video:fit-shots-to-voice', (_event, raw) => {
+    const input = (raw && typeof raw === 'object' ? raw : {}) as { root?: unknown; shotIds?: unknown }
+    const shotIds = Array.isArray(input.shotIds)
+      ? input.shotIds.filter((item): item is string => typeof item === 'string')
+      : []
+    return service.fitShotsToVoice({ root: ensureRoot(input.root), shotIds })
+  })
+
   handle<VideoMutationResult>('video:retry-task', (_event, raw) => {
     const input = (raw && typeof raw === 'object' ? raw : {}) as { root?: unknown; taskId?: unknown }
     return service.retryTask({ root: ensureRoot(input.root), taskId: String(input.taskId ?? '') })

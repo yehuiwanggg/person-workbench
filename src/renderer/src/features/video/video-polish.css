@@ -2319,3 +2319,29 @@
   color: #a4620f;
   font-weight: 600;
 }
+
+/* 「配音」这一行加了对齐按钮：允许换行，别把内容挤出面板。 */
+.video-workbench .tl-voice {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+/* 属性栏的 .kv 是「左标签右值」：值这一侧要能撑开，否则长文案会被裁成「8.」 */
+.video-workbench .tl-voice {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.video-workbench .tl-voice b {
+  white-space: nowrap;
+  overflow: visible;
+  text-overflow: clip;
+}

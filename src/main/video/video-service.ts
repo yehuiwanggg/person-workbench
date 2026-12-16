@@ -1323,6 +1323,43 @@ export class VideoService {
    * 只改 index（成片按这个顺序拼），不动素材和其它字段；数量对不上说明前端拿到的是
    * 旧状态（期间增删过镜头），直接拒绝比悄悄丢镜头安全。
    */
+  /**
+   * 把旁白超长的镜头时长延长到刚好容纳旁白。
+   *
+   * 导出时旁白会被按镜头时长截断——与其让用户自己算「这一镜要加几秒」，
+   * 不如一键对齐；只延长不缩短，已经够长的镜头不动。
+   */
+  async fitShotsToVoice(input: { root: string; shotIds?: string[] }): Promise<VideoMutationResult> {
+    await this.start()
+    const root = await this.validateRoot(input.root)
+    const wanted = Array.isArray(input.shotIds) && input.shotIds.length ? new Set(input.shotIds) : null
+    let changed = 0
+    let fixedSeconds = 0
+    await this.exclusive(async () => {
+      const shots = await this.loadShots(root)
+      const stamp = now()
+      for (const shot of shots) {
+        if (wanted && !wanted.has(shot.id)) continue
+        if (!shotVoiceOverflow(shot)) continue
+        // 留 0.1 秒余量，避免浮点误差又把「刚好相等」判成超长。
+        const next = Math.min(60, Math.ceil((shot.voiceDurationSec + 0.1) * 10) / 10)
+        if (next <= shot.durationSec) continue
+        fixedSeconds += next - shot.durationSec
+        shot.durationSec = next
+        shot.updatedAt = stamp
+        changed += 1
+      }
+      if (changed) await this.saveShots(root, shots)
+    })
+    this.emit('state', root)
+    return {
+      state: await this.stateOf(root),
+      message: changed
+        ? `已把 ${String(changed)} 镜延长到旁白长度（共 +${fixedSeconds.toFixed(1)}s）`
+        : '没有需要延长的镜头',
+    }
+  }
+
   async reorderShots(input: { root: string; shotIds: string[] }): Promise<VideoMutationResult> {
     await this.start()
     const root = await this.validateRoot(input.root)
