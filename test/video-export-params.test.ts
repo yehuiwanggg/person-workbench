@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { exportQualityProfile, isVideoExportQuality, parseResolution } from '../src/shared/video'
+import { exportArtifactNames, exportQualityProfile, isVideoExportQuality, parseResolution } from '../src/shared/video'
 
 test('分辨率按项目设置生效，解析失败退回画幅默认值', () => {
   assert.deepEqual(parseResolution('1920x1080', '16:9'), { width: 1920, height: 1080 })
@@ -24,4 +24,12 @@ test('画质档位给出对应的编码参数，未知值按默认档', () => {
   assert.deepEqual(exportQualityProfile('balanced'), { crf: 20, preset: 'veryfast', audioKbps: 128 })
   assert.equal(isVideoExportQuality('high'), true)
   assert.equal(isVideoExportQuality('ultra'), false)
+})
+
+test('成片、字幕、封面共用同一个时间戳前缀', () => {
+  const names = exportArtifactNames('我的片子', new Date(2026, 11, 16, 9, 5, 3))
+  assert.equal(names.video, '我的片子_20261216-090503.mp4')
+  // 早期版本里 sidecar 只带项目名，同一项目导出两次会互相覆盖。
+  assert.equal(names.subtitles, '我的片子_20261216-090503.srt')
+  assert.equal(names.cover, '我的片子_20261216-090503_cover.jpg')
 })

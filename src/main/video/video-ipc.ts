@@ -101,6 +101,16 @@ export function registerVideoIpc(service: VideoService, getWindow: WindowProvide
     })
   })
 
+  handle<VideoMutationResult>('video:delete-export', (_event, raw) => {
+    const input = (raw && typeof raw === 'object' ? raw : {}) as { root?: unknown; file?: unknown }
+    return service.deleteExport({ root: ensureRoot(input.root), file: String(input.file ?? '') })
+  })
+
+  handle<void>('video:reveal-export', (_event, raw) => {
+    const input = (raw && typeof raw === 'object' ? raw : {}) as { root?: unknown; file?: unknown }
+    return service.revealExport({ root: ensureRoot(input.root), file: String(input.file ?? '') })
+  })
+
   handle<VideoMutationResult>('video:retry-task', (_event, raw) => {
     const input = (raw && typeof raw === 'object' ? raw : {}) as { root?: unknown; taskId?: unknown }
     return service.retryTask({ root: ensureRoot(input.root), taskId: String(input.taskId ?? '') })

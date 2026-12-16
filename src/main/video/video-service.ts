@@ -1,11 +1,13 @@
 import { randomInt, randomUUID } from 'node:crypto'
-import { existsSync, readdirSync } from 'node:fs'
+import { existsSync, readdirSync, statSync } from 'node:fs'
 import { copyFile, mkdir, mkdtemp, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
+import { shell } from 'electron'
 import {
   comfyDimensions,
   exportIsStale,
+  exportArtifactNames,
   exportQualityProfile,
   isVideoAspect,
   isVideoExportQuality,
@@ -21,6 +23,7 @@ import {
   type VideoAspect,
   type VideoComfyDiscovery,
   type VideoEvent,
+  type VideoExportEntry,
   type VideoModelAssignments,
   type VideoMutationResult,
   type VideoPricing,
@@ -814,6 +817,7 @@ export class VideoService {
       shots: this.shotsWithUrls(root, shots),
       providers: this.providerSummaries(records),
       tasks,
+      exports: this.listExports(root, project),
       settings: runtimeSettings,
       templates: [...VIDEO_TEMPLATES],
       musicUrl: project.musicFile ? this.media.register(join(this.projectPaths(root).assetsDir, project.musicFile)) : null,
@@ -832,6 +836,41 @@ export class VideoService {
     if (!project.exportFile) return false
     const exportDir = project.exportDir ? resolve(project.exportDir) : this.projectPaths(root).exportsDir
     return !existsSync(join(exportDir, project.exportFile))
+  }
+
+  /** 导出目录：项目自定义目录优先，否则用工作区内的 exports/。 */
+  private exportDirOf(root: string, project: VideoProject): string {
+    return project.exportDir ? resolve(project.exportDir) : this.projectPaths(root).exportsDir
+  }
+
+  /**
+   * 扫导出目录里的成片历史。
+   * 以磁盘为准而不是 project.json：用户手工拷入/改名的文件也能出现在列表里。
+   */
+  private listExports(root: string, project: VideoProject): VideoExportEntry[] {
+    const dir = this.exportDirOf(root, project)
+    let names: string[] = []
+    try {
+      names = readdirSync(dir)
+    } catch {
+      return []
+    }
+    const entries: VideoExportEntry[] = []
+    for (const name of names) {
+      if (!name.toLowerCase().endsWith('.mp4')) continue
+      const info = statSync(join(dir, name), { throwIfNoEntry: false })
+      if (!info?.isFile()) continue
+      const stem = name.slice(0, -4)
+      entries.push({
+        file: name,
+        size: info.size,
+        modifiedAt: info.mtimeMs,
+        current: project.exportFile === name,
+        hasSubtitles: existsSync(join(dir, `${stem}.srt`)),
+        hasCover: existsSync(join(dir, `${stem}_cover.jpg`)),
+      })
+    }
+    return entries.sort((left, right) => right.modifiedAt - left.modifiedAt).slice(0, 30)
   }
 
   async openProject(rawRoot: string): Promise<VideoWorkbenchState> {
@@ -1263,6 +1302,60 @@ export class VideoService {
   }
 
   /**
+   * 删除一条导出记录：成片连同同名字幕/封面一起进回收站，不做永久删除。
+   * 删的如果是项目当前记录的成片，把记录挪到剩下最新的一条，避免界面上留个死引用。
+   */
+  async deleteExport(input: { root: string; file: string }): Promise<VideoMutationResult> {
+    await this.start()
+    const root = await this.validateRoot(input.root)
+    const project = await this.loadProject(root)
+    const dir = this.exportDirOf(root, project)
+    const file = basename(String(input.file ?? '').trim())
+    if (!file.toLowerCase().endsWith('.mp4')) throw new Error('只能删除导出目录里的 .mp4 成片')
+    const target = join(dir, file)
+    if (!existsSync(target)) throw new Error('这条成片已经不在导出目录里了')
+    await this.trashPath(target)
+    const stem = file.slice(0, -4)
+    for (const extra of [`${stem}.srt`, `${stem}_cover.jpg`]) {
+      const sidecar = join(dir, extra)
+      if (existsSync(sidecar)) await this.trashPath(sidecar).catch(() => undefined)
+    }
+    await this.exclusive(async () => {
+      const latest = await this.loadProject(root)
+      if (latest.exportFile !== file) return
+      // 已经删掉了，重新扫一遍剩下的；一条都没有就清空记录。
+      const remaining = this.listExports(root, { ...latest, exportFile: null })
+      latest.exportFile = remaining[0]?.file ?? null
+      latest.exportedAt = remaining[0] ? remaining[0].modifiedAt : null
+      latest.updatedAt = now()
+      await this.saveProject(root, latest)
+    })
+    this.emit('state', root)
+    return { state: await this.stateOf(root), message: `已删除 ${file}` }
+  }
+
+  /** 在系统文件管理器里定位某条成片。 */
+  async revealExport(input: { root: string; file: string }): Promise<void> {
+    await this.start()
+    const root = await this.validateRoot(input.root)
+    const project = await this.loadProject(root)
+    const file = basename(String(input.file ?? '').trim())
+    if (!file) throw new Error('缺少文件名')
+    const target = join(this.exportDirOf(root, project), file)
+    if (!existsSync(target)) throw new Error('这条成片已经不在导出目录里了')
+    shell.showItemInFolder(target)
+  }
+
+  /** 进回收站；回收站不可用（网络盘等）时退回直接删除。 */
+  private async trashPath(path: string): Promise<void> {
+    try {
+      await shell.trashItem(path)
+    } catch {
+      await rm(path, { force: true })
+    }
+  }
+
+  /**
    * 背景音乐：本地合成一条与成片等长的底噪音乐。
    *
    * 不接云 Provider——没有账号的机器也要能把整条链路跑完。旧配乐在成功后删除，
@@ -1443,9 +1536,8 @@ export class VideoService {
         inputs.push(clip)
       }
       const stem = videoFileStem(input.fileName?.trim() || `${project.name}_${String(project.targetDuration)}s`)
-      const stamp = new Date()
-      const pad = (value: number): string => String(value).padStart(2, '0')
-      const outputName = `${stem}_${stamp.getFullYear()}${pad(stamp.getMonth() + 1)}${pad(stamp.getDate())}-${pad(stamp.getHours())}${pad(stamp.getMinutes())}${pad(stamp.getSeconds())}.mp4`
+      const names = exportArtifactNames(stem, new Date())
+      const outputName = names.video
       const outputPath = join(exportDir, outputName)
       // 先拼到临时目录：要么烧完字幕再落到导出目录，要么直接拷过去；
       // 任何一步失败都不会在导出目录留下半截成片。
@@ -1506,7 +1598,7 @@ export class VideoService {
       const srtText = project.subtitles ? buildSrt(done) : ''
       let subtitleNote = ''
       if (srtText) {
-        const srtName = `${stem}.srt`
+        const srtName = names.subtitles
         await writeFile(join(exportDir, srtName), srtText, 'utf8')
         report(0.72, '正在烧录字幕')
         try {
@@ -1535,7 +1627,7 @@ export class VideoService {
       // 封面：从成片里抽一帧存成同名 jpg，平台发布时直接拿去当封面。
       let coverNote = ''
       if (project.exportCover) {
-        const coverName = `${stem}_cover.jpg`
+        const coverName = names.cover
         report(0.97, '正在生成封面')
         try {
           await extractCover(ffmpeg, outputPath, join(exportDir, coverName), Math.min(1, totalSeconds / 2))

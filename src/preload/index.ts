@@ -130,6 +130,10 @@ const api: PersonWorkbenchApi = {
       ipcRenderer.invoke('video:generate-voice', input) as Promise<VideoMutationResult>,
     generateMusic: (input) =>
       ipcRenderer.invoke('video:generate-music', input) as Promise<VideoMutationResult>,
+    deleteExport: (input) =>
+      ipcRenderer.invoke('video:delete-export', input) as Promise<VideoMutationResult>,
+    revealExport: (input) =>
+      ipcRenderer.invoke('video:reveal-export', input) as Promise<void>,
     cancelTask: (input) =>
       ipcRenderer.invoke('video:cancel-task', input) as Promise<VideoMutationResult>,
     retryTask: (input) =>

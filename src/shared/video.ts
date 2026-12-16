@@ -207,6 +207,25 @@ export function exportIsStale(
   return shots.some((shot) => shot.status === 'done' && shot.updatedAt > exportedAt)
 }
 
+/**
+ * 导出目录里的一条成片记录。
+ * 历史来自磁盘扫描而不是 project.json：用户手工丢进来的、拷走的，界面上都能对上。
+ */
+export interface VideoExportEntry {
+  /** 文件名（不含目录）。 */
+  file: string
+  /** 字节数。 */
+  size: number
+  /** 修改时间（epoch 毫秒）。 */
+  modifiedAt: number
+  /** 是否项目当前记录的成片。 */
+  current: boolean
+  /** 同名 sidecar：字幕轨。 */
+  hasSubtitles: boolean
+  /** 同名 sidecar：封面图。 */
+  hasCover: boolean
+}
+
 export interface VideoTaskView {
   id: string
   projectRoot: string
@@ -256,6 +275,8 @@ export interface VideoWorkbenchState {
   shots: VideoShot[]
   providers: VideoProviderSummary[]
   tasks: VideoTaskView[]
+  /** 导出目录里的成片历史（按修改时间倒序，最多 30 条）。 */
+  exports: VideoExportEntry[]
   settings: VideoRuntimeSettings
   templates: VideoTemplate[]
   /** 配乐的本地可播地址；没有配乐时为 null。 */
@@ -321,6 +342,10 @@ export interface VideoApi {
   generateVoice: (input: { root: string; shotIds?: string[] }) => Promise<VideoMutationResult>
   /** 本地合成一条与成片等长的背景音乐。 */
   generateMusic: (input: { root: string; mood?: string }) => Promise<VideoMutationResult>
+  /** 删除一条导出记录（成片 + 同名 sidecar，进回收站）。 */
+  deleteExport: (input: { root: string; file: string }) => Promise<VideoMutationResult>
+  /** 在系统文件管理器里定位某条成片。 */
+  revealExport: (input: { root: string; file: string }) => Promise<void>
   cancelTask: (input: { root: string; taskId: string }) => Promise<VideoMutationResult>
   retryTask: (input: { root: string; taskId: string }) => Promise<VideoMutationResult>
   exportVideo: (input: { root: string; fileName?: string }) => Promise<VideoMutationResult & { path: string }>
@@ -583,4 +608,22 @@ export function videoFileStem(value: string): string {
     .replace(/-+/g, '-')
     .replace(/^[-.]+|[-.]+$/g, '')
     .slice(0, 48) || 'video'
+}
+
+/**
+ * 一次导出的三个产物文件名（成片、字幕、封面）。
+ *
+ * 三者必须共用同一个带时间戳的前缀：早期版本里字幕/封面只用了不带时间戳的
+ * 项目名，同一个项目导出两次会互相覆盖，历史列表也认不出哪条成片带字幕。
+ */
+export function exportArtifactNames(
+  stem: string,
+  stamp: Date,
+): { video: string; subtitles: string; cover: string } {
+  const pad = (value: number): string => String(value).padStart(2, '0')
+  const suffix = `${stamp.getFullYear()}${pad(stamp.getMonth() + 1)}${pad(stamp.getDate())}`
+    + `-${pad(stamp.getHours())}${pad(stamp.getMinutes())}${pad(stamp.getSeconds())}`
+  const video = `${stem}_${suffix}.mp4`
+  const base = video.slice(0, -4)
+  return { video, subtitles: `${base}.srt`, cover: `${base}_cover.jpg` }
 }

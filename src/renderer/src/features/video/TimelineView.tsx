@@ -16,6 +16,13 @@ function padNo(value: number): string {
   return String(value).padStart(2, '0')
 }
 
+/** 文件大小：导出记录里只要一个粗略量级，别摆一长串数字。 */
+function formatSize(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B'
+  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`
+}
+
 /**
  * 分辨率下拉：按画幅给几个常用档位，横屏/竖屏不会互相串。
  * 当前值不在列表里（比如项目文件里手改过）时补一项，避免选出一个不存在的值。
@@ -31,6 +38,7 @@ function resolutionOptions(aspect: VideoAspect, current: string): string[] {
 
 export function TimelineView({ root, state, busy, exportProgress, run, onTab, notify }: VideoViewProps): ReactElement {
   const { project, shots, settings } = state
+  const exports = state.exports ?? []
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [exportNameDraft, setExportNameDraft] = useState(`${project.name}_${String(project.targetDuration)}s`)
   const exportDir = project.exportDir?.trim() || joinPath(root, 'exports')
@@ -117,6 +125,19 @@ export function TimelineView({ root, state, busy, exportProgress, run, onTab, no
 
   const setExportField = async (patch: Partial<Pick<VideoProject, 'resolution' | 'exportQuality' | 'exportCover'>>): Promise<void> => {
     await run((projectRoot) => window.personWorkbench.video.updateProject({ root: projectRoot, patch }))
+  }
+
+  const revealExport = async (file: string): Promise<void> => {
+    try {
+      await window.personWorkbench.video.revealExport({ root, file })
+    } catch (failure) {
+      notify(errorText(failure))
+    }
+  }
+
+  const removeExport = async (file: string): Promise<void> => {
+    const result = await run((projectRoot) => window.personWorkbench.video.deleteExport({ root: projectRoot, file }))
+    if (result?.message) notify(`${result.message}（已移到回收站）`)
   }
 
   const selectClip = (shot: VideoShot): void => {
@@ -393,20 +414,36 @@ export function TimelineView({ root, state, busy, exportProgress, run, onTab, no
             </div>
           </div>
           <div className="ins-sec">
-            <div className="ins-sec-h"><span>上次导出</span></div>
-            {project.exportFile ? (
-              <>
-                <div className="fbox mono export-dir-path">{joinPath(exportDir, project.exportFile)} · {formatClock(project.exportedAt)}</div>
-                {state.exportMissing ? (
-                  <div className="fhint">这个文件已经不在导出目录里（被移动或删除），重新导出一次即可。</div>
-                ) : null}
-                <div className="export-dir-actions">
-                  <button className="btn sm ghost" type="button" onClick={() => void openExportDir()}>打开导出目录</button>
-                </div>
-              </>
+            <div className="ins-sec-h"><span>导出记录</span><span className="grow" /><span className="more">{exports.length} 条</span></div>
+            {exports.length ? (
+              <ul className="export-list">
+                {exports.map((item) => (
+                  <li key={item.file} className={`export-row${item.current ? ' is-current' : ''}`}>
+                    <div className="export-row-main">
+                      <b className="mono" title={item.file}>{item.file}</b>
+                      <span className="muted">
+                        {formatSize(item.size)} · {formatClock(item.modifiedAt)}
+                        {item.hasSubtitles ? ' · 字幕' : ''}
+                        {item.hasCover ? ' · 封面' : ''}
+                        {item.current ? ' · 当前' : ''}
+                      </span>
+                    </div>
+                    <div className="export-row-actions">
+                      <button className="btn xs" type="button" onClick={() => void revealExport(item.file)}>定位</button>
+                      <button className="btn xs ghost" type="button" onClick={() => void removeExport(item.file)}>删除</button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
             ) : (
-              <div className="fhint">还没有导出记录。</div>
+              <div className="fhint">还没有导出记录。导出后会按时间倒序列在这里，可定位或删除。</div>
             )}
+            {state.exportMissing ? (
+              <div className="fhint">当前记录的成片已经不在导出目录里（被移动或删除），重新导出一次即可。</div>
+            ) : null}
+            <div className="export-dir-actions">
+              <button className="btn sm ghost" type="button" onClick={() => void openExportDir()}>打开导出目录</button>
+            </div>
           </div>
         </div>
         <div className="ins-foot">
