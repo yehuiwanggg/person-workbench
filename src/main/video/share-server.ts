@@ -58,7 +58,13 @@ function serveFile(req: IncomingMessage, res: ServerResponse, filePath: string, 
     'accept-ranges': 'bytes',
     'cache-control': 'no-store',
   }
-  if (download) headers['content-disposition'] = `attachment; filename="${encodeURIComponent(basename(filePath))}"`
+  if (download) {
+    // 文件名基本都是中文：filename 只放 ASCII 兜底，真正的名字走 RFC 5987 的
+    // filename*，否则部分浏览器会存成「%E5%AE%8C%E6%95%B4-%E7%94%B2.mp4」。
+    const name = basename(filePath)
+    const ascii = name.replace(/[^\x20-\x7e]+/g, '_').replace(/["\\]/g, '_')
+    headers['content-disposition'] = `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(name)}`
+  }
   const range = req.headers.range
   if (range) {
     const match = /^bytes=(\d*)-(\d*)$/.exec(range)
