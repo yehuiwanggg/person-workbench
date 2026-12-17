@@ -466,8 +466,11 @@ display: flex;
   align-items: center;
   gap: 8px;
   flex: none;
-  height: 44px;
-  padding: 0 12px;
+  /* 窄窗口时让它换行：左栏只有 860px 左右，项目名 + 一堆标签 + 刷新会溢出被裁掉。 */
+  flex-wrap: wrap;
+  min-height: 44px;
+  padding: 6px 12px;
+  row-gap: 6px;
   border-bottom: 1px solid var(--line);
   background: var(--surface);
 }
@@ -752,6 +755,9 @@ font-weight: 500;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  /* 值这一侧要能被压缩：没有 min-width:0 时 flex 子项按内容撑开，窄面板里
+     整行会溢出、文字被切掉一半。 */
+  min-width: 0;
 }
 .video-workbench .kv b.mono {
 font-family: var(--mono);
@@ -1059,7 +1065,10 @@ display: flex;
   min-width: 0;
   min-height: 0;
   padding: 12px 14px;
-  overflow: hidden;
+  /* 分镜多的时候要能往下滚：原来 overflow:hidden 会把超出一屏的镜头直接裁掉，
+     用户看不到也点不到（8 镜时第 3 镜往后永远够不着）。 */
+  overflow-x: hidden;
+  overflow-y: auto;
   background: var(--surface-2);
 }
 .video-workbench .sb-grid {
@@ -3136,8 +3145,8 @@ width: 100%;
   font-family: var(--font);
   line-height: 1.65;
 }
-.video-workbench .preview-modal {
-z-index: 65;
+.video-workbench .sb-preview-modal {
+  z-index: 65;
 }
 .video-workbench .preview-dialog {
 width: min(760px, 100%);

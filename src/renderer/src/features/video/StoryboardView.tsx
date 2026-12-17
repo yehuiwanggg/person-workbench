@@ -345,7 +345,8 @@ export function StoryboardView({ state, busy, run, onTab, onHandoff }: VideoView
                         />
                       </label>
                       <span className={`model-chip ${cloud ? 'cloud' : 'local'}`}>{shotSourceLabel(shot.provider)} · {shot.model}</span>
-                      <span className="shot-cost">¥{shot.costEstimate.toFixed(2)}</span>
+                      {/* 本地/演示生成没有花费，写「¥0.00」只是噪音。 */}
+                      {shot.costEstimate > 0 ? <span className="shot-cost">¥{shot.costEstimate.toFixed(2)}</span> : null}
                       <div className="shot-move">
                         <button
                           className="shot-re"
@@ -476,7 +477,7 @@ export function StoryboardView({ state, busy, run, onTab, onHandoff }: VideoView
       </div>
 
       {previewShot ? (
-        <div className="pw-modal preview-modal" role="presentation" onClick={(event) => { if (event.target === event.currentTarget) setPreviewId(null) }}>
+        <div className="pw-modal sb-preview-modal" role="presentation" onClick={(event) => { if (event.target === event.currentTarget) setPreviewId(null) }}>
           <div className="pw-dialog preview-dialog" role="dialog" aria-modal="true" aria-label="镜头大图预览">
             <div className="pw-dialog-head">
               <b>{previewShot.title}</b>

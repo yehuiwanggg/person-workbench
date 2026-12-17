@@ -11,9 +11,15 @@
 }
 
 .video-workbench .projbar {
-  height: 52px;
+  /* 用 min-height 而不是固定高度：窄窗口换行后需要自己撑高，否则第二行会被下面的
+     标签页压住（FFmpeg 状态标签会被切掉一半）。 */
+  min-height: 52px;
+  height: auto;
+  flex-wrap: wrap;
+  align-content: center;
   gap: 10px;
-  padding: 0 18px;
+  row-gap: 6px;
+  padding: 6px 18px;
   background: var(--surface);
   border-bottom-color: var(--line);
   box-shadow: 0 1px 0 rgba(28, 33, 30, 0.02);
@@ -1995,7 +2001,8 @@
 .video-workbench .export-row {
   display: flex;
   align-items: center;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: 6px;
   padding: 6px 8px;
   border: 1px solid var(--line);
   border-radius: 8px;
@@ -2030,7 +2037,11 @@
 .video-workbench .export-row-actions {
   display: flex;
   gap: 4px;
-  flex: none;
+  /* 右侧栏只有 240 多像素：动作按钮放不下时换行，别让整行溢出把文件名挤掉。 */
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  flex: 0 1 auto;
+  min-width: 0;
 }
 
 /* 成片预览：直接在工作台里看成片，不用跳到文件管理器。 */
@@ -2330,8 +2341,9 @@
 }
 
 /* 属性栏的 .kv 是「左标签右值」：值这一侧要能撑开，否则长文案会被裁成「8.」 */
-.video-workbench .tl-voice {
-  flex: 1;
+/* 特异性要压过 .kv span { flex: none }，否则值这一侧永远是 23px 宽、只能显示「8…」。 */
+.video-workbench .kv .tl-voice {
+  flex: 1 1 auto;
   min-width: 0;
   display: flex;
   align-items: center;
@@ -2341,9 +2353,11 @@
 }
 
 .video-workbench .tl-voice b {
+  /* 允许被压缩：这一行还有「按旁白对齐」按钮，不压缩就会把整行撑出面板。 */
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
-  overflow: visible;
-  text-overflow: clip;
 }
 
 /* 发布包：和分享卡片同一套视觉，警告用暖色。 */
@@ -2375,4 +2389,23 @@
   height: 24px;
   font-size: 11px;
   max-width: 120px;
+}
+
+.video-workbench .tl-now-body {
+  min-width: 0;
+}
+
+.video-workbench .tl-now-body .kv {
+  min-width: 0;
+  gap: 8px;
+}
+/* 配音试听条在窄栏里会撑出面板，限一下宽度。 */
+.video-workbench .voice-preview {
+  max-width: 100%;
+  min-width: 0;
+}
+
+/* 工作流画布节点是固定尺寸，文字超出时裁掉，别让它盖到相邻节点上。 */
+.video-workbench .node {
+  overflow: hidden;
 }
