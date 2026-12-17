@@ -220,3 +220,7 @@ npm run doctor
 ```
 
 `npm run check` 依次跑 typecheck、单元/插件测试、原生抓屏冒烟和 build；`npm run ci` 在它前面加 ESLint，CI 工作流（`.github/workflows/ci.yml`）也走同一条命令。测试由 `scripts/run-tests.mjs` 自动发现，Host 白名单、端口认领、会话状态、文件搜索、目录树、包管理器、日志着色、记忆星图都在里面。原生抓屏只在 Windows 跑，其它平台会明确输出 `skipped`；Windows 上 helper 缺失会失败并提示 `npm run build:native`。
+
+## 许可
+
+[MIT License](LICENSE) © 2026 yehuiwang
