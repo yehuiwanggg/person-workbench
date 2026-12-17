@@ -25,6 +25,7 @@ function shot(patch: Partial<VideoShot> = {}): VideoShot {
     assetFile: null,
     previewFile: null,
     assetKind: null,
+    assetDurationSec: null,
     assetUrl: null,
     previewUrl: null,
     voiceFile: null,

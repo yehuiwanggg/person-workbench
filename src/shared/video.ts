@@ -205,6 +205,11 @@ export interface VideoShot {
   assetFile: string | null
   previewFile: string | null
   assetKind: 'video' | 'image' | null
+  /**
+   * 素材的实际时长（秒）。生成完成时探测一次；探测不到（没 FFmpeg）为 null。
+   * 和 durationSec 对不上说明「画面比设定的短/长」，导出会停顿或反复裁切。
+   */
+  assetDurationSec: number | null
   assetUrl: string | null
   previewUrl: string | null
   /** 配音文件（assets/ 下相对名）与时长；为空表示这一镜还没有配音。 */
@@ -255,6 +260,7 @@ export const VIDEO_SHOT_PERSISTED_FIELDS: Record<VideoShotPersistedField, true> 
   assetFile: true,
   previewFile: true,
   assetKind: true,
+  assetDurationSec: true,
   voiceFile: true,
   voiceDurationSec: true,
   voiceSpec: true,
@@ -820,6 +826,21 @@ export function shotVoiceStale(shot: Pick<VideoShot, 'voiceFile' | 'voiceSpec'>,
 export function shotVoiceOverflow(shot: Pick<VideoShot, 'voiceFile' | 'voiceDurationSec' | 'durationSec'>): boolean {
   if (!shot.voiceFile) return false
   return shot.voiceDurationSec > shot.durationSec + 0.05
+}
+
+/**
+ * 素材画面长度和分镜设定对不上（差 0.25s 以上）。
+ *
+ * 导出时虽然会把画面裁/补到设定长度，但「短了」意味着最后那段是冻住的画面，
+ * 观感是停滞——正确做法是重新生成这一镜；「长了」会被裁掉，属于白算的时长。
+ * 探测不到素材时长（没装 FFmpeg 或素材是图片）时返回 false，不误报。
+ */
+export function shotNeedsRegen(
+  shot: Pick<VideoShot, 'assetKind' | 'assetFile' | 'assetDurationSec' | 'durationSec'>,
+): boolean {
+  if (shot.assetKind !== 'video' || !shot.assetFile) return false
+  if (shot.assetDurationSec === null) return false
+  return Math.abs(shot.assetDurationSec - shot.durationSec) > 0.25
 }
 
 /** 视频工作台的项目目录：项目根下的 video/，与 design/ 同级。 */

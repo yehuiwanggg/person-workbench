@@ -31,6 +31,7 @@ function sampleShot(): VideoShot {
     assetFile: 'a.mp4',
     previewFile: 'a.png',
     assetKind: 'video',
+    assetDurationSec: null,
     assetUrl: 'http://media/a',
     previewUrl: 'http://media/a.png',
     voiceFile: 'v.wav',

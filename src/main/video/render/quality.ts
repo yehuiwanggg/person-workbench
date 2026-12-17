@@ -70,7 +70,9 @@ export function findAssetIssues(report: MediaReport, expectedSec: number): Asset
     if (diff > 0.4) {
       issues.push({
         kind: 'duration',
-        detail: `时长 ${duration.toFixed(1)}s，分镜设定 ${expectedSec.toFixed(1)}s`,
+        detail: duration < expectedSec
+          ? `画面 ${duration.toFixed(1)}s，比设定的 ${expectedSec.toFixed(1)}s 短：导出时结尾会停住，建议按新时长重新生成这一镜`
+          : `画面 ${duration.toFixed(1)}s，比设定的 ${expectedSec.toFixed(1)}s 长：导出时多余部分会被裁掉`,
       })
     }
   }

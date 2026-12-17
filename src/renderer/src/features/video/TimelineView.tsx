@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import type { ReactElement } from 'react'
 import type { VideoAspect, VideoAssetReport, VideoProject, VideoShareState, VideoShot } from '../../../../shared/video'
 import { qrMatrix, qrPath } from '../../../../shared/qr'
-import { moveShotOrder, shotVoiceOverflow } from '../../../../shared/video'
+import { moveShotOrder, shotNeedsRegen, shotVoiceOverflow } from '../../../../shared/video'
 import { VIDEO_PUBLISH_PLATFORMS, type VideoPublishPlatformId } from '../../../../shared/publish'
 import type { VideoPublishResult } from '../../../../shared/video'
 import {
@@ -277,6 +277,12 @@ export function TimelineView({ root, state, busy, exportProgress, inspectProgres
     await run((projectRoot) => window.personWorkbench.video.reorderShots({ root: projectRoot, shotIds: next }))
   }
 
+  /** 按当前时长重生成某一镜的画面（时长改过之后画面还是旧长度时用）。 */
+  const regenerateShot = async (shotId: string): Promise<void> => {
+    await run((projectRoot) => window.personWorkbench.video.generateShots({ root: projectRoot, shotIds: [shotId] }))
+    notify('已提交这一镜的画面重生成')
+  }
+
   /** 一键成片：整套流程跑完后刷一次体检，并提示最终结果。 */
   const runPipeline = async (): Promise<void> => {
     const result = await run((projectRoot) => window.personWorkbench.video.runPipeline({ root: projectRoot, includeStoryboard: true }))
@@ -512,6 +518,26 @@ export function TimelineView({ root, state, busy, exportProgress, inspectProgres
                           <span className="mono">秒</span>
                         </span>
                       </div>
+                      {shotNeedsRegen(selected) ? (
+                        <div className="kv">
+                          <span>画面时长</span>
+                          <span className="tl-voice">
+                            <b className="voice-over">
+                              {selected.assetDurationSec!.toFixed(1)}s（设定 {selected.durationSec.toFixed(1)}s
+                              {selected.assetDurationSec! < selected.durationSec ? '，结尾会停住' : '，多余部分会被裁掉'}）
+                            </b>
+                            <button
+                              className="btn xs"
+                              type="button"
+                              disabled={busy}
+                              title="按当前时长重新生成这一镜画面"
+                              onClick={() => void regenerateShot(selected.id)}
+                            >
+                              重新生成本镜
+                            </button>
+                          </span>
+                        </div>
+                      ) : null}
                       <div className="kv"><span>生成模型</span><b>{shotSourceLabel(selected.provider)} · {selected.model}</b></div>
                       <div className="kv"><span>景别 / 运镜</span><b>{selected.shotSize} · {selected.cameraMove}</b></div>
                       <div className="kv"><span>旁白</span><b>{selected.narration || '—'}</b></div>

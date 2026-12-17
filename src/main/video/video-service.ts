@@ -7,6 +7,7 @@ import { shell } from 'electron'
 import {
   comfyDimensions,
   exportIsStale,
+  shotNeedsRegen,
   exportArtifactNames,
   exportQualityProfile,
   isVideoAspect,
@@ -492,6 +493,9 @@ function normalizeShot(raw: unknown, index: number): VideoShot | null {
     assetFile: typeof raw.assetFile === 'string' && raw.assetFile ? raw.assetFile : null,
     previewFile: typeof raw.previewFile === 'string' && raw.previewFile ? raw.previewFile : null,
     assetKind: raw.assetKind === 'video' || raw.assetKind === 'image' ? raw.assetKind : null,
+    assetDurationSec: typeof raw.assetDurationSec === 'number' && Number.isFinite(raw.assetDurationSec) && raw.assetDurationSec > 0
+      ? raw.assetDurationSec
+      : null,
     assetUrl: null,
     previewUrl: null,
     voiceFile: typeof raw.voiceFile === 'string' && raw.voiceFile ? raw.voiceFile : null,
@@ -1231,6 +1235,7 @@ export class VideoService {
           assetFile: null,
           previewFile: null,
           assetKind: null,
+          assetDurationSec: null,
           assetUrl: null,
           previewUrl: null,
           voiceFile: null,
@@ -1513,6 +1518,23 @@ export class VideoService {
       platform: platform.id,
       files,
       warnings,
+    }
+  }
+
+  /** 读一个素材文件的时长；没有 FFmpeg 时返回 null。 */
+  private async probeAssetSeconds(path: string): Promise<number | null> {
+    const ffmpeg = this.ffmpegResolved()
+    if (!ffmpeg) return null
+    try {
+      const { stderr } = await runFfmpeg(ffmpeg, ['-hide_banner', '-i', path, '-f', 'null', '-'], 30_000)
+      return parseMediaReport(stderr).durationSec ?? null
+    } catch (error) {
+      // ffmpeg 读文件信息时也可能非零退出（例如只有单帧图片），此时 stderr 里仍有 Duration。
+      const message = errorMessage(error)
+      const match = /Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)/.exec(message)
+      if (!match) return null
+      const [, hh, mm, ss] = match
+      return Number(hh) * 3600 + Number(mm) * 60 + Number(ss)
     }
   }
 
@@ -2323,6 +2345,23 @@ export class VideoService {
         const fitted = await this.fitShotsToVoice({ root })
         steps.push({ step: '按旁白对齐', note: fitted.message ?? '' })
       }
+
+      // 镜头时长变了以后，画面还是旧长度（导出只能冻住最后一帧）——这里把对不上的
+      // 镜头重新生成一次，让画面本身就是新时长。
+      const staleShots = (await this.loadShots(root)).filter((shot) => shotNeedsRegen(shot))
+      if (staleShots.length) {
+        const ids = staleShots.map((shot) => shot.id)
+        await this.generateShots({ root, shotIds: ids })
+        await this.waitForShotTasks(root, controller.signal)
+        const after = await this.loadShots(root)
+        const still = after.filter((shot) => ids.includes(shot.id) && shotNeedsRegen(shot))
+        steps.push({
+          step: '重生成画面',
+          note: still.length
+            ? `${String(ids.length)} 镜里还有 ${String(still.length)} 镜长度对不上（模型只出固定时长），导出时会冻帧补齐`
+            : `已按新时长重生成 ${String(ids.length)} 镜`,
+        })
+      }
       tick('配音就绪')
       ensureNotCancelled()
 
@@ -2631,6 +2670,11 @@ export class VideoService {
           target.assetKind = result.kind
           target.assetFile = assetName
           target.previewFile = previewName
+          // 记录素材真实时长：之后改了分镜时长（或按旁白对齐延长）就能看出「画面
+          // 长度和设定对不上」，而不是等导出时画面冻住才发现。
+          target.assetDurationSec = result.kind === 'video'
+            ? await this.probeAssetSeconds(join(paths.assetsDir, assetName)).catch(() => null)
+            : null
           target.assetUrl = null
           target.previewUrl = null
           target.taskId = null
