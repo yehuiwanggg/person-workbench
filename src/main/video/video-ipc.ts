@@ -173,6 +173,11 @@ export function registerVideoIpc(service: VideoService, getWindow: WindowProvide
     return service.inspectAssets({ root: ensureRoot(input.root) })
   })
 
+  handle('video:clear-voice', (_event, raw) => {
+    const input = (raw && typeof raw === 'object' ? raw : {}) as { root?: unknown }
+    return service.clearVoice({ root: ensureRoot(input.root) })
+  })
+
   handle('video:list-voices', () => service.listVoices())
 
   handle<VideoMutationResult>('video:fit-shots-to-voice', (_event, raw) => {

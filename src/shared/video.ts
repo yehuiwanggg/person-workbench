@@ -586,6 +586,8 @@ export interface VideoApi {
   cancelExport: () => Promise<{ cancelled: boolean }>
   /** 导出前体检：逐镜检查黑帧、静音、时长偏差。 */
   inspectAssets: (input: { root: string }) => Promise<VideoAssetReport>
+  /** 清空全部配音（只要配乐时用）；字幕文本保留。 */
+  clearVoice: (input: { root: string }) => Promise<VideoMutationResult>
   /** 把旁白超长的镜头时长延长到刚好容纳旁白（一次可以处理多条）。 */
   fitShotsToVoice: (input: { root: string; shotIds?: string[] }) => Promise<VideoMutationResult>
   /** 把成片 + 字幕 + 封面打成一个发布包，附一份平台说明。 */

@@ -164,6 +164,8 @@ const api: PersonWorkbenchApi = {
       ipcRenderer.invoke('video:inspect-assets', input) as Promise<VideoAssetReport>,
     listVoices: () =>
       ipcRenderer.invoke('video:list-voices') as Promise<VideoVoiceOption[]>,
+    clearVoice: (input) =>
+      ipcRenderer.invoke('video:clear-voice', input) as Promise<VideoMutationResult>,
     fitShotsToVoice: (input) =>
       ipcRenderer.invoke('video:fit-shots-to-voice', input) as Promise<VideoMutationResult>,
     packageExport: (input) =>

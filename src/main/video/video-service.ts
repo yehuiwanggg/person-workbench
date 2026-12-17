@@ -817,6 +817,14 @@ export class VideoService {
    * 「生成画面」就整批失败。探测一次 /system_stats（800ms 超时，结果缓存 30 秒）。
    */
   private async defaultImageProviderAsync(): Promise<VideoProviderId> {
+    // 用户显式配好的云端 Provider 优先：他填了 key 就是明确要用它，不该被本地
+    // 演示顶掉（之前新项目一律落回 mock，配了通义万相也照样出占位图）。
+    const records = await this.providerRecords()
+    for (const id of PROVIDER_IDS) {
+      const meta = PROVIDER_META[id]
+      if (meta.capability !== 'video' || meta.kind !== 'cloud') continue
+      if (this.isProviderReady(id, records).ok) return id
+    }
     const discovered = this.comfyDiscovery()
     if (!discovered.installed || !discovered.suggestedModel) return 'mock'
     if (await this.comfyReachable(discovered.baseUrl)) return 'comfyui'
@@ -2006,6 +2014,42 @@ export class VideoService {
     if (doneCount) parts.push(`共 ${totalSeconds.toFixed(1)} 秒`)
     if (failedCount) parts.push(`${failedCount} 镜失败${lastError ? `（${lastError.slice(0, 80)}）` : ''}`)
     return { state: await this.stateOf(root), message: parts.join('，') }
+  }
+
+  /**
+   * 清空全部配音（只要配乐、不要人声时用）。
+   *
+   * 只清 shot 上的引用和 assets 里的 wav；字幕文本保留——字幕是画面的一部分，
+   * 和「要不要有旁白声」是两件事。
+   */
+  async clearVoice(input: { root: string }): Promise<VideoMutationResult> {
+    await this.start()
+    const root = await this.validateRoot(input.root)
+    const paths = this.projectPaths(root)
+    let cleared = 0
+    const files: string[] = []
+    await this.exclusive(async () => {
+      const shots = await this.loadShots(root)
+      const stamp = now()
+      for (const shot of shots) {
+        if (shot.voiceFile) files.push(shot.voiceFile)
+        if (!shot.voiceFile && !shot.voiceDurationSec && !shot.voiceSpec) continue
+        shot.voiceFile = null
+        shot.voiceDurationSec = 0
+        shot.voiceSpec = null
+        shot.updatedAt = stamp
+        cleared += 1
+      }
+      if (cleared) await this.saveShots(root, shots)
+    })
+    for (const file of files) {
+      await rm(join(paths.assetsDir, file), { force: true }).catch(() => undefined)
+    }
+    this.emit('state', root)
+    return {
+      state: await this.stateOf(root),
+      message: cleared ? `已清空 ${String(cleared)} 镜配音，成片只保留配乐` : '本来就没有配音',
+    }
   }
 
   /**
