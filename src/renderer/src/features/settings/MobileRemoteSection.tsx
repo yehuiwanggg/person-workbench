@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { FormEvent, ReactElement } from 'react'
 import type { MobileRemoteDevice, MobileRemoteState } from '../../../../shared/mobile-remote'
+import { DEFAULT_CONTROL_PLANE_URL } from '../../../../shared/mobile-remote'
 
 type AuthMode = 'login' | 'register'
 
@@ -15,6 +16,7 @@ export function MobileRemoteSection(): ReactElement {
   const [devices, setDevices] = useState<MobileRemoteDevice[]>([])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [serverUrl, setServerUrl] = useState('')
   const [mode, setMode] = useState<AuthMode>('login')
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
@@ -26,6 +28,7 @@ export function MobileRemoteSection(): ReactElement {
     const apply = (next: MobileRemoteState): void => {
       if (!alive) return
       setState(next)
+      setServerUrl(next.serverUrl)
       setWorkbenchName((current) => current || next.workbench?.name || '')
     }
     void window.personWorkbench.mobileRemote
@@ -60,7 +63,9 @@ export function MobileRemoteSection(): ReactElement {
     setBusy(true)
     setError(null)
     try {
-      setState(await action())
+      const next = await action()
+      setState(next)
+      setServerUrl(next.serverUrl)
       return true
     } catch (caught) {
       setError(errorText(caught))
@@ -98,14 +103,36 @@ export function MobileRemoteSection(): ReactElement {
   }
 
   if (!state) return <div className="settings-state">正在读取…</div>
+  const normalizedServerUrl = serverUrl.trim().replace(/\/+$/, '')
 
   return (
     <div className="mobile-remote">
       <div className="settings-row">
         <div className="settings-label">
           <span className="settings-label-title">控制面地址</span>
-          <span className="settings-label-desc">{state.serverUrl}</span>
+          {state.signedIn ? <span className="settings-label-desc">退出登录后可修改</span> : null}
         </div>
+        <input
+          className="settings-input mobile-remote-url"
+          value={serverUrl}
+          disabled={busy || state.signedIn}
+          aria-label="控制面地址"
+          placeholder={DEFAULT_CONTROL_PLANE_URL}
+          onChange={(event) => setServerUrl(event.target.value)}
+        />
+        <button
+          type="button"
+          className="settings-mini"
+          disabled={
+            busy
+            || state.signedIn
+            || normalizedServerUrl === ''
+            || normalizedServerUrl === state.serverUrl
+          }
+          onClick={() => void run(() => window.personWorkbench.mobileRemote.setServerUrl(normalizedServerUrl))}
+        >
+          保存
+        </button>
       </div>
 
       {!state.signedIn ? (

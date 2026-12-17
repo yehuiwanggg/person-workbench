@@ -64,8 +64,8 @@ function envUrl(value: unknown, fallback: string): string {
 }
 
 /**
- * 发行包通过 .env.production 注入正式的默认地址；开发态没有注入时回退本机控制面，
- * 避免开发时误连线上环境，也避免发布后因为忘记改地址让用户连不上。
+ * 默认地址优先取打包时的 VITE_CONTROL_PLANE_URL；未配置时回退本机控制面。
+ * 用户可以在「设置 → 手机」里修改并保存到本机，源码和发行包都不写死公网地址。
  */
 export const DEFAULT_CONTROL_PLANE_URL = envUrl(
   import.meta.env?.VITE_CONTROL_PLANE_URL,
