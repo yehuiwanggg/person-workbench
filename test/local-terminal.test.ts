@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -63,12 +63,15 @@ function setup() {
 
 test('terminal sessions spawn in the requested directory and forward io', () => {
   const { root, events, spawns, ptys, service } = setup()
+  // 服务把目录统一成真实路径：Windows 临时目录可能是 8.3 短名（RUNNER~1），
+  // GitHub runner 上 realpath 会展开成长名，断言必须按展开后的路径比。
+  const resolvedRoot = realpathSync.native(root)
   try {
     const session = service.create({ path: root, cols: 9999, rows: 1 })
-    assert.equal(session.path, root)
+    assert.equal(session.path, resolvedRoot)
     assert.match(session.id, /^[0-9a-f-]{36}$/)
     assert.equal(spawns.length, 1)
-    assert.equal(spawns[0].options.cwd, root)
+    assert.equal(spawns[0].options.cwd, resolvedRoot)
     assert.equal(spawns[0].options.cols, 400)
     assert.equal(spawns[0].options.rows, 5)
     assert.equal((spawns[0].options.env as Record<string, string>).ELECTRON_RUN_AS_NODE, undefined)
