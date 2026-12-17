@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Remote Gateway",
+    "description": "Local HTTP gateway for the phone app: forwards session, message, approval/question and live-event requests to the local dsh-remote-bridge, handling access tokens, LAN admission and browser CORS."
+  }
+}

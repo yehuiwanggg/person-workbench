@@ -2,17 +2,21 @@
   "name": "dsh-remote-gateway",
   "version": "0.1.2",
   "private": true,
-  "description": "Loopback gateway between the phone app and the local DSH remote bridge.",
+  "description": "Local HTTP gateway for the phone app: forwards session, prompt, approval/question and live-event requests to dsh-remote-bridge.",
   "type": "module",
   "main": "index.js",
   "exports": {
     ".": "./index.js",
-    "./cordis.patch.yml": "./cordis.patch.yml"
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./package.json": "./package.json",
+    "./locale/en.json": "./locale/en.json",
+    "./locale/zh.json": "./locale/zh.json"
   },
   "files": [
     "index.js",
     "lib",
     "cordis.patch.yml",
+    "locale",
     "README.md"
   ],
   "license": "MIT",

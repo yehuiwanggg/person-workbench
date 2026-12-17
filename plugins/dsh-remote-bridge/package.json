@@ -2,17 +2,21 @@
   "name": "dsh-remote-bridge",
   "version": "0.4.0",
   "private": true,
-  "description": "Prototype host-side bridge for phone/desktop single-owner session and approval access.",
+  "description": "Host-side bridge for phone remote access: exposes the current workbench's sessions, timelines, prompts, approvals and questions to the phone app.",
   "type": "module",
   "main": "index.js",
   "exports": {
     ".": "./index.js",
-    "./cordis.patch.yml": "./cordis.patch.yml"
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./package.json": "./package.json",
+    "./locale/en.json": "./locale/en.json",
+    "./locale/zh.json": "./locale/zh.json"
   },
   "files": [
     "index.js",
     "lib",
     "cordis.patch.yml",
+    "locale",
     "README.md"
   ],
   "license": "MIT",

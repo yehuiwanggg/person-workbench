@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Remote Bridge",
+    "description": "Host-side bridge for phone remote access: exposes the current workbench's sessions, live timelines, approvals and questions to the phone app and manages whether the phone or desktop owns each decision."
+  }
+}
