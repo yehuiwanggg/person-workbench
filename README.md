@@ -1,8 +1,39 @@
-# person-workbench
+# Person Workbench
+
+<p align="center">
+  <img src="docs/assets/banner.png" alt="Person Workbench" width="100%">
+</p>
+
+<p align="center">
+  <a href="https://github.com/yehuiwanggg/person-workbench"><img src="https://img.shields.io/badge/GitHub-yehuiwanggg%2Fperson--workbench-181717?logo=github&logoColor=white" alt="GitHub"></a>
+  <a href="https://gitee.com/yehuiwang/person-workbench"><img src="https://img.shields.io/badge/Gitee-yehuiwang%2Fperson--workbench-C71D23?logo=gitee&logoColor=white" alt="Gitee"></a>
+  <img src="https://img.shields.io/badge/License-MIT-green" alt="License: MIT">
+  <img src="https://img.shields.io/badge/Platform-Windows%20x64-0078D4" alt="Platform: Windows x64">
+  <img src="https://img.shields.io/badge/Electron-43-47848F?logo=electron&logoColor=white" alt="Electron 43">
+  <img src="https://img.shields.io/badge/Node-22%2B-339933?logo=node.js&logoColor=white" alt="Node 22+">
+</p>
+
+**Person Workbench** 是 Windows 桌面 AI 工作台：Electron 外壳内嵌官方 DeepSeek Harness（DSH）Web UI，左侧是原生「开发 / 设计 / 视频 / 记忆 / 资源」工作台，右侧是 DSH 对话。壳只做窗口、引擎生命周期与场景协作，不 fork DSH。
+
+三端仓库：**person-workbench（桌面端）** · [workbench-server（手机远程控制面）](https://github.com/yehuiwanggg/workbench-server) · [workbench-app（手机客户端）](https://github.com/yehuiwanggg/workbench-app)（Gitee 镜像：[person-workbench](https://gitee.com/yehuiwang/person-workbench)）
 
 [项目发展计划](docs/项目发展计划.md) · [当前开发交接](docs/开发交接-2026-12-07.md) · [文档导航](docs/README.md)
 
-Electron 桌面壳，内嵌官方 DeepSeek Harness Web UI。左侧是原生开发工作台（文件树、构建、运行/预览），右侧是 DSH 聊天；壳只做窗口、引擎生命周期和后续的场景/控制台扩展，不 fork DSH。
+## 界面
+
+![视频工作台](docs/assets/screenshots/video-workbench.png)
+
+![开发工作台](docs/assets/screenshots/dev-workbench.png)
+
+![设置](docs/assets/screenshots/settings.png)
+
+## 简介
+
+- **左侧原生工作台**：开发工作台（文件树、项目卡片、构建、运行/内嵌预览、Git、SSH 终端、环境与 Java 热更新）、设计工作台、视频工作台、记忆、资源。
+- **右侧 DSH 对话**：官方 DeepSeek Harness Web UI，跟随左侧选中的项目工作区切换会话。
+- **手机远程**：登录 workbench-server 控制面并注册本机工作台后，可用 workbench-app 在手机上继续会话。
+
+技术栈：Electron 43 · React 18 · TypeScript 5 · Vite · Node 22+（DSH 引擎需 Node 24+）。
 
 ## 运行
 
@@ -115,7 +146,7 @@ Git 的「提交 / 推送 / 拉取」在 Git 弹窗内直接执行：打开弹�
 
 ## 手机远程
 
-「设置 → 手机」登录控制面账号、注册本机工作台，并管理已授权设备。控制面地址可在该页修改（退出登录后），打包时也可用 `VITE_CONTROL_PLANE_URL` 注入默认值；未配置时默认本机 `http://127.0.0.1:8790`。手机客户端见 [workbench-app](../workbench-app/README.md)。
+「设置 → 手机」登录控制面账号、注册本机工作台，并管理已授权设备。控制面地址可在该页修改（退出登录后），打包时也可用 `VITE_CONTROL_PLANE_URL` 注入默认值；未配置时默认本机 `http://127.0.0.1:8790`。手机客户端见 [workbench-app](https://github.com/yehuiwanggg/workbench-app)（[Gitee](https://gitee.com/yehuiwang/workbench-app)），控制面见 [workbench-server](https://github.com/yehuiwanggg/workbench-server)（[Gitee](https://gitee.com/yehuiwang/workbench-server)）。
 
 ## 系统状态
 
