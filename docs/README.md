@@ -6,11 +6,11 @@
 
 | 我要做什么 | 从这里开始 |
 | --- | --- |
-| 跑起项目、构建或排错 | [桌面](../README.md) · [手机](../../workbench-app/README.md) · [服务端](../../workbench-server/README.md) |
-| 确认这轮做了什么 | [桌面与三端联调](开发交接-2026-12-07.md) · [App 交接](../../workbench-app/docs/handoff-current.md) · [控制面交接](../../workbench-server/docs/控制面实现-2026-12-09.md) |
-| 部署或排查手机远程 | [WebSocket 中继上线与验收](../../workbench-server/docs/websocket-relay.md) · [HTTP 接口契约](../../workbench-server/openapi/control-plane.json) |
+| 跑起项目、构建或排错 | [桌面](../README.md) · [手机](https://github.com/yehuiwanggg/workbench-app/blob/master/README.md) · [服务端](https://github.com/yehuiwanggg/workbench-server/blob/master/README.md) |
+| 确认这轮做了什么 | [桌面与三端联调](开发交接-2026-12-07.md) · [App 交接](https://github.com/yehuiwanggg/workbench-app/blob/master/docs/handoff-current.md) · [控制面交接](https://github.com/yehuiwanggg/workbench-server/blob/master/docs/控制面实现-2026-12-09.md) |
+| 部署或排查手机远程 | [WebSocket 中继上线与验收](https://github.com/yehuiwanggg/workbench-server/blob/master/docs/websocket-relay.md) · [HTTP 接口契约](https://github.com/yehuiwanggg/workbench-server/blob/master/openapi/control-plane.json) |
 | 验证版本能否交付 | [桌面回归用例](验收/全量测试用例-2026-12-07.md) · [双工作台公网验收表](验收/双工作台公网验收.md) |
-| 评估新需求 | [项目发展计划](项目发展计划.md) · [产品需求](设计/产品需求-2026-12-07.md) · [手机体验清单](../../workbench-app/docs/pending-ux.md) |
+| 评估新需求 | [项目发展计划](项目发展计划.md) · [产品需求](设计/产品需求-2026-12-07.md) · [手机体验清单](https://github.com/yehuiwanggg/workbench-app/blob/master/docs/pending-ux.md) |
 
 跨仓链接按三个仓库在同一父目录下组织。独立检出时，按链接中的仓库名和路径查阅。
 

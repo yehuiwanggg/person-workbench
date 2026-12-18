@@ -2,7 +2,7 @@
 
 [返回文档导航](../README.md) · [现行发展计划](../项目发展计划.md) · [当前交接](../开发交接-2026-12-07.md)
 
-以下文件保留当时结论。查询当前上线方式请读[中继部署文档](../../../workbench-server/docs/websocket-relay.md)。
+以下文件保留当时结论。查询当前上线方式请读[中继部署文档](https://github.com/yehuiwanggg/workbench-server/blob/master/docs/websocket-relay.md)。
 
 | 查什么 | 原始资料 |
 | --- | --- |
