@@ -14,6 +14,7 @@ import type {
   NotificationSettings,
   SettingsState,
   ShortcutAction,
+  StartupSettings,
 } from './settings'
 import type { SshApi } from './ssh'
 import type { SystemApi } from './system'
@@ -47,6 +48,7 @@ export interface SettingsApi {
   resetShortcuts: () => Promise<SettingsState>
   setNotifications: (settings: NotificationSettings) => Promise<SettingsState>
   setChat: (settings: ChatAppearanceSettings) => Promise<SettingsState>
+  setStartup: (settings: StartupSettings) => Promise<SettingsState>
   testNotification: () => Promise<boolean>
   setCaptureMode: (active: boolean) => Promise<SettingsState>
   onChanged: (callback: (state: SettingsState) => void) => () => void

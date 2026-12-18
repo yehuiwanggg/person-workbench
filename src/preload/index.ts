@@ -53,7 +53,12 @@ import type {
   VideoWorkbenchState,
 } from '../shared/video'
 import type { DesignExportRequest, DesignExportResult, DesignSignal } from '../shared/design'
-import type { ChatAppearanceSettings, NotificationSettings, SettingsState } from '../shared/settings'
+import type {
+  ChatAppearanceSettings,
+  NotificationSettings,
+  SettingsState,
+  StartupSettings,
+} from '../shared/settings'
 import type { MobileRemoteApi, MobileRemoteDevice, MobileRemoteState } from '../shared/mobile-remote'
 import type { RemoteGatewayApi, RemoteGatewayState } from '../shared/remote-gateway'
 import type { ShotActionReply, ShotOverlayPayload, ShotWindow } from '../shared/screenshot'
@@ -414,6 +419,8 @@ const api: PersonWorkbenchApi = {
       ipcRenderer.invoke('settings:set-notifications', settings) as Promise<SettingsState>,
     setChat: (settings: ChatAppearanceSettings) =>
       ipcRenderer.invoke('settings:set-chat', settings) as Promise<SettingsState>,
+    setStartup: (settings: StartupSettings) =>
+      ipcRenderer.invoke('settings:set-startup', settings) as Promise<SettingsState>,
     testNotification: () => ipcRenderer.invoke('settings:test-notification') as Promise<boolean>,
     setCaptureMode: (active: boolean) =>
       ipcRenderer.invoke('settings:set-capture-mode', active) as Promise<SettingsState>,

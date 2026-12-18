@@ -29,12 +29,18 @@ export interface ChatAppearanceSettings {
   hideSidebar: boolean
 }
 
+/** 桌面壳是否随系统登录自动启动。 */
+export interface StartupSettings {
+  openAtLogin: boolean
+}
+
 export interface SettingsState {
   version: 1
   shortcuts: Record<ShortcutAction, string>
   status: Record<ShortcutAction, ShortcutStatus>
   notifications: NotificationSettings
   chat: ChatAppearanceSettings
+  startup: StartupSettings
 }
 
 export const SHORTCUT_DEFINITIONS: ShortcutDefinition[] = [
@@ -65,6 +71,10 @@ export const DEFAULT_CHAT_SETTINGS: ChatAppearanceSettings = {
   hideSidebar: true,
 }
 
+export const DEFAULT_STARTUP_SETTINGS: StartupSettings = {
+  openAtLogin: false,
+}
+
 const NOTIFICATION_PRESET_IDS = new Set<NotificationPreset>(NOTIFICATION_PRESETS.map((item) => item.id))
 
 /** 旧配置文件没有 chat 段，缺省按默认（隐藏）处理；值只接受布尔。 */
@@ -73,6 +83,17 @@ export function normalizeChatSettings(input: unknown): ChatAppearanceSettings {
   return {
     hideSidebar:
       typeof raw.hideSidebar === 'boolean' ? raw.hideSidebar : DEFAULT_CHAT_SETTINGS.hideSidebar,
+  }
+}
+
+/** 旧配置没有 startup 段，缺省按“不自动启动”处理；只接受布尔值。 */
+export function normalizeStartupSettings(input: unknown): StartupSettings {
+  const raw = input && typeof input === 'object' ? (input as Record<string, unknown>) : {}
+  return {
+    openAtLogin:
+      typeof raw.openAtLogin === 'boolean'
+        ? raw.openAtLogin
+        : DEFAULT_STARTUP_SETTINGS.openAtLogin,
   }
 }
 
@@ -276,6 +297,7 @@ export function createDefaultSettings(): SettingsState {
     },
     notifications: { ...DEFAULT_NOTIFICATION_SETTINGS },
     chat: { ...DEFAULT_CHAT_SETTINGS },
+    startup: { ...DEFAULT_STARTUP_SETTINGS },
   }
 }
 

@@ -3,6 +3,7 @@ import type { ReactElement } from 'react'
 import {
   DEFAULT_CHAT_SETTINGS,
   DEFAULT_NOTIFICATION_SETTINGS,
+  DEFAULT_STARTUP_SETTINGS,
   isModifierOnlyKey,
   keyEventToAccelerator,
   NOTIFICATION_PRESETS,
@@ -12,6 +13,7 @@ import {
   type NotificationSettings,
   type SettingsState,
   type ShortcutAction,
+  type StartupSettings,
 } from '../../../../shared/settings'
 import { MobileRemoteSection } from './MobileRemoteSection'
 import { RemoteGatewaySection } from './RemoteGatewaySection'
@@ -23,7 +25,7 @@ interface SettingsDialogProps {
   onClose: () => void
 }
 
-type SettingsTab = 'notice' | 'view' | 'keys' | 'mobile'
+type SettingsTab = 'notice' | 'view' | 'startup' | 'keys' | 'mobile'
 
 function errorText(error: unknown): string {
   const text = error instanceof Error ? error.message : String(error)
@@ -53,6 +55,9 @@ export function SettingsDialog({ open, state, onState, onClose }: SettingsDialog
   const [chat, setChat] = useState<ChatAppearanceSettings>(DEFAULT_CHAT_SETTINGS)
   const [chatBusy, setChatBusy] = useState(false)
   const [chatError, setChatError] = useState<string | null>(null)
+  const [startup, setStartup] = useState<StartupSettings>(DEFAULT_STARTUP_SETTINGS)
+  const [startupBusy, setStartupBusy] = useState(false)
+  const [startupError, setStartupError] = useState<string | null>(null)
   const panelRef = useRef<HTMLElement>(null)
 
   const close = (): void => {
@@ -74,6 +79,7 @@ export function SettingsDialog({ open, state, onState, onClose }: SettingsDialog
     setNotifications(state.notifications)
     setNotificationVolume(Math.round(state.notifications.volume * 100))
     setChat(state.chat)
+    setStartup(state.startup)
   }, [open, state])
 
   useEffect(() => {
@@ -200,6 +206,22 @@ export function SettingsDialog({ open, state, onState, onClose }: SettingsDialog
     }
   }
 
+  const saveStartup = async (next: StartupSettings): Promise<void> => {
+    if (startupBusy) return
+    setStartupBusy(true)
+    setStartupError(null)
+    try {
+      // 主进程真正写系统登录项并回读校验，失败时这里拿到具体原因。
+      const saved = await window.personWorkbench.settings.setStartup(next)
+      onState(saved)
+      setStartup(saved.startup)
+    } catch (caught) {
+      setStartupError(errorText(caught))
+    } finally {
+      setStartupBusy(false)
+    }
+  }
+
   const testNotification = async (): Promise<void> => {
     if (notificationBusy) return
     setNotificationBusy(true)
@@ -267,6 +289,15 @@ export function SettingsDialog({ open, state, onState, onClose }: SettingsDialog
               onClick={() => setTab('view')}
             >
               界面
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === 'startup'}
+              className={`settings-nav-row ${tab === 'startup' ? 'is-on' : ''}`}
+              onClick={() => setTab('startup')}
+            >
+              启动
             </button>
             <button
               type="button"
@@ -404,6 +435,28 @@ export function SettingsDialog({ open, state, onState, onClose }: SettingsDialog
                 </div>
 
                 {chatError ? <div className="settings-error">{chatError}</div> : null}
+              </section>
+            ) : tab === 'startup' ? (
+              <section role="tabpanel" aria-label="启动">
+                <div className="settings-row">
+                  <div className="settings-label">
+                    <span className="settings-label-title">登录时自动启动</span>
+                    <span className="settings-label-desc">登录 Windows 后自动打开工作台</span>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={startup.openAtLogin}
+                    aria-label="登录时自动启动"
+                    disabled={startupBusy}
+                    className={`settings-switch ${startup.openAtLogin ? 'is-on' : ''}`}
+                    onClick={() =>
+                      void saveStartup({ ...startup, openAtLogin: !startup.openAtLogin })
+                    }
+                  />
+                </div>
+
+                {startupError ? <div className="settings-error">{startupError}</div> : null}
               </section>
             ) : tab === 'keys' ? (
               <section role="tabpanel" aria-label="快捷键">

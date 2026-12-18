@@ -1,4 +1,4 @@
-import { BrowserWindow, globalShortcut, ipcMain } from 'electron'
+import { app, BrowserWindow, globalShortcut, ipcMain } from 'electron'
 import { randomUUID } from 'node:crypto'
 import { logMainError } from '../log'
 import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
@@ -12,6 +12,7 @@ import {
   normalizeAccelerator,
   normalizeChatSettings,
   normalizeNotificationSettings,
+  normalizeStartupSettings,
   SHORTCUT_DEFINITIONS,
   shortcutScope,
   validateAccelerator,
@@ -22,6 +23,7 @@ interface StoredSettings {
   shortcuts?: Partial<Record<ShortcutAction, string>>
   notifications?: unknown
   chat?: unknown
+  startup?: unknown
 }
 
 function isShortcutAction(value: string): value is ShortcutAction {
@@ -76,6 +78,7 @@ export class SettingsService {
         shortcuts,
         notifications: normalizeNotificationSettings(raw.notifications),
         chat: normalizeChatSettings(raw.chat),
+        startup: normalizeStartupSettings(raw.startup),
       }
     } catch (error) {
       logMainError('settings.load', error)
@@ -89,6 +92,9 @@ export class SettingsService {
     this.state.status.screenshot = ok
       ? { ok: true, error: null }
       : { ok: false, error: `${accelerator} 无法注册，可能已被其他程序占用` }
+    // 登录项是系统里的独立状态（用户可能重装过、清过 Run 项、换过目录），
+    // 每次启动按配置重新落一次，保证设置页显示“开”就真的会开机启动。
+    this.applyLoginItem(this.state.startup.openAtLogin, false)
   }
 
   getState(): SettingsState {
@@ -101,6 +107,7 @@ export class SettingsService {
       },
       notifications: { ...this.state.notifications },
       chat: { ...this.state.chat },
+      startup: { ...this.state.startup },
     }
   }
 
@@ -158,6 +165,21 @@ export class SettingsService {
    */
   setChat(input: unknown): SettingsState {
     this.state.chat = normalizeChatSettings(input)
+    this.persist()
+    this.broadcast()
+    return this.getState()
+  }
+
+  /**
+   * 开机自启：先真正写入系统登录项，成功后才改配置文件。
+   *
+   * 登录项可能被安全软件拦截或注册表权限不足，这时必须报错并保持关闭，
+   * 不能像普通开关那样先存值，否则用户会以为已开启、开机却不启动。
+   */
+  setStartup(input: unknown): SettingsState {
+    const next = normalizeStartupSettings(input)
+    this.applyLoginItem(next.openAtLogin, true)
+    this.state.startup = next
     this.persist()
     this.broadcast()
     return this.getState()
@@ -223,12 +245,73 @@ export class SettingsService {
     }
   }
 
+  /**
+   * 登录项要拉起的命令。
+   *
+   * 打包后就是应用自身 exe；源码运行时是 electron.exe 加应用目录，
+   * 因为用户平时用「启动.cmd」跑的是 out/ 里的构建产物，登录项必须指向同一份。
+   */
+  private loginItemCommand(): { path: string; args: string[] } {
+    if (app.isPackaged) return { path: process.execPath, args: [] }
+    return { path: process.execPath, args: [app.getAppPath()] }
+  }
+
+  /** 源码运行没有打包自检：out/ 没构建时开机启动会白屏，先在这里拦下。 */
+  private assertLaunchable(): void {
+    if (app.isPackaged) return
+    const entry = join(app.getAppPath(), 'out', 'renderer', 'index.html')
+    if (!existsSync(entry)) {
+      throw new Error('缺少构建产物 out/，请先用「启动.cmd」或 npm start 构建一次再开启开机自启')
+    }
+  }
+
+  /**
+   * 把开机自启落到系统登录项。
+   *
+   * strict 为 true 时设置完立刻回读比对：系统没接受（被拦截、权限不足）
+   * 就抛出，让界面显示真实原因；启动时同步则不打扰用户，失败只记日志。
+   */
+  private applyLoginItem(enabled: boolean, strict: boolean): void {
+    if (process.platform !== 'win32' && process.platform !== 'darwin') {
+      if (strict && enabled) throw new Error('当前系统不支持设置开机自启')
+      return
+    }
+    try {
+      if (enabled) this.assertLaunchable()
+      const command = process.platform === 'win32' ? this.loginItemCommand() : null
+      if (command) {
+        app.setLoginItemSettings({
+          openAtLogin: enabled,
+          path: command.path,
+          args: command.args,
+        })
+      } else {
+        app.setLoginItemSettings({ openAtLogin: enabled })
+      }
+      if (!strict) return
+      const actual = command
+        ? app.getLoginItemSettings({ path: command.path, args: command.args })
+        : app.getLoginItemSettings()
+      if (actual.openAtLogin !== enabled) {
+        throw new Error(
+          enabled
+            ? '系统没有接受开机自启设置，可能被安全软件拦截'
+            : '系统没有移除开机自启，可能被安全软件锁定',
+        )
+      }
+    } catch (error) {
+      if (strict) throw error
+      logMainError('settings.startup', error)
+    }
+  }
+
   private persist(): void {
     const payload = {
       version: 1,
       shortcuts: this.state.shortcuts,
       notifications: this.state.notifications,
       chat: this.state.chat,
+      startup: this.state.startup,
     }
     const text = `${JSON.stringify(payload, null, 2)}\n`
     const temp = `${this.file}.${randomUUID()}.tmp`
@@ -266,6 +349,7 @@ export function registerSettingsIpc(service: SettingsService): void {
     service.setNotifications(input),
   )
   ipcMain.handle('settings:set-chat', (_event, input: unknown) => service.setChat(input))
+  ipcMain.handle('settings:set-startup', (_event, input: unknown) => service.setStartup(input))
   ipcMain.handle('settings:set-capture-mode', (_event, active: unknown) =>
     service.setCaptureMode(active === true),
   )
