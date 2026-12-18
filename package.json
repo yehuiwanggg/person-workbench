@@ -15,6 +15,7 @@
     "build:native": "powershell -NoProfile -ExecutionPolicy Bypass -File native/screenshot-capture/build.ps1",
     "test:native": "node native/screenshot-capture/test-helper.mjs",
     "start": "node scripts/electron-vite.mjs preview",
+    "restart": "node scripts/restart-app.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
     "test": "node scripts/run-tests.mjs",
     "link:dev-workbench": "node scripts/link-dev-workbench.mjs",
