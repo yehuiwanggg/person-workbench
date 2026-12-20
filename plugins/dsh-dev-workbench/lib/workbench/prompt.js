@@ -9,6 +9,7 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { resolveWorkbenchContext } from './registry.js'
 
 export const WORKBENCH_SECTION_NAME = 'workbench:capabilities'
 /** 放在工具说明之后、persona 之前的位置；外部贡献可以用任意有限值。 */
@@ -22,9 +23,13 @@ const DESIGN_CACHE_TTL = 5000
 const designCache = new Map()
 
 /** 只认设计稿本身：tokens.css、素材、导出的 PNG 都不算一屏。 */
-export function designScreensFor(cwd, now = Date.now()) {
+export function designScreensFor(cwd, now = Date.now(), registry = null) {
   if (!cwd || typeof cwd !== 'string') return []
-  const root = path.join(cwd, 'design')
+  const context = registry ? resolveWorkbenchContext(cwd, registry) : null
+  // 独立设计项目的会话 cwd 就是设计根；开发项目仍取项目根下的 design/。
+  const root = context && context.workbench === 'design'
+    ? context.projectRoot
+    : path.join(cwd, 'design')
   const cached = designCache.get(root)
   if (cached && now - cached.at < DESIGN_CACHE_TTL) return cached.files
   let files = []
@@ -57,18 +62,21 @@ function designLine(files) {
 }
 
 /** 常驻清单：控制在十几行内，细节放技能里，避免每步都背一整本说明书。 */
-export function capabilitySectionText(files = []) {
+export function capabilitySectionText(files = [], contextLines = []) {
   const lines = [
     '【Person Workbench 工作台】这个会话跑在 person-workbench 桌面壳里：左侧是原生工作台，右侧是当前对话。',
+    '每个工作台独立管理自己的项目与会话。只有开发与设计之间提供可选的关联与交接，其他工作台互不隶属。',
     '- 开发工作台：启动/停止项目（端口探活、日志、预览由工作台管理）、构建（npm / mvn clean|install）、Git（提交/推送/拉取在「源代码管理」弹窗）、服务器（SSH/SFTP）、文件树与编辑器、环境（JDK/Maven 等工具链）。',
-    '- 设计工作台：项目 design/ 下的静态 HTML 屏，画布可点选、预览、导出；用 design_open 打开。',
-    '- 视频工作台：与项目绑定，工作区就是 `<项目>/video/` 本身，`project.json`、`storyboard.json`、`assets/`、`exports/` 直接放在工作区根下；支持脚本分镜、逐镜生成、本地/云模型（Mock/ComfyUI/Ollama/可灵/即梦/通义万相 Token Plan）、本地配音与字幕、FFmpeg 导出。导出目录可在「成片」页选择。Provider 密钥在 userData/video/ 经 safeStorage 加密，不要读取或写入明文。',
-    '- 记忆：工作台「记忆」页按项目保存规则、决策、进度、笔记，相关条目每轮会自动注入。长期有效的要求要写进项目记忆，不要只写在回复里。',
-    '- 会话中心：同一台机器上跨项目的历史会话。',
+    '- 设计工作台：独立管理设计项目（可完全脱离开发项目使用，也可关联一个开发项目作为默认交接对象）。设计稿是设计目录下的静态 HTML 屏，画布可点选、预览、编辑、导出；用 design_open 打开。旧布局 `<开发项目>/design/` 仍兼容。',
+    '- 视频工作台：独立管理自己的视频项目（默认在壳内视频工作区，也兼容旧的 `<项目>/video/`），每条片子有自己的目录、分镜、素材、导出与会话；`project.json`、`storyboard.json`、`assets/`、`exports/` 在项目根下。支持脚本分镜、逐镜生成、本地/云模型（Mock/ComfyUI/Ollama/可灵/即梦/通义万相 Token Plan）、本地配音与字幕、FFmpeg 导出。导出目录可在「成片」页选择。Provider 密钥在 userData/video/ 经 safeStorage 加密，不要读取或写入明文。',
+    '- 记忆：工作台「记忆」页管理全局记忆与各项目记忆（开发、设计、视频项目各自独立），相关条目每轮自动注入。写入范围由模型按内容判断：跨项目通用偏好写全局记忆，项目特有规则写当前项目记忆；不要把所有长期信息都写进最近开发项目。',
+    '- 资源：全局数据库/Redis 连接管理，不隶属于任何项目或工作台。',
+    '- 会话中心：同一台机器上按工作台和项目组织历史会话。',
     '工具：design_open（打开设计画布）、video_open（打开视频工作台）、video_status（读视频项目进度：分镜数、生成状态、任务、导出）、workbench_run（启动/停止/查询本地服务）、workbench_preview（在后台验证本地页面并快照/点击/输入/截图，做页面功能测试）。workbench_preview 默认在隐藏窗口里跑，open 时给出本地 url 即可，不会打断用户；只有用户明确要一起看时才传 visible=true。需要常驻的服务用 workbench_run，不要自己在 shell 里后台起 npm run dev / java -jar 这类命令。',
     '视频工作台的生成/导出只在工作台里执行：模型可以读 `storyboard.json`、改镜头提示词（用户确认后），但不要自己调云模型或 FFmpeg 绕过工作台。',
     '- 启动 Java / 多模块项目时构建可能要几分钟：工作台已经在后台起了，不要另起一份，用 workbench_run action=status 看进度和日志。',
   ]
+  if (contextLines.length) lines.push(...contextLines)
   const extra = designLine(files)
   if (extra) lines.push(extra)
   return lines.join('\n')

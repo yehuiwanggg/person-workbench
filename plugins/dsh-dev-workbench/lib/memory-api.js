@@ -2,12 +2,14 @@
 // 这部分只依赖 ctx/session 数据，不直接持有 Workbench 状态。
 import { isAbsolute, resolve } from 'node:path'
 import { clip, str } from './shared.js'
+import { incrementalTranscript, manualTranscript, privateText, isPrivate } from './memory-transcript.js'
+import { EXTRACTION_SYSTEM, allowedScopes, prepareExtraction, parseExtraction } from './memory-extraction.js'
 
 export const MEMORY_EXTRACT_MAX_ITEMS = 5
 export const MEMORY_EXTRACT_MAX_TRANSCRIPT = 24000
 export const MEMORY_EXTRACT_MAX_EXISTING = 30
 export const MEMORY_CONTEXT_MAX_ROOTS = 20
-export const MEMORY_CONTEXT_MAX_ITEMS = 200
+export const MEMORY_CONTEXT_MAX_ITEMS = 500
 export const MEMORY_INJECT_MAX_ITEMS = 5
 export const MEMORY_INJECT_MAX_CHARS = 1500
 export const MEMORY_INJECT_FOLLOWUP_MAX_ITEMS = 3
@@ -108,7 +110,7 @@ export function parseMemorySemanticTerms(raw) {
  * 保证注入永远能退回原来的字面排序，不会因为语义检索把对话卡住。
  */
 export async function expandMemoryQuery(ctx, query) {
-  const text = String(query || '').trim()
+  const text = redactMemorySecrets(String(query || '')).trim()
   if (text.length < 4) return []
   const key = text.replace(/\s+/g, ' ').toLowerCase().slice(0, 500)
   const cached = memorySemanticCache.get(key)
@@ -148,35 +150,36 @@ export async function expandMemoryQuery(ctx, query) {
 }
 
 export function selectMemoryContext(context, query, now = Date.now(), extraTerms = [], options = {}) {
-  const terms = [...new Set([
-    ...memoryQueryTerms(query),
-    ...(Array.isArray(extraTerms) ? extraTerms : []),
-  ])].slice(0, 60)
+  const literal = memoryQueryTerms(query)
+  const expanded = [...new Set(Array.isArray(extraTerms) ? extraTerms : [])]
+    .filter(term => term && !literal.includes(term)).slice(0, 20)
+  const hasQuery = literal.length > 0 || expanded.length > 0
   const limit = Number.isInteger(options.limit)
     ? Math.max(1, Math.min(Number(options.limit), MEMORY_INJECT_MAX_ITEMS))
     : MEMORY_INJECT_MAX_ITEMS
   const excludeIds = options.excludeIds instanceof Set ? options.excludeIds : new Set()
   const excludeTexts = options.excludeTexts instanceof Set ? options.excludeTexts : new Set()
   const items = (Array.isArray(context?.items) ? context.items : [])
-    .filter(item => item && (item.status ?? 'active') === 'active')
+    .filter(item => item && (item.status ?? 'active') === 'active' && item.rating !== 1)
     .filter(item => !item.validUntil || Date.parse(item.validUntil) > now)
     .filter(item => !excludeIds.has(item.id) && !excludeTexts.has(memoryTextKey(item.text)))
     .map(item => {
       const haystack = `${item.kind || ''} ${item.topic || ''} ${item.text || ''}`.toLowerCase()
-      const score = terms.reduce((sum, term) => sum + (haystack.includes(term) ? 1 : 0), 0)
-      return { item, score, at: Date.parse(item.updatedAt) || 0 }
+      const matches = literal.reduce((sum, term) => sum + Number(haystack.includes(term)), 0)
+      const semantic = expanded.reduce((sum, term) => sum + Number(haystack.includes(term)), 0)
+      const weight = Number.isFinite(item.weight) ? Math.max(0, Math.min(100, item.weight)) : 50
+      const stable = Number(['rule', 'decision', 'gotcha'].includes(item.kind))
+      return { item, matches, semantic, stable, weight, at: Date.parse(item.updatedAt) || 0 }
     })
-    // 有明确查询词时，不把完全无关的进度/笔记塞进来；规则、决策和坑
-    // 属于长期约束，即使字面没命中也要保留给模型判断。后续轮只补相关增量。
-    .filter(entry => !options.relatedOnly || entry.score > 0)
-    .filter(entry => !terms.length || entry.score > 0 || ['rule', 'decision', 'gotcha'].includes(entry.item.kind))
-    .sort((left, right) => {
-      const leftStable = ['rule', 'decision', 'gotcha'].includes(left.item.kind) ? 1 : 0
-      const rightStable = ['rule', 'decision', 'gotcha'].includes(right.item.kind) ? 1 : 0
-      // 首轮必须优先把稳定约束放进去；后续轮已经用 relatedOnly 过滤，
-      // 这里再按相关度/时间排序，只补当前问题相关的增量。
-      return rightStable - leftStable || right.score - left.score || right.at - left.at
+    .filter(entry => {
+      // 二星仅在用户原话命中时考虑，避免模型扩词反复唤起负反馈条目。
+      if (entry.item.rating === 2) return entry.matches > 0
+      if (entry.matches || entry.semantic) return true
+      return !options.relatedOnly && entry.weight >= 40 && (!hasQuery || entry.stable)
     })
+    // 相关性优先。同等命中时用主进程计算的权重，不因重复注入自行加分。
+    .sort((left, right) => right.matches - left.matches || right.semantic - left.semantic
+      || right.weight - left.weight || right.stable - left.stable || right.at - left.at)
   return items.slice(0, limit).map(entry => entry.item)
 }
 
@@ -217,10 +220,7 @@ export const MEMORY_KINDS = new Set(['rule', 'decision', 'gotcha', 'progress', '
 
 /** 会话内容可能夹带密钥；发给模型前先抹掉明显的赋值片段。 */
 export function redactMemorySecrets(text) {
-  return text
-    .replace(/\b(sk-[A-Za-z0-9_-]{12,})\b/g, '[已隐藏]')
-    .replace(/\b(api[_-]?key|secret|token|password|passwd|authorization)\b\s*[:=]\s*\S+/gi, '$1=[已隐藏]')
-    .replace(/\b(bearer)\s+[A-Za-z0-9._~+/=-]{16,}/gi, '$1 [已隐藏]')
+  return privateText(text)
 }
 
 /**
@@ -237,48 +237,13 @@ export function isInjectedMemoryText(text) {
     || /^(Time sampled while preparing|Browser time zone|Elapsed since the preceding)/.test(head)
 }
 
+function internalMessage(text) {
+  return isInjectedMemoryText(text)
+    || /^(?:【工作台运行提示】|Agent \S+ sent a message:|This is an automatically generated checkpoint|<compacted-summary>|<system-reminder\b|Updated instructions from:)/i.test(str(text).trimStart())
+}
+
 export function memoryTranscript(session) {
-  let projected = []
-  try {
-    projected = typeof session.deriveMessages === 'function' ? session.deriveMessages() : []
-  } catch {
-    projected = []
-  }
-  const rows = []
-  for (const message of Array.isArray(projected) ? projected : []) {
-    const role = message && message.role
-    if (role !== 'user' && role !== 'assistant') continue
-    const blocks = Array.isArray(message.content) ? message.content : []
-    const texts = []
-    for (const block of blocks) {
-      if (!block || typeof block !== 'object') continue
-      if (block.type === 'text' && typeof block.text === 'string' && block.text.trim()) texts.push(block.text.trim())
-    }
-    if (!texts.length) continue
-    const text = redactMemorySecrets(texts.join('\n')).trim()
-    if (!text || isInjectedMemoryText(text)) continue
-    rows.push(`${role === 'user' ? '用户' : '助手'}：${text}`)
-  }
-  if (!rows.length) return { text: '', messages: 0, truncated: false }
-  const joined = rows.join('\n\n')
-  if (joined.length <= MEMORY_EXTRACT_MAX_TRANSCRIPT) {
-    return { text: joined, messages: rows.length, truncated: false }
-  }
-  // 先留前 4 条（通常包含用户最初的目标和约束），再从尾部往前取到预算。
-  const head = rows.slice(0, 4).join('\n\n')
-  const tail = []
-  let size = head.length
-  for (let index = rows.length - 1; index >= 4; index -= 1) {
-    const row = rows[index]
-    if (size + row.length + 2 > MEMORY_EXTRACT_MAX_TRANSCRIPT) break
-    tail.unshift(row)
-    size += row.length + 2
-  }
-  return {
-    text: `${head}\n\n[中间省略 ${Math.max(0, rows.length - 4 - tail.length)} 条消息]\n\n${tail.join('\n\n')}`,
-    messages: rows.length,
-    truncated: true,
-  }
+  return manualTranscript(session, internalMessage, MEMORY_EXTRACT_MAX_TRANSCRIPT)
 }
 
 export function memoryRouteSelection(ctx) {
@@ -380,17 +345,34 @@ export function parseMemoryCandidates(raw, transcriptText = '') {
 }
 
 export async function extractMemoryCandidates(ctx, wb, body) {
-  const sessionId = str(body.sessionId) || wb.activeSessionId || ''
-  const session = sessionId ? wb.findSession(sessionId) : null
+  const automatic = body.auto === true
+  const requestedId = str(body.sessionId).trim() || (!automatic && wb.activeSessionId)
+  const session = requestedId ? wb.findSession(requestedId) : null
   if (!session) throw new Error('没有找到可提炼的会话，请先在右侧发一轮对话')
+  const sessionId = session.id || requestedId
+  if (session.header?.origin === 'subagent' || session.header?.parentSession || session.origin === 'subagent' || session.parentSession) {
+    if (!automatic) throw new Error('不能从子会话提炼记忆')
+    return { ok: true, sessionId, cursor: str(body.cursor), hasMore: false, candidates: [], usedIds: [], correctedIds: [], injectedIds: [] }
+  }
   // 自动提炼由主进程在 turn end 触发，必须确认这个会话属于当前项目；
   // 否则用户切项目/窗口失焦时可能把 A 项目的对话提炼进 B 项目。
-  const requestedRoot = str(body.root)
+  const requestedRoot = str(body.root).trim()
   if (requestedRoot) {
     const cwd = session?.header?.cwd
     if (!cwd || !memoryPathInside(cwd, requestedRoot)) {
       throw new Error('当前会话不属于这个项目，不能提炼记忆')
     }
+  }
+  if (automatic) {
+    const scopes = allowedScopes(body)
+    const batch = incrementalTranscript(session, sessionId, str(body.cursor), internalMessage, MEMORY_EXTRACT_MAX_TRANSCRIPT, wb.memoryInjectionTraces)
+    const context = prepareExtraction(body, batch, scopes, MEMORY_KINDS)
+    const result = { ok: true, sessionId, cursor: batch.cursor, hasMore: batch.hasMore, injectedIds: context.injectedIds }
+    if (!batch.rows.length && !(context.input.review && context.targets.size > 1)) {
+      return { ...result, candidates: [], usedIds: [], correctedIds: [] }
+    }
+    const { raw } = await runExtraction(ctx, body, EXTRACTION_SYSTEM, JSON.stringify(context.input))
+    return { ...result, ...parseExtraction(raw, context, sessionId, MEMORY_EXTRACT_MAX_ITEMS) }
   }
   const transcript = memoryTranscript(session)
   if (transcript.text.length < 20) throw new Error('这次会话内容太少，暂时没有可提炼的记忆')
@@ -408,19 +390,27 @@ export async function extractMemoryCandidates(ctx, wb, body) {
       })
       .filter(Boolean)
     : []
+  const prompt = [
+    existing.length ? `已有记忆（不要重复）：\n${privateText(existing.join('\n'))}` : '已有记忆：无',
+    `开发会话（${transcript.messages} 条消息${transcript.truncated ? '，中间已截断' : ''}）：\n<transcript>\n${transcript.text}\n</transcript>`,
+  ].join('\n\n')
+  const { raw, model } = await runExtraction(ctx, body, MEMORY_EXTRACT_SYSTEM, prompt)
+  const candidates = parseMemoryCandidates(raw, transcript.text)
+    .filter(item => ![item.text, item.topic || '', item.reason, item.evidence[0]?.quote || ''].some(isPrivate))
+    .map(item => ({ ...item, evidence: item.evidence.map(evidence => ({ ...evidence, sessionId })) }))
+  return { ok: true, sessionId, model, transcript: { messages: transcript.messages, truncated: transcript.truncated }, candidates }
+}
+
+async function runExtraction(ctx, body, system, prompt) {
   const route = await memoryModelRoute(ctx, body)
   const controller = new AbortController()
   const timeout = setTimeout(() => controller.abort(), 90_000)
-  const prompt = [
-    existing.length ? `已有记忆（不要重复）：\n${existing.join('\n')}` : '已有记忆：无',
-    `开发会话（${transcript.messages} 条消息${transcript.truncated ? '，中间已截断' : ''}）：\n<transcript>\n${transcript.text}\n</transcript>`,
-  ].join('\n\n')
   let raw = ''
   try {
     for await (const chunk of route.llm.stream({
       provider: route.provider,
       model: route.model,
-      system: MEMORY_EXTRACT_SYSTEM,
+      system,
       messages: [{ role: 'user', content: [{ type: 'text', text: prompt }] }],
       temperature: 0.2,
       maxTokens: 2400,
@@ -442,19 +432,5 @@ export async function extractMemoryCandidates(ctx, wb, body) {
   } finally {
     clearTimeout(timeout)
   }
-  const candidates = parseMemoryCandidates(raw, transcript.text).map(candidate => ({
-    ...candidate,
-    evidence: candidate.evidence.map(evidence => ({
-      ...evidence,
-      sessionId: session.id || sessionId || null,
-    })),
-  }))
-  return {
-    ok: true,
-    sessionId: session.id || sessionId,
-    model: { provider: route.provider, model: route.model },
-    transcript: { messages: transcript.messages, truncated: transcript.truncated },
-    candidates,
-  }
+  return { raw, model: { provider: route.provider, model: route.model } }
 }
-

@@ -12,6 +12,7 @@ import type {
   DesignVersion,
 } from '../../../../shared/design'
 import { DESIGN_KIND_LABELS, bytesToBase64, designBowPath, designRoundedPath, designStraightArrow, resolveDesignNav } from '../../../../shared/design'
+import { sameDesignRoot } from '../../../../shared/design'
 import { DesignAssetList } from './DesignAssetList'
 import { DesignFocusView } from './DesignFocusView'
 import { DesignShareCard } from './DesignShareCard'
@@ -25,6 +26,14 @@ interface DesignPaneProps {
   active: boolean
   changeSeq: number
   onHandoff: (text: string) => Promise<boolean>
+  projects?: Array<{ root: string; name: string; linkedDevRoot: string | null }>
+  linkedDevRoot?: string | null
+  devRoot?: string | null
+  onSelectProject?: (root: string) => void
+  onCreateProject?: (name: string, linkedDevRoot: string | null) => Promise<string | null>
+  onOpenFolder?: () => Promise<string | null>
+  onLinkDev?: (devRoot: string | null) => Promise<void>
+  onRemoveProject?: (root: string) => void
 }
 
 interface ScreenCardProps {
@@ -164,8 +173,15 @@ const ScreenCard = memo(
 )
 
 export function DesignPane(props: DesignPaneProps): ReactElement {
-  const { root, projectRoot, active, changeSeq, onHandoff } = props
+  const {
+    root, projectRoot, active, changeSeq, onHandoff,
+    projects = [], linkedDevRoot = null, devRoot = null,
+    onSelectProject, onCreateProject, onOpenFolder: openDesignFolder, onLinkDev, onRemoveProject,
+  } = props
   const [state, setState] = useState<DesignState | null>(null)
+  const [creatingProject, setCreatingProject] = useState(false)
+  const [projectDraft, setProjectDraft] = useState('')
+  const [projectBusy, setProjectBusy] = useState(false)
   const [loading, setLoading] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -188,6 +204,10 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
   const [canvasSize, setCanvasSize] = useState({ width: 0, height: 0 })
   // 连线只跟选中屏走：原型屏之间每个导航都会互链，全画出来是 70 多条线糊成一团。
   const [linksFocus, setLinksFocus] = useState<string | null>(null)
+  // 每次加载/刷新领取序号；旧响应、旧目录的响应一律丢弃，避免 A 迟到覆盖 B。
+  const loadSeqRef = useRef(0)
+  const rootRef = useRef<string | null>(root)
+  rootRef.current = root
   // iframe 里真按钮的位置（屏内坐标），有它就连线从按钮出发。
   const [linkBoxVersion, setLinkBoxVersion] = useState(0)
   const iframesRef = useRef(new Map<string, HTMLIFrameElement>())
@@ -283,8 +303,11 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
   }, [root])
 
   const load = useCallback(async (): Promise<void> => {
-    if (!root) {
+    const requestRoot = root
+    const seq = ++loadSeqRef.current
+    if (!requestRoot) {
       setState(null)
+      setLoading(false)
       return
     }
     setLoading(true)
@@ -293,8 +316,12 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
       const next = await window.personWorkbench.devWorkbench.request<DesignState>(
         '/design/state',
         'POST',
-        { root },
+        { root: requestRoot },
       )
+      if (seq !== loadSeqRef.current || rootRef.current !== requestRoot) return
+      if (next?.root && !sameDesignRoot(next.root, requestRoot)) {
+        throw new Error('设计数据与所选项目不一致，已停止加载')
+      }
       if (!next?.ok || !Array.isArray(next.files)) throw new Error('设计状态无效')
       const assets = Array.isArray(next.assets) ? next.assets : []
       // 插件版本可能比壳旧，缺 links 时退回空数组，不能让画布整页崩掉。
@@ -311,13 +338,21 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
       // 同一文件也可能被 DSH 重写；推进 key 让 iframe 重新加载。
       setChangeKey((value) => value + 1)
     } catch (failure) {
-      setError(errorText(failure))
+      if (seq === loadSeqRef.current && rootRef.current === requestRoot) setError(errorText(failure))
     } finally {
-      setLoading(false)
+      if (seq === loadSeqRef.current && rootRef.current === requestRoot) setLoading(false)
     }
   }, [root])
 
   useEffect(() => {
+    // 换设计项目立即丢弃旧画布数据；迟到响应由 loadSeqRef 拒绝。
+    loadSeqRef.current += 1
+    setState(null)
+    setLoading(false)
+    setError('')
+    setNotice('')
+    setBusy(false)
+    setShareBusy(false)
     setSelectedRel(null)
     setLinksFocus(null)
     setDemo(null)
@@ -332,7 +367,12 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
   }, [root])
 
   useEffect(() => {
-    if (!active || !root) return
+    if (!active) return
+    if (!root) {
+      setState(null)
+      setLoading(false)
+      return
+    }
     void load()
   }, [active, changeSeq, load, root])
 
@@ -373,16 +413,20 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
 
   /** 改字/对齐把整页 HTML 写回：每个文件第一次改动前留一次快照，改坏了能恢复。 */
   const savePageHtml = useCallback(async (rel: string, html: string, reason: string): Promise<void> => {
-    if (!root) return
+    const targetRoot = root
+    if (!targetRoot) return
+    if (rootRef.current !== targetRoot) return
     try {
       if (!snapshotBeforeEditRef.current.has(rel)) {
         snapshotBeforeEditRef.current.add(rel)
         await window.personWorkbench.devWorkbench.request('/design/snapshot', 'POST', {
-          root,
+          root: targetRoot,
           label: `改字前 ${rel}`,
         })
       }
-      await window.personWorkbench.devWorkbench.request('/design/save', 'POST', { root, rel, text: html })
+      if (rootRef.current !== targetRoot) return
+      await window.personWorkbench.devWorkbench.request('/design/save', 'POST', { root: targetRoot, rel, text: html })
+      if (rootRef.current !== targetRoot) return
       setNotice(reason === 'align' ? `已保存对齐：${rel}` : `已保存 ${rel}`)
       setChangeKey(value => value + 1)
     } catch (failure) {
@@ -767,17 +811,20 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
   }
 
   const createScreen = (): void => {
-    if (!root) return
+    const targetRoot = root
+    if (!targetRoot) return
     void run(async () => {
       const created = await window.personWorkbench.devWorkbench.request<{
         ok: boolean
         file?: string
         origin?: string
-      }>('/design/new', 'POST', { root, kind: newKind })
+      }>('/design/new', 'POST', { root: targetRoot, kind: newKind })
+      if (rootRef.current !== targetRoot) return
       await load()
+      if (rootRef.current !== targetRoot) return
       if (created?.file) {
         const normalized = created.file.split('\\').join('/')
-        const normalizedRoot = root.split('\\').join('/').replace(/\/+$/, '')
+        const normalizedRoot = targetRoot.split('\\').join('/').replace(/\/+$/, '')
         if (normalized.startsWith(normalizedRoot)) {
           setSelectedRel(normalized.slice(normalizedRoot.length).replace(/^\/+/, ''))
         }
@@ -885,32 +932,36 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
   }
 
   const openSource = (rel: string): void => {
-    if (!root) return
+    const targetRoot = root
+    if (!targetRoot) return
     void run(async () => {
       const file = await window.personWorkbench.devWorkbench.request<DesignSourceFile>(
         '/design/file',
         'POST',
-        { root, rel },
+        { root: targetRoot, rel },
       )
+      if (rootRef.current !== targetRoot) return
       if (!file?.ok) throw new Error('读取源码失败')
       setEditor({ rel: file.rel, text: file.text, original: file.text, version: file.version, saving: false })
     })
   }
 
   const saveSource = (): void => {
-    if (!root || !editor) return
+    const targetRoot = root
+    if (!targetRoot || !editor) return
     const rel = editor.rel
     const body = editor.text
     const version = editor.version
     setEditor(current => (current ? { ...current, saving: true } : current))
     window.personWorkbench.devWorkbench
       .request<{ ok: boolean; rel: string; version: string }>('/design/save', 'POST', {
-        root,
+        root: targetRoot,
         rel,
         text: body,
         version,
       })
       .then(async (saved) => {
+        if (rootRef.current !== targetRoot) return
         // 保存期间用户可能继续输入；original 只能记“这次实际写下去的内容”，
         // 不能直接拿 current.text，否则请求过程中新敲的字会被当成已保存。
         setEditor(current =>
@@ -922,6 +973,7 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
         setNotice(`已保存 ${saved?.rel ?? rel}`)
       })
       .catch((failure) => {
+        if (rootRef.current !== targetRoot) return
         setEditor(current => (current && current.rel === rel ? { ...current, saving: false } : current))
         setNotice(errorText(failure))
       })
@@ -956,10 +1008,12 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
   }
 
   const deleteAsset = (asset: DesignAsset): void => {
-    if (!root) return
+    const targetRoot = root
+    if (!targetRoot) return
     if (!window.confirm(`把 ${asset.rel} 移到 design/.trash/？`)) return
     void run(async () => {
-      await window.personWorkbench.devWorkbench.request('/design/trash', 'POST', { root, rel: asset.rel })
+      await window.personWorkbench.devWorkbench.request('/design/trash', 'POST', { root: targetRoot, rel: asset.rel })
+      if (rootRef.current !== targetRoot) return
       await load()
       setNotice('已移到回收站')
     })
@@ -1016,14 +1070,100 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
     ? state.links.filter(link => link.from === linksFocus || link.to === linksFocus)
     : []
   const projectName = projectRoot?.split(/[\\/]/).filter(Boolean).pop() ?? null
+  const linkedName = linkedDevRoot?.split(/[\\/]/).filter(Boolean).pop() ?? null
+  const devOptions = [devRoot, linkedDevRoot].filter((value, index, list): value is string => (
+    Boolean(value) && list.indexOf(value) === index
+  ))
+  const submitDesignProject = async (): Promise<void> => {
+    const name = projectDraft.trim()
+    if (!name || !onCreateProject || projectBusy) return
+    setProjectBusy(true)
+    try {
+      const created = await onCreateProject(name, null)
+      if (created) {
+        setCreatingProject(false)
+        setProjectDraft('')
+      }
+    } finally {
+      setProjectBusy(false)
+    }
+  }
 
   return (
     <section className="pane pane-design">
       <div className="design-toolbar">
         <div className="design-title">
           <strong>设计工作台</strong>
+          {projects.length ? (
+            <select
+              className="design-project-select"
+              value={root ?? ''}
+              onChange={(event) => onSelectProject?.(event.target.value)}
+              aria-label="切换设计项目"
+              title="设计工作台独立管理自己的设计项目"
+            >
+              {projects.map(item => (
+                <option key={item.root} value={item.root}>{item.name}</option>
+              ))}
+            </select>
+          ) : <span className="design-project">还没有设计项目</span>}
+          <button type="button" onClick={() => setCreatingProject((value) => !value)} disabled={!onCreateProject}>
+            新建设计
+          </button>
+          <button type="button" onClick={() => void openDesignFolder?.()} disabled={!openDesignFolder}>
+            打开设计目录
+          </button>
+          {creatingProject ? (
+            <span className="design-project-create">
+              <input
+                className="finput"
+                autoFocus
+                value={projectDraft}
+                placeholder="设计项目名称"
+                aria-label="设计项目名称"
+                onChange={(event) => setProjectDraft(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') void submitDesignProject()
+                  if (event.key === 'Escape') { setCreatingProject(false); setProjectDraft('') }
+                }}
+              />
+              <button type="button" className="primary" disabled={projectBusy || !projectDraft.trim()} onClick={() => void submitDesignProject()}>
+                {projectBusy ? '创建中…' : '创建'}
+              </button>
+              <button type="button" onClick={() => { setCreatingProject(false); setProjectDraft('') }}>取消</button>
+            </span>
+          ) : null}
+          {root ? (
+            <span className="design-link" title="设计工作台可独立使用，也可选一个开发项目作为默认交接对象">
+              <span>关联开发</span>
+              <select
+                value={linkedDevRoot ?? ''}
+                onChange={(event) => void onLinkDev?.(event.target.value || null)}
+                disabled={!onLinkDev}
+                aria-label="关联开发项目"
+              >
+                <option value="">未关联</option>
+                {devOptions.map(option => (
+                  <option key={option} value={option}>{option.split(/[\\/]/).filter(Boolean).pop() ?? option}</option>
+                ))}
+              </select>
+              {onRemoveProject ? (
+                <button
+                  type="button"
+                  className="ghost"
+                  title="从设计列表移除（不删除磁盘文件）"
+                  onClick={() => {
+                    if (window.confirm('从设计列表移除这个项目？磁盘文件会保留。')) onRemoveProject(root)
+                  }}
+                >
+                  移除
+                </button>
+              ) : null}
+            </span>
+          ) : null}
           {projectName ? <span className="design-project">{projectName}</span> : null}
-          <span className="design-root" title={root ?? ''}>{root ?? '未打开项目'}</span>
+          {linkedName ? <span className="design-project" title={linkedDevRoot ?? ''}>关联：{linkedName}</span> : null}
+          <span className="design-root" title={root ?? ''}>{root ?? '未选择设计项目'}</span>
         </div>
         <div className="design-actions">
           {notice ? <span className="design-notice">{notice}</span> : null}
@@ -1114,8 +1254,31 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
 
       {!root ? (
         <div className="design-empty">
-          <strong>先打开一个项目</strong>
-          <span>设计稿会保存到项目根的 design/，跟随仓库。</span>
+          <strong>新建设计项目，或打开已有设计目录</strong>
+          <span>设计工作台可以完全独立使用，不依赖开发项目。也可以在设计完成后交给别人开发。</span>
+          <div className="design-empty-actions">
+            <button type="button" className="primary" onClick={() => setCreatingProject(true)} disabled={!onCreateProject}>新建设计项目</button>
+            <button type="button" onClick={() => void openDesignFolder?.()} disabled={!openDesignFolder}>打开设计目录</button>
+          </div>
+          {creatingProject ? (
+            <div className="design-project-create">
+              <input
+                className="finput"
+                autoFocus
+                value={projectDraft}
+                placeholder="设计项目名称"
+                aria-label="设计项目名称"
+                onChange={(event) => setProjectDraft(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') void submitDesignProject()
+                  if (event.key === 'Escape') { setCreatingProject(false); setProjectDraft('') }
+                }}
+              />
+              <button type="button" className="primary" disabled={projectBusy || !projectDraft.trim()} onClick={() => void submitDesignProject()}>
+                {projectBusy ? '创建中…' : '创建'}
+              </button>
+            </div>
+          ) : null}
         </div>
       ) : error ? (
         <div className="design-empty is-error">

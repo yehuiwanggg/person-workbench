@@ -3,9 +3,9 @@ import type { ReactElement, RefObject } from 'react'
 import type { BootProgress } from '../../shared/boot'
 import { matchesAccelerator } from '../../shared/settings'
 import type { SettingsState } from '../../shared/settings'
-import { videoWorkspaceOf } from '../../shared/video'
 import type { DshState } from '../../shared/types'
 import { WORKBENCHES } from '../../shared/workbench'
+import type { OpenSessionResult } from '../../shared/session-center'
 import { DesignPane } from './features/design/DesignPane'
 import { DevWorkbenchPane } from './features/dev-workbench/DevWorkbenchPane'
 import { LaunchScreen } from './LaunchScreen'
@@ -111,6 +111,7 @@ export function App(): ReactElement {
   const [settingsOpen, setSettingsOpen] = useState(false)
   /** 资源页不依赖 DSH，单独一层页面状态；不塞进 WORKBENCHES 避免影响会话路由。 */
   const [resourcesOpen, setResourcesOpen] = useState(false)
+  const [resourcesMounted, setResourcesMounted] = useState(false)
   const [shellNotice, setShellNotice] = useState<string | null>(null)
   // 打开新会话后，旧会话的延迟重试失效。
   const openSessionSeqRef = useRef(0)
@@ -120,6 +121,9 @@ export function App(): ReactElement {
   const chatRef = useRef<WebviewElement | null>(null)
   const pendingSessionRef = useRef<string | null>(null)
   const lastSessionRef = useRef<string | null>(null)
+  /** 右侧聊天最近一次被插件确认已交给官方 UI 的会话。 */
+  const chatSyncedSessionRef = useRef<string | null>(null)
+  const openResolversRef = useRef(new Map<number, (result: OpenSessionResult) => void>())
   const chatReadyRef = useRef(false)
   /** 当前注入到 DSH webview 的 chrome CSS 句柄，改设置时先撤掉旧的再插新的。 */
   const chromeCssKeyRef = useRef<string | null>(null)
@@ -184,40 +188,94 @@ export function App(): ReactElement {
   }, [url])
 
   // 左栏选中目录后，把对应 DSH 会话交给官方客户端打开。这里不 reload，
-// 而是给 dev-workbench 插件派发事件；插件在页面内调 uiWorkspace.openSession。
-  // 同时写一份全局值，插件晚于事件加载时还能补开一次。
-  const sendOpenSession = useCallback((sessionId: string): void => {
+  // 而是给 dev-workbench 插件派发事件；插件在页面内调 uiWorkspace.openSession。
+  // 每次请求带序号，插件只执行最新一次并回报结果；壳层按结果确认，不靠固定延时猜测。
+  const sendOpenSession = useCallback((sessionId: string): Promise<OpenSessionResult> => {
     const seq = ++openSessionSeqRef.current
+    // 旧请求立即失效：它即使稍后成功也不能再把聊天切回旧会话。
+    for (const [key, resolve] of openResolversRef.current) {
+      if (key < seq) {
+        resolve('failed')
+        openResolversRef.current.delete(key)
+      }
+    }
     lastSessionRef.current = sessionId
-    const encoded = JSON.stringify(sessionId)
-    const code = `window.__personWorkbenchLastSession=${encoded};window.dispatchEvent(new CustomEvent('person-workbench:open-session',{detail:{sessionId:${encoded}}}));`
     const webview = chatRef.current
     // 刷新时 webview 元素的 executeJavaScript 已存在，但 guest 还没 dom-ready；
     // 提前调用会同步抛 "The WebView must be attached..."。这里先挂起，
     // 等 chatReady 后再统一补发，避免恢复 tab 时弹错误提示。
     if (!chatReadyRef.current || !webview?.executeJavaScript) {
       pendingSessionRef.current = sessionId
-      return
+      return Promise.resolve('pending')
     }
-    let attempts = 0
-    const send = (): void => {
-      // 快速切换时，旧会话的 500ms 重试可能晚于新会话；用序号作废旧重试，
-      // 否则界面会先打开 A、又被 B 的延迟事件抢回去。
-      if (seq !== openSessionSeqRef.current) return
-      attempts += 1
-      try {
-        const task = webview.executeJavaScript?.(code)
-        if (task) {
-          void task.catch(() => {
-            // webview 正在切换页面时 executeJavaScript 会失败；稍后再试。
-          })
-        }
-      } catch {
-        // guest 尚未挂载时同步抛错，等 chatReady 或下一轮重试。
+    return new Promise<OpenSessionResult>((resolve) => {
+      openResolversRef.current.set(seq, resolve)
+      let attempts = 0
+      const settle = (result: OpenSessionResult): void => {
+        const pending = openResolversRef.current.get(seq)
+        if (!pending) return
+        openResolversRef.current.delete(seq)
+        pending(result)
       }
-      if (attempts < 3) window.setTimeout(send, 500)
-    }
-    send()
+      const code = `(() => {
+        const sessionId = ${JSON.stringify(sessionId)};
+        const seq = ${seq};
+        window.__personWorkbenchLastSession = sessionId;
+        window.__personWorkbenchLastSessionSeq = seq;
+        window.__personWorkbenchOpenResult = null;
+        window.dispatchEvent(new CustomEvent('person-workbench:open-session', { detail: { sessionId, seq } }));
+        return window.__personWorkbenchOpenResult;
+      })()`
+      const send = (): void => {
+        // 快速切换时，旧会话的重试必须作废，否则会抢回新会话。
+        if (seq !== openSessionSeqRef.current) {
+          settle('failed')
+          return
+        }
+        attempts += 1
+        const retry = (): void => {
+          if (seq !== openSessionSeqRef.current) {
+            settle('failed')
+            return
+          }
+          if (attempts < 12) window.setTimeout(send, 500)
+          else settle('failed')
+        }
+        const finish = (result: unknown): void => {
+          if (seq !== openSessionSeqRef.current) {
+            settle('failed')
+            return
+          }
+          if (result && typeof result === 'object' && (result as { seq?: unknown }).seq === seq) {
+            const value = result as { ok?: unknown; sessionId?: unknown }
+            if (value.ok === true && value.sessionId === sessionId) {
+              chatSyncedSessionRef.current = sessionId
+              settle('ok')
+            } else {
+              settle('failed')
+            }
+            return
+          }
+          // 插件还没加载或桥还没就绪，保持同一序号稍后再试。
+          retry()
+        }
+        try {
+          const task = webview.executeJavaScript?.(code)
+          if (task && typeof task.then === 'function') {
+            task.then(finish).catch(() => {
+              // webview 正在切换页面时 executeJavaScript 会失败；稍后再试。
+              retry()
+            })
+          } else {
+            finish(undefined)
+          }
+        } catch {
+          // guest 尚未挂载时同步抛错，等下一轮重试。
+          retry()
+        }
+      }
+      send()
+    })
   }, [])
 
   const registerChat = useCallback((element: WebviewElement | null): void => {
@@ -226,10 +284,30 @@ export function App(): ReactElement {
 
   const {
     activeWorkbench, workbenchSwitching, taskDots, devRoot, devSessionId,
-    designRoot, designChangeSeq, rootRequest, currentSessionId, sessionCenterOpen,
+    designRoot, designProjects, linkedDevRoot, designChangeSeq, designSessionId,
+    videoProjectRoot, videoProjects, videoWorkspaces, videoDefaultWorkspace, videoSessionId,
+    rootRequest, currentSessionId, sessionCenterOpen,
     setSessionCenterOpen, creatingSession, switchWorkbench, handleDevRootChange,
     selectVideoProject, forgetVideoProject, handleDevSession, openHistorySession, createSessionFromBar,
+    addVideoWorkspace, selectDesignProject, createDesignProject, openDesignFolder, linkDesignProject,
+    removeDesignProject,
   } = useWorkbenchSessions({ url, port: state?.port ?? null, sendOpenSession, setShellNotice })
+
+  const memoryProjects = [
+    ...(devRoot ? [{ root: devRoot, name: devRoot.split(/[\\/]/).filter(Boolean).pop() ?? devRoot, workbench: 'dev' }] : []),
+    ...designProjects.map(item => ({ root: item.root, name: item.name, workbench: 'design' })),
+    ...videoProjects.map(item => ({ root: item.root, name: item.name, workbench: 'video' })),
+  ]
+  const memorySources = [
+    ...(devSessionId && devRoot ? [{ sessionId: devSessionId, label: `开发 · ${memoryProjects[0]?.name ?? '当前项目'}`, root: devRoot, workbench: 'dev' }] : []),
+    ...(designSessionId && designRoot ? [{ sessionId: designSessionId, label: `设计 · ${designProjects.find(item => item.root === designRoot)?.name ?? '当前设计'}`, root: designRoot, workbench: 'design' }] : []),
+    ...(videoSessionId && videoProjectRoot ? [{ sessionId: videoSessionId, label: `视频 · ${videoProjects.find(item => item.root === videoProjectRoot)?.name ?? '当前片子'}`, root: videoProjectRoot, workbench: 'video' }] : []),
+  ]
+  const defaultMemorySource = activeWorkbench === 'design'
+    ? designSessionId ?? null
+    : activeWorkbench === 'video'
+      ? videoSessionId ?? null
+      : devSessionId ?? designSessionId ?? videoSessionId ?? null
 
   // 开发页保持挂载，切回工作台时重新播放入场动画。
   useLayoutEffect(() => {
@@ -276,16 +354,24 @@ export function App(): ReactElement {
 
   const chatReady = useCallback((): void => {
     chatReadyRef.current = true
+    chatSyncedSessionRef.current = null
     setChatPage('ready')
     setUiProgress((value) => Math.max(value, 78))
     hideChatChrome()
     const sessionId = pendingSessionRef.current ?? lastSessionRef.current
     pendingSessionRef.current = null
-    if (sessionId) window.setTimeout(() => sendOpenSession(sessionId), 500)
+    if (sessionId) {
+      window.setTimeout(() => {
+        // 等待期间用户可能又点了别的会话；只补发仍然最新的那一个。
+        if (!chatReadyRef.current || lastSessionRef.current !== sessionId) return
+        void sendOpenSession(sessionId)
+      }, 500)
+    }
   }, [hideChatChrome, sendOpenSession])
 
   const chatFail = useCallback((message: string): void => {
     chatReadyRef.current = false
+    chatSyncedSessionRef.current = null
     // 页面重载后旧的 CSS 句柄已失效，别拿它去撤新页面的样式。
     chromeCssKeyRef.current = null
     setChatPage('failed')
@@ -346,6 +432,7 @@ export function App(): ReactElement {
 
   const reload = (): void => {
     chatReadyRef.current = false
+    chatSyncedSessionRef.current = null
     if (chatPage === 'failed') setChatAttempt(value => value + 1)
     else chatRef.current?.reload?.()
     setChatPage('loading')
@@ -519,7 +606,9 @@ export function App(): ReactElement {
 
   const handoffToChat = useCallback(async (text: string): Promise<boolean> => {
     const webview = chatRef.current
-    if (chatReadyRef.current && webview?.executeJavaScript) {
+    const desired = lastSessionRef.current
+    // 只有右侧已确认打开目标会话时才写入输入框，避免把交接内容插进别的聊天。
+    if (chatReadyRef.current && webview?.executeJavaScript && desired && chatSyncedSessionRef.current === desired) {
       // 和 P-067 的 Git 交接一致：写入官方 Lexical 输入框，不自动发送。
       // 换行会被 Lexical 折叠，调用方用分号保持一段。
       const code = `(() => {
@@ -581,7 +670,10 @@ export function App(): ReactElement {
           role="tab"
           aria-selected={resourcesOpen}
           className={`workbench-tab${resourcesOpen ? ' is-active' : ''}`}
-          onClick={() => setResourcesOpen(true)}
+          onClick={() => {
+            setResourcesMounted(true)
+            setResourcesOpen(true)
+          }}
           title="数据库连接与 SQL"
         >
           <span>资源</span>
@@ -605,15 +697,19 @@ export function App(): ReactElement {
             setResourcesOpen(false)
             void createSessionFromBar()
           }}
-          disabled={!url || creatingSession}
-          title="在当前工作台新建一个会话"
+          disabled={!url || creatingSession || resourcesOpen}
+          title={resourcesOpen ? '资源工作台保持独立，不在这里新建会话' : '在当前工作台新建一个会话'}
         >
           {creatingSession ? '创建中…' : '新建会话'}
         </button>
       </nav>
 
       <main className="stage">
-        {resourcesOpen ? <ResourcesPage /> : null}
+        {resourcesMounted ? (
+          <div className="resources-keepalive" style={resourcesOpen ? undefined : { display: 'none' }}>
+            <ResourcesPage />
+          </div>
+        ) : null}
         {url ? (
           <div
             className={`workspace ${dragging ? 'is-dragging' : ''}`}
@@ -633,24 +729,40 @@ export function App(): ReactElement {
               />
             </section>
             {activeWorkbench === 'memory' ? (
-              <MemoryPane projectRoot={devRoot} sessionId={devSessionId} />
+              <MemoryPane
+                projectRoot={devRoot}
+                projects={memoryProjects}
+                sources={memorySources}
+                defaultSourceSessionId={defaultMemorySource}
+              />
             ) : null}
             {activeWorkbench === 'design' ? (
               <DesignPane
                 root={designRoot}
-                projectRoot={devRoot}
+                projectRoot={linkedDevRoot}
                 active={activeWorkbench === 'design'}
                 changeSeq={designChangeSeq}
                 onHandoff={handoffToChat}
+                projects={designProjects}
+                linkedDevRoot={linkedDevRoot}
+                devRoot={devRoot}
+                onSelectProject={selectDesignProject}
+                onCreateProject={(name, linked) => createDesignProject(name, linked)}
+                onOpenFolder={() => openDesignFolder()}
+                onLinkDev={(dev) => designRoot ? linkDesignProject(designRoot, dev) : Promise.resolve()}
+                onRemoveProject={removeDesignProject}
               />
             ) : null}
             {activeWorkbench === 'video' ? (
               <VideoWorkbenchPane
-                workspaceRoot={devRoot ? videoWorkspaceOf(devRoot) : null}
+                workspaces={videoWorkspaces}
+                defaultWorkspaceRoot={videoDefaultWorkspace}
+                initialProjectRoot={videoProjectRoot}
                 active={activeWorkbench === 'video'}
                 onHandoff={handoffToChat}
                 onProjectChange={selectVideoProject}
                 onProjectDeleted={forgetVideoProject}
+                onAddWorkspace={addVideoWorkspace}
               />
             ) : null}
             <div className="divider" {...chatDivider} />
@@ -741,6 +853,11 @@ export function App(): ReactElement {
         <SessionCenter
           activeWorkbench={activeWorkbench}
           devRoot={devRoot}
+          designRoot={designRoot}
+          videoProjectRoot={videoProjectRoot}
+          designProjects={designProjects}
+          videoProjects={videoProjects}
+          videoWorkspaces={videoWorkspaces}
           activeSessionId={currentSessionId}
           onClose={() => setSessionCenterOpen(false)}
           onOpen={openHistorySession}

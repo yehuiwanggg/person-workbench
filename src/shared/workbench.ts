@@ -250,7 +250,22 @@ export type ProjectMemoryKind = 'rule' | 'decision' | 'gotcha' | 'progress' | 'n
 
 export type ProjectMemoryProvenance = 'explicit' | 'observed' | 'inferred' | 'legacy'
 
-export type ProjectMemoryStatus = 'active' | 'superseded' | 'expired' | 'deleted'
+export type ProjectMemoryStatus = 'active' | 'archived' | 'superseded' | 'expired' | 'deleted'
+
+export interface MemoryLearning {
+  rating: 1 | 2 | 3 | 4 | 5 | null
+  ratedAt: string | null
+  injectionCount: number
+  effectiveUseCount: number
+  lastInjectedAt: string | null
+  lastUsedAt: string | null
+  correctionCount: number
+  weight: number
+  archivedAt: string | null
+  protected: boolean
+  observedAt: string
+  sourceProjectId: string | null
+}
 
 export type ProjectMemoryEvidenceType = 'session' | 'file' | 'commit' | 'test' | 'manual'
 
@@ -280,6 +295,7 @@ export interface ProjectMemoryRevision {
 
 export interface ProjectMemoryItem {
   id: string
+  learning?: MemoryLearning
   kind: ProjectMemoryKind
   text: string
   topic: string | null
@@ -323,9 +339,9 @@ export interface ProjectMemory {
   updatedAt: string | null
   items: ProjectMemoryItem[]
   candidates: ProjectMemoryCandidate[]
-  /** 项目级开关：一轮对话结束后自动提炼候选；默认关闭。 */
+  /** 新范围默认自动整理，保留已保存的选择。 */
   autoExtract: boolean
-  /** 自动提炼后直接写入正式记忆；默认关闭，依赖 autoExtract 开启。 */
+  /** 关闭后进入手动审核模式，依赖 autoExtract 开启。 */
   autoWrite: boolean
   error?: string
 }
@@ -378,11 +394,15 @@ export interface MemoryOverview {
 
 export interface MemoryApi {
   overview: (root: string | null) => Promise<MemoryOverview>
+  rate: (root: string | null, id: string, rating: number | null) => Promise<MemoryOverview>
+  restore: (root: string | null, id: string) => Promise<MemoryOverview>
   /**
    * 把当前项目的 active 记忆快照推给 DSH 插件。
    * 注入发生在宿主 agent/pre-step 里，主进程无法直接改提示词，只能先同步快照。
    */
   syncProject: (root: string) => Promise<void>
+  /** 登记设计、视频等独立工作台的项目根，供自动提炼与注入按 cwd 识别。 */
+  registerProjectRoots: (roots: string[]) => Promise<void>
   addProjectItem: (input: ProjectMemoryInput) => Promise<MemoryOverview>
   updateProjectItem: (input: ProjectMemoryUpdateInput) => Promise<MemoryOverview>
   deleteProjectItem: (root: string, id: string) => Promise<MemoryOverview>
@@ -415,6 +435,12 @@ export interface MemoryApi {
 }
 
 export interface WorkbenchApi {
-  /** 只有设计/记忆这类壳内工作台需要建目录；开发工作台用用户选择的项目目录。 */
-  ensureWorkspace: (id: 'design' | 'memory') => Promise<string>
+  /** 设计/记忆/视频这类壳内工作台需要自己的目录；开发工作台用用户选择的项目目录。 */
+  ensureWorkspace: (id: 'design' | 'memory' | 'video') => Promise<string>
+  /** 新建设计工作台自己的独立项目目录。 */
+  createDesignProject: (name: string) => Promise<string>
+  /** 将用户选择的目录解析为设计根（项目根则取其 design/ 子目录）。 */
+  resolveDesignRoot: (picked: string) => Promise<string>
+  /** 写入或解除设计与开发的可选软关联（AGENTS.md 托管区块）。 */
+  writeDesignLink: (input: { designRoot: string; devRoot: string | null; devName?: string | null }) => Promise<void>
 }

@@ -29,7 +29,7 @@ export class TurnEndGate {
  */
 export class TaskNotificationWatcher {
   private readonly getPort: () => number | null
-  private readonly onTurnEnd: (sessionId: string) => void
+  private readonly onTurnEnd: (sessionId: string, cwd?: string) => void
   private readonly onDesign: ((signal: DesignSignal) => void) | null
   private readonly onVideo: ((signal: VideoSignal) => void) | null
   private timer: NodeJS.Timeout | null = null
@@ -41,9 +41,10 @@ export class TaskNotificationWatcher {
 
   constructor(
     getPort: () => number | null,
-    onTurnEnd: (sessionId: string) => void,
+    onTurnEnd: (sessionId: string, cwd?: string) => void,
     onDesign?: (signal: DesignSignal) => void,
     onVideo?: (signal: VideoSignal) => void,
+    private readonly onMemoryInjection?: (event: unknown) => void,
   ) {
     this.getPort = getPort
     this.onTurnEnd = onTurnEnd
@@ -132,7 +133,11 @@ export class TaskNotificationWatcher {
     const data = sseFrameData(frame)
     if (!data) return
     try {
-      const payload = JSON.parse(data) as { type?: unknown; running?: unknown; sessionId?: unknown }
+      const payload = JSON.parse(data) as { type?: unknown; running?: unknown; sessionId?: unknown; cwd?: unknown }
+      if (payload.type === 'memory-injection') {
+        this.onMemoryInjection?.(payload)
+        return
+      }
       // 设计信号和 turn 结束共用同一条 SSE；先分流，避免把 design 帧当会话状态。
       if (payload.type === 'design') {
         const root = (payload as { root?: unknown }).root
@@ -152,7 +157,7 @@ export class TaskNotificationWatcher {
       if (payload.type !== 'session' || typeof payload.running !== 'boolean') return
       const sessionId = typeof payload.sessionId === 'string' ? payload.sessionId : ''
       if (!this.turnEndGate.accept(sessionId, payload.running)) return
-      this.onTurnEnd(sessionId)
+      this.onTurnEnd(sessionId, typeof payload.cwd === 'string' ? payload.cwd : undefined)
     } catch {
       // 非 JSON 的注释帧/心跳直接忽略。
     }

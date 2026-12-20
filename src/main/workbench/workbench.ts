@@ -20,6 +20,13 @@ import {
 import { logMainError } from '../log'
 import { normalizeProjectRoot, ProjectMemoryStore } from './project-memory'
 import { snapshotMemoryItems } from './memory-snapshot'
+import { MemoryAutomation } from './memory/automation'
+import {
+  createDesignProjectDir,
+  resolveDesignRootFromPicked,
+  writeDesignLink as writeDesignLinkFile,
+  writeDevDesignLink,
+} from './design-link'
 
 const ACTIVITY_VERSION = 1
 const MAX_ACTIVITY = 200
@@ -61,12 +68,9 @@ export class WorkbenchMemoryService {
   private readonly contextSyncTimers = new Map<string, ReturnType<typeof setTimeout>>()
   /** 当前开发工作台的项目根；自动提炼只在这个项目内触发，防止串项目。 */
   private activeProjectRoot: string | null = null
-  /**
-   * 自动提炼冷却与并发闸门：同一项目 2 分钟内最多一次；上一轮还在模型调用时
-   * 直接跳过，避免连续 turn end 叠出多个提炼请求。
-   */
-  private readonly autoExtractLastAt = new Map<string, number>()
-  private readonly autoExtractInFlight = new Set<string>()
+  private readonly designProjectsDir: string
+  private readonly videoWorkspaceDir: string
+  private readonly automation: MemoryAutomation
 
   constructor(
     userData: string,
@@ -77,6 +81,8 @@ export class WorkbenchMemoryService {
     } = {},
   ) {
     this.userData = userData
+    this.designProjectsDir = join(userData, 'workbenches', 'design')
+    this.videoWorkspaceDir = join(userData, 'videos')
     this.activityFile = join(userData, 'activity.json')
     this.projectMemory = new ProjectMemoryStore(
       options.projectMemoryDir ?? join(userData, 'memory', 'projects'),
@@ -87,16 +93,11 @@ export class WorkbenchMemoryService {
     )
     this.enginePort = options.enginePort ?? (() => null)
     this.activities = this.prune(this.readActivities())
-    try {
-      // 旧版本把记忆按项目分文件保存；升级后统一并入全局记忆，只执行一次。
-      const migration = this.projectMemory.migrateToGlobal(this.globalMemory)
-      if (process.env.PERSON_WORKBENCH_DEBUG && (migration.migratedItems || migration.migratedCandidates)) {
-        console.log(`[memory-migrate] items=${migration.migratedItems} candidates=${migration.migratedCandidates}`)
-      }
-    } catch (error) {
-      // 迁移失败不能阻塞启动；下一次启动会重新尝试，文件未写入前原数据保持不变。
-      logMainError('workbench.memory.migrate', error)
-    }
+    this.automation = new MemoryAutomation(options.globalMemoryDir ?? join(userData, 'memory'),
+      this.globalMemory, this.projectMemory, this.enginePort, root => {
+        if (root && root !== this.activeProjectRoot) this.queueContextSync(root)
+        this.broadcast(this.activeProjectRoot)
+      })
   }
 
   getOverview(projectRoot: unknown = null): MemoryOverview {
@@ -104,8 +105,6 @@ export class WorkbenchMemoryService {
     this.activities = this.prune(this.readActivities())
     const project = this.projectMemory.read(projectRoot)
     const global = this.globalMemory.read(null)
-    // 当前项目根用于 turn end 自动提炼；没有项目时清空，避免拿上一个项目触发。
-    this.activeProjectRoot = project.root
     // 项目快照按 cwd 匹配注入；全局快照不依赖项目，始终同步。
     if (project.root) this.queueContextSync(project.root)
     this.queueContextSync(null)
@@ -122,8 +121,18 @@ export class WorkbenchMemoryService {
   syncProjectContext(projectRoot: unknown): void {
     const root = normalizeProjectRoot(projectRoot)
     this.activeProjectRoot = root
+    this.automation.activate(root)
     if (root) this.queueContextSync(root)
     this.queueContextSync(null)
+  }
+
+  /** 登记设计、视频等独立工作台的项目根，供记忆自动提炼和注入按 cwd 识别。 */
+  registerProjectRoots(roots: unknown): void {
+    if (!Array.isArray(roots)) return
+    const normalized = roots
+      .map(root => normalizeProjectRoot(root))
+      .filter((root): root is string => Boolean(root))
+    this.automation.registerRoots(normalized)
   }
 
   /** 记忆页的项目级开关；只影响自动候选，不改变已有记忆。 */
@@ -154,47 +163,40 @@ export class WorkbenchMemoryService {
     return this.getOverview(this.activeProjectRoot)
   }
 
-  /**
-   * 一轮对话结束后由主进程调用。自动提炼是尽力而为：没开开关、没有活动项目、
-   * 冷却中或已有请求在跑都直接返回；失败只记日志，不能影响用户正常对话。
-   */
-  async maybeAutoExtract(sessionId: unknown): Promise<void> {
+  async maybeAutoExtract(sessionId: unknown, cwd?: string): Promise<void> {
     const id = typeof sessionId === 'string' ? sessionId.trim() : ''
     if (!id) return
-    const targets: Array<{ key: string; root: string | null; autoWrite: boolean }> = []
-    const root = this.activeProjectRoot
-    if (root) {
-      const project = this.projectMemory.read(root)
-      if (project.available && project.autoExtract) {
-        targets.push({ key: root, root, autoWrite: project.autoWrite })
-      }
-    }
-    const globalMemory = this.globalMemory.read(null)
-    if (globalMemory.available && globalMemory.autoExtract) {
-      targets.push({ key: 'global', root: null, autoWrite: globalMemory.autoWrite })
-    }
-    for (const target of targets) {
-      if (this.autoExtractInFlight.has(target.key)) continue
-      const now = Date.now()
-      const last = this.autoExtractLastAt.get(target.key) ?? 0
-      if (now - last < 120_000) continue
-      this.autoExtractInFlight.add(target.key)
-      this.autoExtractLastAt.set(target.key, now)
-      try {
-        if (target.root) {
-          await this.extractProjectItems(target.root, id, { auto: true, autoWrite: target.autoWrite })
-        } else {
-          await this.extractGlobalItems(id, { auto: true, autoWrite: target.autoWrite })
-        }
-      } catch (error) {
-        // 自动提炼失败不弹错：下一轮 turn end 冷却后会再试。
-        if (process.env.PERSON_WORKBENCH_DEBUG) {
-          console.log(`[memory-auto] failed: ${error instanceof Error ? error.message : String(error)}`)
-        }
-      } finally {
-        this.autoExtractInFlight.delete(target.key)
-      }
-    }
+    const root = this.automation.scheduler.resolve(cwd, this.activeProjectRoot)
+    if (root === undefined || (!this.globalMemory.read(null).autoExtract && (!root || !this.projectMemory.read(root).autoExtract))) return
+    await this.automation.scheduler.enqueue(root, id)
+  }
+
+  recordInjection(event: unknown): void {
+    this.automation.recordInjection(event)
+  }
+
+  private feedback(root: unknown, id: unknown, rating?: unknown): MemoryOverview {
+    const store = root === null ? this.globalMemory : this.projectMemory
+    const result = rating === undefined ? store.restore(root, id) : store.rate(root, id, rating)
+    this.automation.feedback.sync(result.root, result.items)
+    if (result.root) this.queueContextSync(result.root)
+    this.broadcast(this.activeProjectRoot)
+    return this.getOverview(result.root ?? this.activeProjectRoot)
+  }
+
+  rate(root: unknown, id: unknown, rating: unknown): MemoryOverview {
+    if (rating === undefined) throw new Error('缺少评分')
+    return this.feedback(root, id, rating)
+  }
+
+  restore(root: unknown, id: unknown): MemoryOverview {
+    return this.feedback(root, id)
+  }
+
+  dispose(): void {
+    this.automation.dispose()
+    for (const timer of this.contextSyncTimers.values()) clearTimeout(timer)
+    this.contextSyncTimers.clear()
   }
 
   record(input: ActivityInput): ActivityEntry | null {
@@ -246,6 +248,7 @@ export class WorkbenchMemoryService {
 
   deleteProjectItem(projectRoot: unknown, id: unknown): MemoryOverview {
     const project = this.projectMemory.delete(projectRoot, id)
+    this.automation.feedback.sync(project.root, project.items)
     this.broadcast(project.root)
     return this.getOverview(project.root)
   }
@@ -431,7 +434,8 @@ export class WorkbenchMemoryService {
   }
 
   deleteGlobalItem(id: unknown): MemoryOverview {
-    this.globalMemory.delete(null, id)
+    const global = this.globalMemory.delete(null, id)
+    this.automation.feedback.sync(null, global.items)
     this.broadcast(this.activeProjectRoot)
     return this.getOverview(this.activeProjectRoot)
   }
@@ -457,12 +461,34 @@ export class WorkbenchMemoryService {
     return this.getOverview(this.activeProjectRoot)
   }
 
-  /** 设计/记忆工作台没有用户目录，给它们一个壳内固定目录，DSH 会话才有 workspace。 */
-  ensureWorkspace(id: 'design' | 'memory'): string {
-    if (id !== 'design' && id !== 'memory') throw new Error('该工作台不需要壳内目录')
-    const path = join(this.userData, 'workbenches', id)
+  /** 设计/记忆/视频工作台在壳内拥有自己的目录，DSH 会话才有 workspace。 */
+  ensureWorkspace(id: 'design' | 'memory' | 'video'): string {
+    if (id !== 'design' && id !== 'memory' && id !== 'video') throw new Error('该工作台不需要壳内目录')
+    const path = id === 'video' ? this.videoWorkspaceDir : join(this.userData, 'workbenches', id)
     mkdirSync(path, { recursive: true })
     return path
+  }
+
+  /** 新建设计工作台自己的独立项目目录（不依赖任何开发项目）。 */
+  createDesignProject(name: unknown): string {
+    return createDesignProjectDir(this.designProjectsDir, typeof name === 'string' ? name : '')
+  }
+
+  /** 用户选择的目录若是开发项目根（下面有 design/），设计根取其 design 子目录。 */
+  resolveDesignRoot(picked: unknown): string {
+    if (typeof picked !== 'string' || !picked.trim()) throw new Error('缺少设计目录')
+    return resolveDesignRootFromPicked(picked.trim())
+  }
+
+  /** 建立或解除设计与开发的可选关联，写入双方 AGENTS.md 的托管区块。 */
+  writeDesignLink(input: { designRoot?: unknown; devRoot?: unknown; devName?: unknown }): void {
+    const designRoot = typeof input.designRoot === 'string' ? input.designRoot.trim() : ''
+    if (!designRoot) throw new Error('缺少设计目录')
+    const devRoot = typeof input.devRoot === 'string' && input.devRoot.trim() ? input.devRoot.trim() : null
+    const devName = typeof input.devName === 'string' && input.devName.trim() ? input.devName.trim() : null
+    mkdirSync(designRoot, { recursive: true })
+    writeDesignLinkFile(designRoot, devRoot ? { devRoot, devName } : null)
+    if (devRoot) writeDevDesignLink(devRoot, designRoot, true, devName)
   }
 
   /**
@@ -489,7 +515,7 @@ export class WorkbenchMemoryService {
     if (!memory.available) return
 
     // 快照只给注入用；排序/截断规则见 snapshotMemoryItems。
-    const items = snapshotMemoryItems(memory.items)
+    const items = snapshotMemoryItems(memory.items, Date.now(), undefined, root)
 
     const controller = new AbortController()
     const timeout = setTimeout(() => controller.abort(), 5_000)
@@ -567,7 +593,12 @@ export class WorkbenchMemoryService {
 
 export function registerWorkbenchIpc(service: WorkbenchMemoryService): void {
   ipcMain.handle('memory:overview', (_event, root: unknown) => service.getOverview(root))
+  ipcMain.handle('memory:rate', (_event, root, id, rating) => service.rate(root, id, rating))
+  ipcMain.handle('memory:restore', (_event, root, id) => service.restore(root, id))
   ipcMain.handle('memory:project:sync', (_event, root: unknown) => service.syncProjectContext(root))
+  ipcMain.handle('memory:project:register-roots', (_event, roots: unknown) => {
+    service.registerProjectRoots(roots)
+  })
   ipcMain.handle('memory:project:auto', (_event, root: unknown, enabled: unknown) => (
     service.setAutoExtract(root, enabled)
   ))
@@ -611,5 +642,10 @@ export function registerWorkbenchIpc(service: WorkbenchMemoryService): void {
   ipcMain.handle('memory:record', (_event, input: ActivityInput) => {
     service.record(input)
   })
-  ipcMain.handle('workbench:ensure-workspace', (_event, id: 'design' | 'memory') => service.ensureWorkspace(id))
+  ipcMain.handle('workbench:ensure-workspace', (_event, id: 'design' | 'memory' | 'video') => service.ensureWorkspace(id))
+  ipcMain.handle('workbench:create-design-project', (_event, name: unknown) => service.createDesignProject(name))
+  ipcMain.handle('workbench:resolve-design-root', (_event, picked: unknown) => service.resolveDesignRoot(picked))
+  ipcMain.handle('workbench:write-design-link', (_event, input: { designRoot?: unknown; devRoot?: unknown; devName?: unknown }) => {
+    service.writeDesignLink(input ?? {})
+  })
 }

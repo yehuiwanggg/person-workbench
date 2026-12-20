@@ -67,9 +67,11 @@ export function pruneDevSessionsUnder(prefix: string, validRoots: Iterable<strin
     const bindings = readBindings()
     let changed = false
     for (const key of Object.keys(bindings)) {
-      if (!key.toLowerCase().startsWith(normalized)) continue
-      if (key.toLowerCase() === normalized) continue
-      if (valid.has(key.toLowerCase())) continue
+      const lower = key.toLowerCase()
+      // 目录边界：prefix 是 projects 时不能把 projects-old 也当成它的子目录。
+      if (lower !== normalized && !lower.startsWith(`${normalized}\\`)) continue
+      if (lower === normalized) continue
+      if (valid.has(lower)) continue
       delete bindings[key]
       removed += 1
       changed = true
@@ -79,9 +81,29 @@ export function pruneDevSessionsUnder(prefix: string, validRoots: Iterable<strin
     // localStorage 不可用时跳过，只是少了清理。
   }
   for (const key of [...fallback.keys()]) {
-    if (!key.startsWith(normalized) || key === normalized || valid.has(key)) continue
+    const lower = key.toLowerCase()
+    if ((lower !== normalized && !lower.startsWith(`${normalized}\\`)) || lower === normalized || valid.has(lower)) continue
     fallback.delete(key)
     removed += 1
   }
   return removed
+}
+
+/** 列出当前全部开发目录与会话映射，用于会话中心归属和旧数据兼容。 */
+export function listDevSessionBindings(): Array<[root: string, sessionId: string]> {
+  const result: Array<[string, string]> = []
+  const seen = new Set<string>()
+  try {
+    for (const [key, value] of Object.entries(readBindings())) {
+      if (typeof value !== 'string' || !value) continue
+      seen.add(key)
+      result.push([key, fallback.get(key) ?? value])
+    }
+  } catch {
+    // 读不到 localStorage 时退回内存兜底。
+  }
+  for (const [key, value] of fallback) {
+    if (!seen.has(key)) result.push([key, value])
+  }
+  return result
 }

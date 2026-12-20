@@ -13,6 +13,7 @@ import {
   writeDesignTheme,
 } from '../design/static-server.js'
 import { captureVersion, listVersions, restoreVersion } from '../design/versions.js'
+import { resolveDesignRoot } from './registry.js'
 
 function serverKey(root) {
   return resolve(root).toLowerCase().replace(/[\\/]+$/, '')
@@ -209,10 +210,8 @@ export const designMethods = {
   },
 
   async broadcastDesignOpen(root, reason) {
-    // 工具/关键词传项目根，路由传设计目录；统一落到 <root>/design。
-    const target = basename(resolve(root)).toLowerCase() === 'design'
-      ? resolve(root)
-      : join(resolve(root), 'design')
+    // 已登记设计项目或 design 目录直接使用；开发项目根仍落到 <root>/design。
+    const target = resolveDesignRoot(root, root, this.workbenchRegistry)
     const info = await this.ensureDesignServer(target)
     this.broadcast({
       type: 'design',

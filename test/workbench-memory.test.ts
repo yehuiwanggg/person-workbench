@@ -89,8 +89,8 @@ test('项目记忆拒绝重复内容、未知类型和越界文本', () => {
 test('项目记忆自动提炼和自动写入开关按项目持久化，普通写操作不会重置', () => {
   const fixture = createStore()
   try {
-    assert.equal(fixture.store.read(fixture.root).autoExtract, false)
-    assert.equal(fixture.store.read(fixture.root).autoWrite, false)
+    assert.equal(fixture.store.read(fixture.root).autoExtract, true)
+    assert.equal(fixture.store.read(fixture.root).autoWrite, true)
     assert.equal(fixture.store.setAutoExtract(fixture.root, true).autoExtract, true)
     assert.equal(fixture.store.setAutoWrite(fixture.root, true).autoWrite, true)
     fixture.store.add({ root: fixture.root, kind: 'note', text: '开关不应被写记忆重置' })
@@ -99,8 +99,8 @@ test('项目记忆自动提炼和自动写入开关按项目持久化，普通�
     assert.equal(afterAdd.autoWrite, true)
     const otherRoot = join(fixture.dir, 'other-auto')
     mkdirSync(otherRoot)
-    assert.equal(fixture.store.read(otherRoot).autoExtract, false)
-    assert.equal(fixture.store.read(otherRoot).autoWrite, false)
+    assert.equal(fixture.store.read(otherRoot).autoExtract, true)
+    assert.equal(fixture.store.read(otherRoot).autoWrite, true)
     // 关掉自动提炼必须同时关掉自动写入，避免下次打开时悄悄恢复无审核写入。
     const disabled = fixture.store.setAutoExtract(fixture.root, false)
     assert.equal(disabled.autoExtract, false)
@@ -459,8 +459,10 @@ test('自动提炼只在项目开关打开且冷却结束后触发', async () =>
   })
   try {
     service.syncProjectContext(fixture.root)
+    service.setGlobalAutoExtract(false)
+    service.setAutoExtract(fixture.root, false)
     await service.maybeAutoExtract('session-test')
-    assert.equal(extracts, 0, '默认关闭时不能自动提炼')
+    assert.equal(extracts, 0, '显式关闭时不能自动提炼')
 
     service.setAutoExtract(fixture.root, true)
     await service.maybeAutoExtract('session-test')
@@ -500,7 +502,8 @@ test('记忆快照截断前优先保留规则和决策', () => {
     item('expired-rule', 'rule', at(300_000)),
   ]
   items.at(-1)!.validUntil = at(1)
-  const snapshot = snapshotMemoryItems(items, now)
+  assert.equal(snapshotMemoryItems(items, now).length, 37)
+  const snapshot = snapshotMemoryItems(items, now, 30)
   assert.equal(snapshot.length, 30)
   assert.deepEqual(snapshot.slice(0, 2).map(entry => entry.id), ['late-rule', 'late-decision'])
   assert.equal(snapshot.some(entry => entry.id === 'expired-rule'), false)
@@ -534,7 +537,7 @@ test('全局记忆与项目记忆隔离，并从工作台服务读取', () => {
     const afterToggle = service.getOverview(otherRoot)
     assert.equal(afterToggle.global.autoExtract, true)
     assert.equal(afterToggle.global.autoWrite, true)
-    assert.equal(afterToggle.project.autoExtract, false)
+    assert.equal(afterToggle.project.autoExtract, true)
   } finally {
     fixture.cleanup()
   }
@@ -576,6 +579,7 @@ test('全局记忆自动提炼会发送 global 范围并写入全局存储', asy
   })
   try {
     service.syncProjectContext(fixture.root)
+    service.setAutoExtract(fixture.root, false)
     service.setGlobalAutoExtract(true)
     service.setGlobalAutoWrite(true)
     await service.maybeAutoExtract('global-session')
@@ -691,7 +695,7 @@ test('迁移不会把活跃项目记忆并进全局的同名墓碑', () => {
   }
 })
 
-test('工作台服务启动时自动把旧项目记忆迁入全局记忆', () => {
+test('工作台启动和重启均保持项目范围，不再自动迁到全局', () => {
   const fixture = createStore()
   try {
     const projectDir = join(fixture.dir, 'startup-project-store')
@@ -705,16 +709,16 @@ test('工作台服务启动时自动把旧项目记忆迁入全局记忆', () =>
       enginePort: () => null,
     })
     const overview = service.getOverview(fixture.root)
-    assert.equal(overview.global.items.some(item => item.text === '项目里的历史规则'), true)
-    assert.equal(overview.project.items.some(item => item.text === '项目里的历史规则'), false)
-    assert.equal(existsSync(join(projectDir, '.migrated-to-global')), true)
+    assert.equal(overview.global.items.some(item => item.text === '项目里的历史规则'), false)
+    assert.equal(overview.project.items.some(item => item.text === '项目里的历史规则'), true)
+    assert.equal(existsSync(join(projectDir, '.migrated-to-global')), false)
 
     const restarted = new WorkbenchMemoryService(fixture.dir, {
       projectMemoryDir: projectDir,
       globalMemoryDir: globalDir,
       enginePort: () => null,
     })
-    assert.equal(restarted.getOverview(fixture.root).global.items.filter(item => item.text === '项目里的历史规则').length, 1)
+    assert.equal(restarted.getOverview(fixture.root).project.items.filter(item => item.text === '项目里的历史规则').length, 1)
   } finally {
     fixture.cleanup()
   }

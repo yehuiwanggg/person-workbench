@@ -6,6 +6,7 @@ import { designMethods } from './lib/workbench/design.js'
 import { codeFlowMethods } from './lib/workbench/editflow.js'
 import { registerDesignTool } from './lib/design/tool.js'
 import { registerVideoTools } from './lib/video/tool.js'
+import { sessionContextLines } from './lib/workbench/registry.js'
 import { registerRunTool } from './lib/workbench/tool-run.js'
 import { registerPreviewTool } from './lib/workbench/tool-preview.js'
 import {
@@ -457,7 +458,8 @@ export function apply(ctx, config) {
         interpolate: false,
         text: (context) => {
           const cwd = context?.session?.header?.cwd || context?.agent?.session?.header?.cwd
-          return capabilitySectionText(designScreensFor(cwd))
+          const registry = workbench.workbenchRegistry || null
+          return capabilitySectionText(designScreensFor(cwd, Date.now(), registry), sessionContextLines(cwd, registry))
         },
       })
       if (typeof disposer === 'function') inner.effect(() => disposer, 'dev-workbench: capability prompt')

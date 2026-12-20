@@ -519,14 +519,24 @@ const api: PersonWorkbenchApi = {
       ipcRenderer.invoke('design:export-image', request) as Promise<DesignExportResult | null>,
   },
   workbench: {
-    ensureWorkspace: (id: 'design' | 'memory') =>
+    ensureWorkspace: (id: 'design' | 'memory' | 'video') =>
       ipcRenderer.invoke('workbench:ensure-workspace', id) as Promise<string>,
+    createDesignProject: (name: string) =>
+      ipcRenderer.invoke('workbench:create-design-project', name) as Promise<string>,
+    resolveDesignRoot: (picked: string) =>
+      ipcRenderer.invoke('workbench:resolve-design-root', picked) as Promise<string>,
+    writeDesignLink: (input) =>
+      ipcRenderer.invoke('workbench:write-design-link', input) as Promise<void>,
   },
   memory: {
     overview: (root: string | null) =>
       ipcRenderer.invoke('memory:overview', root) as Promise<MemoryOverview>,
+    rate: (root, id, rating) => ipcRenderer.invoke('memory:rate', root, id, rating),
+    restore: (root, id) => ipcRenderer.invoke('memory:restore', root, id),
     syncProject: (root: string) =>
       ipcRenderer.invoke('memory:project:sync', root) as Promise<void>,
+    registerProjectRoots: (roots: string[]) =>
+      ipcRenderer.invoke('memory:project:register-roots', roots) as Promise<void>,
     addProjectItem: (input: ProjectMemoryInput) =>
       ipcRenderer.invoke('memory:project:add', input) as Promise<MemoryOverview>,
     updateProjectItem: (input: ProjectMemoryUpdateInput) =>

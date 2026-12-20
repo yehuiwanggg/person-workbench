@@ -21,7 +21,7 @@ export interface SessionWorkbenchNode {
 
 export interface SessionSelection {
   workbench: WorkbenchId
-  /** null 表示该工作台全部会话；开发工作台下表示所有项目。 */
+  /** null 表示该工作台全部会话；其他工作台下表示所有项目。 */
   cwd: string | null
 }
 
@@ -36,10 +36,22 @@ function basename(value: string): string {
   return parts[parts.length - 1] ?? ''
 }
 
+/** 与开发工作台一致的路径归一化：统一分隔符与大小写，Windows 等价路径只算一个项目。 */
+export function sessionPathKey(value: string): string {
+  return String(value || '').trim().replace(/[\\/]+/g, '\\').replace(/\\+$/, '').toLowerCase()
+}
+
 function sameRoot(left: string, right: string): boolean {
-  const normalize = (value: string): string =>
-    value.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
-  return normalize(left) === normalize(right)
+  const a = sessionPathKey(left)
+  const b = sessionPathKey(right)
+  return Boolean(a && b && a === b)
+}
+
+export function isArchivedSession(
+  session: WorkbenchSessionSummary,
+  archived: Record<string, boolean>,
+): boolean {
+  return session.archived === true || Boolean(archived[session.id])
 }
 
 export function filterSessions(
@@ -48,7 +60,7 @@ export function filterSessions(
 ): WorkbenchSessionSummary[] {
   const text = filter.query.trim().toLowerCase()
   return sessions
-    .filter((session) => filter.showArchived || !filter.archived[session.id])
+    .filter((session) => filter.showArchived || !isArchivedSession(session, filter.archived))
     .filter((session) => {
       if (!text) return true
       return [session.title, session.projectName, session.cwd, session.summary]
@@ -64,7 +76,7 @@ export function groupSessionsByProject(
 ): SessionGroup[] {
   const map = new Map<string, SessionGroup>()
   for (const session of sessions) {
-    const key = session.cwd || ''
+    const key = sessionPathKey(session.cwd) || ''
     const existing = map.get(key)
     if (existing) {
       existing.sessions.push(session)
@@ -94,25 +106,22 @@ export function buildSessionTree(
   sessions: WorkbenchSessionSummary[],
   currentRoot: string | null,
 ): SessionWorkbenchNode[] {
-  // 视频工作台与开发/设计共用项目会话（workbench 仍登记为 dev），
-  // 不存在独立的 video 会话组；这里过滤掉，避免会话中心出现永远为空的分类。
-  return WORKBENCHES.filter((workbench) => workbench.id !== 'video').map((workbench) => {
+  // 每个工作台都是独立分类：视频、设计会话不再并入开发。
+  return WORKBENCHES.map((workbench) => {
     const scoped = sessions.filter((session) => session.workbench === workbench.id)
     return {
       id: workbench.id,
       label: workbench.label,
       count: scoped.length,
-      groups: workbench.id === 'dev' ? groupSessionsByProject(scoped, currentRoot) : [],
+      groups: workbench.id === 'memory' ? [] : groupSessionsByProject(scoped, currentRoot),
     }
   })
 }
 
-export function defaultSelection(activeWorkbench: WorkbenchId, devRoot: string | null): SessionSelection {
-  // 视频工作台复用项目会话，会话中心打开时落在「开发」分类。
-  const workbench: WorkbenchId = activeWorkbench === 'video' ? 'dev' : activeWorkbench
+export function defaultSelection(activeWorkbench: WorkbenchId, currentRoot: string | null): SessionSelection {
   return {
-    workbench,
-    cwd: workbench === 'dev' ? devRoot : null,
+    workbench: activeWorkbench,
+    cwd: activeWorkbench === 'memory' ? null : currentRoot,
   }
 }
 
@@ -122,7 +131,8 @@ export function selectionSessions(
 ): WorkbenchSessionSummary[] {
   return sessions.filter((session) => {
     if (session.workbench !== selection.workbench) return false
-    if (selection.workbench !== 'dev' || selection.cwd === null) return true
+    if (selection.workbench === 'memory' || selection.cwd === null) return true
+    if (selection.cwd === '') return !session.cwd
     return sameRoot(session.cwd, selection.cwd)
   })
 }
@@ -177,11 +187,11 @@ export function buildSessionPages(
   pageSize = SESSION_PAGE_SIZE,
 ): SessionGroup[][] {
   const scoped = selectionSessions(sessions, selection)
-  if (selection.workbench === 'dev' && selection.cwd === null) {
+  if (selection.workbench !== 'memory' && selection.cwd === null) {
     return paginateByGroups(groupSessionsByProject(scoped, currentRoot), pageSize)
   }
   const label =
-    selection.workbench === 'dev'
+    selection.workbench !== 'memory'
       ? selection.cwd === ''
         ? '未关联项目'
         : scoped[0]?.projectName?.trim() || basename(selection.cwd ?? '') || '项目'

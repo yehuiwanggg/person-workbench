@@ -1,16 +1,7 @@
 import { mkdirSync } from 'node:fs'
-import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
+import { resolveDesignRoot } from '../workbench/registry.js'
 
 const KINDS = ['web', 'app', 'tablet', 'poster', 'slides', 'email']
-
-function resolveRoot(input, cwd) {
-  const raw = typeof input === 'string' ? input.trim() : ''
-  if (!raw) return join(cwd, 'design')
-  const abs = isAbsolute(raw) ? resolve(raw) : resolve(cwd, raw)
-  // 允许模型直接传刚写的 index.html；目录取文件所在目录。
-  if (/\.html?$/i.test(abs)) return dirname(abs)
-  return basename(abs).toLowerCase() === 'design' ? abs : join(abs, 'design')
-}
 
 async function sessionCwd(ctx, exec) {
   const session = exec?.agent?.session
@@ -50,14 +41,14 @@ export function registerDesignTool(ctx, wb) {
   return tools.register({
     name: 'design_open',
     description:
-      '在 Person Workbench 的设计工作台打开项目的 design/ 目录。用户要求做界面/页面/原型，或你刚写完 design/ 下的 HTML 时调用；调用后左侧会显示设计画布。',
+      '在 Person Workbench 的设计工作台打开设计目录。设计工作台独立管理设计项目：独立设计会话省略 path 时使用当前设计项目目录；从开发项目发起设计时省略 path 会使用当前项目的 design/。用户要求做界面/页面/原型，或你刚写完设计稿 HTML 时调用；调用后左侧会显示设计画布。归属不清时先向用户确认是为当前开发项目设计、关联已有设计项目，还是独立设计。',
     parameters: {
       type: 'object',
       properties: {
         path: {
           type: 'string',
           description:
-            '可选。设计目录、项目根目录或刚写的 HTML 文件路径（绝对路径或相对会话目录）。省略时用当前会话目录下的 design/。',
+            '可选。设计目录、项目根目录或刚写的 HTML 文件路径（绝对路径或相对会话目录）。省略时：当前会话属于设计项目则用该设计项目目录，属于开发项目则用其 design/ 子目录。',
         },
         kind: {
           type: 'string',
@@ -82,7 +73,7 @@ export function registerDesignTool(ctx, wb) {
     },
     async execute(args, exec) {
       const cwd = await sessionCwd(ctx, exec)
-      const root = resolveRoot(args && typeof args === 'object' ? args.path : '', cwd)
+      const root = resolveDesignRoot(args && typeof args === 'object' ? args.path : '', cwd, wb.workbenchRegistry)
       mkdirSync(root, { recursive: true })
       const info = await wb.ensureDesignServer(root)
       // 打开前留一版，用户改坏了可以回到模型动手前。

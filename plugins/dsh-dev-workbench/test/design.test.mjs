@@ -231,18 +231,27 @@ try {
       designSignals: new Map(),
       sessionRoots: new Map(),
       lastRoot: '',
+      workbenchRegistry: {
+        dev: [{ root: toolRoot, name: '演示项目' }],
+        design: [{ root: join(toolRoot, 'design'), name: '演示设计' }],
+      },
       broadcastDesignOpen: async (target, reason) => { calls.push({ target, reason }) },
     }
     const session = { id: 'session-keyword', cwd: toolRoot }
     eventsMethods.maybeDesignFromUserMessage.call(fake, session, '帮我设计一下登录页')
     await new Promise((resolve) => setTimeout(resolve, 10))
-    assert.deepEqual(calls, [{ target: toolRoot, reason: 'keyword' }])
+    // 开发会话里的设计关键词不再自动抢占前台或落到最近开发目录，交给模型显式调用 design_open。
+    assert.deepEqual(calls, [])
+    const designSession = { id: 'session-design-keyword', cwd: join(toolRoot, 'design') }
+    eventsMethods.maybeDesignFromUserMessage.call(fake, designSession, '帮我设计一下登录页')
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    assert.deepEqual(calls, [{ target: join(toolRoot, 'design'), reason: 'keyword' }])
     // 同一会话 30 秒内不重复触发。
-    eventsMethods.maybeDesignFromUserMessage.call(fake, session, '再画个界面')
+    eventsMethods.maybeDesignFromUserMessage.call(fake, designSession, '再画个界面')
     await new Promise((resolve) => setTimeout(resolve, 10))
     assert.equal(calls.length, 1)
     // 单独一个“设计”是开发讨论，不切设计 tab。
-    eventsMethods.maybeDesignFromUserMessage.call(fake, { id: 'session-2', cwd: toolRoot }, '设计模式怎么用')
+    eventsMethods.maybeDesignFromUserMessage.call(fake, { id: 'session-2', cwd: join(toolRoot, 'design') }, '设计模式怎么用')
     await new Promise((resolve) => setTimeout(resolve, 10))
     assert.equal(calls.length, 1)
   } finally {

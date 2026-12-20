@@ -1,0 +1,174 @@
+.capability-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.capability-group-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+  color: #7b887f;
+  font-size: 10px;
+}
+
+.capability-group-title span {
+  color: #9aa59e;
+}
+
+.capability-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 8px;
+}
+
+.capability-card {
+  min-width: 0;
+  padding: 10px 11px;
+  border: 1px solid #e3e8e4;
+  border-radius: 8px;
+  background: #ffffff;
+}
+
+.capability-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.capability-name {
+  color: #28332d;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.memory-badge {
+  flex: 0 0 auto;
+  padding: 0 6px;
+  border-radius: 8px;
+  font-size: 10px;
+  line-height: 16px;
+}
+
+.memory-badge.is-ready {
+  background: #eaf3ee;
+  color: #2f6b57;
+}
+
+.memory-badge.is-planned {
+  background: #f7efe5;
+  color: #8a6a45;
+}
+
+.capability-detail {
+  margin-top: 5px;
+  color: #6f7c74;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.capability-id {
+  margin-top: 7px;
+  color: #9aa59e;
+  font-family: ui-monospace, 'Cascadia Code', Consolas, monospace;
+  font-size: 10px;
+}
+
+.activity-list {
+  overflow: hidden;
+  border: 1px solid #e5eae6;
+  border-radius: 8px;
+  background: #ffffff;
+}
+
+.activity-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 8px 11px;
+  border-bottom: 1px solid #edf0ee;
+}
+
+.activity-row:last-child {
+  border-bottom: 0;
+}
+
+.activity-time {
+  flex: 0 0 92px;
+  padding-top: 2px;
+  color: #8a968e;
+  font-size: 10px;
+}
+
+.activity-area {
+  flex: 0 0 auto;
+  margin-top: 1px;
+  padding: 1px 6px;
+  border-radius: 8px;
+  background: #eef1ef;
+  color: #66736b;
+  font-size: 10px;
+}
+
+.activity-area.area-dev {
+  background: #eaf3ee;
+  color: #2f6d58;
+}
+
+.activity-area.area-memory {
+  background: #eef0f6;
+  color: #55658a;
+}
+
+.activity-area.area-design {
+  background: #f7efe5;
+  color: #8a6a45;
+}
+
+.activity-main {
+  min-width: 0;
+}
+
+.activity-title {
+  color: #2c3630;
+  font-size: 12px;
+}
+
+.activity-detail {
+  max-width: 100%;
+  margin-top: 2px;
+  overflow: hidden;
+  color: #8a968e;
+  font-size: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.activity-pager {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 6px 11px;
+  border-top: 1px solid #edf0ee;
+  background: #fafbfa;
+}
+
+.activity-page-button {
+  height: 24px;
+  padding: 0 10px;
+  font-size: 11px;
+}
+
+.activity-page-button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.activity-page-status {
+  color: #8a968e;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}

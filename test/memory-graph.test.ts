@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { buildMemoryGraph } from '../src/renderer/src/features/memory/memory-graph'
+import { sameMemoryLayout } from '../src/renderer/src/features/memory/memory-layout'
 import type {
   ProjectMemoryCandidate,
   ProjectMemoryItem,
@@ -127,6 +128,30 @@ test('删除的条目不进入星图，历史条目降低透明度', () => {
   assert.equal(graph.nodes[0].opacity, 0.32)
 })
 
+test('权重增加让星图节点更大更亮，位置不变，历史或归档仍淡化', () => {
+  const at = '2026-11-01T00:00:00.000Z'
+  const base = item('one', 'rule', at, '约定')
+  function point(weight: number, status: ProjectMemoryStatus = 'active') {
+    return buildMemoryGraph([{
+      ...base, status,
+      learning: {
+        weight, rating: null, ratedAt: null, injectionCount: 0, effectiveUseCount: 0,
+        lastInjectedAt: null, lastUsedAt: null, correctionCount: 0, protected: false,
+        observedAt: at, archivedAt: status === 'archived' ? at : null, sourceProjectId: null,
+      },
+    }], []).nodes[0]
+  }
+  const low = point(0)
+  const high = point(100)
+  const legacy = buildMemoryGraph([base], []).nodes[0]
+  assert.ok(low.radius < legacy.radius && legacy.radius < high.radius)
+  assert.ok(low.opacity < high.opacity && high.opacity <= 1)
+  assert.deepEqual([low.x, low.y, low.z], [high.x, high.y, high.z])
+  assert.equal(point(150).radius, high.radius)
+  assert.equal(point(-10).radius, low.radius)
+  assert.ok(point(100, 'archived').opacity < low.opacity)
+})
+
 test('超过 20 个主题时合并为其他，单个节点的主题仍保留', () => {
   const items = Array.from({ length: 22 }, (_, index) =>
     item(`m${index}`, 'note', `2026-11-${String((index % 20) + 1).padStart(2, '0')}T00:00:00.000Z`, `主题 ${index}`),
@@ -137,6 +162,20 @@ test('超过 20 个主题时合并为其他，单个节点的主题仍保留', (
   const merged = graph.nodes.filter(node => node.cluster === '__other__')
   assert.ok(merged.length >= 1)
   assert.ok(merged.every(node => node.topic.startsWith('主题 ')))
+})
+
+test('评分和亮度变化复用星图视角，节点、位置和关系变化时重建', () => {
+  const at = '2026-11-01T00:00:00.000Z'
+  const entries = [item('a', 'note', at, '笔记'), item('b', 'note', at, '笔记')]
+  const graph = buildMemoryGraph(entries, [])
+  const updated = buildMemoryGraph(entries, [])
+  updated.nodes[0].opacity = 0.55
+  updated.nodes[0].radius = 0.14
+  assert.ok(sameMemoryLayout(graph, updated))
+  assert.ok(!sameMemoryLayout(graph, { ...updated, edges: [] }))
+  assert.ok(!sameMemoryLayout(graph, buildMemoryGraph(entries.slice(1), [])))
+  updated.nodes[0].x += 1
+  assert.ok(!sameMemoryLayout(graph, updated))
 })
 
 test('每个节点最多 4 条连线且不重复', () => {

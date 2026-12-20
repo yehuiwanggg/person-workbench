@@ -21,18 +21,22 @@ import {
   selectMemoryContext,
 } from '../memory-api.js'
 import { describePayload, eventTime, userMessageText, previewArgs, safeJson, ACTIVITY_RING } from './common.js'
+import { resolveWorkbenchContext } from './registry.js'
 
 function normalizeMemorySnapshotItems(raw) {
     return (Array.isArray(raw) ? raw : [])
       .slice(0, MEMORY_CONTEXT_MAX_ITEMS)
       .filter(item => item && typeof item === 'object')
-      .filter(item => MEMORY_KIND_LABELS[item.kind] !== undefined)
+      .filter(item => Object.hasOwn(MEMORY_KIND_LABELS, item.kind))
+      .filter(item => (item.status ?? 'active') === 'active' && item.rating !== 1)
       .map(item => ({
         id: clip(String(item.id || ''), 80),
         kind: item.kind,
         text: clip(String(item.text || ''), 8000),
         topic: item.topic ? clip(String(item.topic), 40) : null,
-        status: typeof item.status === 'string' ? item.status : 'active',
+        status: 'active',
+        rating: Number.isInteger(item.rating) && item.rating >= 1 && item.rating <= 5 ? item.rating : null,
+        weight: Number.isFinite(item.weight) ? Math.max(0, Math.min(100, item.weight)) : 50,
         updatedAt: typeof item.updatedAt === 'string' ? item.updatedAt : '',
         validUntil: typeof item.validUntil === 'string' ? item.validUntil : null,
       }))
@@ -124,16 +128,12 @@ export function memoryItemsFor(agent) {
 export async function searchMemory(root, query, scope = 'project') {
     const text = String(query || '').trim()
     if (!text) return []
-    let context = null
-    if (scope === 'global') {
-      context = this.globalMemoryContext
-    } else {
-      const key = memoryPathKey(root)
-      context = key ? this.memoryContexts.get(key) : null
-    }
-    if (!context) return []
+    const key = memoryPathKey(root)
+    const contextForScope = () => scope === 'global' ? this.globalMemoryContext : this.memoryContexts.get(key)
+    if (!contextForScope()?.items.length) return []
     const extraTerms = await expandMemoryQuery(this.ctx, text)
-    return selectMemoryContext(context, text, Date.now(), extraTerms)
+    // 扩词期间可能收到新评分或归档快照，不能继续用查询开始时的旧条目。
+    return selectMemoryContext(contextForScope(), text, Date.now(), extraTerms, { relatedOnly: true })
   }
 
 export function memoryInjectionState(key) {
@@ -149,17 +149,26 @@ export function memoryInjectionState(key) {
     return state
   }
 
-export function recordMemoryInjection(sessionId, mode, items, chars) {
+export function recordMemoryInjection(sessionId, mode, items, chars, project) {
+    const at = Date.now()
     this.memoryInjectionTraces.push({
-      sessionId,
+      sessionId: sessionId || project?.root || 'global',
       mode,
       ids: items.map(item => item.id).filter(Boolean),
       chars,
-      at: Date.now(),
+      at,
     })
     if (this.memoryInjectionTraces.length > MEMORY_INJECT_TRACE_MAX) {
       this.memoryInjectionTraces.splice(0, this.memoryInjectionTraces.length - MEMORY_INJECT_TRACE_MAX)
     }
+    // 按原对象区分范围，避免不同存储的相同 id 串账。只汇报实际拼入上下文的条目。
+    const projectIds = [], globalIds = []
+    for (const item of items) {
+      if (!item.id) continue
+      const ids = project?.items.includes(item) ? projectIds : globalIds
+      ids.push(item.id)
+    }
+    this.broadcast({ type: 'memory-injection', sessionId, root: project?.root ?? null, projectIds, globalIds, at })
   }
 
   /**
@@ -199,10 +208,11 @@ export function injectMemoryContext({ agent, messages, step }, decision, extraTe
       if (key) state.injectedTexts.add(key)
     }
     this.recordMemoryInjection(
-      sessionId || context.root || 'global',
+      sessionId,
       initial ? 'initial' : 'followup',
       formatted.usedItems,
       text.length,
+      merged.project,
     )
 
     // 这里不依赖 @deepseek-ai/dsh-llm 的 createUserMessage：插件包没有声明
@@ -418,7 +428,8 @@ export function setRecordContext(sessionId, text) {
     }
 
     listen('api-session/status', (sessionId, running) => {
-      this.broadcast({ type: 'session', sessionId: String(sessionId || ''), running: Boolean(running) })
+      const cwd = this.findSession(sessionId)?.header?.cwd
+      this.broadcast({ type: 'session', sessionId: String(sessionId || ''), running: Boolean(running), cwd })
     })
   }
 
@@ -554,7 +565,7 @@ export function timelineFromSession(session, limit) {
 
   /** 会话 id 在宿主里可能带 / 不带 `session-` 前缀，两个写法都试。 */
 export function findSession(requested) {
-    const sessions = this.ctx.get('sessions')
+    const sessions = this.ctx.get?.('sessions')
     if (!sessions || typeof sessions.get !== 'function') return null
     const bare = String(requested || '').replace(/^session-/, '')
     return sessions.get(requested) || sessions.get(`session-${bare}`) || sessions.get(bare) || null
@@ -625,10 +636,10 @@ export function ingestSessionEvent(session, event) {
     // 所以按钮的「进行中」必须挂在这条会话状态上——只在 sendToAgent 返回时清掉会
     // 让按钮在 AI 还在跑时提前恢复可点，用户就会以为没反应、重复点（见 M-009 反馈）。
     if (event.type === 'turn/start') {
-      this.broadcast({ type: 'session', sessionId, running: true })
+      this.broadcast({ type: 'session', sessionId, running: true, cwd: session?.header?.cwd })
     } else if (event.type === 'turn/end') {
       // 失败/取消也算结束：reason.kind 可能是 completed/error/cancel，一律回到空闲。
-      this.broadcast({ type: 'session', sessionId, running: false })
+      this.broadcast({ type: 'session', sessionId, running: false, cwd: session?.header?.cwd })
     }
   }
 
@@ -646,8 +657,12 @@ export function ingestSessionEvent(session, event) {
     const root =
       (session && typeof session.cwd === 'string' && session.cwd) ||
       (this.sessionRoots instanceof Map ? this.sessionRoots.get(sessionId) : '') ||
-      this.lastRoot
+      ''
     if (!root) return
+    // 只有设计会话里的设计讨论才自动打开画布；开发会话中的设计关键词交给模型显式
+    // 调用 design_open（并先确认归属），避免用最近开发根目录建项目或抢走前台。
+    const context = resolveWorkbenchContext(root, this.workbenchRegistry)
+    if (!context || context.workbench !== 'design') return
     if (!(this.designSignals instanceof Map)) this.designSignals = new Map()
     const now = Date.now()
     const last = this.designSignals.get(sessionId) || 0

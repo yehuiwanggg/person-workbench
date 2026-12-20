@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactElement } from 'react'
 import type { VideoProjectSummary, VideoWorkbenchTab } from '../../../../shared/video'
 import { ModelsView } from './ModelsView'
@@ -8,18 +8,27 @@ import { TimelineView } from './TimelineView'
 import { WorkflowView } from './WorkflowView'
 import { useVideoWorkbench } from './useVideoWorkbench'
 import { formatClock, providerIsReady } from './video-ui'
+import { samePath } from '../dev-workbench/project-path'
 import './video.css'
 import './video-polish.css'
 
+type ProjectEntry = VideoProjectSummary & { workspaceRoot: string }
+
 interface VideoWorkbenchPaneProps {
-  /** 视频工作区：<项目>/video，数据文件直接放在该目录下。 */
-  workspaceRoot: string | null
+  /** 视频工作台自己的工作区列表：独立默认工作区在前，兼容旧布局的工作区在后。 */
+  workspaces: string[]
+  /** 新建视频项目时使用的独立工作区。 */
+  defaultWorkspaceRoot: string | null
+  /** 壳层记住的上次选中片子。 */
+  initialProjectRoot?: string | null
   active: boolean
   onHandoff: (text: string) => Promise<boolean>
-  /** 当前打开的视频项目目录变化时回报给壳层，让右侧会话跟着切。 */
-  onProjectChange?: (root: string) => void
+  /** 当前选中的片子变化时回报，壳层据此恢复或切换该片子的独立会话。 */
+  onProjectChange?: (root: string, workspaceRoot: string, name: string) => void
   /** 视频项目被删除时回报，壳层据此清掉会话映射。 */
   onProjectDeleted?: (root: string) => void
+  /** 选择一个本地目录作为新的视频工作区。 */
+  onAddWorkspace?: () => Promise<string | null>
 }
 
 const TABS: Array<{ id: VideoWorkbenchTab; label: string }> = [
@@ -30,77 +39,113 @@ const TABS: Array<{ id: VideoWorkbenchTab; label: string }> = [
   { id: 'models', label: '模型' },
 ]
 
+async function loadAllProjects(workspaces: string[]): Promise<ProjectEntry[]> {
+  const seen = new Set<string>()
+  const lists = await Promise.all(
+    workspaces.map(async (workspaceRoot) => {
+      try {
+        const rows = await window.personWorkbench.video.listProjects({ workspaceRoot })
+        return rows.map((row) => ({ ...row, workspaceRoot }))
+      } catch {
+        return []
+      }
+    }),
+  )
+  const merged: ProjectEntry[] = []
+  for (const row of lists.flat()) {
+    const key = row.root.replace(/\\/g, '/').toLowerCase()
+    if (seen.has(key)) continue
+    seen.add(key)
+    merged.push(row)
+  }
+  return merged.sort((left, right) => (right.updatedAt || 0) - (left.updatedAt || 0))
+}
+
 export function VideoWorkbenchPane({
-  workspaceRoot, active, onHandoff, onProjectChange, onProjectDeleted,
+  workspaces, defaultWorkspaceRoot, initialProjectRoot, active, onHandoff, onProjectChange, onProjectDeleted, onAddWorkspace,
 }: VideoWorkbenchPaneProps): ReactElement | null {
-  // 一个视频工作区可以有多条片子（projects/<id>/），页面内部记住当前打开哪一条。
-  // 切换只换视频项目的数据源，不切右侧 DSH 会话——会话绑定是单独一步。
-  const [projects, setProjects] = useState<VideoProjectSummary[]>([])
-  const [projectRoot, setProjectRoot] = useState<string | null>(null)
+  const [projects, setProjects] = useState<ProjectEntry[]>([])
+  const [projectRoot, setProjectRoot] = useState<string | null>(initialProjectRoot ?? null)
+  const [listLoading, setListLoading] = useState(false)
+  const [listError, setListError] = useState<string | null>(null)
   const [creating, setCreating] = useState(false)
   const [draftName, setDraftName] = useState('')
   const [creatingBusy, setCreatingBusy] = useState(false)
-  const [confirmDelete, setConfirmDelete] = useState(false)
+  // 删除确认绑定具体片子的目录和名称，切换片子立即失效。
+  const [confirmDelete, setConfirmDelete] = useState<{ root: string; name: string } | null>(null)
   const [renaming, setRenaming] = useState(false)
   const [renameDraft, setRenameDraft] = useState('')
   const [renameBusy, setRenameBusy] = useState(false)
-  const controller = useVideoWorkbench(projectRoot, active)
-  const { state, loading, error, notice, busy, exportProgress, inspectProgress, pipelineProgress, refresh, run, setNotice, clearError } = controller
   const [tab, setTab] = useState<VideoWorkbenchTab>('workflow')
+  const selectedRootRef = useRef<string | null>(projectRoot)
+  selectedRootRef.current = projectRoot
+  const onProjectChangeRef = useRef(onProjectChange)
+  onProjectChangeRef.current = onProjectChange
+  const workspacesKey = workspaces.join('\n')
 
+  const controller = useVideoWorkbench(projectRoot, active)
+  const {
+    state, loading, ready, error, notice, busy, exportProgress, inspectProgress, pipelineProgress,
+    refresh, run, setNotice, clearError,
+  } = controller
+
+  const currentEntry = useMemo(
+    () => projects.find((item) => projectRoot && samePath(item.root, projectRoot)) ?? null,
+    [projects, projectRoot],
+  )
+
+  const reportSelection = useCallback((root: string, list: ProjectEntry[]): void => {
+    const entry = list.find((item) => samePath(item.root, root))
+    if (entry) onProjectChangeRef.current?.(entry.root, entry.workspaceRoot, entry.name)
+  }, [])
+
+  // 换片子就重置所有确认/编辑状态与页面内步骤，旧片子的数据不会带到新片子。
   useEffect(() => {
     setTab('workflow')
+    setConfirmDelete(null)
+    setRenaming(false)
+    setRenameDraft('')
+    setCreating(false)
+    setDraftName('')
   }, [projectRoot])
 
-  // 项目一变就把目录回报给壳层：右侧会话要跟着换，Agent 的 cwd 才是当前这条片子。
-  useEffect(() => {
-    if (!projectRoot) return
-    onProjectChange?.(projectRoot)
-  }, [projectRoot, onProjectChange])
-
-  // 列出工作区里的片子：旧布局（video/ 本身）和多项目（video/projects/<id>）都在内。
-  useEffect(() => {
-    if (!active || !workspaceRoot) {
+  const reloadProjects = useCallback(async (preferredRoot?: string | null): Promise<void> => {
+    if (!workspaces.length) {
       setProjects([])
-      setProjectRoot(null)
+      setListError(null)
       return
     }
-    let cancelled = false
-    void window.personWorkbench.video.listProjects({ workspaceRoot })
-      .then((list) => {
-        if (cancelled) return
-        setProjects(list)
-        setProjectRoot((current) => {
-          if (current && list.some((item) => item.root === current)) return current
-          // 默认打开最近更新的那条；一条都没有时退回工作区本身（打开即新建默认项目）。
-          return list[0]?.root ?? workspaceRoot
-        })
-      })
-      .catch(() => {
-        if (cancelled) return
-        setProjects([])
-        setProjectRoot(workspaceRoot)
-      })
-    return () => { cancelled = true }
-  }, [workspaceRoot, active])
-
-  /**
-   * 重新拉项目列表。
-   *
-   * 「刷新」原来只重新读当前项目：在别处（DSH 会话、另一半窗口）新建的片子要切一次页
-   * 才会出现在下拉里。改成连同列表一起刷新。
-   */
-  const reloadProjects = async (): Promise<void> => {
-    if (!workspaceRoot) return
+    setListLoading(true)
+    setListError(null)
     try {
-      const list = await window.personWorkbench.video.listProjects({ workspaceRoot })
+      const list = await loadAllProjects(workspaces)
       setProjects(list)
-      setProjectRoot((current) => (
-        current && list.some((item) => item.root === current) ? current : list[0]?.root ?? workspaceRoot
-      ))
-    } catch {
-      // 列表刷新失败不影响当前项目的内容。
+      const current = preferredRoot ?? selectedRootRef.current ?? initialProjectRoot ?? null
+      const chosen = (current && list.find((item) => samePath(item.root, current))) || list[0] || null
+      if (chosen) {
+        setProjectRoot(chosen.root)
+        reportSelection(chosen.root, list)
+      } else {
+        setProjectRoot(null)
+      }
+    } catch (failure) {
+      setListError(failure instanceof Error ? failure.message : '读取视频项目失败')
+    } finally {
+      setListLoading(false)
     }
+  }, [workspaces, initialProjectRoot, reportSelection])
+
+  useEffect(() => {
+    if (!active) return
+    void reloadProjects()
+    // 工作区列表变化时重新枚举；selectedRootRef 保证用户选中的片子不会被后台列表更新替换。
+  }, [active, workspacesKey, reloadProjects])
+
+  const selectProject = (root: string): void => {
+    const entry = projects.find((item) => samePath(item.root, root))
+    if (!entry) return
+    setProjectRoot(entry.root)
+    reportSelection(entry.root, projects)
   }
 
   const reloadAll = async (): Promise<void> => {
@@ -108,16 +153,17 @@ export function VideoWorkbenchPane({
   }
 
   const createProject = async (): Promise<void> => {
+    const workspaceRoot = defaultWorkspaceRoot ?? workspaces[0] ?? null
     if (!workspaceRoot || creatingBusy) return
     const name = draftName.trim()
     if (!name) return
     setCreatingBusy(true)
     try {
       const created = await window.personWorkbench.video.createProject({ workspaceRoot, name })
-      const list = await window.personWorkbench.video.listProjects({ workspaceRoot })
+      const list = await loadAllProjects(workspaces)
       setProjects(list)
       setProjectRoot(created.root)
-      onProjectChange?.(created.root)
+      reportSelection(created.root, list)
       setCreating(false)
       setDraftName('')
       setNotice(`已新建视频项目：${name}`)
@@ -128,20 +174,23 @@ export function VideoWorkbenchPane({
     }
   }
 
-  /** 删除当前这条片子：只有 projects/ 下的才允许，删除后回到列表里剩下的第一条。 */
-  /** 改显示名：只动 project.json 里的 name，目录与会话绑定都不变。 */
   const renameProject = async (): Promise<void> => {
-    if (!projectRoot || renameBusy) return
+    const root = projectRoot
+    if (!root || renameBusy) return
     const name = renameDraft.trim()
     if (!name) return
     setRenameBusy(true)
     try {
-      const result = await window.personWorkbench.video.renameProject({ root: projectRoot, name })
+      const result = await window.personWorkbench.video.renameProject({ root, name })
       if (result?.message) setNotice(result.message)
-      setProjects((current) => current.map((item) => (item.root === projectRoot ? { ...item, name } : item)))
+      setProjects((current) => current.map((item) => (samePath(item.root, root) ? { ...item, name } : item)))
       setRenaming(false)
       setRenameDraft('')
-      await refresh()
+      if (selectedRootRef.current === root) {
+        const entry = projects.find((item) => samePath(item.root, root))
+        if (entry) onProjectChangeRef.current?.(entry.root, entry.workspaceRoot, name)
+        await refresh()
+      }
     } catch (failure) {
       setNotice(failure instanceof Error ? failure.message : '改名失败')
     } finally {
@@ -150,21 +199,39 @@ export function VideoWorkbenchPane({
   }
 
   const deleteProject = async (): Promise<void> => {
-    if (!workspaceRoot || !projectRoot || creatingBusy) return
+    const target = confirmDelete
+    if (!target || creatingBusy) return
+    if (!samePath(target.root, projectRoot)) {
+      setConfirmDelete(null)
+      return
+    }
+    const entry = projects.find((item) => samePath(item.root, target.root))
+    if (!entry) return
     setCreatingBusy(true)
     try {
-      const remaining = await window.personWorkbench.video.deleteProject({ workspaceRoot, root: projectRoot })
-      const removed = projectRoot
-      setProjects(remaining)
-      setProjectRoot(remaining[0]?.root ?? workspaceRoot)
-      setConfirmDelete(false)
-      onProjectDeleted?.(removed)
+      await window.personWorkbench.video.deleteProject({
+        workspaceRoot: entry.workspaceRoot,
+        root: target.root,
+      })
+      const list = await loadAllProjects(workspaces)
+      setProjects(list)
+      setConfirmDelete(null)
+      onProjectDeleted?.(target.root)
+      const next = list.find((item) => samePath(item.workspaceRoot, entry.workspaceRoot)) ?? list[0] ?? null
+      setProjectRoot(next?.root ?? null)
+      if (next) reportSelection(next.root, list)
       setNotice('视频项目已移到回收站')
     } catch (failure) {
       setNotice(failure instanceof Error ? failure.message : '删除视频项目失败')
     } finally {
       setCreatingBusy(false)
     }
+  }
+
+  const addWorkspace = async (): Promise<void> => {
+    if (!onAddWorkspace) return
+    const picked = await onAddWorkspace()
+    if (picked) await reloadProjects()
   }
 
   const providerSummary = useMemo(() => {
@@ -174,19 +241,58 @@ export function VideoWorkbenchPane({
     return `本地 ${localReady} 个可用 · 云 ${cloudReady} 个已配置`
   }, [state])
 
-  // projects/<id> 下的才是多项目里的片子；工作区本身不允许删。
-  const isMultiProject = Boolean(projectRoot) && projectRoot !== workspaceRoot
+  const isMultiProject = Boolean(currentEntry && !currentEntry.legacy && currentEntry.root !== currentEntry.workspaceRoot)
+  const confirmMatchesCurrent = Boolean(
+    confirmDelete && projectRoot && samePath(confirmDelete.root, projectRoot),
+  )
+  const actionLocked = busy || loading || !ready || creatingBusy
 
   if (!active) return null
 
-  if (!workspaceRoot) {
+  if (!projectRoot) {
     return (
       <div className="pane-video">
         <div className="video-workbench">
-          <div className="video-empty">
-            <b>还没有打开项目</b>
-            <span>先在「开发」工作台左侧打开一个项目目录，再回到「视频」页创建分镜和生成镜头。</span>
-          </div>
+          {listLoading ? (
+            <div className="video-loading">正在读取视频项目…</div>
+          ) : listError ? (
+            <div className="video-empty">
+              <b>视频项目读取失败</b>
+              <span>{listError}</span>
+              <button className="btn sm" type="button" onClick={() => void reloadProjects()}>重试</button>
+            </div>
+          ) : (
+            <div className="video-empty">
+              <b>还没有视频项目</b>
+              <span>视频工作台独立管理自己的项目，无需打开开发项目。新建一条片子，或打开已有的视频工作区。</span>
+              <div className="video-empty-actions">
+                <button className="btn sm primary" type="button" onClick={() => setCreating(true)}>新建视频项目</button>
+                {onAddWorkspace ? (
+                  <button className="btn sm" type="button" onClick={() => void addWorkspace()}>打开视频工作区</button>
+                ) : null}
+              </div>
+              {creating ? (
+                <div className="vproject-create">
+                  <input
+                    className="finput"
+                    autoFocus
+                    value={draftName}
+                    placeholder="新视频名称"
+                    aria-label="新视频名称"
+                    onChange={(event) => setDraftName(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter') void createProject()
+                      if (event.key === 'Escape') { setCreating(false); setDraftName('') }
+                    }}
+                  />
+                  <button className="btn sm primary" type="button" disabled={creatingBusy || !draftName.trim()} onClick={() => void createProject()}>
+                    {creatingBusy ? '创建中…' : '创建'}
+                  </button>
+                  <button className="btn sm ghost" type="button" onClick={() => { setCreating(false); setDraftName('') }}>取消</button>
+                </div>
+              ) : null}
+            </div>
+          )}
         </div>
       </div>
     )
@@ -196,12 +302,12 @@ export function VideoWorkbenchPane({
     return (
       <div className="pane-video">
         <div className="video-workbench">
-          {loading ? (
+          {loading || listLoading ? (
             <div className="video-loading">正在读取视频项目…</div>
           ) : (
             <div className="video-empty">
               <b>视频项目读取失败</b>
-              <span>{error || '请确认项目目录仍然可访问。'}</span>
+              <span>{error || listError || '请确认项目目录仍然可访问。'}</span>
               <button className="btn sm" type="button" onClick={() => void refresh()}>重试</button>
             </div>
           )}
@@ -216,7 +322,7 @@ export function VideoWorkbenchPane({
         key={`${state.root}-workflow`}
         root={state.root}
         state={state}
-        busy={busy}
+        busy={busy || !ready}
         exportProgress={exportProgress}
         inspectProgress={inspectProgress}
         run={run}
@@ -230,7 +336,7 @@ export function VideoWorkbenchPane({
         key={`${state.root}-storyboard`}
         root={state.root}
         state={state}
-        busy={busy}
+        busy={busy || !ready}
         exportProgress={exportProgress}
         inspectProgress={inspectProgress}
         run={run}
@@ -244,7 +350,7 @@ export function VideoWorkbenchPane({
         key={`${state.root}-timeline`}
         root={state.root}
         state={state}
-        busy={busy}
+        busy={busy || !ready}
         exportProgress={exportProgress}
         inspectProgress={inspectProgress}
         pipelineProgress={pipelineProgress}
@@ -259,7 +365,7 @@ export function VideoWorkbenchPane({
         key={`${state.root}-templates`}
         root={state.root}
         state={state}
-        busy={busy}
+        busy={busy || !ready}
         exportProgress={exportProgress}
         inspectProgress={inspectProgress}
         run={run}
@@ -273,7 +379,7 @@ export function VideoWorkbenchPane({
         key={`${state.root}-models`}
         root={state.root}
         state={state}
-        busy={busy}
+        busy={busy || !ready}
         exportProgress={exportProgress}
         inspectProgress={inspectProgress}
         run={run}
@@ -314,15 +420,15 @@ export function VideoWorkbenchPane({
             <select
               className="select vproject-select"
               value={projectRoot ?? state.root}
-              disabled={busy || creating}
-              onChange={(event) => setProjectRoot(event.target.value)}
+              disabled={actionLocked || creating || renaming}
+              onChange={(event) => selectProject(event.target.value)}
               aria-label="切换视频项目"
               title={state.root}
             >
               {projects.map((item) => (
                 <option key={item.root} value={item.root}>{item.name}</option>
               ))}
-              {projects.some((item) => item.root === projectRoot) ? null : (
+              {projects.some((item) => samePath(item.root, projectRoot ?? '')) ? null : (
                 <option value={projectRoot ?? ''}>{state.project.name}</option>
               )}
             </select>
@@ -333,7 +439,7 @@ export function VideoWorkbenchPane({
             <button
               className="btn sm ghost"
               type="button"
-              disabled={busy}
+              disabled={actionLocked}
               title="改显示名（不影响目录和已有会话）"
               onClick={() => { setRenameDraft(state.project.name); setRenaming(true) }}
             >
@@ -361,18 +467,28 @@ export function VideoWorkbenchPane({
             </span>
           ) : (
             <>
-              <button className="btn sm" type="button" disabled={busy} onClick={() => setCreating(true)}>新建视频</button>
+              <button className="btn sm" type="button" disabled={actionLocked} onClick={() => setCreating(true)}>新建视频</button>
+              {onAddWorkspace ? (
+                <button className="btn sm ghost" type="button" disabled={actionLocked} onClick={() => void addWorkspace()} title="打开一个已有的视频工作区目录">打开工作区</button>
+              ) : null}
               {/* 只有 projects/ 下的片子能删：工作区本身是旧布局的数据源，删了等于清空整个视频台。 */}
               {isMultiProject ? (
-                confirmDelete ? (
+                confirmMatchesCurrent ? (
                   <span className="vproject-delete">
-                    <button className="btn sm danger" type="button" disabled={creatingBusy} onClick={() => void deleteProject()}>
-                      {creatingBusy ? '删除中…' : '确认删除'}
+                    <button className="btn sm danger" type="button" disabled={creatingBusy || !ready} onClick={() => void deleteProject()}>
+                      {creatingBusy ? '删除中…' : `确认删除「${confirmDelete?.name ?? ''}」`}
                     </button>
-                    <button className="btn sm ghost" type="button" onClick={() => setConfirmDelete(false)}>取消</button>
+                    <button className="btn sm ghost" type="button" onClick={() => setConfirmDelete(null)}>取消</button>
                   </span>
                 ) : (
-                  <button className="btn sm ghost" type="button" disabled={busy} onClick={() => setConfirmDelete(true)}>删除此项目</button>
+                  <button
+                    className="btn sm ghost"
+                    type="button"
+                    disabled={actionLocked}
+                    onClick={() => { if (projectRoot) setConfirmDelete({ root: projectRoot, name: state.project.name }) }}
+                  >
+                    删除此项目
+                  </button>
                 )
               ) : null}
             </>
@@ -388,8 +504,8 @@ export function VideoWorkbenchPane({
           <span className="sep" />
           <span className="proj-meta">工作流 <b>{state.project.workflowName}</b></span>
           <span className="proj-save">
-            <span className={`dot${busy ? ' run' : ''}`} />
-            {busy ? '处理中…' : `已保存 ${formatClock(state.project.updatedAt)}`}
+            <span className={`dot${busy || !ready ? ' run' : ''}`} />
+            {busy || !ready ? '处理中…' : `已保存 ${formatClock(state.project.updatedAt)}`}
           </span>
           <div className="grow" />
           <button className="btn sm" type="button" disabled={busy || loading} onClick={() => void reloadAll()}>刷新</button>

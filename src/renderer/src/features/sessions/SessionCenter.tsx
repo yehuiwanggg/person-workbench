@@ -10,13 +10,25 @@ import {
   buildSessionTree,
   defaultSelection,
   filterSessions,
+  isArchivedSession,
   selectionSessions,
+  sessionPathKey,
   type SessionSelection,
 } from './session-center-model'
+
+interface ProjectRef {
+  root: string
+  name: string
+}
 
 interface Props {
   activeWorkbench: WorkbenchId
   devRoot: string | null
+  designRoot: string | null
+  videoProjectRoot: string | null
+  designProjects: ProjectRef[]
+  videoProjects: Array<ProjectRef & { workspaceRoot: string }>
+  videoWorkspaces: string[]
   activeSessionId: string | null
   onClose: () => void
   onOpen: (session: WorkbenchSessionSummary) => Promise<void> | void
@@ -30,6 +42,11 @@ function projectNameOf(cwd: string): string {
 export function SessionCenter({
   activeWorkbench,
   devRoot,
+  designRoot,
+  videoProjectRoot,
+  designProjects,
+  videoProjects,
+  videoWorkspaces,
   activeSessionId,
   onClose,
   onOpen,
@@ -39,24 +56,35 @@ export function SessionCenter({
   const [error, setError] = useState<string | null>(null)
   const [query, setQuery] = useState('')
   const [showArchived, setShowArchived] = useState(false)
+  // 旧版本只存在本机的隐藏标记；官方归档状态来自 DSH，两者都兼容展示。
   const [archived, setArchived] = useState<Record<string, boolean>>(readArchivedSessions)
+  const [archiveAvailable, setArchiveAvailable] = useState(true)
   const [openingId, setOpeningId] = useState<string | null>(null)
   const [page, setPage] = useState(0)
   const [selection, setSelection] = useState<SessionSelection>(() =>
-    defaultSelection(activeWorkbench, devRoot),
+    defaultSelection(activeWorkbench, activeRootFor(activeWorkbench, { devRoot, designRoot, videoProjectRoot })),
   )
 
   const load = useCallback(async (): Promise<void> => {
     setLoading(true)
     setError(null)
     try {
-      const [designPath, memoryPath] = await Promise.all([
-        window.personWorkbench.workbench.ensureWorkspace('design').catch(() => ''),
-        window.personWorkbench.workbench.ensureWorkspace('memory').catch(() => ''),
-      ])
+      const memoryPath = await window.personWorkbench.workbench.ensureWorkspace('memory').catch(() => '')
       const params = new URLSearchParams()
-      if (designPath) params.set('designPath', designPath)
       if (memoryPath) params.set('memoryPath', memoryPath)
+      const designRoots = designProjects.map((item) => item.root)
+      const legacyDesign = `${memoryPath.replace(/[\\/]memory$/, '')}${memoryPath.includes('\\') ? '\\' : '/'}design`
+      if (legacyDesign && !designRoots.some((root) => sessionPathKey(root) === sessionPathKey(legacyDesign))) {
+        designRoots.push(legacyDesign)
+      }
+      if (designRoots.length) params.set('designRoots', JSON.stringify(designRoots))
+      const videoRoots = [...new Set([
+        ...videoProjects.map((item) => item.root),
+        ...videoWorkspaces,
+      ])]
+      if (videoRoots.length) params.set('videoRoots', JSON.stringify(videoRoots))
+      const devRoots = [devRoot].filter((root): root is string => Boolean(root))
+      if (devRoots.length) params.set('devRoots', JSON.stringify(devRoots))
       const suffix = params.toString()
       const result = await window.personWorkbench.devWorkbench.request<WorkbenchSessionList>(
         `/sessions${suffix ? `?${suffix}` : ''}`,
@@ -64,12 +92,13 @@ export function SessionCenter({
       )
       if (!result || result.ok !== true) throw new Error(result?.error || '会话列表加载失败')
       setSessions(Array.isArray(result.sessions) ? result.sessions : [])
+      setArchiveAvailable(result.archiveAvailable !== false)
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : String(failure))
     } finally {
       setLoading(false)
     }
-  }, [])
+  }, [designProjects, devRoot, videoProjects, videoWorkspaces])
 
   useEffect(() => {
     void load()
@@ -83,17 +112,29 @@ export function SessionCenter({
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [onClose])
 
+  const activeRoot = activeRootFor(activeWorkbench, { devRoot, designRoot, videoProjectRoot })
   useEffect(() => {
-    setSelection(defaultSelection(activeWorkbench, devRoot))
-  }, [activeWorkbench, devRoot])
+    setSelection(defaultSelection(activeWorkbench, activeRoot))
+  }, [activeWorkbench, activeRoot])
+
+  // 官方归档与旧版本机隐藏统一成一张视图，供过滤与列表标记使用。
+  const archivedView = useMemo(() => {
+    const view = { ...archived }
+    for (const session of sessions) {
+      if (session.archived) view[session.id] = true
+    }
+    return view
+  }, [archived, sessions])
 
   const visible = useMemo(
     () => filterSessions(sessions, { query, archived, showArchived }),
     [archived, query, sessions, showArchived],
   )
-  const tree = useMemo(() => buildSessionTree(visible, devRoot), [devRoot, visible])
+  const tree = useMemo(() => buildSessionTree(visible, activeRoot), [activeRoot, visible])
   const selectedNode = tree.find((node) => node.id === selection.workbench)
-  const selectedGroup = selectedNode?.groups.find((group) => group.key === selection.cwd)
+  const selectedGroup = selectedNode?.groups.find((group) => (
+    selection.cwd !== null && sessionPathKey(group.key) === sessionPathKey(selection.cwd)
+  ))
   const selectedLabel =
     selection.cwd === null
       ? selectedNode?.label ?? selection.workbench
@@ -101,13 +142,13 @@ export function SessionCenter({
         ? '未关联项目'
         : selectedGroup?.label ?? projectNameOf(selection.cwd)
   const selectedPath =
-    selection.workbench === 'dev'
+    selection.workbench !== 'memory'
       ? selection.cwd || '全部项目'
       : '全部会话'
 
   const pages = useMemo(
-    () => buildSessionPages(visible, selection, devRoot),
-    [devRoot, selection, visible],
+    () => buildSessionPages(visible, selection, activeRoot),
+    [activeRoot, selection, visible],
   )
   const pageCount = pages.length
   const activePage = Math.min(page, pageCount - 1)
@@ -127,14 +168,11 @@ export function SessionCenter({
     if (lastSearchRef.current === text) return
     lastSearchRef.current = text
     if (totalSessions > 0) return
-    // 当前分类没有命中时，自动跳到第一个有结果的项目/工作台，避免搜索后右侧空着。
-    const firstProject = tree.find((node) => node.id === 'dev')?.groups[0]
-    if (firstProject) {
-      setSelection({ workbench: 'dev', cwd: firstProject.key })
-      return
-    }
+    // 当前分类没有命中时，自动跳到第一个有结果的工作台/项目，避免搜索后右侧空着。
     const firstNode = tree.find((node) => node.count > 0)
-    if (firstNode) setSelection({ workbench: firstNode.id, cwd: null })
+    if (!firstNode) return
+    const firstProject = firstNode.groups[0]
+    setSelection(firstProject ? { workbench: firstNode.id, cwd: firstProject.path } : { workbench: firstNode.id, cwd: null })
   }, [query, totalSessions, tree])
 
   useEffect(() => {
@@ -146,18 +184,44 @@ export function SessionCenter({
   }, [page, pageCount])
 
   const archivedCount = useMemo(
-    () => sessions.reduce((count, session) => count + (archived[session.id] ? 1 : 0), 0),
+    () => sessions.reduce((count, session) => count + (isArchivedSession(session, archived) ? 1 : 0), 0),
     [archived, sessions],
   )
 
-  const toggleArchived = (id: string): void => {
-    setArchived((current) => {
-      const next = { ...current }
-      if (next[id]) delete next[id]
-      else next[id] = true
-      writeArchivedSessions(next)
-      return next
-    })
+  const toggleArchived = async (id: string): Promise<void> => {
+    const session = sessions.find((item) => item.id === id)
+    const next = !isArchivedSession(session ?? { archived: false } as WorkbenchSessionSummary, archived)
+    if (!archiveAvailable || !session) {
+      // 旧版 DSH 没有官方归档接口时退回本机隐藏偏好，保持兼容。
+      setArchived((current) => {
+        const updated = { ...current }
+        if (updated[id]) delete updated[id]
+        else updated[id] = true
+        writeArchivedSessions(updated)
+        return updated
+      })
+      return
+    }
+    setError(null)
+    try {
+      await window.personWorkbench.devWorkbench.request('/session/archive', 'POST', {
+        sessionId: id,
+        archived: next,
+      })
+      setSessions((current) => current.map((item) => (
+        item.id === id ? { ...item, archived: next } : item
+      )))
+      if (!next && archived[id]) {
+        setArchived((current) => {
+          const updated = { ...current }
+          delete updated[id]
+          writeArchivedSessions(updated)
+          return updated
+        })
+      }
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : String(failure))
+    }
   }
 
   const open = async (session: WorkbenchSessionSummary): Promise<void> => {
@@ -236,15 +300,15 @@ export function SessionCenter({
             ) : (
               <SessionList
                 groups={pageGroups}
-                showGroupHeaders={selection.workbench === 'dev' && selection.cwd === null}
-                archived={archived}
+                showGroupHeaders={selection.workbench !== 'memory' && selection.cwd === null}
+                archived={archivedView}
                 activeSessionId={activeSessionId}
                 openingId={openingId}
                 page={activePage}
                 pageCount={pageCount}
                 total={totalSessions}
                 onOpen={(session) => void open(session)}
-                onToggleArchive={toggleArchived}
+                onToggleArchive={(id) => void toggleArchived(id)}
                 onPage={setPage}
               />
             )}
@@ -253,4 +317,14 @@ export function SessionCenter({
       </section>
     </div>
   )
+}
+
+function activeRootFor(
+  activeWorkbench: WorkbenchId,
+  roots: { devRoot: string | null; designRoot: string | null; videoProjectRoot: string | null },
+): string | null {
+  if (activeWorkbench === 'design') return roots.designRoot
+  if (activeWorkbench === 'video') return roots.videoProjectRoot
+  if (activeWorkbench === 'memory') return null
+  return roots.devRoot
 }

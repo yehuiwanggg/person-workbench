@@ -170,6 +170,7 @@ async function cleanupBeforeQuit(): Promise<void> {
   disposeResourcesIpc?.()
   resourcesService?.dispose()
   taskWatcher?.stop()
+  workbenchService?.dispose()
   notificationService?.dispose()
   settingsService?.dispose()
   disposeMobileRemoteIpc?.()
@@ -359,7 +360,7 @@ if (!gotLock) {
     registerNotificationIpc(notificationService)
     taskWatcher = new TaskNotificationWatcher(
       () => engine?.state().port ?? null,
-      (sessionId) => {
+      (sessionId, cwd) => {
         // 开发时留一行可见日志，便于确认 SSE 到提示音的整条链路；
         // 正式启动不输出，避免刷屏。
         if (process.env.PERSON_WORKBENCH_DEBUG) {
@@ -372,7 +373,7 @@ if (!gotLock) {
         notificationService?.notifyTaskComplete()
         // 自动记忆候选与提示音共用 turn end；服务内部会检查开关/冷却，
         // 失败也不影响这一轮的提示音和输入框。
-        void workbenchService?.maybeAutoExtract(sessionId)
+        void workbenchService?.maybeAutoExtract(sessionId, cwd)
       },
       (signal) => {
         // 设计信号只负责把右侧画布切过去；是否当前项目由渲染层判断。
@@ -386,6 +387,7 @@ if (!gotLock) {
           mainWindow.webContents.send('video:signal', signal)
         }
       },
+      (event) => workbenchService?.recordInjection(event),
     )
     taskWatcher.start()
     // 预览只剩设备模拟与系统浏览器两个 IPC；窗口生命周期不再由主进程维护。

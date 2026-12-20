@@ -35,6 +35,8 @@ export function videoRootFrom(inputPath, cwd = process.cwd()) {
   const abs = raw ? (isAbsolute(raw) ? resolve(raw) : resolve(cwd, raw)) : resolve(cwd)
   // 指向 video 目录里的具体文件时，取它所在目录。
   const asDir = /\.(json|mp4|png|jpe?g|webm|wav)$/i.test(abs) ? dirname(abs) : abs
+  // 独立视频项目目录直接含 project.json，不再向下拼 video/。
+  if (existsSync(join(asDir, 'project.json'))) return asDir
   if (isVideoWorkspaceDir(asDir)) return asDir
   return join(asDir, VIDEO_DIR)
 }

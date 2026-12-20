@@ -1,0 +1,237 @@
+.project-memory-extract {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.project-memory-candidate-count {
+  color: #8a6a45;
+  font-size: 11px;
+}
+
+.project-memory-auto {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: #66736c;
+  font-size: 12px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.project-memory-auto input {
+  margin: 0;
+  accent-color: #2f6f57;
+}
+
+.project-memory-auto:has(input:disabled) {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.project-memory-candidates {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 12px;
+  padding: 9px 10px;
+  border: 1px solid #eadfce;
+  border-radius: 8px;
+  background: #fffdf9;
+}
+
+.project-memory-candidates-title {
+  color: #7a6448;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.project-memory-candidate {
+  padding: 8px 10px;
+  border: 1px solid #eee4d6;
+  border-left: 3px solid #c49a68;
+  border-radius: 6px;
+  background: #ffffff;
+}
+
+.project-memory-candidate.kind-rule {
+  border-left-color: #6c9b80;
+}
+
+.project-memory-candidate.kind-decision {
+  border-left-color: #7d8fb5;
+}
+
+.project-memory-candidate.kind-note {
+  border-left-color: #aab5ae;
+}
+
+.project-memory-candidate-reason {
+  margin-top: 4px;
+  color: #8b7762;
+  font-size: 10px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.project-memory-candidate .project-memory-row-actions {
+  margin-top: 7px;
+  margin-left: 0;
+}
+
+.project-memory-form {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin-bottom: 10px;
+  padding: 10px;
+  border: 1px solid #e3e8e4;
+  border-radius: 8px;
+  background: #ffffff;
+}
+
+.project-memory-form-row {
+  display: flex;
+  gap: 7px;
+}
+
+.project-memory-select,
+.project-memory-topic {
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid #d8ded9;
+  border-radius: 6px;
+  background: #ffffff;
+  color: #2a332e;
+  font: inherit;
+  font-size: 11px;
+}
+
+.project-memory-select {
+  flex: 0 0 76px;
+}
+
+.project-memory-topic {
+  flex: 1;
+  min-width: 0;
+}
+
+.project-memory-select:focus,
+.project-memory-topic:focus,
+.project-memory-input:focus {
+  border-color: #9db4a8;
+  outline: none;
+  box-shadow: 0 0 0 2px #2f5d5014;
+}
+
+.project-memory-input {
+  width: 100%;
+  min-height: 64px;
+  padding: 7px 8px;
+  resize: vertical;
+  border: 1px solid #d8ded9;
+  border-radius: 6px;
+  background: #ffffff;
+  color: #2a332e;
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.project-memory-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.memory-action.is-primary {
+  border-color: #2f5d50;
+  background: #2f5d50;
+  color: #ffffff;
+}
+
+.memory-action.is-primary:hover:not(:disabled) {
+  border-color: #254a40;
+  background: #254a40;
+}
+
+.memory-action.is-danger {
+  color: #a33b2f;
+}
+
+.memory-action.is-danger:hover:not(:disabled) {
+  border-color: #d8b8b1;
+  background: #fff7f5;
+}
+
+.memory-notice {
+  color: #2f6b57;
+  font-size: 11px;
+}
+
+.memory-notice.is-error {
+  color: #b42318;
+}
+
+.project-memory-evidence {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin-top: 6px;
+  padding: 5px 7px;
+  border-radius: 5px;
+  background: #f7f9f7;
+}
+
+.project-memory-evidence-row {
+  display: flex;
+  gap: 7px;
+  min-width: 0;
+  color: #75827a;
+  font-size: 10px;
+  line-height: 1.5;
+}
+
+.project-memory-evidence-type {
+  flex: none;
+  max-width: 45%;
+  overflow-wrap: anywhere;
+  color: #5e7768;
+}
+
+.project-memory-evidence-body {
+  min-width: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.project-memory-meta-line {
+  margin-top: 5px;
+  color: #9aa59e;
+  font-size: 10px;
+}
+
+.project-memory-edit {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin-top: 8px;
+}
+
+.memory-action {
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid #d8ded9;
+  border-radius: 6px;
+  background: #ffffff;
+  color: #39463f;
+  font-size: 11px;
+}
+
+.memory-action:hover:not(:disabled) {
+  border-color: #b8c6bd;
+  background: #f6f8f6;
+}

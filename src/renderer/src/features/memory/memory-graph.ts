@@ -4,6 +4,7 @@ import type {
   ProjectMemoryKind,
   ProjectMemoryStatus,
 } from '../../../../shared/workbench'
+import { buildMemoryEdges } from './memory-edges'
 
 export interface MemoryGraphNode {
   id: string
@@ -50,7 +51,6 @@ export interface MemoryGraph {
 }
 
 const MAX_CLUSTERS = 20
-const MAX_EDGES_PER_NODE = 4
 const OTHER_CLUSTER = '__other__'
 const UNTITLED_CLUSTER = '__untitled__'
 const TIME_HEIGHT = 3.4
@@ -71,6 +71,7 @@ interface GraphEntry {
   revisionCount: number
   confirmed: boolean
   time: number
+  weight?: number
 }
 
 function hash01(text: string): number {
@@ -105,6 +106,7 @@ function entryOfItem(item: ProjectMemoryItem): GraphEntry {
     evidenceCount: item.evidence.length,
     revisionCount: item.revisions.length,
     confirmed: item.confirmedByUser,
+    weight: item.learning?.weight,
     time: timeOf(item.updatedAt || item.createdAt),
   }
 }
@@ -245,6 +247,8 @@ export function buildMemoryGraph(
         * spreadScale
         * (slot ? 0.4 : 1)
       const y = yOf(entry, globalIndex)
+      // 仅改变大小和亮度，评分后保留节点位置；旧记忆按中等权重呈现。
+      const strength = Math.min(100, Math.max(0, entry.weight ?? 50)) / 100
       globalIndex += 1
       nodes.push({
         id: entry.id,
@@ -258,15 +262,8 @@ export function buildMemoryGraph(
         x: cluster.x + (slot?.x ?? 0) + Math.cos(angle) * spread,
         y,
         z: cluster.z + (slot?.z ?? 0) + Math.sin(angle) * spread,
-        radius: Math.min(
-          0.17,
-          0.07
-          + Math.min(entry.evidenceCount, 4) * 0.012
-          + Math.min(entry.revisionCount, 4) * 0.006
-          + (entry.confirmed ? 0.006 : 0)
-          + (entry.candidate ? 0.012 : 0),
-        ),
-        opacity: entry.candidate || entry.status === 'active' ? 1 : 0.32,
+        radius: entry.candidate ? 0.085 : 0.065 + strength * 0.095,
+        opacity: entry.candidate ? 1 : entry.status === 'active' ? 0.55 + strength * 0.45 : 0.32,
         evidenceCount: entry.evidenceCount,
         revisionCount: entry.revisionCount,
         confirmed: entry.confirmed,
@@ -274,68 +271,7 @@ export function buildMemoryGraph(
     })
   }
 
-  const nodeById = new Map(nodes.map(node => [node.id, node]))
-  const edges: MemoryGraphEdge[] = []
-  const seen = new Set<string>()
-  const degree = new Map<string, number>()
-  const addEdge = (from: string, to: string, kind: MemoryGraphEdgeKind): void => {
-    if (from === to || !nodeById.has(from) || !nodeById.has(to)) return
-    // 星图连线只用于提示关系；每个节点最多 4 条，防止 500 条记忆连成毛球。
-    if ((degree.get(from) ?? 0) >= MAX_EDGES_PER_NODE) return
-    if ((degree.get(to) ?? 0) >= MAX_EDGES_PER_NODE) return
-    const pair = [from, to].sort().join('|')
-    const key = `${kind}|${pair}`
-    if (seen.has(key)) return
-    seen.add(key)
-    edges.push({ from, to, kind })
-    degree.set(from, (degree.get(from) ?? 0) + 1)
-    degree.set(to, (degree.get(to) ?? 0) + 1)
-  }
-
-  // 合并簇越大，连线越像噪声；密度超过 60 后只保留独立主题内部的骨干线。
-  const denseOther = clusterList.find(cluster => (
-    cluster.key === OTHER_CLUSTER && cluster.count > 60
-  ))
-  const denseOtherIds = new Set(denseOther
-    ? nodes.filter(node => node.cluster === OTHER_CLUSTER).map(node => node.id)
-    : [])
-
-  // 替代关系优先画，保证“旧条目被谁替代”不会被同主题骨干线挤掉。
-  for (const item of items) {
-    if (item.status === 'deleted' || !item.supersedes) continue
-    if (denseOtherIds.has(item.id) || denseOtherIds.has(item.supersedes)) continue
-    addEdge(item.id, item.supersedes, 'supersedes')
-  }
-
-  for (const cluster of clusterList) {
-    // 合并簇里跨主题的骨干线会把几百个节点连成白色毛球；只保留替代/证据关系更易读。
-    if (cluster.key === OTHER_CLUSTER && cluster.count > 60) continue
-    const members = nodes
-      .filter(node => node.cluster === cluster.key)
-      .sort((left, right) => left.y - right.y || left.id.localeCompare(right.id))
-    for (let index = 1; index < members.length; index += 1) {
-      addEdge(members[index - 1].id, members[index].id, 'topic')
-    }
-  }
-
-  const bySession = new Map<string, string[]>()
-  for (const item of items) {
-    if (item.status === 'deleted') continue
-    const sessionId = item.evidence.find(entry => entry.type === 'session' && entry.sessionId)?.sessionId
-    if (!sessionId) continue
-    const ids = bySession.get(sessionId) ?? []
-    ids.push(item.id)
-    bySession.set(sessionId, ids)
-  }
-  for (const ids of bySession.values()) {
-    // 同一段会话里提炼出的条目互相连一条弱线；超过 8 条就不画，避免把整图串起来。
-    if (ids.length < 2 || ids.length > 8) continue
-    // 合并簇节点太密，会话线只会糊成一片；整组跳过，保留替代关系。
-    if (ids.some(id => denseOtherIds.has(id))) continue
-    for (let index = 1; index < ids.length; index += 1) {
-      addEdge(ids[index - 1], ids[index], 'evidence')
-    }
-  }
+  const edges = buildMemoryEdges(items, nodes, clusterList)
 
   const clusterY = new Map<string, number>()
   for (const node of nodes) {

@@ -22,8 +22,25 @@
 .design-title {
   display: flex;
   flex: 1 1 240px;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+  min-width: 0;
+}
+
+.design-link,
+.design-project-create {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 11px;
+  color: #5b665f;
+}
+
+.design-link select,
+.design-project-select {
+  max-width: 220px;
   min-width: 0;
 }
 

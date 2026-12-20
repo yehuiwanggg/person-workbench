@@ -13,6 +13,7 @@ import type {
 } from 'three'
 import type { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import type { MemoryGraph, MemoryGraphEdgeKind, MemoryGraphNode } from './memory-graph'
+import { sameMemoryLayout } from './memory-layout'
 import type { ProjectMemoryKind } from '../../../../shared/workbench'
 
 interface MemoryGraph3DProps {
@@ -148,7 +149,7 @@ function ringTexture(THREE: typeof import('three')): Texture {
 }
 
 export function MemoryGraph3D({
-  graph,
+  graph: latest,
   selectedId,
   visibleIds,
   highlightIds,
@@ -157,6 +158,11 @@ export function MemoryGraph3D({
   onSelect,
   onUnavailable,
 }: MemoryGraph3DProps): ReactElement {
+  const layoutRef = useRef(latest)
+  const nodesRef = useRef(latest.nodes)
+  if (!sameMemoryLayout(layoutRef.current, latest)) layoutRef.current = latest
+  const graph = layoutRef.current
+  nodesRef.current = latest.nodes
   const hostRef = useRef<HTMLDivElement | null>(null)
   const runtimeRef = useRef<GraphRuntime | null>(null)
   const clusterElsRef = useRef(new Map<string, HTMLDivElement>())
@@ -390,7 +396,7 @@ export function MemoryGraph3D({
         const alphaAttribute = nodeGeometry.getAttribute('aAlpha')
         const visibleCount = new Map<string, number>()
         const clusterSizes = new Map(graph.clusters.map(cluster => [cluster.key, cluster.count]))
-        graph.nodes.forEach((node, index) => {
+        nodesRef.current.forEach((node, index) => {
           const isVisible = visible.has(node.id)
           if (isVisible) visibleCount.set(node.cluster, (visibleCount.get(node.cluster) ?? 0) + 1)
           const dim = !isVisible ? 0.04 : highlight && !highlight.has(node.id) ? 0.16 : 1
@@ -412,7 +418,7 @@ export function MemoryGraph3D({
         if (index === undefined) {
           selection.visible = false
         } else {
-          const node = graph.nodes[index]
+          const node = nodesRef.current[index]
           selection.position.set(node.x, node.y, node.z)
           selection.scale.setScalar(Math.max(0.42, node.radius * 7.5))
           selection.visible = true
@@ -698,12 +704,12 @@ export function MemoryGraph3D({
     if (!runtime) return
     runtime.applyState(visibleIds, highlightIds, selectedId)
     setHover(previous => (previous && visibleIds.has(previous.id) ? previous : null))
-  }, [graph, visibleIds, highlightIds, selectedId])
+  }, [latest, visibleIds, highlightIds, selectedId])
 
-  const hoveredNode = hover ? graph.nodes.find(node => node.id === hover.id) : undefined
-  const topTick = dateTick(graph.timeMax)
-  const middleTick = dateTick((graph.timeMin + graph.timeMax) / 2)
-  const bottomTick = dateTick(graph.timeMin)
+  const hoveredNode = hover ? latest.nodes.find(node => node.id === hover.id) : undefined
+  const topTick = dateTick(latest.timeMax)
+  const middleTick = dateTick((latest.timeMin + latest.timeMax) / 2)
+  const bottomTick = dateTick(latest.timeMin)
 
   return (
     <div className="memory-graph-stage">
@@ -737,7 +743,7 @@ export function MemoryGraph3D({
           </div>
         ))}
       </div>
-      {graph.timeMax ? (
+      {latest.timeMax ? (
         <div className="memory-graph-axis" aria-hidden="true">
           <span>{topTick}</span>
           <span>{middleTick}</span>

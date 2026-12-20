@@ -241,10 +241,38 @@ export async function handleRequest(req, res, wb, ctx, deps = {}) {
     }
 
     if (method === 'GET' && route === '/sessions') {
-      // 工作台会话中心：读 DSH 的完整逻辑会话列表（live + 已落盘），按 cwd 归到开发/设计/记忆。
-      // 设计/记忆的固定目录由壳层传进来；开发工作台的 cwd 只用于分组，不限制项目数量。
-      const designPath = url.searchParams.get('designPath') || ''
+      // 工作台会话中心：读 DSH 的完整逻辑会话列表（live + 已落盘），按会话 cwd 和各工作台
+      // 自己登记的项目归到开发/设计/视频/记忆。旧版固定目录规则保留兼容。
       const memoryPath = url.searchParams.get('memoryPath') || ''
+      const parseRoots = (name) => {
+        const raw = url.searchParams.get(name) || ''
+        if (!raw) return []
+        try {
+          const parsed = JSON.parse(raw)
+          return Array.isArray(parsed) ? parsed.filter((item) => typeof item === 'string' && item) : []
+        } catch {
+          return []
+        }
+      }
+      const designRoots = parseRoots('designRoots')
+      const videoRoots = parseRoots('videoRoots')
+      const devRoots = parseRoots('devRoots')
+      const queryText = (url.searchParams.get('q') || '').trim().toLowerCase()
+      const offset = Math.max(0, Number(url.searchParams.get('offset') || 0) || 0)
+      const limitRaw = Number(url.searchParams.get('limit') || 0)
+      const limit = Number.isFinite(limitRaw) && limitRaw > 0 ? Math.floor(limitRaw) : 0
+      let registry = null
+      try {
+        registry = typeof ctx.get === 'function' ? ctx.get('workspaceRegistry') : null
+      } catch {
+        registry = null
+      }
+      const archivedSet = registry && registry.archivedSessionIds instanceof Set
+        ? registry.archivedSessionIds
+        : new Set(Array.isArray(registry && registry.archivedSessionIds) ? registry.archivedSessionIds : [])
+      const archiveAvailable = Boolean(
+        registry && typeof registry.archiveSession === 'function' && typeof registry.unarchiveSession === 'function',
+      )
       const query = ctx.get('sessionQuery')
       if (!query || typeof query.listSessions !== 'function') {
         return sendError(res, 503, '会话查询服务不可用')
@@ -275,12 +303,17 @@ export async function handleRequest(req, res, wb, ctx, deps = {}) {
       }
 
       const classify = (cwd) => {
-        if (designPath && isPathWithin(designPath, cwd)) return 'design'
+        if (designRoots.some((root) => isPathWithin(root, cwd))) return 'design'
+        if (videoRoots.some((root) => isPathWithin(root, cwd))) return 'video'
         if (memoryPath && isPathWithin(memoryPath, cwd)) return 'memory'
         // 壳层的固定目录约定：即便调用方没传路径，也能把设计/记忆会话分出去。
         const normalized = String(cwd).replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
         if (/(^|\/)workbenches\/design$/.test(normalized)) return 'design'
         if (/(^|\/)workbenches\/memory$/.test(normalized)) return 'memory'
+        // 旧版视频工作区（<项目>/video 或 <项目>/video/projects/<id>）没有登记时也能归类。
+        if (/(^|\/)video(\/projects\/[^/]+)?$/.test(normalized)) return 'video'
+        // 已登记但 cwd 落在其子目录的开发项目仍归开发；其他目录默认开发。
+        if (devRoots.length && !devRoots.some((root) => isPathWithin(root, cwd))) return 'dev'
         return 'dev'
       }
 
@@ -288,21 +321,37 @@ export async function handleRequest(req, res, wb, ctx, deps = {}) {
         const cwd = String(record.header.cwd)
         const title = titleById.get(record.header.id)
         const workbench = classify(cwd)
+        const projectName = workbench === 'dev'
+          ? baseName(cwd) || cwd
+          : workbench === 'design'
+            ? baseName(cwd) || '设计'
+            : workbench === 'video'
+              ? baseName(cwd) || '视频'
+              : '记忆'
         return {
           id: record.header.id,
           cwd,
           workbench,
-          projectName: workbench === 'dev' ? baseName(cwd) || cwd : workbench === 'design' ? '设计' : '记忆',
+          projectName,
           title: title && title.title ? title.title : '未命名会话',
           updatedAt: title && Number.isFinite(title.updatedAt) ? title.updatedAt : record.header.createdAt || 0,
           summary: '',
           live: record.live === true,
+          archived: archivedSet.has(record.header.id),
         }
       })
       mapped.sort((left, right) => right.updatedAt - left.updatedAt)
-      const limited = mapped.slice(0, 80)
+      // 搜索与分页在完整历史上进行，不再固定截断到最近 80 条。
+      const searched = queryText
+        ? mapped.filter((item) => [item.title, item.projectName, item.cwd, item.summary]
+          .join(' ')
+          .toLowerCase()
+          .includes(queryText))
+        : mapped
+      const total = searched.length
+      const limited = limit > 0 ? searched.slice(offset, offset + limit) : searched
 
-      // 历史列表最多 80 条，摘要全部补齐；并发 6 个，单条失败只让该条
+      // 返回页的摘要按需补齐；并发 6 个，单条失败只让该条
       // 没有摘要，不影响列表。
       if (typeof query.readSurface === 'function') {
         let cursor = 0
@@ -329,7 +378,7 @@ export async function handleRequest(req, res, wb, ctx, deps = {}) {
         limited.sort((left, right) => right.updatedAt - left.updatedAt)
       }
 
-      return sendJson(res, 200, { ok: true, sessions: limited })
+      return sendJson(res, 200, { ok: true, sessions: limited, total, offset, limit, archiveAvailable })
     }
 
     if (method === 'GET' && route === '/context') {
@@ -609,6 +658,47 @@ export async function handleRequest(req, res, wb, ctx, deps = {}) {
         ? 2 * 1024 * 1024
         : undefined
     const body = await readJsonBody(req, bodyLimit)
+
+    // 各工作台登记自己的项目：模型上下文、工具和会话分类共用这一份登记。
+    if (route === '/workbench/registry') {
+      const rows = (value) => (Array.isArray(value) ? value : [])
+        .filter((item) => item && typeof item === 'object' && typeof item.root === 'string' && item.root)
+        .map((item) => ({
+          root: item.root,
+          name: typeof item.name === 'string' ? item.name : '',
+          linkedDevRoot: typeof item.linkedDevRoot === 'string' && item.linkedDevRoot ? item.linkedDevRoot : null,
+          workspaceRoot: typeof item.workspaceRoot === 'string' && item.workspaceRoot ? item.workspaceRoot : null,
+        }))
+      wb.workbenchRegistry = {
+        dev: rows(body.dev),
+        design: rows(body.design),
+        video: rows(body.video),
+        videoWorkspaces: Array.isArray(body.videoWorkspaces)
+          ? body.videoWorkspaces.filter((item) => typeof item === 'string' && item)
+          : [],
+        updatedAt: Date.now(),
+      }
+      return sendJson(res, 200, { ok: true })
+    }
+
+    // 归档/取消归档对接 DSH 官方工作区注册表，不再只改本机隐藏偏好。
+    if (route === '/session/archive') {
+      const sessionId = str(body.sessionId).trim()
+      if (!sessionId) return sendError(res, 400, '缺少会话 id')
+      const registry = ctx.get('workspaceRegistry')
+      if (!registry || typeof registry.archiveSession !== 'function') {
+        return sendError(res, 503, '当前 DSH 不支持官方归档接口')
+      }
+      try {
+        if (body.archived === true) await registry.archiveSession(sessionId)
+        else await registry.unarchiveSession(sessionId)
+        return sendJson(res, 200, { ok: true, sessionId, archived: body.archived === true })
+      } catch (error) {
+        const message = error && error.message ? error.message : String(error)
+        const active = error && (error.name === 'WorkspaceActiveSessionError' || /active|运行中/.test(message))
+        return sendError(res, active ? 409 : 500, message || '归档操作失败')
+      }
+    }
 
     if (route === '/development-record/context') {
       const sessionId = str(body.sessionId).trim()

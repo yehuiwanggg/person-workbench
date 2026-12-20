@@ -1,5 +1,6 @@
 import { mkdirSync } from 'node:fs'
-import { readVideoState, videoRootFrom, videoSummaryText } from './project.js'
+import { readVideoState, videoSummaryText } from './project.js'
+import { resolveVideoRoot } from '../workbench/registry.js'
 
 /**
  * 视频工作台的模型侧工具。
@@ -72,7 +73,7 @@ export function registerVideoTools(ctx, wb) {
     },
     async execute(args, exec) {
       const cwd = await sessionCwd(ctx, exec)
-      const root = videoRootFrom(args && typeof args === 'object' ? args.path : '', cwd)
+      const root = resolveVideoRoot(args && typeof args === 'object' ? args.path : '', cwd, wb.workbenchRegistry)
       const state = readVideoState(root)
       return { text: videoSummaryText(state), root }
     },
@@ -81,13 +82,13 @@ export function registerVideoTools(ctx, wb) {
   disposers.push(tools.register({
     name: 'video_open',
     description:
-      '在 Person Workbench 里打开当前项目的视频工作台（左侧切到「视频」页）。用户要看分镜/成片，或你刚建议了下一步拍摄时调用。只切界面，不会替你生成内容。',
+      '在 Person Workbench 里打开视频工作台的指定视频项目（左侧切到「视频」页）。视频工作台独立管理自己的项目，不依赖开发项目；在视频会话里省略 path 即当前片子，在其他会话里应显式给出 path。只切界面，不会替你生成内容。',
     parameters: {
       type: 'object',
       properties: {
         path: {
           type: 'string',
-          description: '可选。项目根目录或它的 video 目录（绝对路径或相对会话目录）。省略时用当前会话目录。',
+          description: '可选。视频项目目录、视频工作区目录或兼容旧布局的 `<开发项目>/video`（绝对路径或相对会话目录）。在视频会话中省略时用当前片子；开发会话中省略会解析为当前项目的 video/ 旧布局。',
         },
       },
       additionalProperties: false,
@@ -106,7 +107,7 @@ export function registerVideoTools(ctx, wb) {
     },
     async execute(args, exec) {
       const cwd = await sessionCwd(ctx, exec)
-      const root = videoRootFrom(args && typeof args === 'object' ? args.path : '', cwd)
+      const root = resolveVideoRoot(args && typeof args === 'object' ? args.path : '', cwd, wb.workbenchRegistry)
       mkdirSync(root, { recursive: true })
       const state = readVideoState(root)
       try {

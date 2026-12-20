@@ -6,8 +6,6 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
-  renameSync,
-  rmSync,
   writeFileSync,
 } from 'node:fs'
 import { basename, isAbsolute, join, resolve } from 'node:path'
@@ -27,7 +25,10 @@ import type {
   ProjectMemoryUpdateInput,
 } from '../../shared/workbench'
 
-const PROJECT_MEMORY_VERSION = 4
+import { MEMORY_VERSION, validateVersion, writeMemoryFile } from './memory/file'
+import { learningFor, rateMemory, restoreMemory } from './memory/lifecycle'
+import { maintainItems, maintenanceState, type MaintenanceResult, type MaintenanceState } from './memory/retention'
+
 export const MAX_PROJECT_ITEMS = 500
 export const MAX_PROJECT_TEXT = 8000
 export const MAX_PROJECT_TOPIC = 40
@@ -125,6 +126,7 @@ export function isProjectProvenance(value: unknown): value is ProjectMemoryProve
 
 export function isProjectStatus(value: unknown): value is ProjectMemoryStatus {
   return value === 'active'
+    || value === 'archived'
     || value === 'superseded'
     || value === 'expired'
     || value === 'deleted'
@@ -269,7 +271,7 @@ function revisionOf(item: ProjectMemoryItem, updatedAt: string): ProjectMemoryRe
   }
 }
 
-function normalizeItem(value: unknown): ProjectMemoryItem | null {
+function normalizeItem(value: unknown, now = Date.now()): ProjectMemoryItem | null {
   if (!isRecord(value)) return null
   const raw = value as unknown as RawProjectItem
   if (typeof raw.id !== 'string' || typeof raw.text !== 'string') return null
@@ -281,9 +283,9 @@ function normalizeItem(value: unknown): ProjectMemoryItem | null {
   const storedStatus: ProjectMemoryStatus = isProjectStatus(raw.status) ? raw.status : 'active'
   const validUntil = normalizeProjectValidUntil(raw.validUntil)
   // 读取时把过期的 active 记忆标成 expired；不修改磁盘，下一次写入才落状态。
-  const status = storedStatus === 'active' && isExpiredAt(validUntil) ? 'expired' : storedStatus
+  const status = storedStatus === 'active' && isExpiredAt(validUntil, now) ? 'expired' : storedStatus
   const evidence = normalizeMemoryEvidence(raw.evidence)
-  return {
+  const item: ProjectMemoryItem = {
     id: raw.id,
     kind: raw.kind,
     text: raw.text.slice(0, MAX_PROJECT_TEXT),
@@ -298,6 +300,8 @@ function normalizeItem(value: unknown): ProjectMemoryItem | null {
     createdAt: textOrNull(raw.createdAt) ?? '',
     updatedAt: textOrNull(raw.updatedAt) ?? '',
   }
+  item.learning = learningFor({ ...item, learning: value.learning as ProjectMemoryItem['learning'] }, now)
+  return item
 }
 
 function normalizeCandidate(value: unknown): ProjectMemoryCandidate | null {
@@ -340,7 +344,7 @@ export class ProjectMemoryStore {
     return { root, name: basename(root) || root }
   }
 
-  read(value: unknown): ProjectMemory {
+  read(value: unknown, now = Date.now()): ProjectMemory {
     const scope = this.scopeFor(value)
     if (!scope) {
       return {
@@ -364,8 +368,8 @@ export class ProjectMemoryStore {
         updatedAt: null,
         items: [],
         candidates: [],
-        autoExtract: false,
-        autoWrite: false,
+        autoExtract: true,
+        autoWrite: true,
       }
     }
 
@@ -373,20 +377,24 @@ export class ProjectMemoryStore {
       const parsed: unknown = JSON.parse(readFileSync(file, 'utf8'))
       if (!isRecord(parsed)) throw new Error('记忆文件格式不正确')
       const raw = parsed as RawProjectFile
+      validateVersion(raw.version)
       const items = Array.isArray(raw.items)
         ? raw.items
-          .map(normalizeItem)
+          .map(value => normalizeItem(value, now))
           .filter((item): item is ProjectMemoryItem => item !== null)
-          .slice(0, MAX_PROJECT_ITEMS)
           .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt))
         : []
       const candidates = Array.isArray(raw.candidates)
         ? raw.candidates
           .map(normalizeCandidate)
           .filter((item): item is ProjectMemoryCandidate => item !== null)
-          .slice(0, MAX_PROJECT_CANDIDATES)
           .sort((left, right) => right.createdAt.localeCompare(left.createdAt))
         : []
+      // 自动维护不能静默覆盖部分损坏的数据。
+      if ((raw.items !== undefined && (!Array.isArray(raw.items) || raw.items.length !== items.length))
+        || (raw.candidates !== undefined && (!Array.isArray(raw.candidates) || raw.candidates.length !== candidates.length))) {
+        throw new Error('记忆条目格式不正确，已停止写入')
+      }
       return {
         root,
         name,
@@ -412,6 +420,51 @@ export class ProjectMemoryStore {
     }
   }
 
+  mutateItems(value: unknown, transform: (items: ProjectMemoryItem[]) => ProjectMemoryItem[]): ProjectMemory {
+    const root = this.requireRoot(value)
+    const project = this.read(root)
+    if (project.error) throw new Error(project.error)
+    const items = transform(project.items)
+    this.write(root, items, project.candidates, project.autoExtract, project.autoWrite)
+    return this.read(root)
+  }
+
+  private changeItem(value: unknown, id: unknown, change: (item: ProjectMemoryItem) => ProjectMemoryItem): ProjectMemory {
+    const key = textOrNull(id)
+    return this.mutateItems(value, items => {
+      const index = items.findIndex(item => item.id === key)
+      if (index < 0) throw new Error('记忆不存在')
+      items[index] = change(items[index])
+      return items
+    })
+  }
+
+  rate(root: unknown, id: unknown, rating: unknown): ProjectMemory {
+    return this.changeItem(root, id, item => rateMemory(item, rating, Date.now()))
+  }
+
+  restore(root: unknown, id: unknown): ProjectMemory {
+    return this.changeItem(root, id, item => restoreMemory(item, Date.now()))
+  }
+
+  maintain(value: unknown, now = Date.now()): MaintenanceResult {
+    const root = this.requireRoot(value)
+    const file = this.fileFor(root)
+    const project = this.read(root, now)
+    if (project.error) throw new Error(project.error)
+    if (!existsSync(file)) return { changed: false, archived: 0, simulated: 0, removed: 0 }
+    const previous = JSON.parse(readFileSync(file, 'utf8'))
+    const prior = maintenanceState(previous.maintenance, now)
+    const { state, items, result } = maintainItems(project.items, prior, this.global, now)
+    // 同日没有状态变化时不反复写盘。旧版本首次维护要持久化观察起点。
+    const due = new Date(prior.lastAt).toDateString() !== new Date(now).toDateString()
+    if (result.changed || due || previous.version !== MEMORY_VERSION || !previous.maintenance) {
+      this.writeFile(file, root, items, project.candidates, project.autoExtract, project.autoWrite, state, now)
+      result.changed = true
+    }
+    return result
+  }
+
   /**
    * 一次性把已有的项目记忆全部并入全局记忆。
    * 软删除的历史保留在各项目文件里，不复活用户删掉的条目；跨项目重复内容只搬一份。
@@ -434,7 +487,7 @@ export class ProjectMemoryStore {
     if (existsSync(marker)) return result
     if (!existsSync(this.dir)) return result
     const files = readdirSync(this.dir)
-      .filter(name => !name.startsWith('.') && name.endsWith('.json'))
+      .filter(name => /^[0-9a-f]{64}\.json$/i.test(name))
       .sort()
     if (!files.length) return result
 
@@ -672,7 +725,7 @@ export class ProjectMemoryStore {
     if (visible.some(item => item.kind === kind && comparableText(item.text) === comparableText(text))) {
       throw new Error('已存在相同内容的记忆')
     }
-    if (visible.length >= MAX_PROJECT_ITEMS) {
+    if (visible.filter(item => item.status === 'active').length >= MAX_PROJECT_ITEMS) {
       throw new Error(`${this.label}最多 ${MAX_PROJECT_ITEMS} 条`)
     }
 
@@ -849,7 +902,7 @@ export class ProjectMemoryStore {
     const next = project.items.slice()
     let added = 0
     for (const raw of rawCandidates.slice(0, MAX_PROJECT_CANDIDATES)) {
-      if (!isRecord(raw) || visible.length >= MAX_PROJECT_ITEMS) break
+      if (!isRecord(raw)) continue
       const kind = raw.kind
       const text = normalizeItemText(raw.text)
       if (!isProjectKind(kind) || !text) continue
@@ -952,10 +1005,6 @@ export class ProjectMemoryStore {
     )) {
       throw new Error('已存在相同内容的记忆')
     }
-    if (project.items.filter(item => item.status !== 'deleted').length >= MAX_PROJECT_ITEMS) {
-      throw new Error(`${this.label}最多 ${MAX_PROJECT_ITEMS} 条`)
-    }
-
     const conflicts = candidate.topic
       ? project.items.filter(item =>
         item.status === 'active'
@@ -1053,31 +1102,22 @@ export class ProjectMemoryStore {
     candidates: ProjectMemoryCandidate[] = [],
     autoExtract = false,
     autoWrite = false,
+    maintenance?: MaintenanceState,
+    now = Date.now(),
   ): void {
-    mkdirSync(this.dir, { recursive: true })
-    const temp = `${file}.${randomUUID()}.tmp`
-    const payload = JSON.stringify({
-      version: PROJECT_MEMORY_VERSION,
-      root: this.global ? null : root,
-      updatedAt: new Date().toISOString(),
-      autoExtract: autoExtract === true,
-      autoWrite: autoWrite === true,
-      items: items.slice(0, MAX_PROJECT_ITEMS),
-      candidates: candidates.slice(0, MAX_PROJECT_CANDIDATES),
-    }, null, 2)
-    try {
-      // 记忆文件是用户资产：先写同目录临时文件再替换，避免断电/崩溃留下半个 JSON。
-      writeFileSync(temp, payload, { encoding: 'utf8', mode: 0o600 })
-      chmodSync(temp, 0o600)
-      renameSync(temp, file)
-      chmodSync(file, 0o600)
-    } catch (error) {
-      try {
-        rmSync(temp, { force: true })
-      } catch {
-        // 临时文件清理失败不掩盖真正的写入错误。
-      }
-      throw error
+    if (items.filter(item => item.status === 'active').length > MAX_PROJECT_ITEMS) {
+      throw new Error(`${this.label}最多 ${MAX_PROJECT_ITEMS} 条活跃记忆`)
     }
+    if (candidates.length > MAX_PROJECT_CANDIDATES) throw new Error('待确认候选已满')
+    const ids = new Set<string>()
+    for (const item of items) {
+      if (!item.id || ids.has(item.id) || !isProjectStatus(item.status) || !isProjectKind(item.kind)) {
+        throw new Error('记忆条目格式不正确或 ID 重复')
+      }
+      this.requireText(item.text)
+      ids.add(item.id)
+    }
+    const projectId = root && !this.global ? projectMemoryKey(root) : null
+    writeMemoryFile(file, { root, items, candidates, autoExtract, autoWrite, maintenance }, projectId, now)
   }
 }
