@@ -85,7 +85,7 @@ export async function sourceControl(body) {
   if (body.action === 'history') {
     const limit = Number.isInteger(body.limit) ? Math.max(1, Math.min(200, body.limit)) : 100
     const skip = Number.isInteger(body.skip) ? Math.max(0, body.skip) : 0
-    const args = ['log', `-${limit}`, '--topo-order', '--decorate=short', '--format=%H%x00%P%x00%s%x00%an%x00%ah%x00%D']
+    const args = ['log', `-${limit}`, '--topo-order', '--decorate=short', '--format=%H%x00%P%x00%s%x00%an%x00%aI%x00%D']
     if (skip > 0) args.push(`--skip=${skip}`)
     if (body.tab === 'graph') args.push('--branches', '--remotes', '--tags')
     const head = await run(['rev-parse', '--verify', 'HEAD']).catch(() => '')

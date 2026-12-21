@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useRef, useState } from 'react'
+import { commitTimeText } from '../../../../shared/commit-time'
 
 export function gitRequest<T>(path: string, action: string, extra: Record<string, unknown> = {}) {
   return window.personWorkbench.devWorkbench.request<T>('/git/source-control', 'POST', { path, action, ...extra })
@@ -198,11 +199,15 @@ export function GitHistory({path, file, version, open}: {
       <button key={id} aria-pressed={tab === id} disabled={id==='file' && !file} onClick={() => setTab(id)}>{title}</button>)}</nav>
     {error && <div role="alert">{error}</div>}
     <div className="git-history-content"><div className="git-commits">
-      <div className="git-columns"><span>提交信息</span><span>作者</span><span>提交哈希</span></div>
+      <div className="git-columns"><span>提交信息</span><span>作者</span><span>时间</span><span>提交哈希</span></div>
       {!commits.length && <small>暂无提交记录</small>}
-      {commits.map((c,i) => <button key={c.id} className={'git-commit-row '+(selected === c.id ? 'current' : '')} title={c.title+' · '+c.date}
-        onClick={() => setSelected(selected === c.id ? '' : c.id)}>
-        <span>{rails[i]}<em>{c.title}</em>{c.refs && <small>{c.refs}</small>}</span><span>{c.author}</span><code>{c.id.slice(0,8)}</code></button>)}
+      {commits.map((c,i) => {
+        const time = commitTimeText(c.date)
+        return <button key={c.id} className={'git-commit-row '+(selected === c.id ? 'current' : '')} title={c.title+' · '+time.full}
+          onClick={() => setSelected(selected === c.id ? '' : c.id)}>
+          <span>{rails[i]}<em>{c.title}</em>{c.refs && <small>{c.refs}</small>}</span><span>{c.author}</span>
+          <span className="git-commit-time" title={time.full}>{time.text}</span><code>{c.id.slice(0,8)}</code></button>
+      })}
       {hasMore && <button className="git-more" type="button" disabled={loadingMore} onClick={() => void loadMore()}>{loadingMore ? '正在加载…' : '加载更多'}</button>}
     </div>{selected && <div className="git-detail"><strong>{selected.slice(0,8)} · 更改文件</strong>
       {files.map(f => <button key={f} onClick={() => open({id:selected,file:f})}>{f}</button>)}</div>}</div>

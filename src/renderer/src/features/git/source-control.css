@@ -163,13 +163,14 @@
 .git-history-pane nav button[aria-pressed=true] { border-bottom:2px solid var(--accent);color:#1c5443;font-weight:600; }
 .git-history-content { flex:1;display:flex;min-height:0; }
 .git-commits { flex:1;min-width:0;overflow:auto; }
-.git-columns,.scm-dialog .git-commit-row { display:grid;grid-template-columns:minmax(0,1fr) minmax(70px,14%) 78px;gap:10px;align-items:center;padding:0 12px; }
+.git-columns,.scm-dialog .git-commit-row { display:grid;grid-template-columns:minmax(0,1fr) minmax(70px,14%) 96px 78px;gap:10px;align-items:center;padding:0 12px; }
 .git-columns { background:#f4f7f5;color:#64736b;font-size:11px;height:24px;position:sticky;top:0; }
 .scm-dialog .git-commit-row { height:28px;width:100%;border:0;border-radius:0;text-align:left;background:white;font-size:12px; }
 .scm-dialog .git-commit-row:hover,.scm-dialog .git-commit-row.current { background:#e5efe9; }
 .git-commit-row>span { display:flex;align-items:center;gap:6px;overflow:hidden;white-space:nowrap; }
 .git-commit-row em { overflow:hidden;text-overflow:ellipsis;font-style:normal; }.git-commit-row small { color:#2f6954;background:#e3f0e7;border-radius:4px;padding:0 5px; }
 .git-commit-row svg { flex:none; }.git-commit-row code { color:#62746a; }
+.git-commit-row .git-commit-time { color:#5d6d64;font-variant-numeric:tabular-nums; }
 .git-detail { width:30%;border-left:1px solid var(--line);padding:8px 10px;overflow:auto; }
 .git-detail strong { display:block;font-size:12px;margin-bottom:2px; }
 /* 提交详情里的路径按钮可能换成多行：全局 button 固定 28px 高会把文字挤出边框并与下一项重叠，这里恢复自适应高度。 */
