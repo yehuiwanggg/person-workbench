@@ -14,7 +14,16 @@
 //     前一个没 ready 就等，避免启动即失败的连锁报错。
 
 import { randomUUID } from 'node:crypto'
-import { clip, stripAnsi } from '../shared.js'
+import { resolve } from 'node:path'
+import { clip, readTextSafe, stripAnsi } from '../shared.js'
+import {
+  clearBuildStamp,
+  parseModules,
+  planSpringInstall,
+  readBuildStamp,
+  runModuleOf,
+  writeBuildStamp,
+} from '../maven-plan.js'
 import { decodeText, probeAnyHost, LOG_RING, GRACE_MS } from './common.js'
 
 /** 聚合状态里每个服务的展示字段。 */
@@ -104,7 +113,31 @@ export async function startService(id, serviceKey, extraEnv = {}) {
   if (!subprocess || typeof subprocess.spawn !== 'function') {
     throw new Error('宿主没有提供 subprocess 服务，无法启动本地服务')
   }
-  const spec = await this.argvOf(service.command, resolved.shell || project.shell || 'cmd', project.path)
+  // 多服务工程的单服务启动同样要先安装改动过的兄弟模块：`mvn -pl app spring-boot:run`
+  // 只会编译 app，依赖模块仍从本地仓库取上一次的 jar；不先 install 就会加载旧功能。
+  let launchCommand = service.command
+  let mavenRoot = ''
+  let mavenStamp = null
+  if (runModuleOf(service.command)) {
+    const pom = await readTextSafe(resolve(project.path, 'pom.xml'))
+    const plan = await planSpringInstall({
+      root: project.path,
+      command: service.command,
+      modules: parseModules(pom),
+      stamp: await readBuildStamp(project.path),
+    })
+    if (plan.needed) {
+      launchCommand = [
+        'echo [workbench] build',
+        plan.command,
+        'echo [workbench] run',
+        service.command,
+      ].join(' && ')
+    }
+    mavenRoot = project.path
+    mavenStamp = plan.stamp
+  }
+  const spec = await this.argvOf(launchCommand, resolved.shell || project.shell || 'cmd', project.path)
   const env = { ...process.env, ...this.envOf(project), ...extraEnv }
   const handle = subprocess.spawn({
     argv: spec.argv,
@@ -128,14 +161,16 @@ export async function startService(id, serviceKey, extraEnv = {}) {
     logs: [],
     logSequence: 0,
     logGeneration: randomUUID(),
-    command: service.command,
+    command: launchCommand,
     kind: 'java',
     framework: 'spring',
-    mavenRoot: project.path,
-    phases: [],
+    mavenRoot,
+    mavenStamp,
+    phases: launchCommand === service.command ? [] : ['build', 'run'],
     exit: null,
   }
   this.servers.set(runId, entry)
+  if (mavenRoot && mavenStamp) void writeBuildStamp(mavenRoot, mavenStamp)
 
   const collect = (chunk) => appendServiceLog.call(this, runId, chunk)
   if (handle.stdout && typeof handle.stdout.on === 'function') handle.stdout.on('data', collect)
@@ -146,8 +181,12 @@ export async function startService(id, serviceKey, extraEnv = {}) {
       // 进程自己退出：只改状态，不删日志——面板还要让人看到失败原因。
       entry.handle = null
       entry.status = 'exited'
+      const exitCode = outcome && typeof outcome.exitCode === 'number' ? outcome.exitCode : null
+      if (entry.mavenRoot && exitCode !== 0) {
+        void clearBuildStamp(entry.mavenRoot)
+      }
       entry.exit = {
-        code: outcome && typeof outcome.exitCode === 'number' ? outcome.exitCode : null,
+        code: exitCode,
         signal: (outcome && outcome.signal) || '',
         at: Date.now(),
       }
@@ -156,7 +195,7 @@ export async function startService(id, serviceKey, extraEnv = {}) {
 
   // 端口就绪探测：Spring Boot 没有统一的“启动完成”输出，直接看端口更可靠。
   if (service.port) watchServicePort.call(this, id, runId, entry)
-  this.pushActivity({ kind: 'process', projectId: id, title: `启动服务「${service.name}」`, detail: service.command })
+  this.pushActivity({ kind: 'process', projectId: id, title: `启动服务「${service.name}」`, detail: launchCommand })
   this.broadcastService(id)
   return runId
 }
