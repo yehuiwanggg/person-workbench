@@ -38,12 +38,17 @@ export class DshEngine {
   private readonly onState: (state: DshState) => void
   private readonly onBoot: (event: BootEvent) => void
 
-  constructor(onState: (state: DshState) => void, onBoot: (event: BootEvent) => void = () => {}) {
+  constructor(
+    onState: (state: DshState) => void,
+    onBoot: (event: BootEvent) => void = () => {},
+    onModelConflict?: (id: string) => Promise<'desktop' | 'workbench' | undefined>,
+  ) {
     this.onState = onState
     this.onBoot = onBoot
     this.dshHome = process.env.PERSON_WORKBENCH_DSH_HOME || join(app.getPath('userData'), 'dsh')
     this.recordPath = join(app.getPath('userData'), 'dsh-engine.json')
-    this.modelSync = new DshModelSync(join(homedir(), '.dsh'), this.dshHome)
+    const desktopHome = process.env.DSH_HOME?.trim() || join(homedir(), '.dsh')
+    this.modelSync = new DshModelSync(desktopHome, this.dshHome, onModelConflict)
   }
 
   state(): DshState {

@@ -232,7 +232,21 @@ if (!gotLock) {
       boot?.reset()
       return engine?.restart() ?? null
     })
-    engine = new DshEngine(broadcast, (event) => boot?.update(event))
+    engine = new DshEngine(broadcast, (event) => boot?.update(event), async (id) => {
+      const options = {
+        type: 'warning' as const,
+        title: '模型配置同步',
+        message: `供应商「${id}」在两边的配置有冲突`,
+        detail: '请选择要同步到另一边的版本。会一起应用供应商、接口地址、模型和凭据，包括所选版本里的删除。',
+        buttons: ['使用 DSH Desktop', '使用工作台', '暂不同步'],
+        defaultId: 2,
+        cancelId: 2,
+      }
+      const result = mainWindow && !mainWindow.isDestroyed()
+        ? await dialog.showMessageBox(mainWindow, options)
+        : await dialog.showMessageBox(options)
+      return result.response === 0 ? 'desktop' : result.response === 1 ? 'workbench' : undefined
+    })
     registerDevWorkbenchIpc(
       () => engine?.state().port ?? null,
       () => mainWindow,
