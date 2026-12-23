@@ -3,6 +3,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { startAllServices, stopAllServices } from '../lib/workbench/services.js'
+import { stopAll } from '../lib/workbench/server.js'
 
 function makeHost() {
   const host = {
@@ -82,4 +83,20 @@ test('stopAll 取消后台串行启动', async () => {
   assert.ok(host.started.length <= 1, '取消后最多只允许已发起的那一个服务')
   assert.ok(!host.started.includes('svc-b'), '取消后不再启动下一个服务')
   assert.equal(host.activity.length, 0, '用户主动停止不应记成启动失败')
+})
+
+test('应用退出时的 stopAll 会先取消后台的全部启动', async () => {
+  const host = makeHost()
+  const op = { cancelled: false }
+  host.serviceOps = new Map([['p3', op]])
+  host.servers.set('p3::svc-a', {
+    serviceKey: 'svc-a',
+    serviceName: 'svc-a',
+    status: 'starting',
+    logs: [],
+    port: 0,
+  })
+  await stopAll.call(host)
+  assert.equal(op.cancelled, true)
+  assert.deepEqual(host.stopped, ['p3::svc-a'])
 })

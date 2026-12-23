@@ -11,12 +11,15 @@ import type {
 import { isMavenTarget, isPathUnder, relativeLabel, serverLabel, tabClosable } from './dev-workbench-ui'
 import { runtimeVersionLabel } from './project-runtime'
 import { logLineTone } from '../../../../shared/log-line'
+import type { ResolveProjectEnvironment } from './useWorkbenchActionRunner'
 
 interface ProjectOverviewProps {
   root: string | null
   items: DevRunnable[]
   activePath: string | null
   busy: string | null
+  envFor: ResolveProjectEnvironment
+  runningBuildPaths: string[]
   hotPath: string | null
   hotEnabled: boolean
   serverForPath: (path: string) => DevServer | null
@@ -194,6 +197,8 @@ export function ProjectOverview({
   items,
   activePath,
   busy,
+  envFor,
+  runningBuildPaths,
   hotPath,
   hotEnabled,
   serverForPath,
@@ -337,16 +342,26 @@ export function ProjectOverview({
     const token = `${item.path}::${key}`
     setServiceBusy(token)
     setServiceError(null)
-    void window.personWorkbench.devWorkbench
-      .request('/service', 'POST', { path: item.path, service: key, action })
-      .catch((error: unknown) => {
+    void (async () => {
+      try {
+        // 单服务启动同样要带项目环境（JDK / Maven / 本地仓库），否则会绕过环境设置。
+        const env = action === 'start' ? await envFor(item.path) : undefined
+        await window.personWorkbench.devWorkbench.request('/service', 'POST', {
+          path: item.path,
+          service: key,
+          action,
+          ...(env ? { env } : {}),
+        })
+      } catch (error) {
         const message =
           error && typeof error === 'object' && 'message' in error
             ? String((error as { message?: unknown }).message)
             : ''
         setServiceError(message || '服务操作失败')
-      })
-      .finally(() => setServiceBusy(null))
+      } finally {
+        setServiceBusy(null)
+      }
+    })()
   }
 
   // 展开面板的派生数据：服务清单、聚合状态、当前选中服务的名字。
@@ -357,6 +372,8 @@ export function ProjectOverview({
   const expandedAnyStarting = (expandedCard?.server?.services ?? []).some(
     (entry) => entry.status === 'starting' || entry.status === 'installing',
   )
+  const expandedBuildRunning = expandedCard ? runningBuildPaths.includes(expandedCard.item.path) : false
+  const expandedMavenBlocked = Boolean(busy) || expandedBuildRunning || expandedRunning > 0
   const expandedSelected = expandedServices.find((entry) => entry.key === selectedService) ?? null
   // 面板只展示最后 80 行，逐行渲染才能按行着色（日志本来就是一行一个元素）。
   const serviceLines = useMemo(() => serviceLogs.map(logText).slice(-80), [serviceLogs])
@@ -410,15 +427,15 @@ export function ProjectOverview({
                   if (expandedRunning) onStop(expandedCard.item.path)
                   else onStart(expandedCard.item.path, true)
                 }}
-                disabled={Boolean(busy) || expandedAnyStarting}
+                disabled={expandedRunning ? Boolean(busy) : Boolean(busy) || expandedBuildRunning}
               >
-                {expandedAnyStarting ? '启动中' : expandedRunning ? '停止全部' : '全部启动'}
+                {expandedRunning ? '停止全部' : '全部启动'}
               </button>
               <button
                 type="button"
                 className="dev-service-action"
                 onClick={() => onBuild(expandedCard.item.path)}
-                disabled={Boolean(busy) || !expandedCard.item.buildCommand}
+                disabled={expandedMavenBlocked || !expandedCard.item.buildCommand}
               >
                 构建
               </button>
@@ -437,7 +454,8 @@ export function ProjectOverview({
                 type="button"
                 className="dev-service-action"
                 onClick={() => onMaven(expandedCard.item.path, 'clean')}
-                disabled={Boolean(busy)}
+                disabled={expandedMavenBlocked}
+                title={expandedRunning > 0 ? '请先停止全部服务再执行 Maven Clean' : undefined}
               >
                 Clean
               </button>
@@ -445,7 +463,8 @@ export function ProjectOverview({
                 type="button"
                 className="dev-service-action"
                 onClick={() => onMaven(expandedCard.item.path, 'install')}
-                disabled={Boolean(busy)}
+                disabled={expandedMavenBlocked}
+                title={expandedRunning > 0 ? '请先停止全部服务再执行 Maven Install' : undefined}
               >
                 Install
               </button>
@@ -490,7 +509,10 @@ export function ProjectOverview({
                         type="button"
                         className="dev-service-btn"
                         onClick={() => actService(expandedCard.item, service.key, alive ? 'stop' : 'start')}
-                        disabled={serviceBusy === token}
+                        disabled={
+                          serviceBusy === token
+                          || (!alive && (expandedBuildRunning || expandedAnyStarting))
+                        }
                       >
                         {alive ? '停止' : '启动'}
                       </button>
@@ -551,6 +573,8 @@ export function ProjectOverview({
               (entry) => entry.status === 'starting' || entry.status === 'installing',
             )
             const multiStarted = runningCount > 0
+            const buildRunning = runningBuildPaths.includes(item.path)
+            const cardActive = !tabClosable(status)
             const infra = infraLines(item, server)
             const infraReady = infra.filter((entry) => entry.running).length
             // 聚合工程的入口端口以网关为准：项目记录里的 port 可能是历史单模块值（如 9200）。
@@ -794,7 +818,7 @@ export function ProjectOverview({
                         if (started) onStop(item.path)
                         else onStart(item.path)
                       }}
-                      disabled={Boolean(busy)}
+                      disabled={Boolean(busy) || buildRunning}
                     >
                       {started ? <StopIcon /> : <PlayIcon />}
                       {status === 'starting' || status === 'installing'
@@ -813,8 +837,12 @@ export function ProjectOverview({
                       className="dev-icon-action dev-action-build"
                       data-tool="build"
                       onClick={() => onBuild(item.path)}
-                      disabled={Boolean(busy) || !item.buildCommand}
-                      title={item.buildCommand || '没有构建命令'}
+                      disabled={Boolean(busy) || buildRunning || (maven && cardActive) || !item.buildCommand}
+                      title={
+                        maven && cardActive
+                          ? '请先停止服务再执行 Maven 构建'
+                          : item.buildCommand || '没有构建命令'
+                      }
                     >
                       构建
                     </button>
@@ -874,7 +902,7 @@ export function ProjectOverview({
                           }}
                           title="Maven 任务"
                           aria-label="Maven 任务"
-                          disabled={Boolean(busy)}
+                          disabled={Boolean(busy) || buildRunning || cardActive}
                         >
                           <CubeIcon />
                         </button>

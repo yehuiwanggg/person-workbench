@@ -2,6 +2,7 @@
 import { stat } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { baseName, clip, gitInfo, str } from '../shared.js'
+import { mavenRepoOf, refreshBuildStamp } from '../maven-plan.js'
 import { artifactSummary, saveArtifactSnapshot, hostOf, lastLines, JOB_RING } from './common.js'
 
 // 构建日志可能很长，界面只保留最后一段；保留开头会看不到真正的失败点。
@@ -87,6 +88,16 @@ export async function build(id, extraEnv = {}, options = {}) {
       locks.delete(project.path)
       throw error
     }
+    // Maven 构建/清理与服务的启动、运行互斥：同时跑会争用 target 与本地仓库，
+    // Windows 上 mvn clean 还会因为 jar/class 被运行中的 JVM 占用而删不掉。
+    const framework = resolved && resolved.detected ? resolved.detected.framework : ''
+    const isMavenBuild = Boolean(goal) || framework === 'maven' || framework === 'spring'
+    const startingServices = this.serviceOps instanceof Map && this.serviceOps.has(project.id)
+    const activeServices = typeof this.hasActiveServiceRuns === 'function' && this.hasActiveServiceRuns(project.id)
+    if (isMavenBuild && (startingServices || activeServices)) {
+      locks.delete(project.path)
+      throw new Error('这个项目有服务正在运行或启动，请先停止全部服务再执行 Maven 任务')
+    }
     const label = goal === 'clean' ? 'Maven clean' : goal === 'install' ? 'Maven install' : '构建'
     const job = {
       id: `job-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
@@ -142,6 +153,10 @@ export async function build(id, extraEnv = {}, options = {}) {
         // 构建记录关联本地产物快照
         job.snapshot = result.snapshot || null
         job.output = tailOutput(liveOutput || result.output)
+        // 手动 install 已经把所有模块装进本地仓库，刷新基线，避免下次启动重复安装。
+        if (goal === 'install' && result.ok) {
+          await refreshBuildStamp(project.path, { repo: mavenRepoOf(extraEnv) }).catch(() => {})
+        }
         job.status = result.ok ? 'success' : 'failure'
       } catch (error) {
         const message = String(error && error.message ? error.message : error)

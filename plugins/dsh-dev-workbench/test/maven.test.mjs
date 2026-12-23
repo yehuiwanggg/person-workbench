@@ -1,7 +1,7 @@
 // Maven clean/install：命令必须可预期，且只允许真正的 Maven 工程触发。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtemp, writeFile, rm } from 'node:fs/promises'
+import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises'
 import { EventEmitter } from 'node:events'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -9,6 +9,7 @@ import { build, maven, mavenPlan } from '../lib/workbench/build.js'
 import { runCommand } from '../lib/workbench/server.js'
 import { handleServerRoute } from '../lib/routes/server.js'
 import { normalizeProject } from '../lib/workbench/common.js'
+import { readBuildStamp } from '../lib/maven-plan.js'
 
 async function tempDir(t) {
   const dir = await mkdtemp(join(tmpdir(), 'dsh-maven-'))
@@ -272,4 +273,55 @@ test('/maven 拒绝非法目标', async () => {
   assert.equal(handled, true)
   assert.equal(res.status, 400)
   assert.match(JSON.parse(res.body).error, /clean 或 install/)
+})
+
+test('有服务运行或启动中时拒绝 Maven 构建并释放锁', async () => {
+  const wb = {
+    project: () => ({ id: 'p1', path: 'D:\\proj', name: 'demo' }),
+    resolveProject: async () => ({ detected: { framework: 'spring' } }),
+    performBuild: async () => {
+      throw new Error('不应该执行构建')
+    },
+    jobs: [],
+    buildLocks: new Set(),
+    hasActiveServiceRuns: () => true,
+    broadcast: () => {},
+    pushActivity: () => {},
+    notifyIfEnabled: async () => {},
+  }
+  await assert.rejects(() => build.call(wb, 'p1', {}, { goal: 'clean' }), /正在运行或启动/)
+  assert.equal(wb.buildLocks.size, 0)
+  assert.equal(wb.jobs.length, 0)
+})
+
+test('Maven install 成功后刷新构建基线并记录仓库', async (t) => {
+  const dir = await tempDir(t)
+  await writeFile(join(dir, 'pom.xml'), '<project><modules><module>mod</module></modules></project>')
+  await mkdir(join(dir, 'mod', 'src', 'main', 'java'), { recursive: true })
+  await writeFile(join(dir, 'mod', 'pom.xml'), '<project/>')
+  await writeFile(join(dir, 'mod', 'src', 'main', 'java', 'A.java'), 'class A {}')
+  const wb = {
+    project: () => ({ id: 'p1', path: dir, name: 'demo' }),
+    resolveProject: async () => ({}),
+    performBuild: async () => ({
+      command: 'mvn -DskipTests install',
+      phases: ['maven-install'],
+      code: 0,
+      duration: 10,
+      artifacts: [],
+      snapshot: null,
+      output: '',
+      ok: true,
+    }),
+    jobs: [],
+    buildLocks: new Set(),
+    broadcast: () => {},
+    pushActivity: () => {},
+    notifyIfEnabled: async () => {},
+  }
+  const job = await build.call(wb, 'p1', { MAVEN_OPTS: '-Dmaven.repo.local=D:/repo' }, { goal: 'install' })
+  while (job.status === 'running') await new Promise((resolve) => setTimeout(resolve, 10))
+  assert.equal(job.status, 'success')
+  const stamp = await readBuildStamp(dir, { repo: 'D:/repo' })
+  assert.ok(stamp && stamp.mod > 0)
 })

@@ -29,7 +29,9 @@ export function parseModules(pomXml) {
 
 /** 从 `mvn -pl <模块> spring-boot:run` 里取出启动模块名；不是这种命令就返回空串。 */
 export function runModuleOf(command) {
-  const match = String(command || '').match(/-pl\s+([\w.,-]+)\s+spring-boot:run/)
+  // 多级聚合工程的模块路径自带 `/`（如 ruoyi-modules/ruoyi-system），
+  // 也兼容 Maven 的 `groupId:artifactId` 写法；漏掉它们会让启动前 install 整个被跳过。
+  const match = String(command || '').match(/-pl\s+([\w.,/\\:-]+)\s+spring-boot:run/)
   return match ? match[1] : ''
 }
 
@@ -60,6 +62,18 @@ async function newestMtime(dir) {
   return newest
 }
 
+async function fileMtime(path) {
+  const info = await stat(path).catch(() => null)
+  return info ? info.mtimeMs : 0
+}
+
+/** 模块变更时间：源码与模块 pom 取较新者，pom 里改依赖/插件也要重新安装。 */
+async function moduleTimestamp(moduleDir) {
+  const newestSrc = await newestMtime(join(moduleDir, 'src', 'main'))
+  const pomAt = await fileMtime(join(moduleDir, 'pom.xml'))
+  return Math.max(newestSrc, pomAt)
+}
+
 /**
  * 这个模块是否需要重新 install。
  *
@@ -74,7 +88,7 @@ async function newestMtime(dir) {
 export async function moduleNeedsInstall(moduleDir, baseline) {
   const src = join(moduleDir, 'src', 'main')
   if (!(await isDirectory(src))) return false
-  const newest = await newestMtime(src)
+  const newest = await moduleTimestamp(moduleDir)
   if (typeof baseline === 'number' && baseline > 0) return newest > baseline
   const classes = join(moduleDir, 'target', 'classes')
   if (!(await isDirectory(classes))) return true
@@ -107,21 +121,41 @@ export async function collectModules(root, names, prefix = '') {
 /** 上次成功启动时记下的各模块源码时间；放在 target/ 里，不污染工程的源码树。 */
 const STAMP_FILE = join('target', '.workbench-maven.json')
 
-export async function readBuildStamp(root) {
+export async function readBuildStamp(root, meta = {}) {
   try {
     const raw = await readFile(join(root, STAMP_FILE), 'utf8')
     const data = JSON.parse(raw)
-    return data && typeof data.modules === 'object' && data.modules ? data.modules : null
+    if (!data || typeof data.modules !== 'object' || !data.modules) return null
+    // 换了本地仓库（环境设置 / MAVEN_OPTS）后旧基线不再可信：新仓库里可能根本没有
+    // 兄弟模块的构件，必须重新 install，否则 spring-boot:run 会报 artifact is missing。
+    if (meta && typeof meta.repo === 'string') {
+      const saved = typeof data.repo === 'string' ? data.repo : ''
+      if (saved !== meta.repo) return null
+    }
+    return data.modules
   } catch {
     return null
   }
 }
 
-export async function writeBuildStamp(root, modules) {
+/** 从注入的环境变量里取出本地 Maven 仓库路径，用于校验构建基线是否仍有效。 */
+export function mavenRepoOf(env) {
+  const raw = env && typeof env.MAVEN_OPTS === 'string' ? env.MAVEN_OPTS : ''
+  const match = /-Dmaven\.repo\.local=(?:"([^"]+)"|'([^']+)'|(\S+))/.exec(raw)
+  const value = match ? match[1] || match[2] || match[3] || '' : ''
+  return value.replace(/\\/g, '/').replace(/\/+$/, '')
+}
+
+export async function writeBuildStamp(root, modules, meta = {}) {
   if (!modules || !Object.keys(modules).length) return
   const dir = join(root, 'target')
+  const repo = meta && typeof meta.repo === 'string' ? meta.repo : ''
   await mkdir(dir, { recursive: true }).catch(() => undefined)
-  await writeFile(join(root, STAMP_FILE), JSON.stringify({ at: Date.now(), modules }), 'utf8').catch(() => undefined)
+  await writeFile(
+    join(root, STAMP_FILE),
+    JSON.stringify({ at: Date.now(), ...(repo ? { repo } : {}), modules }),
+    'utf8',
+  ).catch(() => undefined)
 }
 
 /** 构建/启动失败时丢掉基线：下次启动宁可多装一次，也不要拿旧产物启动。 */
@@ -149,7 +183,7 @@ export async function planSpringInstall(input) {
     const dir = join(root, name)
     const src = join(dir, 'src', 'main')
     if (!(await isDirectory(src))) continue
-    next[name] = await newestMtime(src)
+    next[name] = await moduleTimestamp(dir)
     // 没有基线 = 这个仓库还没被工作台成功启动过。此时不能按 mtime 猜「已经编译好了」：
     // 本地 Maven 仓库里可能根本没有兄弟模块的构件（新克隆、换了 repository、
     // 刚做过 mvn clean），spring-boot:run 只能看到 reactor 里的 admin，
@@ -166,4 +200,21 @@ export async function planSpringInstall(input) {
   // descriptor 就会报 `org.dromara:ruoyi-modules:pom:5.6.2 (absent)`。
   // `-am` 只补上被依赖的祖先，不会把整棵树重跑一遍。
   return { needed: true, command: `mvn -pl ${changed.join(',')} -am -DskipTests install`, changed, stamp: next }
+}
+
+/**
+ * 手动 install 成功后刷新基线：下次启动不必重复判断/重复安装。
+ * 包含所有有源码的模块（含启动模块），因为根目录 install 已经把它们都装进仓库了。
+ */
+export async function refreshBuildStamp(root, meta = {}) {
+  const modules = parseModules(await readPom(root))
+  const all = await collectModules(root, modules)
+  const stamp = {}
+  for (const name of all) {
+    const dir = join(root, name)
+    if (!(await isDirectory(join(dir, 'src', 'main')))) continue
+    stamp[name] = await moduleTimestamp(dir)
+  }
+  await writeBuildStamp(root, stamp, meta)
+  return stamp
 }

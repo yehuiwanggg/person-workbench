@@ -16,15 +16,24 @@
 import { randomUUID } from 'node:crypto'
 import { resolve } from 'node:path'
 import { clip, readTextSafe, stripAnsi } from '../shared.js'
+import { canClaimPort, shouldAdoptExternalPort } from '../port-claim.js'
+import { loggedPortOf } from '../log-port.js'
+import { listeningPorts } from '../listen-ports.js'
 import {
   clearBuildStamp,
+  mavenRepoOf,
   parseModules,
   planSpringInstall,
   readBuildStamp,
   runModuleOf,
   writeBuildStamp,
 } from '../maven-plan.js'
-import { decodeText, probeAnyHost, LOG_RING, GRACE_MS } from './common.js'
+import { decodeText, probeAnyHost, urlForPort, LOG_RING, GRACE_MS } from './common.js'
+
+/** 首次构建/启动一个 Spring Boot 服务可能很久；等待就绪的上限与单服务保持一致。 */
+const SERVICE_READY_TIMEOUT_MS = 30 * 60_000
+const SERVICE_PORT_DEADLINE_MS = 30 * 60_000
+const STARTUP_LOG_RE = /Started\s+\S*Application|启动成功|Ready in \d|Listening on/i
 
 /** 聚合状态里每个服务的展示字段。 */
 function serviceState(entry) {
@@ -96,17 +105,40 @@ async function catalogOf(id) {
   return { project, resolved, services, infra }
 }
 
-/** 启动单个服务；返回它的运行 id（组合 key），失败直接抛给 HTTP 层。 */
-export async function startService(id, serviceKey, extraEnv = {}) {
+/**
+ * 启动单个服务；返回它的运行 id（组合 key），失败直接抛给 HTTP 层。
+ * 解析项目/依赖是异步的，这里同步占位并复用同一个启动 Promise，
+ * 防止双击或「全部启动 + 手动点启动」同时通过 isActive 检查后 spawn 两次。
+ */
+export function startService(id, serviceKey, extraEnv = {}) {
+  const runId = serviceRunId(id, serviceKey)
+  const pending = this.serviceLaunches instanceof Map ? this.serviceLaunches.get(runId) : null
+  if (pending) return pending
+  const existing = this.servers.get(runId)
+  if (isActive(existing)) return Promise.resolve(runId)
+  if (!(this.serviceLaunches instanceof Map)) this.serviceLaunches = new Map()
+  const task = launchService.call(this, id, serviceKey, extraEnv)
+  const tracked = task.finally(() => {
+    if (this.serviceLaunches instanceof Map && this.serviceLaunches.get(runId) === tracked) {
+      this.serviceLaunches.delete(runId)
+    }
+  })
+  this.serviceLaunches.set(runId, tracked)
+  return tracked
+}
+
+async function launchService(id, serviceKey, extraEnv = {}) {
   const project = this.project(id)
   if (!project) throw new Error('项目不存在')
+  if (this.buildLocks instanceof Set && this.buildLocks.has(project.path)) {
+    throw new Error('这个项目正在构建或执行 Maven 任务，请等它结束再启动服务')
+  }
   const resolved = await this.resolveProject(project)
   const services = (resolved.detected && resolved.detected.services) || []
   const service = services.find((item) => item.key === serviceKey)
   if (!service) throw new Error('没有找到这个服务')
   const runId = serviceRunId(id, serviceKey)
   const existing = this.servers.get(runId)
-  // 状态转换只允许发生一次：重复点击返回现有状态，不重复 spawn。
   if (isActive(existing)) return runId
 
   const subprocess = this.ctx.get('subprocess')
@@ -118,13 +150,14 @@ export async function startService(id, serviceKey, extraEnv = {}) {
   let launchCommand = service.command
   let mavenRoot = ''
   let mavenStamp = null
+  const mavenRepo = mavenRepoOf(extraEnv)
   if (runModuleOf(service.command)) {
     const pom = await readTextSafe(resolve(project.path, 'pom.xml'))
     const plan = await planSpringInstall({
       root: project.path,
       command: service.command,
       modules: parseModules(pom),
-      stamp: await readBuildStamp(project.path),
+      stamp: await readBuildStamp(project.path, { repo: mavenRepo }),
     })
     if (plan.needed) {
       launchCommand = [
@@ -139,6 +172,10 @@ export async function startService(id, serviceKey, extraEnv = {}) {
   }
   const spec = await this.argvOf(launchCommand, resolved.shell || project.shell || 'cmd', project.path)
   const env = { ...process.env, ...this.envOf(project), ...extraEnv }
+  const wantedPort = service.port || 0
+  const portOpenBefore = wantedPort ? await probeAnyHost(wantedPort) : false
+  const listenBefore = await listeningPorts()
+  const startedAt = Date.now()
   const handle = subprocess.spawn({
     argv: spec.argv,
     cwd: project.path,
@@ -155,8 +192,14 @@ export async function startService(id, serviceKey, extraEnv = {}) {
     path: project.path,
     status: 'starting',
     url: '',
-    port: service.port || 0,
-    startedAt: Date.now(),
+    port: wantedPort,
+    portHint: wantedPort,
+    initialPortOpen: portOpenBefore,
+    portReleased: false,
+    external: false,
+    startupSeen: false,
+    listenBefore,
+    startedAt,
     pid: handle.pid || 0,
     logs: [],
     logSequence: 0,
@@ -166,11 +209,13 @@ export async function startService(id, serviceKey, extraEnv = {}) {
     framework: 'spring',
     mavenRoot,
     mavenStamp,
+    phase: launchCommand === service.command ? 'run' : 'build',
+    runStartedAt: launchCommand === service.command ? startedAt : 0,
     phases: launchCommand === service.command ? [] : ['build', 'run'],
     exit: null,
   }
   this.servers.set(runId, entry)
-  if (mavenRoot && mavenStamp) void writeBuildStamp(mavenRoot, mavenStamp)
+  if (mavenRoot && mavenStamp) void writeBuildStamp(mavenRoot, mavenStamp, { repo: mavenRepo })
 
   const collect = (chunk) => appendServiceLog.call(this, runId, chunk)
   if (handle.stdout && typeof handle.stdout.on === 'function') handle.stdout.on('data', collect)
@@ -178,13 +223,15 @@ export async function startService(id, serviceKey, extraEnv = {}) {
   void Promise.resolve(handle.done)
     .catch(() => ({ exitCode: null }))
     .then((outcome) => {
-      // 进程自己退出：只改状态，不删日志——面板还要让人看到失败原因。
-      entry.handle = null
-      entry.status = 'exited'
       const exitCode = outcome && typeof outcome.exitCode === 'number' ? outcome.exitCode : null
       if (entry.mavenRoot && exitCode !== 0) {
         void clearBuildStamp(entry.mavenRoot)
       }
+      // 旧进程在新实例启动后迟到退出时，不要改掉新条目的状态。
+      if (this.servers.get(runId) !== entry) return
+      // 进程自己退出：只改状态，不删日志——面板还要让人看到失败原因。
+      entry.handle = null
+      entry.status = 'exited'
       entry.exit = {
         code: exitCode,
         signal: (outcome && outcome.signal) || '',
@@ -193,8 +240,8 @@ export async function startService(id, serviceKey, extraEnv = {}) {
       this.broadcastService(id)
     })
 
-  // 端口就绪探测：Spring Boot 没有统一的“启动完成”输出，直接看端口更可靠。
-  if (service.port) watchServicePort.call(this, id, runId, entry)
+  // 端口/启动日志就绪探测：Spring Boot 没有统一的启动完成输出，端口与日志互为兜底。
+  watchServicePort.call(this, id, runId, entry)
   this.pushActivity({ kind: 'process', projectId: id, title: `启动服务「${service.name}」`, detail: launchCommand })
   this.broadcastService(id)
   return runId
@@ -209,30 +256,146 @@ function appendServiceLog(runId, chunk) {
     if (!line) continue
     entry.logSequence += 1
     entry.logs.push({ t: Date.now(), text: line.length > 2000 ? line.slice(0, 2000) : line })
+    if (line.includes('[workbench] build')) entry.phase = 'build'
+    else if (line.includes('[workbench] run')) {
+      entry.phase = 'run'
+      entry.runStartedAt = Date.now()
+    }
+    if (!entry.startupSeen && STARTUP_LOG_RE.test(line)) entry.startupSeen = true
+    const claim = loggedPortOf(line)
+    if (claim) void claimServicePort.call(this, entry.projectId, runId, entry, claim.port)
   }
   if (entry.logs.length > LOG_RING) entry.logs.splice(0, entry.logs.length - LOG_RING)
 }
 
+/** 日志里出现端口时认领本次启动的端口，避免端口配置猜错时永远停在启动中。 */
+async function claimServicePort(id, runId, entry, port) {
+  if (!(port > 0 && port < 65536)) return false
+  if (this.servers.get(runId) !== entry) return false
+  if (entry.status !== 'starting' && !(entry.status === 'running' && !entry.port)) return false
+  const reachable = await probeAnyHost(port)
+  if (!reachable || this.servers.get(runId) !== entry) return false
+  if (entry.status !== 'starting' && !(entry.status === 'running' && !entry.port)) return false
+  const claimable = canClaimPort({
+    initialPortOpen: Boolean(entry.initialPortOpen),
+    portReleased: Boolean(entry.portReleased),
+    portHint: entry.portHint || 0,
+    port,
+    childAlive: Boolean(entry.handle),
+    status: entry.status,
+  })
+  if (!claimable) return false
+  const ownedByOther = Array.from(this.servers.entries()).some(
+    ([otherId, other]) => otherId !== runId && other.port === port && isActive(other),
+  )
+  if (ownedByOther) return false
+  entry.port = port
+  entry.url = await urlForPort(port, entry.url)
+  entry.status = 'running'
+  this.broadcastService(id)
+  return true
+}
+
+async function claimServiceDiscoveredPort(id, runId, entry) {
+  const before = entry.listenBefore
+  if (!before || !(before instanceof Set)) return false
+  const current = await listeningPorts()
+  if (!current) return false
+  const candidates = Array.from(current)
+    .filter((port) => !before.has(port) && port !== entry.portHint && port >= 1024)
+    .sort((left, right) => left - right)
+  for (const port of candidates) {
+    if (this.servers.get(runId) !== entry || entry.status !== 'starting') return false
+    if (!(await probeAnyHost(port))) continue
+    const ownedByOther = Array.from(this.servers.entries()).some(
+      ([otherId, other]) => otherId !== runId && other.port === port && isActive(other),
+    )
+    if (ownedByOther) continue
+    entry.port = port
+    entry.url = await urlForPort(port, entry.url)
+    entry.status = 'running'
+    entry.discovered = true
+    this.broadcastService(id)
+    return true
+  }
+  return false
+}
+
 function watchServicePort(id, runId, entry) {
-  const deadline = Date.now() + 15 * 60_000
-  const timer = setInterval(() => {
-    if (this.servers.get(runId) !== entry || entry.status !== 'starting') {
-      clearInterval(timer)
-      return
+  const wanted = entry.portHint || 0
+  const deadline = Date.now() + SERVICE_PORT_DEADLINE_MS
+  let attempt = 0
+  const watch = async () => {
+    while (true) {
+      if (this.servers.get(runId) !== entry || entry.status !== 'starting') return
+      if (Date.now() > deadline) return
+      if (wanted) {
+        const reachable = await probeAnyHost(wanted)
+        if (this.servers.get(runId) !== entry || entry.status !== 'starting') return
+        if (entry.initialPortOpen && !entry.portReleased) {
+          if (!reachable) {
+            entry.portReleased = true
+          } else if (
+            shouldAdoptExternalPort({
+              initialPortOpen: entry.initialPortOpen,
+              portReleased: entry.portReleased,
+              reachable,
+              childAlive: Boolean(entry.handle),
+              waitedMs: Date.now() - entry.startedAt,
+            })
+          ) {
+            entry.external = true
+            entry.port = wanted
+            entry.url = await urlForPort(wanted, entry.url)
+            entry.status = 'running'
+            this.broadcastService(id)
+            return
+          }
+        } else if (reachable) {
+          const claimable = canClaimPort({
+            initialPortOpen: Boolean(entry.initialPortOpen),
+            portReleased: Boolean(entry.portReleased),
+            portHint: entry.portHint || wanted,
+            port: wanted,
+            childAlive: Boolean(entry.handle),
+            status: entry.status,
+          })
+          const takenByOther = Array.from(this.servers.entries()).some(
+            ([otherId, other]) => otherId !== runId && other.port === wanted && isActive(other),
+          )
+          if (claimable && !takenByOther) {
+            entry.port = wanted
+            entry.url = await urlForPort(wanted, entry.url)
+            entry.status = 'running'
+            this.broadcastService(id)
+            return
+          }
+        }
+      }
+      // 端口没配置或被 profile / Nacos 配置覆盖时，用日志里的启动端口和新出现的监听端口兜底。
+      if (entry.startupSeen && entry.listenBefore && attempt % 3 === 0) {
+        if (await claimServiceDiscoveredPort.call(this, id, runId, entry)) return
+      }
+      if (!wanted && entry.handle && entry.status === 'starting') {
+        if (entry.startupSeen) {
+          entry.status = 'running'
+          this.broadcastService(id)
+          return
+        }
+        if (entry.runStartedAt && Date.now() - entry.runStartedAt >= 3000) {
+          entry.status = 'running'
+          this.broadcastService(id)
+          return
+        }
+      }
+      attempt += 1
+      await new Promise((resolveSleep) => {
+        const timer = setTimeout(resolveSleep, 1500)
+        if (typeof timer.unref === 'function') timer.unref()
+      })
     }
-    if (Date.now() > deadline) {
-      clearInterval(timer)
-      return
-    }
-    void probeAnyHost(entry.port).then((open) => {
-      if (!open || this.servers.get(runId) !== entry || entry.status !== 'starting') return
-      entry.status = 'running'
-      entry.url = `http://127.0.0.1:${entry.port}/`
-      clearInterval(timer)
-      this.broadcastService(id)
-    })
-  }, 1500)
-  if (typeof timer.unref === 'function') timer.unref()
+  }
+  void watch()
 }
 
 /** 停止单个服务（组合 key 复用服务器的终止逻辑）。 */
@@ -258,15 +421,24 @@ export function startAllServices(id, extraEnv = {}) {
     void (async () => {
       const launched = []
       try {
-        const { services, infra } = await catalogOf.call(this, id)
+        const { project, services, infra } = await catalogOf.call(this, id)
+        if (this.buildLocks instanceof Set && this.buildLocks.has(project.path)) {
+          throw new Error('这个项目正在构建或执行 Maven 任务，请等它结束再启动服务')
+        }
         await probeInfra.call(this, id, infra)
         for (const service of services) {
           if (op.cancelled) return
           const runId = serviceRunId(id, service.key)
           if (isActive(this.servers.get(runId))) continue
           await this.startService(id, service.key, extraEnv)
+          // 启动过程中用户点了停止/退出：刚起来的这个也要收掉，不能再被后台循环留下。
+          if (op.cancelled) {
+            if (typeof this.stopService === 'function') await this.stopService(id, service.key).catch(() => true)
+            else await this.stopServer(runId).catch(() => true)
+            return
+          }
           launched.push(runId)
-          const outcome = await waitServiceRun.call(this, runId, 180_000)
+          const outcome = await waitServiceRun.call(this, runId, SERVICE_READY_TIMEOUT_MS)
           // 进程已经退出就是失败：继续往下拉只会得到一串同样的报错。
           if (outcome === 'exited' || outcome === 'missing') {
             throw new Error(`${service.name || service.key} 启动失败，已停止其余服务`)
@@ -356,6 +528,18 @@ export const serviceMethods = {
   probeInfra,
   broadcastService,
   serviceAggregateOf: aggregateOf,
+  hasActiveServiceRuns(id) {
+    if (this.serviceLaunches instanceof Map) {
+      for (const key of this.serviceLaunches.keys()) {
+        if (key.startsWith(`${id}::`)) return true
+      }
+    }
+    if (isActive(this.servers.get(id))) return true
+    for (const [key, entry] of this.servers) {
+      if (key.startsWith(`${id}::`) && isActive(entry)) return true
+    }
+    return false
+  },
   hasServiceRuns(id) {
     return [...this.servers.keys()].some((key) => key.startsWith(`${id}::`))
   },

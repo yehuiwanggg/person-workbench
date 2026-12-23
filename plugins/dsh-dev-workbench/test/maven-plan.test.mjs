@@ -3,7 +3,17 @@ import assert from 'node:assert/strict'
 import { mkdtemp, mkdir, writeFile, rm, utimes } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { moduleNeedsInstall, parseModules, planSpringInstall, readBuildStamp, runModuleOf, writeBuildStamp, collectModules } from '../lib/maven-plan.js'
+import {
+  collectModules,
+  mavenRepoOf,
+  moduleNeedsInstall,
+  parseModules,
+  planSpringInstall,
+  readBuildStamp,
+  refreshBuildStamp,
+  runModuleOf,
+  writeBuildStamp,
+} from '../lib/maven-plan.js'
 
 async function fixture() {
   const root = await mkdtemp(join(tmpdir(), 'pw-maven-plan-'))
@@ -32,6 +42,8 @@ test('parses module names from an aggregator pom', () => {
 test('reads the run module out of a spring-boot:run command', () => {
   assert.equal(runModuleOf('mvn -pl ruoyi-admin spring-boot:run'), 'ruoyi-admin')
   assert.equal(runModuleOf('mvn -pl a,b spring-boot:run'), 'a,b')
+  assert.equal(runModuleOf('mvn -pl ruoyi-modules/ruoyi-system spring-boot:run'), 'ruoyi-modules/ruoyi-system')
+  assert.equal(runModuleOf('mvn -pl org.example:ruoyi-auth spring-boot:run'), 'org.example:ruoyi-auth')
   assert.equal(runModuleOf('mvn spring-boot:run'), '')
 })
 
@@ -154,6 +166,64 @@ test('the first start installs every sibling module before running', async () =>
     const plan = await planSpringInstall({ root, command: 'mvn -pl app spring-boot:run', modules: ['app', 'common'] })
     assert.equal(plan.needed, true)
     assert.deepEqual(plan.changed, ['common'])
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('module pom changes also trigger install', async () => {
+  const root = await fixture()
+  try {
+    await writeModule(root, 'common', { 'pom.xml': '<project/>', 'src/main/java/C.java': 'class C {}' })
+    await writeModule(root, 'app', { 'pom.xml': '<project/>', 'src/main/java/App.java': 'class App {}' })
+    const first = await planSpringInstall({ root, command: 'mvn -pl app spring-boot:run', modules: ['app', 'common'] })
+    const stamp = { ...first.stamp }
+    // 只改动 common 的 pom：源码时间没变，但依赖/版本变化也需要重新安装。
+    await writeFile(join(root, 'common', 'pom.xml'), '<project><!-- changed --></project>', 'utf8')
+    await utimes(join(root, 'common', 'pom.xml'), new Date(Date.now() + 2000), new Date(Date.now() + 2000))
+    const second = await planSpringInstall({
+      root,
+      command: 'mvn -pl app spring-boot:run',
+      modules: ['app', 'common'],
+      stamp,
+    })
+    assert.equal(second.needed, true)
+    assert.deepEqual(second.changed, ['common'])
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('mavenRepoOf reads local repository from MAVEN_OPTS', () => {
+  assert.equal(mavenRepoOf({ MAVEN_OPTS: '-Dmaven.repo.local=D:/m2/repo' }), 'D:/m2/repo')
+  assert.equal(mavenRepoOf({ MAVEN_OPTS: '-Dmaven.repo.local="D:/my repo"' }), 'D:/my repo')
+  assert.equal(mavenRepoOf({}), '')
+})
+
+test('build stamp is invalidated when the local Maven repository changes', async () => {
+  const root = await fixture()
+  try {
+    await writeModule(root, 'mod', { 'pom.xml': '<project/>', 'src/main/java/A.java': 'class A {}' })
+    await writeBuildStamp(root, { mod: Date.now() + 60_000 }, { repo: 'D:/repo-a' })
+    assert.ok(await readBuildStamp(root, { repo: 'D:/repo-a' }))
+    assert.equal(await readBuildStamp(root, { repo: 'D:/repo-b' }), null)
+    assert.ok(await readBuildStamp(root))
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('refreshBuildStamp records all source modules after a manual install', async () => {
+  const root = await fixture()
+  try {
+    await writeFile(join(root, 'pom.xml'), '<project><modules><module>app</module><module>common</module></modules></project>')
+    await writeModule(root, 'app', { 'pom.xml': '<project/>', 'src/main/java/App.java': 'class App {}' })
+    await writeModule(root, 'common', { 'pom.xml': '<project/>', 'src/main/java/C.java': 'class C {}' })
+    const stamp = await refreshBuildStamp(root, { repo: 'D:/repo' })
+    assert.ok(stamp.app > 0)
+    assert.ok(stamp.common > 0)
+    const saved = await readBuildStamp(root, { repo: 'D:/repo' })
+    assert.deepEqual(saved, stamp)
   } finally {
     await rm(root, { recursive: true, force: true })
   }

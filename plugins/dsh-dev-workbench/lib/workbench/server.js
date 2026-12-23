@@ -5,7 +5,7 @@ import { resolve } from 'node:path'
 import { clip, readTextSafe, samePath, spawnOnce, str, stripAnsi, TEXT_PREVIEW } from '../shared.js'
 import { canClaimPort, shouldAdoptExternalPort } from '../port-claim.js'
 import { loggedPortOf } from '../log-port.js'
-import { clearBuildStamp, parseModules, planSpringInstall, readBuildStamp, runModuleOf, writeBuildStamp } from '../maven-plan.js'
+import { clearBuildStamp, mavenRepoOf, parseModules, planSpringInstall, readBuildStamp, runModuleOf, writeBuildStamp } from '../maven-plan.js'
 import { normalizeRunPort, sanitizeRunCommand } from '../run-command.js'
 import { decodeText, probeAnyHost, probePort, previewUrlOf, urlForPort, splitCommand, shellArgv, LOG_RING, GRACE_MS, COMMAND_TIMEOUT_MS } from './common.js'
 import { listeningPorts } from '../listen-ports.js'
@@ -124,6 +124,9 @@ export async function startServer(id, extraEnv = {}, options = {}) {
       return this.serverState(id)
     }
     if (!project.path) throw new Error('这个工作区还没有目录')
+    if (this.buildLocks instanceof Set && this.buildLocks.has(project.path)) {
+      throw new Error('这个项目正在构建或执行 Maven 任务，请等它结束再启动服务')
+    }
     const resolved = await this.resolveProject(project)
     // 命令/端口可以由调用方（模型工具、HTTP 接口）显式给：多模块仓库里探测经常猜不准，
     // 但命令仍必须过白名单——spawn 出来的是工作台进程，不能借它执行任意 shell。
@@ -190,6 +193,7 @@ export async function startServer(id, extraEnv = {}, options = {}) {
     // 下次启动只把比它新的模块视为需要重装（git 检出会刷新所有文件的 mtime）。
     let mavenRoot = ''
     let mavenStamp = null
+    const mavenRepo = mavenRepoOf(extraEnv)
     if (!overrideCommand && !project.buildCommand && detected.framework === 'spring') {
       if (!runModuleOf(command)) {
         needsBuild = false
@@ -199,7 +203,7 @@ export async function startServer(id, extraEnv = {}, options = {}) {
           root: project.path,
           command,
           modules: parseModules(pom),
-          stamp: await readBuildStamp(project.path),
+          stamp: await readBuildStamp(project.path, { repo: mavenRepo }),
         })
         needsBuild = plan.needed
         if (plan.needed) buildPlanCommand = plan.command
@@ -212,10 +216,6 @@ export async function startServer(id, extraEnv = {}, options = {}) {
     if (needsBuild) steps.push({ key: 'build', command: buildPlanCommand })
     steps.push({ key: 'run', command })
     const runCommand = steps.length > 1 ? steps.map((step) => `echo [workbench] ${step.key} && ${step.command}`).join(' && ') : command
-
-    // 先把「当前源码状态」记成构建基线：build/install 跑完这一轮就算对齐了。
-    // 进程异常退出时下面会清掉它，下次启动重新判断，避免把半个成功当成已构建。
-    if (mavenRoot && mavenStamp) void writeBuildStamp(mavenRoot, mavenStamp)
 
     const spec = await this.argvOf(runCommand, resolved.shell, project.path)
     const argv = spec.argv
@@ -269,6 +269,9 @@ export async function startServer(id, extraEnv = {}, options = {}) {
       framework: (resolved.detected && resolved.detected.framework) || '',
     }
     this.servers.set(id, entry)
+    // 先把「当前源码状态」记成构建基线：build/install 跑完这一轮就算对齐了。
+    // 进程异常退出时下面会清掉它，下次启动重新判断，避免把半个成功当成已构建。
+    if (mavenRoot && mavenStamp) void writeBuildStamp(mavenRoot, mavenStamp, { repo: mavenRepo })
 
     // 端口不能靠猜：日志正则只能认 banner，java 干脆不打地址，配置里写的还可能被
     // profile / 命令行覆盖；而经 cmd 包一层的命令，pid 是 cmd 的、查不到孙进程。
@@ -504,7 +507,18 @@ export async function stopServer(id) {
    */
 export async function clearLogs(id) {
     const entry = this.servers.get(id)
-    if (!entry) return true
+    if (!entry) {
+      // 多服务项目的条目标在 `<projectId>::<serviceKey>` 下，项目级清日志要一起清。
+      if (typeof this.hasServiceRuns === 'function' && this.hasServiceRuns(id)) {
+        for (const [key, serviceEntry] of this.servers) {
+          if (!key.startsWith(`${id}::`)) continue
+          serviceEntry.logGeneration = randomUUID()
+          serviceEntry.logs.length = 0
+          this.broadcast({ type: 'logs', id: key })
+        }
+      }
+      return true
+    }
     entry.logGeneration = randomUUID()
     entry.logs.length = 0
     this.broadcast({ type: 'logs', id })
@@ -512,9 +526,14 @@ export async function clearLogs(id) {
   }
 
 export async function stopAll() {
+    // 退出应用时要先让后台的「全部启动」循环停下，否则它可能在收掉已有进程后
+    // 继续把下一个服务拉起来，留下孤儿进程。
+    if (this.serviceOps instanceof Map) {
+      for (const op of this.serviceOps.values()) op.cancelled = true
+    }
     const ids = [...this.servers.keys()]
     await Promise.all(ids.map((id) => this.stopServer(id).catch(() => true)))
-  }
+}
 
 export function appendLog(id, chunk) {
     const entry = this.servers.get(id)

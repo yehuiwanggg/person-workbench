@@ -331,6 +331,13 @@ export function DevWorkbenchPane({
   }, [])
   const { mavenJob, buildLogs, taskOutputLogs } =
     useBuildLogs(snapshot?.jobs, activePath, openBuildLog)
+  const runningBuildPaths = useMemo(() => {
+    const paths = new Set<string>()
+    for (const job of snapshot?.jobs ?? []) {
+      if (job.kind === 'build' && job.status === 'running' && job.path) paths.add(job.path)
+    }
+    return [...paths]
+  }, [snapshot?.jobs])
   const showMavenLog = isMaven || Boolean(mavenJob)
   const logTab = requestedLogTab === 'task' && !showMavenLog ? 'run' : requestedLogTab
   const visibleLogs = logTab === 'build' ? buildLogs : logTab === 'task' ? taskOutputLogs : logs
@@ -1270,6 +1277,8 @@ export function DevWorkbenchPane({
                 items={targetOptions}
                 activePath={activePath}
                 busy={busy}
+                envFor={envFor}
+                runningBuildPaths={runningBuildPaths}
                 hotPath={activePath}
                 hotEnabled={hotEnabled}
                 serverForPath={serverForPath}
@@ -1278,7 +1287,7 @@ export function DevWorkbenchPane({
                   setRecordProject(root && samePath(path, root) ? null : path)
                   setPreviewTab('record')
                 }}
-                onStart={(path) => startTarget(path)}
+                onStart={(path, keepView) => startTarget(path, { keepView })}
                 onStop={(path) => stopProject(path)}
                 onBuild={(path) => {
                   setActivePath(path)
