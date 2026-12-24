@@ -63,11 +63,21 @@ export function filterSessions(
     .filter((session) => filter.showArchived || !isArchivedSession(session, filter.archived))
     .filter((session) => {
       if (!text) return true
-      return [session.title, session.projectName, session.cwd, session.summary]
+      // 摘要只按当前页懒加载，搜索只覆盖标题/项目/路径，避免搜到未加载页的摘要导致结果不全。
+      return [session.title, session.projectName, session.cwd]
         .join(' ')
         .toLowerCase()
         .includes(text)
     })
+}
+
+/** 标题补全后按更新时间重排；缺更新时间时用创建时间兜底。 */
+export function sortSessionsByUpdatedAt(
+  sessions: WorkbenchSessionSummary[],
+): WorkbenchSessionSummary[] {
+  return [...sessions].sort(
+    (left, right) => (right.updatedAt || right.createdAt || 0) - (left.updatedAt || left.createdAt || 0),
+  )
 }
 
 export function groupSessionsByProject(
@@ -123,6 +133,17 @@ export function defaultSelection(activeWorkbench: WorkbenchId, currentRoot: stri
     workbench: activeWorkbench,
     cwd: activeWorkbench === 'memory' ? null : currentRoot,
   }
+}
+
+/** 当前工作台对应的项目根目录，用于默认选中与消息队列优先加载。 */
+export function activeRootFor(
+  activeWorkbench: WorkbenchId,
+  roots: { devRoot: string | null; designRoot: string | null; videoProjectRoot: string | null },
+): string | null {
+  if (activeWorkbench === 'design') return roots.designRoot
+  if (activeWorkbench === 'video') return roots.videoProjectRoot
+  if (activeWorkbench === 'memory') return null
+  return roots.devRoot
 }
 
 export function selectionSessions(

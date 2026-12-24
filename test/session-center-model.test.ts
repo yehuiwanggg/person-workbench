@@ -8,6 +8,7 @@ import {
   filterSessions,
   groupSessionsByProject,
   selectionSessions,
+  sortSessionsByUpdatedAt,
 } from '../src/renderer/src/features/sessions/session-center-model'
 
 function session(
@@ -43,6 +44,21 @@ test('按归档与关键词过滤会话', () => {
     filterSessions(list, { query: '数据库', archived: { a: true }, showArchived: true }).map((item) => item.id),
     ['c'],
   )
+  // 摘要按页懒加载，搜索不再依赖尚未加载的摘要字段。
+  assert.deepEqual(
+    filterSessions(list, { query: '摘要 a', archived: {}, showArchived: true }).map((item) => item.id),
+    [],
+  )
+})
+
+test('标题补全后按更新时间重排，缺时间用创建时间兜底', () => {
+  const list = [
+    session('old', 'D:\\p\\alpha', 0, { createdAt: 10 }),
+    session('new', 'D:\\p\\alpha', 50),
+    session('mid', 'D:\\p\\alpha', 0, { createdAt: 30 }),
+  ]
+  assert.deepEqual(sortSessionsByUpdatedAt(list).map((item) => item.id), ['new', 'mid', 'old'])
+  assert.deepEqual(list.map((item) => item.id), ['old', 'new', 'mid'])
 })
 
 test('开发会话按项目分组，当前项目排最前', () => {

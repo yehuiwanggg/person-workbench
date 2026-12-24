@@ -60,8 +60,8 @@ export function SessionList({
                     onClick={() => onOpen(session)}
                     disabled={openingId !== null}
                   >
-                    <span className="session-row-title">
-                      {session.title}
+                    <span className={`session-row-title${!session.title && session.titlePending ? ' is-pending' : ''}`}>
+                      {session.title || (session.titlePending ? '正在读取标题…' : '未命名会话')}
                       {session.id === activeSessionId ? <em>当前</em> : null}
                       {isArchived ? <em>已归档</em> : null}
                     </span>
@@ -69,7 +69,9 @@ export function SessionList({
                       {session.cwd || session.projectName}
                       <time>{formatSessionTime(session.updatedAt)}</time>
                     </span>
-                    <span className="session-row-summary">{session.summary || '暂无消息摘要'}</span>
+                    <span className={`session-row-summary${!session.summary && session.summaryPending ? ' is-pending' : ''}`}>
+                      {session.summary || (session.summaryPending ? '正在读取摘要…' : '暂无消息摘要')}
+                    </span>
                   </button>
                   <button
                     type="button"

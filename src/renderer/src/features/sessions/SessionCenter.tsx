@@ -1,11 +1,13 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactElement } from 'react'
-import type { WorkbenchSessionList, WorkbenchSessionSummary } from '../../../../shared/session-center'
+import type { WorkbenchSessionSummary } from '../../../../shared/session-center'
 import type { WorkbenchId } from '../../../../shared/workbench'
 import { SessionList } from './SessionList'
 import { SessionTree } from './SessionTree'
+import { useSessionCenterData } from './useSessionCenterData'
 import { readArchivedSessions, writeArchivedSessions } from './session-archive'
 import {
+  activeRootFor,
   buildSessionPages,
   buildSessionTree,
   defaultSelection,
@@ -51,58 +53,34 @@ export function SessionCenter({
   onClose,
   onOpen,
 }: Props): ReactElement {
-  const [sessions, setSessions] = useState<WorkbenchSessionSummary[]>([])
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
+  const {
+    sessions,
+    setSessions,
+    loading,
+    titlesLoading,
+    error,
+    setError,
+    archiveAvailable,
+    retry,
+    loadSummaries,
+  } = useSessionCenterData({
+    activeWorkbench,
+    devRoot,
+    designRoot,
+    videoProjectRoot,
+    designProjects,
+    videoProjects,
+    videoWorkspaces,
+  })
   const [query, setQuery] = useState('')
   const [showArchived, setShowArchived] = useState(false)
   // 旧版本只存在本机的隐藏标记；官方归档状态来自 DSH，两者都兼容展示。
   const [archived, setArchived] = useState<Record<string, boolean>>(readArchivedSessions)
-  const [archiveAvailable, setArchiveAvailable] = useState(true)
   const [openingId, setOpeningId] = useState<string | null>(null)
   const [page, setPage] = useState(0)
   const [selection, setSelection] = useState<SessionSelection>(() =>
     defaultSelection(activeWorkbench, activeRootFor(activeWorkbench, { devRoot, designRoot, videoProjectRoot })),
   )
-
-  const load = useCallback(async (): Promise<void> => {
-    setLoading(true)
-    setError(null)
-    try {
-      const memoryPath = await window.personWorkbench.workbench.ensureWorkspace('memory').catch(() => '')
-      const params = new URLSearchParams()
-      if (memoryPath) params.set('memoryPath', memoryPath)
-      const designRoots = designProjects.map((item) => item.root)
-      const legacyDesign = `${memoryPath.replace(/[\\/]memory$/, '')}${memoryPath.includes('\\') ? '\\' : '/'}design`
-      if (legacyDesign && !designRoots.some((root) => sessionPathKey(root) === sessionPathKey(legacyDesign))) {
-        designRoots.push(legacyDesign)
-      }
-      if (designRoots.length) params.set('designRoots', JSON.stringify(designRoots))
-      const videoRoots = [...new Set([
-        ...videoProjects.map((item) => item.root),
-        ...videoWorkspaces,
-      ])]
-      if (videoRoots.length) params.set('videoRoots', JSON.stringify(videoRoots))
-      const devRoots = [devRoot].filter((root): root is string => Boolean(root))
-      if (devRoots.length) params.set('devRoots', JSON.stringify(devRoots))
-      const suffix = params.toString()
-      const result = await window.personWorkbench.devWorkbench.request<WorkbenchSessionList>(
-        `/sessions${suffix ? `?${suffix}` : ''}`,
-        'GET',
-      )
-      if (!result || result.ok !== true) throw new Error(result?.error || '会话列表加载失败')
-      setSessions(Array.isArray(result.sessions) ? result.sessions : [])
-      setArchiveAvailable(result.archiveAvailable !== false)
-    } catch (failure) {
-      setError(failure instanceof Error ? failure.message : String(failure))
-    } finally {
-      setLoading(false)
-    }
-  }, [designProjects, devRoot, videoProjects, videoWorkspaces])
-
-  useEffect(() => {
-    void load()
-  }, [load])
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
@@ -157,6 +135,13 @@ export function SessionCenter({
     () => selectionSessions(visible, selection).length,
     [selection, visible],
   )
+  const pageSessionIds = useMemo(
+    () => pageGroups.flatMap((group) => group.sessions.map((session) => session.id)),
+    [pageGroups],
+  )
+  useEffect(() => {
+    if (pageSessionIds.length > 0) void loadSummaries(pageSessionIds)
+  }, [pageSessionIds, loadSummaries])
   const lastSearchRef = useRef('')
 
   useEffect(() => {
@@ -165,6 +150,8 @@ export function SessionCenter({
       lastSearchRef.current = ''
       return
     }
+    // 标题补全中先不自动跳项目，避免把暂时没匹配到的搜索词误判成空结果。
+    if (titlesLoading) return
     if (lastSearchRef.current === text) return
     lastSearchRef.current = text
     if (totalSessions > 0) return
@@ -173,7 +160,7 @@ export function SessionCenter({
     if (!firstNode) return
     const firstProject = firstNode.groups[0]
     setSelection(firstProject ? { workbench: firstNode.id, cwd: firstProject.path } : { workbench: firstNode.id, cwd: null })
-  }, [query, totalSessions, tree])
+  }, [query, totalSessions, tree, titlesLoading])
 
   useEffect(() => {
     setPage(0)
@@ -285,18 +272,27 @@ export function SessionCenter({
                 <strong>{selectedLabel}</strong>
                 <span>{selectedPath}</span>
               </div>
-              <span className="session-list-total">{totalSessions} 个会话</span>
+              <span className="session-list-total">
+                {loading ? '读取中…' : `${totalSessions} 个会话${titlesLoading ? ' · 正在补全标题…' : ''}`}
+              </span>
             </div>
-            {error ? <div className="session-center-error">{error}</div> : null}
+            {error ? (
+              <div className="session-center-error" role="alert">
+                <span>{error}</span>
+                <button type="button" onClick={retry}>重试</button>
+              </div>
+            ) : null}
             {loading ? (
               <div className="session-center-empty session-center-loading">
                 <span className="session-spinner" aria-hidden="true" />
                 <span>正在读取会话…</span>
               </div>
             ) : totalSessions === 0 ? (
-              <div className="session-center-empty">
-                {query ? '这个分类下没有匹配的会话' : '这个分类下还没有会话'}
-              </div>
+              error ? null : (
+                <div className="session-center-empty">
+                  {query ? '这个分类下没有匹配的会话' : '这个分类下还没有会话'}
+                </div>
+              )
             ) : (
               <SessionList
                 groups={pageGroups}
@@ -317,14 +313,4 @@ export function SessionCenter({
       </section>
     </div>
   )
-}
-
-function activeRootFor(
-  activeWorkbench: WorkbenchId,
-  roots: { devRoot: string | null; designRoot: string | null; videoProjectRoot: string | null },
-): string | null {
-  if (activeWorkbench === 'design') return roots.designRoot
-  if (activeWorkbench === 'video') return roots.videoProjectRoot
-  if (activeWorkbench === 'memory') return null
-  return roots.devRoot
 }

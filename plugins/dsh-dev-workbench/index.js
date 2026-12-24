@@ -37,6 +37,7 @@ import { baseName, mapLimit, samePath, str } from './lib/shared.js'
 import { choosePackageManager, collectProjects, detectAt, detectWorkspace, portHint, resolvePackageManager } from './lib/detect.js'
 import { FILE_PREVIEW_BYTES, findFiles, readTree } from './lib/tree.js'
 import { handleRequest } from './lib/router.js'
+import { SessionListCache } from './lib/session-list-cache.js'
 
 export {
   choosePackageManager,
@@ -397,6 +398,9 @@ export const name = 'dsh-dev-workbench'
 
 export function apply(ctx, config) {
   const workbench = new Workbench(ctx, config)
+  // 会话中心标题/摘要缓存，文件在 DSH_HOME/dev-workbench/session-cache.json。
+  const sessionCache = new SessionListCache()
+  workbench.sessionCache = sessionCache
 
   ctx.effect(() => {
     void workbench.init()
@@ -417,6 +421,7 @@ export function apply(ctx, config) {
       auth: 'anonymous',
       handler: (req, res) => handleRequest(req, res, workbench, ctx, {
         PREFIX,
+        sessionCache,
         cleanSummary,
         crumbsOf,
         eventText,

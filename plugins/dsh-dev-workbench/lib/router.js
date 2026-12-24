@@ -6,6 +6,7 @@ import { handleFilesReadRoute } from './routes/files.js'
 import { handleServerRoute } from './routes/server.js'
 import { handleMemoryRoute } from './routes/memory.js'
 import { handleSessionRoute } from './routes/sessions.js'
+import { handleSessionCenterRoute } from './routes/session-center.js'
 import { handleDesignRoute } from './routes/design.js'
 import { handleVideoRoute } from './routes/video.js'
 import { handleGitRoute } from './routes/git.js'
@@ -239,6 +240,8 @@ export async function handleRequest(req, res, wb, ctx, deps = {}) {
         })),
       })
     }
+
+    if (method === 'GET' && await handleSessionCenterRoute({ method, route, url, res, ctx, deps })) return
 
     if (method === 'GET' && route === '/sessions') {
       // 工作台会话中心：读 DSH 的完整逻辑会话列表（live + 已落盘），按会话 cwd 和各工作台
@@ -658,6 +661,8 @@ export async function handleRequest(req, res, wb, ctx, deps = {}) {
         ? 2 * 1024 * 1024
         : undefined
     const body = await readJsonBody(req, bodyLimit)
+
+    if (await handleSessionCenterRoute({ method, route, url, res, ctx, deps, body })) return
 
     // 各工作台登记自己的项目：模型上下文、工具和会话分类共用这一份登记。
     if (route === '/workbench/registry') {

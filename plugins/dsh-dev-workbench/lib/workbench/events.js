@@ -367,6 +367,16 @@ export function setRecordContext(sessionId, text) {
 
     listen('session/event', (session, event) => {
       try {
+        // 会话内容变化后标题/摘要缓存立即失效，避免冷会话复用旧摘要。
+        const rawId = session && typeof session === 'object'
+          ? String(session.id || (session.header && session.header.id) || '')
+          : String(session || '')
+        const bare = rawId.replace(/^session-/, '')
+        if (bare) {
+          this.sessionCache?.invalidate(rawId)
+          this.sessionCache?.invalidate(bare)
+          this.sessionCache?.invalidate(`session-${bare}`)
+        }
         this.ingestSessionEvent(session, event)
       } catch {
         /* 活动流是旁路功能，解析失败不能影响会话本身 */
