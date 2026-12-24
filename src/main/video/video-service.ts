@@ -77,6 +77,7 @@ import { wanxiangProvider } from './providers/wanxiang'
 import { VideoSecretStore } from './secrets'
 import { buildTemplateStoryboard } from './storyboard'
 import { buildPonyWorkflow, PONY_STEPS } from './providers/pony-workflow'
+import { createTaskTempDir, sweepTaskTempDirs, taskTempSweepTargets } from './task-temp'
 import { subtitleStyleOf } from '../../shared/subtitle-style'
 import { planPipeline } from '../../shared/pipeline'
 import { buildAudioMix, buildVoiceTrack, burnSubtitles, encodeImageClip, exportConcat, extractCover, muxAudio, resolveFfmpeg, runFfmpeg } from './render/ffmpeg'
@@ -604,29 +605,14 @@ export class VideoService {
   }
 
   /**
-   * 清掉上次进程被强杀时残留的任务临时目录（只清一天前的，正在用的不动）。
+   * 清掉上次进程被强杀时残留的任务临时目录。
    *
-   * 这些目录里是生成失败的半成品，不清会一直占着系统临时目录。
+   * 固定目录（userData/video/task-temp）由本应用独占，启动时全部清；历史遗留的
+   * engine-temp 和系统临时目录只清一天前的。目录位置和清扫位置统一由 task-temp.ts 管理，
+   * 不会再出现“建在 engine-temp、清扫却看 tmpdir()”导致残留永远清不掉的情况。
    */
   private async sweepStaleTaskDirs(): Promise<void> {
-    const root = this.tempRoot ?? tmpdir()
-    let names: string[] = []
-    try {
-      names = readdirSync(root)
-    } catch {
-      return
-    }
-    const cutoff = now() - 24 * 60 * 60 * 1000
-    for (const name of names) {
-      if (!name.startsWith('person-workbench-video-task-')) continue
-      const full = join(root, name)
-      try {
-        if ((statSync(full, { throwIfNoEntry: false })?.mtimeMs ?? now()) > cutoff) continue
-        await rm(full, { recursive: true, force: true })
-      } catch {
-        // 删不掉就算了，下次启动再试。
-      }
-    }
+    await sweepTaskTempDirs(taskTempSweepTargets(this.userData, this.tempRoot))
   }
 
   private exclusive<T>(task: () => Promise<T>): Promise<T> {
@@ -2627,7 +2613,7 @@ export class VideoService {
     const root = task.projectRoot
     let tempDir = ''
     try {
-      tempDir = await mkdtemp(join(this.tempRoot ?? tmpdir(), 'person-workbench-video-task-'))
+      tempDir = await createTaskTempDir(this.userData, this.tempRoot)
       await this.exclusive(async () => {
         if (runtime.controller.signal.aborted || task.status === 'cancelled') return
         task.status = 'running'
