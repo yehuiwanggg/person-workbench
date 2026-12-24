@@ -2,22 +2,9 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { FilePreviewResult } from '../../../../../shared/file-preview'
 import type { FileTab, FileView, TabMenuState } from '../dev-workbench-ui'
 import { api, baseName, errorText, samePath } from '../dev-workbench-ui'
+import { defaultViewFor, viewAvailable } from './preview-views'
 
 type Notice = { tone: 'ok' | 'error'; text: string } | null
-
-function defaultViewFor(preview: FilePreviewResult): FileView {
-  if (preview.kind === 'image') return 'image'
-  if (preview.kind === 'binary') return 'hex'
-  return 'text'
-}
-
-function viewAvailable(view: FileView, preview: FilePreviewResult | null): boolean {
-  if (!preview) return false
-  if (view === 'image') return preview.kind === 'image'
-  if (view === 'text') return preview.kind === 'text'
-  // 文本、图片、二进制都可以看十六进制。
-  return true
-}
 
 interface Options {
   root: string | null
@@ -212,7 +199,7 @@ export function useWorkbenchFiles({ root, setSelected, setPreviewTab, setNotice 
 
   const cancelFileEditing = useCallback((): void => {
     if (!filePreviewPath || fileSaving) return
-    if (!discardFileEdit()) return
+    if (fileDirty && !window.confirm('当前文件有未保存的修改，确定放弃吗？')) return
     setFileTabs((current) =>
       current.map((tab) =>
         samePath(tab.path, filePreviewPath)
@@ -221,7 +208,7 @@ export function useWorkbenchFiles({ root, setSelected, setPreviewTab, setNotice 
       ),
     )
     void previewFile(filePreviewPath)
-  }, [discardFileEdit, filePreviewPath, fileSaving, previewFile])
+  }, [fileDirty, filePreviewPath, fileSaving, previewFile])
 
   const saveFileEdits = useCallback(async (): Promise<void> => {
     if (!activeFileTab || !root) return

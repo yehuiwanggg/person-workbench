@@ -18,9 +18,13 @@ function cspPlugin(): Plugin {
         "style-src 'self' 'unsafe-inline'",
         "img-src 'self' data: blob: http://127.0.0.1:* http://localhost:*",
         "font-src 'self' data:",
-        dev ? "connect-src 'self' ws://localhost:* ws://127.0.0.1:*" : "connect-src 'none'",
+        // PDF 通过本机媒体端口按 Range 拉取，pdf.js 用 worker 解析；都只放行 loopback。
+        dev
+          ? "connect-src 'self' ws://localhost:* ws://127.0.0.1:* http://localhost:* http://127.0.0.1:*"
+          : "connect-src 'self' http://localhost:* http://127.0.0.1:*",
         "frame-src http://localhost:* http://127.0.0.1:*",
         "media-src 'self' blob: http://127.0.0.1:* http://localhost:*",
+        "worker-src 'self' blob:",
         "object-src 'none'",
         "base-uri 'none'",
         "form-action 'none'",

@@ -1,9 +1,11 @@
 import { H5_DEVICES } from '../../../../shared/h5-devices'
 import type { FilePreviewResult } from '../../../../shared/file-preview'
 import type { DevProject, DevRunnable, DevScanResponse } from '../../../../shared/dev-workbench'
+import type { FileView } from './files/file-view'
 import { pathKey, samePath } from './project-path'
 
 export { pathKey, samePath } from './project-path'
+export type { FileView } from './files/file-view'
 
 export const ROOT_KEY = 'person-workbench.dev-root'
 export const ACTIVE_KEY = 'person-workbench.dev-active'
@@ -128,8 +130,6 @@ export interface FilePromptState {
 }
 
 // 每个打开的文件一份独立状态：切 tab 不丢草稿，关闭前只确认脏的那一份。
-export type FileView = 'text' | 'hex' | 'image'
-
 export interface FileTab {
   path: string
   preview: FilePreviewResult | null

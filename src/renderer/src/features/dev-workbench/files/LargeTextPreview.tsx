@@ -19,6 +19,7 @@ export function LargeTextPreview({ root, path, total, encoding }: LargeTextPrevi
   const [scrollTop, setScrollTop] = useState(0)
   const [height, setHeight] = useState(0)
   const [error, setError] = useState<string | null>(null)
+  const [reloadKey, setReloadKey] = useState(0)
   const containerRef = useRef<HTMLDivElement | null>(null)
   const windowsRef = useRef<Record<number, string[]>>({})
   const loadingRef = useRef<Set<number>>(new Set())
@@ -67,7 +68,7 @@ export function LargeTextPreview({ root, path, total, encoding }: LargeTextPrevi
         })
         .finally(() => loadingRef.current.delete(start))
     }
-  }, [root, path, startWindow, endWindow, totalLines])
+  }, [root, path, startWindow, endWindow, totalLines, reloadKey])
 
   const rows: JSX.Element[] = []
   for (let line = startLine; line < endLine; line += 1) {
@@ -85,8 +86,20 @@ export function LargeTextPreview({ root, path, total, encoding }: LargeTextPrevi
     <div className="dev-large-text-wrap">
       <div className="dev-large-text-meta">
         <span className="dev-muted">
-          {error ?? `${totalLines.toLocaleString()} 行 · ${encoding} · 只读`}
+          {error ? `读取失败：${error}` : `${totalLines.toLocaleString()} 行 · ${encoding} · 只读`}
         </span>
+        {error ? (
+          <button
+            type="button"
+            onClick={() => {
+              setError(null)
+              loadingRef.current.clear()
+              setReloadKey((key) => key + 1)
+            }}
+          >
+            重试
+          </button>
+        ) : null}
       </div>
       <div
         className="dev-large-text"

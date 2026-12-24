@@ -666,13 +666,97 @@
   font-weight: 600;
 }
 
-.dev-file-image {
+/* 文件预览通用工具栏：图片缩放、PDF 翻页/缩放共用同一套按钮规格。 */
+.dev-view-toolbar {
   display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-height: 32px;
+  padding: 4px 12px;
+  border-bottom: 1px solid #eef1ef;
+  background: #fbfcfb;
+  color: #5f6d65;
+  font-size: 11px;
+}
+
+.dev-view-toolbar button {
+  min-height: 24px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  color: #4b5a52;
+  font-size: 11px;
+  background: transparent;
+  cursor: pointer;
+  transition: box-shadow 150ms ease, color 150ms ease;
+}
+
+/* hover 用半透明叠层，不改 background-color，避免影响选中态与深色按钮。 */
+.dev-view-toolbar button:hover:not(:disabled) {
+  box-shadow: inset 0 0 0 999px rgb(47 93 80 / 7%);
+}
+
+.dev-view-toolbar button:active:not(:disabled) {
+  box-shadow: inset 0 0 0 999px rgb(47 93 80 / 12%);
+}
+
+.dev-view-toolbar button:focus-visible {
+  outline: 2px solid #9cc3ae;
+  outline-offset: 1px;
+}
+
+.dev-view-toolbar button.is-active {
+  border-color: #dbe5df;
+  color: #2f5d50;
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgb(31 35 33 / 8%);
+}
+
+.dev-view-toolbar button.is-active:hover:not(:disabled) {
+  box-shadow: inset 0 0 0 999px rgb(47 93 80 / 5%), 0 1px 2px rgb(31 35 33 / 8%);
+}
+
+.dev-view-toolbar button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.dev-view-spacer {
+  flex: 1;
+}
+
+.dev-view-value {
+  min-width: 48px;
+  color: #5f6d65;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.dev-view-meta {
+  color: #8a948e;
+  font-variant-numeric: tabular-nums;
+}
+
+.dev-image-viewer,
+.dev-pdf-viewer {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.dev-image-stage {
+  position: relative;
+  display: flex;
+  flex: 1;
   align-items: center;
   justify-content: center;
   box-sizing: border-box;
-  min-height: 100%;
-  padding: 20px;
+  min-height: 0;
+  padding: 16px;
+  overflow: hidden;
   background:
     linear-gradient(45deg, #eef1ee 25%, transparent 25%),
     linear-gradient(-45deg, #eef1ee 25%, transparent 25%),
@@ -680,12 +764,445 @@
     linear-gradient(-45deg, transparent 75%, #eef1ee 75%);
   background-position: 0 0, 0 8px, 8px -8px, -8px 0;
   background-size: 16px 16px;
+  touch-action: none;
 }
 
-.dev-file-image img {
+.dev-image-stage:focus-visible {
+  outline: 2px solid #9cc3ae;
+  outline-offset: -2px;
+}
+
+.dev-image-stage.is-zoomed {
+  cursor: grab;
+}
+
+.dev-image-stage.is-dragging {
+  cursor: grabbing;
+}
+
+.dev-image-stage img {
+  flex: 0 0 auto;
+  max-width: none;
+  max-height: none;
+  transform-origin: center center;
+  user-select: none;
+  pointer-events: none;
+}
+
+.dev-file-media {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  height: 100%;
+  min-height: 0;
+  padding: 16px;
+  background: #121715;
+}
+
+.dev-file-media video {
   max-width: 100%;
   max-height: 100%;
-  object-fit: contain;
+  border-radius: 6px;
+  background: #000000;
+}
+
+.dev-file-media.is-audio {
+  background: #fbfcfb;
+}
+
+.dev-file-media.is-audio audio {
+  width: min(520px, 100%);
+}
+
+.dev-csv-viewer {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.dev-csv-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.dev-csv-table {
+  min-width: 100%;
+  border-collapse: collapse;
+  color: #26302b;
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+.dev-csv-table th,
+.dev-csv-table td {
+  max-width: 320px;
+  padding: 6px 10px;
+  overflow: hidden;
+  border-right: 1px solid #edf0ee;
+  border-bottom: 1px solid #edf0ee;
+  text-align: left;
+  text-overflow: ellipsis;
+  vertical-align: top;
+}
+
+.dev-csv-table th {
+  white-space: nowrap;
+}
+
+.dev-csv-table td {
+  word-break: break-word;
+  white-space: pre-wrap;
+}
+
+.dev-csv-table th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  color: #3b4a42;
+  font-weight: 600;
+  background: #f4f7f5;
+}
+
+.dev-csv-table tbody tr:hover td {
+  box-shadow: inset 0 0 0 999px rgb(47 93 80 / 4%);
+}
+
+.dev-csv-empty-head {
+  color: #9aa49e;
+  font-weight: 400;
+}
+
+.dev-pdf-scroll {
+  flex: 1;
+  min-height: 0;
+  padding: 12px;
+  overflow: auto;
+  background: #eef1ef;
+}
+
+.dev-pdf-page {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  min-width: min-content;
+}
+
+.dev-pdf-page canvas {
+  display: block;
+  background: #ffffff;
+  box-shadow: 0 1px 4px rgb(31 35 33 / 14%);
+}
+
+.dev-pdf-rendering {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  padding: 2px 8px;
+  border-radius: 4px;
+  color: #5f6d65;
+  font-size: 11px;
+  background: rgb(255 255 255 / 92%);
+  box-shadow: 0 1px 2px rgb(31 35 33 / 12%);
+}
+
+.dev-file-empty-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+/* HTML 沙箱预览：独立文档 iframe，禁用脚本与同源权限。 */
+.dev-html-viewer,
+.dev-office-viewer,
+.dev-xlsx-viewer {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.dev-html-frame {
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  border: 0;
+  background: #ffffff;
+}
+
+.dev-html-viewer > .dev-file-empty,
+.dev-office-viewer > .dev-file-empty,
+.dev-pdf-viewer > .dev-file-empty,
+.dev-xlsx-viewer > .dev-file-empty {
+  flex: 1;
+}
+
+/* Word 文档预览：docx-preview 渲染到内部 DOM，样式单独放一个隐藏容器避免污染主页面。 */
+.dev-office-viewer {
+  position: relative;
+  overflow: hidden;
+  background: #eef1ef;
+}
+
+.dev-docx-scroll {
+  flex: 1;
+  min-height: 0;
+  padding: 12px;
+  overflow: auto;
+  box-sizing: border-box;
+}
+
+.dev-docx-scroll.is-hidden {
+  display: none;
+}
+
+.dev-docx-body {
+  min-height: 100%;
+}
+
+.dev-docx-body .dev-docx-doc-wrapper {
+  padding: 0;
+  background: transparent;
+}
+
+.dev-docx-body .dev-docx-doc-wrapper > section.dev-docx-doc {
+  margin: 0 auto 12px;
+  box-shadow: 0 1px 4px rgb(31 35 33 / 14%);
+}
+
+.dev-docx-style {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+}
+
+/* Excel 多工作表切换条。 */
+.dev-sheet-tabs {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 4px 12px;
+  border-bottom: 1px solid #eef1ef;
+  background: #fbfcfb;
+}
+
+.dev-sheet-tabs button {
+  min-height: 24px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  color: #4b5a52;
+  font-size: 11px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.dev-sheet-tabs button:hover {
+  box-shadow: inset 0 0 0 999px rgb(47 93 80 / 7%);
+}
+
+.dev-sheet-tabs button:focus-visible {
+  outline: 2px solid #9cc3ae;
+  outline-offset: 1px;
+}
+
+.dev-sheet-tabs button.is-active {
+  border-color: #dbe5df;
+  color: #2f5d50;
+  font-weight: 600;
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgb(31 35 33 / 8%);
+}
+
+/* JSON/YAML 树形预览。 */
+.dev-json-tree {
+  box-sizing: border-box;
+  height: 100%;
+  padding: 10px 16px;
+  overflow: auto;
+  color: #26302b;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.7;
+}
+
+.dev-json-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+  min-height: 20px;
+}
+
+.dev-json-children {
+  margin-left: 16px;
+  padding-left: 10px;
+  border-left: 1px solid #e6ece8;
+}
+
+.dev-json-toggle {
+  flex: 0 0 16px;
+  width: 16px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  color: #7c867f;
+  font-size: 10px;
+  line-height: 18px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.dev-json-toggle:hover {
+  box-shadow: inset 0 0 0 999px rgb(47 93 80 / 8%);
+}
+
+.dev-json-toggle:focus-visible {
+  outline: 2px solid #9cc3ae;
+  outline-offset: 1px;
+}
+
+.dev-json-key {
+  color: #2f5d50;
+}
+
+.dev-json-colon {
+  margin-left: 1px;
+  color: #9aa49e;
+}
+
+.dev-json-brace,
+.dev-json-summary {
+  color: #9aa49e;
+}
+
+.dev-json-summary {
+  margin: 0 4px;
+  font-size: 11px;
+}
+
+.dev-json-value {
+  word-break: break-word;
+  white-space: pre-wrap;
+}
+
+.dev-json-value.is-string {
+  color: #2f6b4f;
+}
+
+.dev-json-value.is-number {
+  color: #3b5e9a;
+}
+
+.dev-json-value.is-boolean {
+  color: #8a4f8c;
+}
+
+.dev-json-value.is-null {
+  color: #9aa49e;
+}
+
+.dev-json-close {
+  padding-left: 20px;
+}
+
+.dev-json-more {
+  margin: 4px 0 4px 20px;
+  padding: 2px 8px;
+  border: 1px solid #dbe5df;
+  border-radius: 5px;
+  color: #2f5d50;
+  font-size: 11px;
+  background: #ffffff;
+  cursor: pointer;
+}
+
+.dev-json-more:hover {
+  box-shadow: inset 0 0 0 999px rgb(47 93 80 / 7%);
+}
+
+.dev-json-more:focus-visible {
+  outline: 2px solid #9cc3ae;
+  outline-offset: 1px;
+}
+
+/* Markdown 代码块高亮与 Mermaid 图。 */
+.dev-markdown .hljs-comment,
+.dev-markdown .hljs-quote {
+  color: #6f7b74;
+  font-style: italic;
+}
+
+.dev-markdown .hljs-keyword,
+.dev-markdown .hljs-selector-tag,
+.dev-markdown .hljs-literal,
+.dev-markdown .hljs-section,
+.dev-markdown .hljs-link {
+  color: #7a4d8f;
+}
+
+.dev-markdown .hljs-string,
+.dev-markdown .hljs-regexp,
+.dev-markdown .hljs-attribute {
+  color: #2f6b4f;
+}
+
+.dev-markdown .hljs-number,
+.dev-markdown .hljs-symbol,
+.dev-markdown .hljs-bullet,
+.dev-markdown .hljs-variable,
+.dev-markdown .hljs-template-variable {
+  color: #9a5b2c;
+}
+
+.dev-markdown .hljs-title,
+.dev-markdown .hljs-title.function_ {
+  color: #2f5d8a;
+}
+
+.dev-markdown .hljs-type,
+.dev-markdown .hljs-built_in,
+.dev-markdown .hljs-title.class_ {
+  color: #2f6f7a;
+}
+
+.dev-markdown .hljs-attr,
+.dev-markdown .hljs-property,
+.dev-markdown .hljs-params {
+  color: #4b5a52;
+}
+
+.dev-markdown pre.mermaid {
+  padding: 12px;
+  overflow: auto;
+  border: 1px solid #e6ece8;
+  border-radius: 6px;
+  background: #fbfcfb;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  text-align: center;
+  white-space: pre;
+}
+
+.dev-markdown pre.mermaid.is-rendered {
+  border-color: transparent;
+  color: inherit;
+  font-family: inherit;
+  font-size: inherit;
+  background: transparent;
+  white-space: normal;
+}
+
+.dev-markdown pre.mermaid.is-error {
+  border-color: #e3c1bc;
+  color: #a6362c;
+  background: #fff6f4;
+  text-align: left;
 }
 
 .dev-file-empty {
@@ -1035,10 +1552,33 @@
 }
 
 .dev-large-text-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   flex: 0 0 auto;
   padding: 4px 10px;
   border-bottom: 1px solid #eef2ef;
   background: #fbfcfb;
+}
+
+.dev-large-text-meta button {
+  min-height: 22px;
+  padding: 0 8px;
+  border: 1px solid #dbe5df;
+  border-radius: 4px;
+  color: #2f5d50;
+  font-size: 11px;
+  background: #ffffff;
+  cursor: pointer;
+}
+
+.dev-large-text-meta button:hover {
+  box-shadow: inset 0 0 0 999px rgb(47 93 80 / 7%);
+}
+
+.dev-large-text-meta button:focus-visible {
+  outline: 2px solid #9cc3ae;
+  outline-offset: 1px;
 }
 
 .dev-large-text {

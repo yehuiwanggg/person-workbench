@@ -55,6 +55,7 @@ let resourcesService: SqlStudioManager | null = null
 let disposeResourcesIpc: (() => void) | null = null
 let videoService: VideoService | null = null
 let disposeVideoIpc: (() => void) | null = null
+let disposeFilesIpc: (() => Promise<void>) | null = null
 let quitStarted = false
 let quitCleanupDone = false
 
@@ -156,6 +157,10 @@ async function cleanupBeforeQuit(): Promise<void> {
     console.warn('[quit] 停止工作台服务失败', error)
   }
   disposeDevWorkbenchIpc()
+  if (disposeFilesIpc) {
+    await disposeFilesIpc().catch((error: unknown) => console.warn('[files] 退出清理失败', error))
+    disposeFilesIpc = null
+  }
   disposeVideoIpc?.()
   disposeVideoIpc = null
   if (videoService) {
@@ -269,7 +274,7 @@ if (!gotLock) {
     registerSystemIpc(new SystemService())
     registerNetworkIpc()
     // 文件树只允许访问开发工作台已登记的项目根目录，避免任意绝对路径读写。
-    registerFilesIpc(async () => {
+    disposeFilesIpc = await registerFilesIpc(async () => {
       const port = engine?.state().port
       if (!port) return []
       const response = await requestWorkbench(
