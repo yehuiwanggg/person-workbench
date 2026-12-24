@@ -20,6 +20,10 @@ if (!existsSync(cli)) {
   process.exit(1)
 }
 
+// electron-vite 依赖 node_modules/electron/path.txt 定位二进制；
+// npm install 中断后常留下 dist 却没有 path.txt，启动会报“Electron uninstall”。
+execFileSync(process.execPath, [join(root, 'scripts', 'ensure-electron.mjs')], { cwd: root, stdio: 'inherit' })
+
 // profile 由首次 `npm run dev` 创建；还没有 profile 时跳过链接，等首次启动后再补。
 const home =
   process.env.PERSON_WORKBENCH_DSH_HOME || join(process.env.APPDATA || '', 'Person Workbench', 'dsh')
