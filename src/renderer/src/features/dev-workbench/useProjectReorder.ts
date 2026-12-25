@@ -12,8 +12,8 @@ import { pathKey } from './project-path'
 import { applyProjectOrder, moveProjectOrder } from './project-order'
 import { readProjectOrder, saveProjectOrder } from './project-order-storage'
 
-const LONG_PRESS_MS = 350
-const MOVE_CANCEL_PX = 6
+const LONG_PRESS_MS = 320
+const MOVE_CANCEL_PX = 10
 const INTERACTIVE_SELECTOR = 'button, a, input, textarea, select, [role="button"], [data-project-no-drag]'
 
 interface DragState {
@@ -24,6 +24,7 @@ interface DragState {
   active: boolean
   timer: number | null
   element: HTMLElement
+  ghost: HTMLElement | null
 }
 
 export interface ProjectReorderState<T extends { path: string }> {
@@ -37,7 +38,8 @@ export interface ProjectReorderState<T extends { path: string }> {
 }
 
 /**
- * 项目卡片排序：长按 350ms 后进入拖动，按指针最近的卡片实时重排并立即写入 localStorage。
+ * 项目卡片排序：长按 320ms 后提起卡片（跟随指针的浮层 + 原位虚线占位），
+ * 按指针最近的卡片实时重排并立即写入 localStorage。
  * 拖动期间用 window 级 pointermove 监听兜底（不依赖 pointer capture 一定成功）；
  * 松手后吞掉紧随其后的 click，避免拖完一下打开项目。
  */
@@ -82,6 +84,9 @@ export function useProjectReorder<T extends { path: string }>(
       if (pointerId !== undefined && drag.pointerId !== pointerId) return
       if (drag.timer !== null) window.clearTimeout(drag.timer)
       dragRef.current = null
+      drag.ghost?.remove()
+      drag.ghost = null
+      document.body.classList.remove('is-reordering-projects')
       if (!drag.active) return
       try {
         if (drag.element.hasPointerCapture(drag.pointerId)) drag.element.releasePointerCapture(drag.pointerId)
@@ -106,6 +111,11 @@ export function useProjectReorder<T extends { path: string }>(
         return
       }
       event.preventDefault()
+      if (drag.ghost) {
+        const dx = event.clientX - drag.startX
+        const dy = event.clientY - drag.startY
+        drag.ghost.style.transform = `translate(${dx}px, ${dy}px) scale(1.04) rotate(1.2deg)`
+      }
       const grid = gridRef.current
       if (!grid) return
       const cards = Array.from(grid.querySelectorAll<HTMLElement>('[data-project-path]'))
@@ -142,6 +152,9 @@ export function useProjectReorder<T extends { path: string }>(
       if (drag) {
         if (drag.timer !== null) window.clearTimeout(drag.timer)
         dragRef.current = null
+        drag.ghost?.remove()
+        drag.ghost = null
+        document.body.classList.remove('is-reordering-projects')
         try {
           if (drag.element.hasPointerCapture(drag.pointerId)) drag.element.releasePointerCapture(drag.pointerId)
         } catch {
@@ -164,6 +177,21 @@ export function useProjectReorder<T extends { path: string }>(
       drag.timer = null
       drag.active = true
       setDraggingPath(drag.sourcePath)
+      const rect = element.getBoundingClientRect()
+      const ghost = element.cloneNode(true) as HTMLElement
+      ghost.classList.remove('is-active', 'is-dragging')
+      ghost.classList.add('dev-project-drag-ghost')
+      ghost.removeAttribute('data-project-path')
+      ghost.removeAttribute('tabindex')
+      ghost.setAttribute('aria-hidden', 'true')
+      ghost.style.left = `${rect.left}px`
+      ghost.style.top = `${rect.top}px`
+      ghost.style.width = `${rect.width}px`
+      ghost.style.height = `${rect.height}px`
+      ghost.style.transform = 'translate(0px, 0px) scale(1.04) rotate(1.2deg)'
+      document.body.appendChild(ghost)
+      drag.ghost = ghost
+      document.body.classList.add('is-reordering-projects')
       try {
         element.setPointerCapture(pointerId)
       } catch {
@@ -183,6 +211,7 @@ export function useProjectReorder<T extends { path: string }>(
       active: false,
       timer,
       element,
+      ghost: null,
     }
   }
 

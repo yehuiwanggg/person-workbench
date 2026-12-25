@@ -131,13 +131,41 @@
 }
 
 .dev-project-card.is-dragging {
-  z-index: 2;
-  border-color: #8faa96;
-  box-shadow:
-    0 0 0 1px #8faa96,
-    0 10px 22px rgba(39, 76, 115, 0.16);
+  border: 1px dashed #8faa96;
+  background: #f2f7f4;
+  box-shadow: inset 0 0 0 1px #dce9e1;
   cursor: grabbing;
-  transform: scale(1.02);
+  transform: none;
+}
+
+.dev-project-card.is-dragging > * {
+  visibility: hidden;
+}
+
+.dev-project-drag-ghost {
+  position: fixed;
+  z-index: 1000;
+  margin: 0;
+  pointer-events: none;
+  border-color: #8faa96;
+  background: #fff;
+  box-shadow:
+    0 18px 40px rgba(31, 45, 38, 0.22),
+    0 4px 12px rgba(31, 45, 38, 0.14);
+  opacity: 0.97;
+  cursor: grabbing;
+  transform-origin: center center;
+  transition: none;
+  will-change: transform;
+}
+
+body.is-reordering-projects {
+  cursor: grabbing;
+  user-select: none;
+}
+
+body.is-reordering-projects * {
+  cursor: grabbing !important;
 }
 
 .dev-project-card-top {
