@@ -12,7 +12,7 @@ import { pathKey } from './project-path'
 import { applyProjectOrder, moveProjectOrder } from './project-order'
 import { readProjectOrder, saveProjectOrder } from './project-order-storage'
 
-const LONG_PRESS_MS = 320
+const LONG_PRESS_MS = 150
 const MOVE_CANCEL_PX = 10
 const INTERACTIVE_SELECTOR = 'button, a, input, textarea, select, [role="button"], [data-project-no-drag]'
 
@@ -38,7 +38,7 @@ export interface ProjectReorderState<T extends { path: string }> {
 }
 
 /**
- * 项目卡片排序：长按 320ms 后提起卡片（跟随指针的浮层 + 原位虚线占位），
+ * 项目卡片排序：长按 150ms 后提起卡片（跟随指针的浮层 + 原位虚线占位），
  * 按指针最近的卡片实时重排并立即写入 localStorage。
  * 拖动期间用 window 级 pointermove 监听兜底（不依赖 pointer capture 一定成功）；
  * 松手后吞掉紧随其后的 click，避免拖完一下打开项目。
