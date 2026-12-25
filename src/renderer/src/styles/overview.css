@@ -126,6 +126,20 @@
     0 2px 4px rgba(39, 76, 115, 0.08);
 }
 
+.dev-project-grid.is-sorting {
+  user-select: none;
+}
+
+.dev-project-card.is-dragging {
+  z-index: 2;
+  border-color: #8faa96;
+  box-shadow:
+    0 0 0 1px #8faa96,
+    0 10px 22px rgba(39, 76, 115, 0.16);
+  cursor: grabbing;
+  transform: scale(1.02);
+}
+
 .dev-project-card-top {
   display: flex;
   align-items: center;

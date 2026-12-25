@@ -8,10 +8,11 @@ import type {
   DevServiceState,
   MavenGoal,
 } from '../../../../shared/dev-workbench'
-import { isMavenTarget, isPathUnder, relativeLabel, serverLabel, tabClosable } from './dev-workbench-ui'
+import { isMavenTarget, isPathUnder, relativeLabel, samePath, serverLabel, tabClosable } from './dev-workbench-ui'
 import { runtimeVersionLabel } from './project-runtime'
 import { logLineTone } from '../../../../shared/log-line'
 import type { ResolveProjectEnvironment } from './useWorkbenchActionRunner'
+import { useProjectReorder } from './useProjectReorder'
 
 interface ProjectOverviewProps {
   root: string | null
@@ -239,12 +240,26 @@ export function ProjectOverview({
       mounted.current = false
     }
   }, [])
-  const workspaceItems = useMemo(
+  const rawWorkspaceItems = useMemo(
     () => items.filter((item) =>
       (!root || isPathUnder(item.path, root)) &&
       (isCardItem(item) || !tabClosable(serverForPath(item.path)?.status)),
     ),
     [items, root, serverForPath],
+  )
+  const knownProjectPaths = useMemo(() => items.map((item) => item.path), [items])
+  const {
+    orderedItems: workspaceItems,
+    draggingPath,
+    gridRef,
+    onCardPointerDown,
+    onCardClickCapture,
+    onCardContextMenu,
+    moveProjectByKeyboard,
+  } = useProjectReorder(
+    root,
+    rawWorkspaceItems,
+    knownProjectPaths,
   )
 
   useEffect(() => {
@@ -551,7 +566,7 @@ export function ProjectOverview({
           </div>
         </section>
       ) : (
-        <div className="dev-project-grid">
+        <div className={`dev-project-grid${draggingPath ? ' is-sorting' : ''}`} ref={gridRef}>
           {cards.map(({ item, server, status, maven, started }) => {
             const active = item.path === activePath
             const url = server?.url ?? (server?.port ? `http://127.0.0.1:${server.port}` : '')
@@ -589,11 +604,23 @@ export function ProjectOverview({
             return (
               <article
                 key={item.path}
-                className={`dev-project-card${active ? ' is-active' : ''}${multi ? ' is-multi' : ''}`}
+                className={`dev-project-card${active ? ' is-active' : ''}${multi ? ' is-multi' : ''}${draggingPath && samePath(draggingPath, item.path) ? ' is-dragging' : ''}`}
                 data-status={status}
+                data-project-path={item.path}
                 onClick={() => onOpen(item.path)}
+                onClickCapture={onCardClickCapture}
+                onPointerDown={(event) => onCardPointerDown(event, item.path)}
+                onContextMenu={onCardContextMenu}
                 tabIndex={0}
                 onKeyDown={(event) => {
+                  if (
+                    event.altKey &&
+                    (event.key === 'ArrowLeft' || event.key === 'ArrowRight' || event.key === 'ArrowUp' || event.key === 'ArrowDown')
+                  ) {
+                    event.preventDefault()
+                    moveProjectByKeyboard(item.path, event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? -1 : 1)
+                    return
+                  }
                   if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) {
                     event.preventDefault()
                     onOpen(item.path)
