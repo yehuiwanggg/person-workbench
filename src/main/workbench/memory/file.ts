@@ -5,7 +5,7 @@ import type { ProjectMemoryCandidate, ProjectMemoryItem } from '../../../shared/
 import { learningFor } from './lifecycle'
 import { maintenanceState, type MaintenanceState } from './retention'
 
-export const MEMORY_VERSION = 5
+export const MEMORY_VERSION = 6
 
 export interface MemoryFile {
   root: string | null
@@ -20,6 +20,18 @@ export function validateVersion(version: unknown): void {
   if (version !== undefined && (typeof version !== 'number' || !Number.isInteger(version) || version > MEMORY_VERSION)) {
     throw new Error('记忆文件版本不兼容，已停止写入')
   }
+}
+
+/**
+ * v6 起自动提炼/自动写入默认开启。v5 及更早文件里的 false 来自旧的默认关闭，
+ * 无法区分是否用户主动关闭，因此升级时一次性迁移为开启；写入 v6 后用户手动关闭会被保留。
+ */
+export function autoFlagsFor(raw: { version?: unknown; autoExtract?: unknown; autoWrite?: unknown }): {
+  autoExtract: boolean
+  autoWrite: boolean
+} {
+  if (raw.version !== MEMORY_VERSION) return { autoExtract: true, autoWrite: true }
+  return { autoExtract: raw.autoExtract === true, autoWrite: raw.autoWrite === true }
 }
 
 export function atomicWrite(file: string, payload: string): void {
@@ -52,7 +64,7 @@ export function writeMemoryFile(file: string, data: MemoryFile, projectId: strin
   validateVersion(prior?.version)
   if (original !== null && prior?.version !== MEMORY_VERSION) {
     // 原样备份通过后再升级。备份在子目录中，不会被当成另一个项目读取。
-    const backup = join(dirname(file), '.v5-backup', basename(file))
+    const backup = join(dirname(file), `.v${MEMORY_VERSION}-backup`, basename(file))
     if (!existsSync(backup)) atomicWrite(backup, original)
     else if (readFileSync(backup, 'utf8') !== original) {
       atomicWrite(join(dirname(backup), `${randomUUID()}-${basename(file)}`), original)

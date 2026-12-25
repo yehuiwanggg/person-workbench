@@ -28,33 +28,59 @@ test('新全局和项目默认自动写入，维护空库不创建文件', t => 
   }
 })
 
-test('V4 读取不改盘，首次维护备份原文、保留开关和观察期，不按历史年龄批量归档', t => {
+test('V4 旧文件读取不改盘，首次维护备份原文并按 V6 默认开启自动开关，不按历史年龄批量归档', t => {
   const { root, store, file, dir } = setup(t)
   const legacy = JSON.stringify({
-    version: 4, autoExtract: true, autoWrite: false, root,
+    version: 4, autoExtract: false, autoWrite: false, root,
     items: [{
       id: 'legacy', text: '项目中的旧笔记', kind: 'note', status: 'active',
       provenance: 'inferred', confirmedByUser: false, updatedAt: '2000-01-01T00:00:00Z',
     }],
   })
   writeFileSync(file, legacy)
-  const backup = join(dir, '.v5-backup', basename(file))
+  const backup = join(dir, '.v6-backup', basename(file))
   assert.equal(store.read(root).items[0].learning?.rating, null)
   assert.equal(existsSync(backup), false)
+  assert.ok(store.read(root).autoExtract && store.read(root).autoWrite)
   const now = Date.now()
   assert.equal(store.maintain(root, now).archived, 0)
   const current = store.read(root)
   assert.equal(current.items[0].learning?.observedAt, new Date(now).toISOString())
   assert.equal(current.items[0].learning?.sourceProjectId, projectMemoryKey(root!))
-  assert.equal(JSON.parse(readFileSync(file, 'utf8')).version, 5)
-  assert.ok(current.autoExtract && !current.autoWrite)
+  assert.equal(JSON.parse(readFileSync(file, 'utf8')).version, 6)
+  assert.ok(current.autoExtract && current.autoWrite)
   store.rate(root, 'legacy', 4)
   assert.equal(readFileSync(backup, 'utf8'), legacy)
 })
 
+test('V5 旧默认关闭迁移为全开；写入 V6 后用户手动关闭会被保留', t => {
+  const first = setup(t)
+  writeFileSync(first.file, JSON.stringify({
+    version: 5, autoExtract: false, autoWrite: false, root: first.root, items: [], candidates: [],
+  }))
+  assert.ok(first.store.read(first.root).autoExtract && first.store.read(first.root).autoWrite)
+  first.store.maintain(first.root)
+  const upgraded = JSON.parse(readFileSync(first.file, 'utf8'))
+  assert.equal(upgraded.version, 6)
+  assert.equal(upgraded.autoExtract, true)
+  assert.equal(upgraded.autoWrite, true)
+
+  const second = setup(t)
+  writeFileSync(second.file, JSON.stringify({
+    version: 6, autoExtract: false, autoWrite: false, root: second.root, items: [], candidates: [],
+  }))
+  const disabled = second.store.read(second.root)
+  assert.equal(disabled.autoExtract, false)
+  assert.equal(disabled.autoWrite, false)
+  second.store.maintain(second.root)
+  const kept = JSON.parse(readFileSync(second.file, 'utf8'))
+  assert.equal(kept.autoExtract, false)
+  assert.equal(kept.autoWrite, false)
+})
+
 test('损坏条目和未知未来版本拒绝自动覆盖', t => {
   const { root, store, file } = setup(t)
-  for (const data of [{ version: 6, items: [] }, { version: 5, items: [null] }]) {
+  for (const data of [{ version: 7, items: [] }, { version: 6, items: [null] }]) {
     const raw = JSON.stringify(data)
     writeFileSync(file, raw)
     assert.equal(store.read(root).available, false)

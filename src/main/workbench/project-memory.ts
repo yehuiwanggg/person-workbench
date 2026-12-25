@@ -25,7 +25,7 @@ import type {
   ProjectMemoryUpdateInput,
 } from '../../shared/workbench'
 
-import { MEMORY_VERSION, validateVersion, writeMemoryFile } from './memory/file'
+import { MEMORY_VERSION, autoFlagsFor, validateVersion, writeMemoryFile } from './memory/file'
 import { learningFor, rateMemory, restoreMemory } from './memory/lifecycle'
 import { maintainItems, maintenanceState, type MaintenanceResult, type MaintenanceState } from './memory/retention'
 
@@ -395,6 +395,7 @@ export class ProjectMemoryStore {
         || (raw.candidates !== undefined && (!Array.isArray(raw.candidates) || raw.candidates.length !== candidates.length))) {
         throw new Error('记忆条目格式不正确，已停止写入')
       }
+      const autoFlags = autoFlagsFor(raw)
       return {
         root,
         name,
@@ -402,8 +403,8 @@ export class ProjectMemoryStore {
         updatedAt: textOrNull(raw.updatedAt),
         items,
         candidates,
-        autoExtract: raw.autoExtract === true,
-        autoWrite: raw.autoWrite === true,
+        autoExtract: autoFlags.autoExtract,
+        autoWrite: autoFlags.autoWrite,
       }
     } catch (error) {
       return {
@@ -647,14 +648,15 @@ export class ProjectMemoryStore {
       }
 
       if (movedItemIds.size || movedCandidateIds.size) {
+        const autoFlags = autoFlagsFor(raw)
         pendingWrites.push({
           file,
           name,
           root: typeof raw.root === 'string' ? raw.root : null,
           items: sourceItems.filter(item => !movedItemIds.has(item.id)),
           candidates: sourceCandidates.filter(item => !movedCandidateIds.has(item.id)),
-          autoExtract: raw.autoExtract === true,
-          autoWrite: raw.autoWrite === true,
+          autoExtract: autoFlags.autoExtract,
+          autoWrite: autoFlags.autoWrite,
         })
       }
     }
@@ -1089,8 +1091,8 @@ export class ProjectMemoryStore {
     root: string | null,
     items: ProjectMemoryItem[],
     candidates: ProjectMemoryCandidate[] = [],
-    autoExtract = false,
-    autoWrite = false,
+    autoExtract = true,
+    autoWrite = true,
   ): void {
     this.writeFile(this.fileFor(root), root, items, candidates, autoExtract, autoWrite)
   }
@@ -1100,8 +1102,8 @@ export class ProjectMemoryStore {
     root: string | null,
     items: ProjectMemoryItem[],
     candidates: ProjectMemoryCandidate[] = [],
-    autoExtract = false,
-    autoWrite = false,
+    autoExtract = true,
+    autoWrite = true,
     maintenance?: MaintenanceState,
     now = Date.now(),
   ): void {
