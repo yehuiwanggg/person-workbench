@@ -35,16 +35,8 @@
 
 .dev-select,
 .dev-target-select {
-  height: 24px;
   min-width: 120px;
   max-width: 220px;
-  padding: 0 6px;
-  border: 1px solid #d8ded9;
-  border-radius: 5px;
-  background: #ffffff;
-  color: #2a332e;
-  font: inherit;
-  font-size: 11px;
 }
 
 .dev-target-select {
@@ -185,7 +177,6 @@
 }
 
 .dev-search:focus,
-.dev-select:focus,
 .dev-form input:focus {
   outline: 1px solid #2f5d50;
   outline-offset: -1px;
@@ -1375,16 +1366,6 @@
 .dev-add-select {
   flex: 0 0 auto;
   max-width: 150px;
-  padding: 0 4px;
-  font: inherit;
-  font-size: 11px;
-  color: #4e5d55;
-  cursor: pointer;
-}
-
-.dev-add-select:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
 }
 
 .dev-add-tab:disabled {

@@ -225,12 +225,6 @@
 
 .memory-graph-footer select {
   width: min(210px, 100%);
-  height: 26px;
-  border: 1px solid #d8ded9;
-  border-radius: 6px;
-  color: #40594c;
-  background: white;
-  font: inherit;
 }
 
 .memory-graph-detail .project-memory-text {

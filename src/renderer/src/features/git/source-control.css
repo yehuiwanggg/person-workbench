@@ -95,7 +95,7 @@
 .scm-dialog header { background:white; color:#253a31; padding:9px 16px; border-bottom:1px solid var(--line); gap:10px; }
 .scm-dialog header strong { font-size:16px; font-weight:650; }
 .scm-symbol { width:26px;height:26px;color:#356653;background:#e5efe9;border-radius:5px;font-size:22px; }
-.scm-dialog header select { color:var(--ink); border:0; border-left:1px solid var(--line); padding:4px 12px; max-width:48%; background:white; font:inherit; }
+.scm-dialog header select { max-width:48%; min-width:0; }
 .scm-dialog header .scm-close { margin-left:auto;border:0;color:var(--muted); }
 .scm-dialog header .scm-close:hover { background:#ecf1ee; }
 .scm-toolbar { background:#fcfdfc; padding:6px 14px; }

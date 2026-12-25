@@ -174,7 +174,7 @@ const ScreenCard = memo(
 
 export function DesignPane(props: DesignPaneProps): ReactElement {
   const {
-    root, projectRoot, active, changeSeq, onHandoff,
+    root, active, changeSeq, onHandoff,
     projects = [], linkedDevRoot = null, devRoot = null,
     onSelectProject, onCreateProject, onOpenFolder: openDesignFolder, onLinkDev, onRemoveProject,
   } = props
@@ -1069,8 +1069,6 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
   const sideLinks = state && linksFocus
     ? state.links.filter(link => link.from === linksFocus || link.to === linksFocus)
     : []
-  const projectName = projectRoot?.split(/[\\/]/).filter(Boolean).pop() ?? null
-  const linkedName = linkedDevRoot?.split(/[\\/]/).filter(Boolean).pop() ?? null
   const devOptions = [devRoot, linkedDevRoot].filter((value, index, list): value is string => (
     Boolean(value) && list.indexOf(value) === index
   ))
@@ -1092,163 +1090,165 @@ export function DesignPane(props: DesignPaneProps): ReactElement {
   return (
     <section className="pane pane-design">
       <div className="design-toolbar">
-        <div className="design-title">
-          <strong>设计工作台</strong>
-          {projects.length ? (
-            <select
-              className="design-project-select"
-              value={root ?? ''}
-              onChange={(event) => onSelectProject?.(event.target.value)}
-              aria-label="切换设计项目"
-              title="设计工作台独立管理自己的设计项目"
-            >
-              {projects.map(item => (
-                <option key={item.root} value={item.root}>{item.name}</option>
-              ))}
-            </select>
-          ) : <span className="design-project">还没有设计项目</span>}
-          <button type="button" onClick={() => setCreatingProject((value) => !value)} disabled={!onCreateProject}>
-            新建设计
-          </button>
-          <button type="button" onClick={() => void openDesignFolder?.()} disabled={!openDesignFolder}>
-            打开设计目录
-          </button>
-          {creatingProject ? (
-            <span className="design-project-create">
-              <input
-                className="finput"
-                autoFocus
-                value={projectDraft}
-                placeholder="设计项目名称"
-                aria-label="设计项目名称"
-                onChange={(event) => setProjectDraft(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter') void submitDesignProject()
-                  if (event.key === 'Escape') { setCreatingProject(false); setProjectDraft('') }
-                }}
-              />
-              <button type="button" className="primary" disabled={projectBusy || !projectDraft.trim()} onClick={() => void submitDesignProject()}>
-                {projectBusy ? '创建中…' : '创建'}
-              </button>
-              <button type="button" onClick={() => { setCreatingProject(false); setProjectDraft('') }}>取消</button>
-            </span>
-          ) : null}
-          {root ? (
-            <span className="design-link" title="设计工作台可独立使用，也可选一个开发项目作为默认交接对象">
-              <span>关联开发</span>
+        <div className="design-toolbar-row">
+          <div className="design-title">
+            <strong>设计工作台</strong>
+            {projects.length ? (
               <select
-                value={linkedDevRoot ?? ''}
-                onChange={(event) => void onLinkDev?.(event.target.value || null)}
-                disabled={!onLinkDev}
-                aria-label="关联开发项目"
+                className="design-project-select"
+                value={root ?? ''}
+                onChange={(event) => onSelectProject?.(event.target.value)}
+                aria-label="切换设计项目"
+                title="设计工作台独立管理自己的设计项目"
               >
-                <option value="">未关联</option>
-                {devOptions.map(option => (
-                  <option key={option} value={option}>{option.split(/[\\/]/).filter(Boolean).pop() ?? option}</option>
+                {projects.map(item => (
+                  <option key={item.root} value={item.root}>{item.name}</option>
                 ))}
               </select>
-              {onRemoveProject ? (
-                <button
-                  type="button"
-                  className="ghost"
-                  title="从设计列表移除（不删除磁盘文件）"
-                  onClick={() => {
-                    if (window.confirm('从设计列表移除这个项目？磁盘文件会保留。')) onRemoveProject(root)
+            ) : <span className="design-project">还没有设计项目</span>}
+            {creatingProject ? (
+              <span className="design-project-create">
+                <input
+                  className="finput"
+                  autoFocus
+                  value={projectDraft}
+                  placeholder="设计项目名称"
+                  aria-label="设计项目名称"
+                  onChange={(event) => setProjectDraft(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter') void submitDesignProject()
+                    if (event.key === 'Escape') { setCreatingProject(false); setProjectDraft('') }
                   }}
-                >
-                  移除
+                />
+                <button type="button" className="primary" disabled={projectBusy || !projectDraft.trim()} onClick={() => void submitDesignProject()}>
+                  {projectBusy ? '创建中…' : '创建'}
                 </button>
-              ) : null}
-            </span>
-          ) : null}
-          {projectName ? <span className="design-project">{projectName}</span> : null}
-          {linkedName ? <span className="design-project" title={linkedDevRoot ?? ''}>关联：{linkedName}</span> : null}
+                <button type="button" onClick={() => { setCreatingProject(false); setProjectDraft('') }}>取消</button>
+              </span>
+            ) : (
+              <>
+                <button type="button" onClick={() => setCreatingProject(true)} disabled={!onCreateProject}>
+                  新建设计
+                </button>
+                <button type="button" onClick={() => void openDesignFolder?.()} disabled={!openDesignFolder}>
+                  打开设计目录
+                </button>
+              </>
+            )}
+            {root && !creatingProject ? (
+              <span className="design-link" title="设计工作台可独立使用，也可选一个开发项目作为默认交接对象">
+                <span>关联开发</span>
+                <select
+                  value={linkedDevRoot ?? ''}
+                  onChange={(event) => void onLinkDev?.(event.target.value || null)}
+                  disabled={!onLinkDev}
+                  aria-label="关联开发项目"
+                >
+                  <option value="">未关联</option>
+                  {devOptions.map(option => (
+                    <option key={option} value={option}>{option.split(/[\\/]/).filter(Boolean).pop() ?? option}</option>
+                  ))}
+                </select>
+                {onRemoveProject ? (
+                  <button
+                    type="button"
+                    className="ghost"
+                    title="从设计列表移除（不删除磁盘文件）"
+                    onClick={() => {
+                      if (window.confirm('从设计列表移除这个项目？磁盘文件会保留。')) onRemoveProject(root)
+                    }}
+                  >
+                    移除
+                  </button>
+                ) : null}
+              </span>
+            ) : null}
+          </div>
           <span className="design-root" title={root ?? ''}>{root ?? '未选择设计项目'}</span>
         </div>
-        <div className="design-actions">
+        <div className="design-toolbar-row design-toolbar-row-tools">
+          <div className="design-actions">
+            <button type="button" onClick={openFolder} disabled={!root || busy} title="在资源管理器中打开 design 目录">
+              打开目录
+            </button>
+            <button type="button" onClick={refresh} disabled={!root || busy || loading} title="重新读取设计文件">
+              刷新
+            </button>
+
+            <button
+              type="button"
+              className={textMode ? 'primary' : ''}
+              onClick={() => applyTextMode(!textMode)}
+              disabled={!state?.files.length || busy}
+              title="点页面里的文字直接改，改完自动保存（Ctrl/⌘ + Enter 提前保存，Esc 取消）"
+            >
+              改字
+            </button>
+            <button
+              type="button"
+              onClick={pickColor}
+              disabled={!state?.files.length || busy}
+              title="用系统吸管取屏幕上任意颜色，复制十六进制"
+            >
+              取色
+            </button>
+
+            <button type="button" onClick={takeSnapshot} disabled={!root || busy} title="保存当前 design 目录快照">
+              快照
+            </button>
+            <button
+              type="button"
+              onClick={exportImage}
+              disabled={!state?.files.length || busy || loading}
+              title="把选中屏导出为 PNG；第一次会让你选目录，之后都导到那个目录"
+            >
+              导出
+            </button>
+            <button
+              type="button"
+              className={shareOpen ? 'primary' : ''}
+              onClick={() => {
+                if (shareOpen) {
+                  // 关面板就等于结束手机预览，避免二维码收起来、服务还在局域网开着。
+                  setShareOpen(false)
+                  if (share?.on) stopShare()
+                  return
+                }
+                setShareOpen(true)
+                if (!share?.on) startShare()
+              }}
+              disabled={!state?.files.length || busy}
+              title="在局域网开手机预览，扫码查看"
+            >
+              手机
+            </button>
+            <button
+              type="button"
+              className={demo ? 'primary' : ''}
+              onClick={toggleDemo}
+              disabled={!state?.files.length || busy}
+              title="全屏演示：点页面里跳到别的屏的按钮可切换，Esc 返回"
+            >
+              演示
+            </button>
+            <select
+              value={versionId}
+              onChange={(event) => setVersionId(event.target.value)}
+              disabled={!state?.versions.length || busy}
+              title="选择版本"
+            >
+              {state?.versions.length ? state.versions.map(version => (
+                <option key={version.id} value={version.id}>
+                  {version.label} · {new Date(version.at).toLocaleString()}
+                </option>
+              )) : <option value="">无版本</option>}
+            </select>
+            <button type="button" onClick={restoreVersion} disabled={!versionId || busy} title="恢复选中的版本">
+              恢复
+            </button>
+
+          </div>
           {notice ? <span className="design-notice">{notice}</span> : null}
-          <button type="button" onClick={openFolder} disabled={!root || busy} title="在资源管理器中打开 design 目录">
-            打开目录
-          </button>
-          <button type="button" onClick={refresh} disabled={!root || busy || loading} title="重新读取设计文件">
-            刷新
-          </button>
-
-          <button
-            type="button"
-            className={textMode ? 'primary' : ''}
-            onClick={() => applyTextMode(!textMode)}
-            disabled={!state?.files.length || busy}
-            title="点页面里的文字直接改，改完自动保存（Ctrl/⌘ + Enter 提前保存，Esc 取消）"
-          >
-            改字
-          </button>
-          <button
-            type="button"
-            onClick={pickColor}
-            disabled={!state?.files.length || busy}
-            title="用系统吸管取屏幕上任意颜色，复制十六进制"
-          >
-            取色
-          </button>
-
-
-          <button type="button" onClick={takeSnapshot} disabled={!root || busy} title="保存当前 design 目录快照">
-            快照
-          </button>
-          <button
-            type="button"
-            onClick={exportImage}
-            disabled={!state?.files.length || busy || loading}
-            title="把选中屏导出为 PNG；第一次会让你选目录，之后都导到那个目录"
-          >
-            导出
-          </button>
-          <button
-            type="button"
-            className={shareOpen ? 'primary' : ''}
-            onClick={() => {
-              if (shareOpen) {
-                // 关面板就等于结束手机预览，避免二维码收起来、服务还在局域网开着。
-                setShareOpen(false)
-                if (share?.on) stopShare()
-                return
-              }
-              setShareOpen(true)
-              if (!share?.on) startShare()
-            }}
-            disabled={!state?.files.length || busy}
-            title="在局域网开手机预览，扫码查看"
-          >
-            手机
-          </button>
-          <button
-            type="button"
-            className={demo ? 'primary' : ''}
-            onClick={toggleDemo}
-            disabled={!state?.files.length || busy}
-            title="全屏演示：点页面里跳到别的屏的按钮可切换，Esc 返回"
-          >
-            演示
-          </button>
-          <select
-            value={versionId}
-            onChange={(event) => setVersionId(event.target.value)}
-            disabled={!state?.versions.length || busy}
-            title="选择版本"
-          >
-            {state?.versions.length ? state.versions.map(version => (
-              <option key={version.id} value={version.id}>
-                {version.label} · {new Date(version.at).toLocaleString()}
-              </option>
-            )) : <option value="">无版本</option>}
-          </select>
-          <button type="button" onClick={restoreVersion} disabled={!versionId || busy} title="恢复选中的版本">
-            恢复
-          </button>
-
-
-
         </div>
       </div>
 

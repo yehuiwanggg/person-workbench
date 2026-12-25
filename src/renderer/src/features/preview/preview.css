@@ -322,13 +322,6 @@
   flex: 0 1 236px;
   min-width: 150px;
   max-width: 236px;
-  height: 24px;
-  padding: 0 6px;
-  border: 1px solid #dde3df;
-  border-radius: 5px;
-  background: #fff;
-  color: #48564f;
-  font-size: 10px;
 }
 
 .dev-safe-toggle,

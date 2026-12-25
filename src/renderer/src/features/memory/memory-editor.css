@@ -97,7 +97,6 @@
   gap: 7px;
 }
 
-.project-memory-select,
 .project-memory-topic {
   height: 28px;
   padding: 0 8px;
@@ -118,7 +117,6 @@
   min-width: 0;
 }
 
-.project-memory-select:focus,
 .project-memory-topic:focus,
 .project-memory-input:focus {
   border-color: #9db4a8;

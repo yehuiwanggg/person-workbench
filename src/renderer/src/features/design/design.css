@@ -10,13 +10,19 @@
 .design-toolbar {
   display: flex;
   flex: 0 0 auto;
-  flex-wrap: wrap;
-  align-items: center;
+  flex-direction: column;
   gap: 8px;
-  min-height: 44px;
-  padding: 7px 12px;
+  padding: 8px 12px;
   border-bottom: 1px solid #dde3de;
   background: #ffffff;
+}
+
+.design-toolbar-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
 }
 
 .design-title {
@@ -32,7 +38,7 @@
 .design-project-create {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   min-width: 0;
   font-size: 11px;
   color: #5b665f;
@@ -61,35 +67,31 @@
 }
 
 .design-root {
+  flex: 0 1 240px;
   min-width: 0;
   overflow: hidden;
   color: #7a857e;
   font-size: 11px;
+  text-align: right;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .design-actions {
   display: flex;
-  flex: 0 1 auto;
+  flex: 1 1 auto;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
 }
 
 .design-actions select {
-  height: 28px;
   max-width: 150px;
-  padding: 0 6px;
-  border: 1px solid #d8ded9;
-  border-radius: 6px;
-  background: #ffffff;
-  color: #2a332e;
-  font: inherit;
-  font-size: 12px;
 }
 
 .design-notice {
+  flex: 0 1 auto;
+  min-width: 0;
   max-width: 200px;
   overflow: hidden;
   color: #2f5d50;
@@ -921,8 +923,7 @@
   color: #1f2321;
 }
 
-.design-focus-bar button,
-.design-focus-bar select {
+.design-focus-bar button {
   height: 26px;
   padding: 0 8px;
   border: 1px solid #d8ded9;
