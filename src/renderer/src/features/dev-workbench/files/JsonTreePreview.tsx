@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { memo, useMemo, useState } from 'react'
 import { parseStructured, type StructuredKind } from './structured'
 
 interface Props {
@@ -134,7 +134,7 @@ function TreeNode({ value, label, indexed = false, depth, ancestors }: NodeProps
 }
 
 // JSON/YAML 树形预览：折叠展开、类型着色；解析失败时提示可切回文本查看。
-export default function JsonTreePreview({ text, structured }: Props): JSX.Element {
+export default memo(function JsonTreePreview({ text, structured }: Props): JSX.Element {
   const parsed = useMemo(() => parseStructured(text, structured), [text, structured])
   if (!parsed.ok) {
     return (
@@ -149,4 +149,4 @@ export default function JsonTreePreview({ text, structured }: Props): JSX.Elemen
       <TreeNode value={parsed.value} depth={0} ancestors={new Set()} />
     </div>
   )
-}
+})

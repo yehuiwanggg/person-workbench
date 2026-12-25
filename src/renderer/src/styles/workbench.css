@@ -454,6 +454,29 @@
   background: #ffffff;
 }
 
+/* 已打开的文件页签全部保持挂载，只切换可见性，切 tab 不重解析/不闪加载态。 */
+.dev-file-stack {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.dev-file-stack.is-hidden {
+  display: none;
+}
+
+.dev-file-pane {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.dev-file-pane.is-hidden {
+  display: none;
+}
+
 .dev-file-head {
   display: flex;
   align-items: center;
@@ -971,43 +994,174 @@
   overflow: hidden;
 }
 
-/* Excel 多工作表切换条。 */
+/* Excel 预览：工作表标签 + 类表格网格（行号列、粘性表头、斑马纹）。 */
+.dev-xlsx-viewer {
+  background: #f5f8f6;
+}
+
 .dev-sheet-tabs {
   display: flex;
   flex: 0 0 auto;
-  flex-wrap: wrap;
-  gap: 4px;
-  padding: 4px 12px;
-  border-bottom: 1px solid #eef1ef;
+  gap: 2px;
+  padding: 8px 12px 0;
+  overflow-x: auto;
+  border-bottom: 1px solid #e1eae4;
   background: #fbfcfb;
+  scrollbar-width: thin;
 }
 
 .dev-sheet-tabs button {
-  min-height: 24px;
-  padding: 0 10px;
+  flex: 0 0 auto;
+  min-height: 28px;
+  padding: 0 12px;
   border: 1px solid transparent;
-  border-radius: 5px;
-  color: #4b5a52;
-  font-size: 11px;
+  border-bottom: 0;
+  border-radius: 7px 7px 0 0;
+  color: #5c6b63;
+  font-size: 11.5px;
+  white-space: nowrap;
   background: transparent;
   cursor: pointer;
 }
 
 .dev-sheet-tabs button:hover {
-  box-shadow: inset 0 0 0 999px rgb(47 93 80 / 7%);
+  background: #eef4f0;
+  color: #2f5d50;
 }
 
 .dev-sheet-tabs button:focus-visible {
   outline: 2px solid #9cc3ae;
-  outline-offset: 1px;
+  outline-offset: -2px;
 }
 
 .dev-sheet-tabs button.is-active {
-  border-color: #dbe5df;
-  color: #2f5d50;
+  border-color: #dbe6e0;
+  color: #234f3f;
   font-weight: 600;
   background: #ffffff;
-  box-shadow: 0 1px 2px rgb(31 35 33 / 8%);
+  box-shadow: 0 -1px 0 rgb(47 93 80 / 5%);
+}
+
+.dev-xlsx-scroll {
+  flex: 1;
+  min-height: 0;
+  padding: 10px 12px 12px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.dev-xlsx-table {
+  min-width: 100%;
+  width: max-content;
+  border-collapse: separate;
+  border-spacing: 0;
+  border: 1px solid #e1e9e4;
+  border-radius: 8px;
+  color: #24312a;
+  font-size: 12px;
+  line-height: 1.55;
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgb(31 35 33 / 4%);
+}
+
+.dev-xlsx-table th,
+.dev-xlsx-table td {
+  min-width: 72px;
+  max-width: 380px;
+  padding: 7px 11px;
+  border-right: 1px solid #edf2ef;
+  border-bottom: 1px solid #edf2ef;
+  text-align: left;
+  vertical-align: top;
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+}
+
+.dev-xlsx-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  border-bottom-color: #d5e3db;
+  color: #2a4d3e;
+  font-weight: 650;
+  white-space: nowrap;
+  background: #f0f6f2;
+}
+
+.dev-xlsx-table .dev-xlsx-rownum {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  min-width: 44px;
+  width: 44px;
+  max-width: 44px;
+  padding: 7px 8px;
+  border-right-color: #e3ece7;
+  color: #93a29a;
+  font-size: 11px;
+  font-weight: 500;
+  text-align: right;
+  white-space: nowrap;
+  background: #f7faf8;
+  user-select: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.dev-xlsx-table thead .dev-xlsx-rownum {
+  z-index: 3;
+  background: #e9f2ec;
+}
+
+.dev-xlsx-table tbody tr:nth-child(even) td:not(.dev-xlsx-rownum) {
+  background: #fbfdfc;
+}
+
+.dev-xlsx-table tbody tr:hover td,
+.dev-xlsx-table tbody tr:hover th {
+  background: #f0f7f3;
+}
+
+.dev-xlsx-table td.is-number {
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.dev-xlsx-table th:last-child,
+.dev-xlsx-table td:last-child {
+  border-right: 0;
+}
+
+.dev-xlsx-table tbody tr:last-child td,
+.dev-xlsx-table tbody tr:last-child th {
+  border-bottom: 0;
+}
+
+.dev-xlsx-table thead th:first-child {
+  border-top-left-radius: 8px;
+}
+
+.dev-xlsx-table thead th:last-child {
+  border-top-right-radius: 8px;
+}
+
+.dev-xlsx-table tbody tr:last-child td:first-child,
+.dev-xlsx-table tbody tr:last-child th:first-child {
+  border-bottom-left-radius: 8px;
+}
+
+.dev-xlsx-table tbody tr:last-child td:last-child {
+  border-bottom-right-radius: 8px;
+}
+
+.dev-xlsx-status {
+  flex: 0 0 auto;
+  padding: 6px 12px;
+  border-top: 1px solid #e1eae4;
+  color: #7d8b83;
+  font-size: 11px;
+  background: #fbfcfb;
 }
 
 /* JSON/YAML 树形预览。 */

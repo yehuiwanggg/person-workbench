@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type MouseEvent } from 'react'
+import { memo, useEffect, useRef, useState, type MouseEvent } from 'react'
 import { renderAsync } from 'docx-preview'
 
 interface Props {
@@ -15,7 +15,7 @@ function errorLine(error: unknown): string {
 
 // Word 预览：通过本地媒体地址取二进制，交给 docx-preview 渲染成 DOM。
 // 文档里的链接不交给主窗口导航，外部链接走系统浏览器。
-export default function DocxPreview({ url, name, onExternal }: Props): JSX.Element {
+export default memo(function DocxPreview({ url, name, onExternal }: Props): JSX.Element {
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const [error, setError] = useState('')
   const [reloadKey, setReloadKey] = useState(0)
@@ -94,4 +94,4 @@ export default function DocxPreview({ url, name, onExternal }: Props): JSX.Eleme
       </div>
     </div>
   )
-}
+})

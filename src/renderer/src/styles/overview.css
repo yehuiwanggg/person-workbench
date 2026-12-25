@@ -552,22 +552,90 @@ body.is-reordering-projects * {
 .dev-editflow-toggle {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  height: 26px;
+  gap: 5px;
+  height: 28px;
   margin-left: auto;
-  padding: 0 8px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: var(--surface);
-  color: var(--text-2);
-  font-size: 11px;
+  padding: 0 9px 0 8px;
+  border: 1px solid #d5e3db;
+  border-radius: 999px;
+  background: #f5faf7;
+  color: #2d5c47;
+  font-size: 11.5px;
+  font-weight: 600;
   cursor: pointer;
+  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease,
+    box-shadow 150ms ease;
 }
 
-.dev-editflow-toggle:hover,
+.dev-editflow-icon {
+  flex: none;
+  opacity: 0.85;
+}
+
+.dev-editflow-toggle:hover {
+  border-color: #9fc7b2;
+  background: #eaf4ee;
+  color: #1f4a37;
+}
+
 .dev-editflow-toggle.is-active {
-  border-color: var(--accent);
-  color: var(--accent);
+  border-color: #4d9a74;
+  background: #e3f2ea;
+  color: #1d5a3f;
+  box-shadow: 0 0 0 2px rgb(77 154 116 / 14%);
+}
+
+.dev-editflow-toggle:focus-visible {
+  outline: 2px solid #4d9a74;
+  outline-offset: 1px;
+}
+
+.dev-editflow-toggle .dev-op-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  margin-left: 0;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #2f7d57;
+  color: #ffffff;
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.dev-editflow-toggle.is-active .dev-op-count {
+  background: #1f6a46;
+}
+
+.dev-editflow-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #e0a23c;
+  animation: dev-editflow-pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes dev-editflow-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dev-editflow-toggle {
+    transition: none;
+  }
+  .dev-editflow-dot {
+    animation: none;
+  }
 }
 
 /* 多服务工程：卡片固定 2×2 预览位，完整清单与日志进全宽面板。 */

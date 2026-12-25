@@ -303,15 +303,21 @@ export function useWorkbenchFiles({ root, setSelected, setPreviewTab, setNotice 
   }, [activeFileTab, root])
 
   const setFileView = useCallback(
-    (view: FileView): void => {
-      const path = activeFileTab?.path
-      if (!path) return
+    (view: FileView, path: string): void => {
       setFileTabs((current) =>
         current.map((tab) => (samePath(tab.path, path) ? { ...tab, view } : tab)),
       )
     },
-    [activeFileTab],
+    [],
   )
+
+  const updateFileDraft = useCallback((path: string, value: string): void => {
+    setFileTabs((current) =>
+      current.map((tab) =>
+        samePath(tab.path, path) ? { ...tab, draft: value, saveError: null } : tab,
+      ),
+    )
+  }, [])
 
   return {
     fileTabs,
@@ -332,6 +338,7 @@ export function useWorkbenchFiles({ root, setSelected, setPreviewTab, setNotice 
     fileDirty,
     fileView,
     setFileView,
+    updateFileDraft,
     discardFileEdit,
     previewFile,
     closeFileTab,

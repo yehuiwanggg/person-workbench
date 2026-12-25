@@ -22,7 +22,6 @@ import type { RootSwitchRequest } from '../../../../shared/session-center'
 
 import type { EnvironmentState } from '../../../../shared/environment'
 import type { HotReloadInspection, HotReloadStatus } from '../../../../shared/hot-reload'
-import { syntaxLanguageFor } from '../../../../shared/file-preview'
 import type {
   DevScanResponse,
   DevTreeEntry,
@@ -44,7 +43,7 @@ import { CodeStream } from './CodeStream'
 import { useCodeFlow } from './useCodeFlow'
 
 import { WorkbenchSidebar } from './WorkbenchSidebar'
-import { FilePreview } from './files/FilePreview'
+import { FileTabPane } from './files/FileTabPane'
 import { ProjectConfigDialog } from './ProjectConfigDialog'
 import { ProjectOverview } from './ProjectOverview'
 import { recordScopeFor } from './record-scope'
@@ -54,7 +53,6 @@ import {
   api,
   baseName,
   errorText,
-  escapeCodeHtml,
 
   HOT_KEY,
   isPathUnder,
@@ -66,6 +64,7 @@ import {
   serverLabel,
 } from './dev-workbench-ui'
 import type {
+  FileView,
   FileMenuState,
   FilePromptState,
   FileTarget,
@@ -176,22 +175,13 @@ export function DevWorkbenchPane({
   const [notice, setNotice] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null)
   const {
     fileTabs,
-    setFileTabs,
     activeFilePath,
     setActiveFilePath,
     tabMenu,
     setTabMenu,
-    filePreviewPath,
-    filePreview,
-    filePreviewLoading,
-    filePreviewError,
     fileEditing,
-    fileDraft,
-    fileSaving,
-    fileSaveError,
-    fileDirty,
-    fileView,
     setFileView,
+    updateFileDraft,
     discardFileEdit,
     previewFile,
     closeFileTab,
@@ -984,22 +974,26 @@ export function DevWorkbenchPane({
     />
   )
 
-  // 一次高亮整份文件，再和左侧行号一起渲染；按行高亮会打断跨行的注释/字符串。
-  const fileCode = useMemo(() => {
-    // 大文件只走虚拟列表，不能把全文交给 highlight.js。
-    if (filePreview?.kind !== 'text' || filePreview.large) return null
-    const source = (filePreview.text ?? '').split('\n').slice(0, 4000).join('\n')
-    const language = syntaxLanguageFor(filePreview.name)
-    let html: string
-    try {
-      html = language
-        ? hljs.highlight(source, { language, ignoreIllegals: true }).value
-        : escapeCodeHtml(source)
-    } catch {
-      html = escapeCodeHtml(source)
-    }
-    return { html, lines: source.split('\n').length }
-  }, [filePreview])
+  const handleFileViewChange = useCallback(
+    (path: string, nextView: FileView) => setFileView(nextView, path),
+    [setFileView],
+  )
+  const handleFileReload = useCallback(
+    (path: string) => {
+      void previewFile(path)
+    },
+    [previewFile],
+  )
+  const handleFileExternal = useCallback(
+    (path: string) => {
+      void openExternalFile(path)
+    },
+    [openExternalFile],
+  )
+  const handleFileEdit = useCallback(() => startFileEditing(), [startFileEditing])
+  const handleFileSave = useCallback(() => {
+    void saveFileEdits()
+  }, [saveFileEdits])
 
   const finishSideDrag = useCallback((): void => {
     const drag = sideDragRef.current
@@ -1261,11 +1255,34 @@ export function DevWorkbenchPane({
               {codeFlowItems.length > 0 ? (
                 <button
                   type="button"
-                  className={`dev-editflow-toggle${codeFlowVisible ? ' is-active' : ''}`}
+                  className={`dev-editflow-toggle${codeFlowVisible ? ' is-active' : ''}${
+                    codeFlowItems.some((item) => item.status === 'writing') ? ' is-busy' : ''
+                  }`}
                   onClick={() => (codeFlowVisible ? dismissCodeFlow() : showCodeFlow())}
-                  title="AI 改文件时实时显示改了哪些行"
+                  aria-expanded={codeFlowVisible}
+                  title={codeFlowVisible ? '收起编辑流' : '查看 AI 修改的文件与具体行'}
                 >
-                  编辑流<span className="dev-op-count">{codeFlowItems.length}</span>
+                  <svg
+                    className="dev-editflow-icon"
+                    width="13"
+                    height="13"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth={2}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M8 6l-5 6 5 6" />
+                    <path d="M16 6l5 6-5 6" />
+                    <path d="M13.5 4l-3 16" />
+                  </svg>
+                  <span>编辑流</span>
+                  {codeFlowItems.some((item) => item.status === 'writing') ? (
+                    <i className="dev-editflow-dot" aria-hidden="true" />
+                  ) : null}
+                  <span className="dev-op-count">{codeFlowItems.length}</span>
                 </button>
               ) : null}
             </div>
@@ -1449,42 +1466,24 @@ export function DevWorkbenchPane({
               </div>
             </div>
           </div>
-          {previewTab === 'file' ? (
-            <FilePreview
-              path={filePreviewPath}
-              preview={filePreview}
-              root={root}
-              loading={filePreviewLoading}
-              error={filePreviewError}
-              editing={fileEditing}
-              draft={fileDraft}
-              saving={fileSaving}
-              saveError={fileSaveError}
-              dirty={fileDirty}
-              view={fileView}
-              code={fileCode}
-              focusLine={focusLine}
-              onViewChange={setFileView}
-              onEdit={startFileEditing}
-              onCancelEdit={cancelFileEditing}
-              onSave={() => void saveFileEdits()}
-              onDraftChange={(value) => {
-                setFileTabs((current) =>
-                  current.map((tab) =>
-                    samePath(tab.path, activeFilePath)
-                      ? { ...tab, draft: value, saveError: null }
-                      : tab,
-                  ),
-                )
-              }}
-              onReload={() => {
-                if (filePreviewPath) void previewFile(filePreviewPath)
-              }}
-              onExternal={() => {
-                if (filePreviewPath) void openExternalFile(filePreviewPath)
-              }}
-            />
-          ) : null}
+          <div className={`dev-file-stack${previewTab !== 'file' ? ' is-hidden' : ''}`}>
+            {fileTabs.map((tab) => (
+              <FileTabPane
+                key={tab.path}
+                tab={tab}
+                root={root}
+                active={previewTab === 'file' && samePath(tab.path, activeFilePath)}
+                focusLine={focusLine}
+                onViewChange={handleFileViewChange}
+                onEdit={handleFileEdit}
+                onCancelEdit={cancelFileEditing}
+                onSave={handleFileSave}
+                onDraftChange={updateFileDraft}
+                onReload={handleFileReload}
+                onExternal={handleFileExternal}
+              />
+            ))}
+          </div>
           {previewTab === 'record' && recordScope && (
             <DevelopmentRecord
               key={recordScope}

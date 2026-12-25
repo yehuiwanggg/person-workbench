@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { memo, useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import * as pdfjs from 'pdfjs-dist'
 import type { PDFDocumentProxy } from 'pdfjs-dist'
 import pdfWorkerSource from 'pdfjs-dist/build/pdf.worker.min.mjs?raw'
@@ -34,7 +34,7 @@ function isCancelled(error: unknown): boolean {
 }
 
 // PDF 预览：pdf.js 懒加载，只渲染当前页 canvas（省内存）；支持翻页、适应宽度和缩放。
-export default function PdfPreview({ url, name, onExternal }: Props): JSX.Element {
+export default memo(function PdfPreview({ url, name, onExternal }: Props): JSX.Element {
   const [doc, setDoc] = useState<PDFDocumentProxy | null>(null)
   const [pageCount, setPageCount] = useState(0)
   const [pageNumber, setPageNumber] = useState(1)
@@ -235,4 +235,4 @@ export default function PdfPreview({ url, name, onExternal }: Props): JSX.Elemen
       </div>
     </div>
   )
-}
+})
