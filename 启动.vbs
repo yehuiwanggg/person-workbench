@@ -1,16 +1,33 @@
 Option Explicit
 
 Dim shell, fso, root, logPath, stamp, probe, cmd, focusScript, focusCmd, focusResult
+Dim wmi, procs, proc, appRunning
 
 Set shell = CreateObject("WScript.Shell")
 Set fso = CreateObject("Scripting.FileSystemObject")
 
 root = fso.GetParentFolderName(WScript.ScriptFullName)
 
+' 只有本项目的 electron 进程在跑时才启动 PowerShell 聚焦（PowerShell 冷启动约 0.5 秒）；
+' 没在跑时直接用 WMI 判断，避免每次双击都白等一次 PowerShell。
+appRunning = False
+On Error Resume Next
+Set wmi = GetObject("winmgmts:\\.\root\cimv2")
+If Err.Number = 0 Then
+  Set procs = wmi.ExecQuery("SELECT CommandLine FROM Win32_Process WHERE Name = 'electron.exe'")
+  For Each proc In procs
+    If Not IsNull(proc.CommandLine) Then
+      If InStr(1, proc.CommandLine, root, vbTextCompare) > 0 Then appRunning = True
+    End If
+  Next
+End If
+Err.Clear
+On Error GoTo 0
+
 ' If the app is already running, activate its window instead of starting a second
 ' copy (which would build again and then exit on Electron's single-instance lock).
 focusScript = root & "\scripts\focus-running.ps1"
-If fso.FileExists(focusScript) Then
+If appRunning And fso.FileExists(focusScript) Then
   focusCmd = "powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File " & Chr(34) & focusScript & Chr(34)
   focusResult = shell.Run(focusCmd, 0, True)
   If focusResult = 0 Then

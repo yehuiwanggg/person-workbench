@@ -19,6 +19,8 @@ const env = { ...process.env, PERSON_WORKBENCH_ENGINE_OWNER: owner }
 delete env.ELECTRON_RUN_AS_NODE
 
 const args = [cli, mode]
+// 允许调用方追加 electron-vite 参数（启动器在产物已是最新时会传 --skipBuild）。
+args.push(...process.argv.slice(3))
 // electron-vite 默认只热更新 renderer；主进程/preload 需要显式 --watch 才会重建并重启 Electron。
 if (mode === 'dev') args.push('--watch')
 
