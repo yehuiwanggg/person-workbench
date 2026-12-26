@@ -8,6 +8,7 @@
 // 一个还没验证的协议一次写死。
 
 import { createHash, randomUUID } from 'node:crypto'
+import { spawn } from 'node:child_process'
 import { readFileSync, realpathSync, statSync } from 'node:fs'
 import { basename, extname, isAbsolute, relative, resolve, sep } from 'node:path'
 import { AttentionQueue } from './attention.js'
@@ -892,6 +893,106 @@ export class RemoteBridge {
       }
     } finally {
       this.scheduleBusy = false
+    }
+  }
+
+  /* ---------------- 语音输入 ---------------- */
+
+  #speechError(message, code, statusCode = 400) {
+    const error = badRequest(message, code)
+    error.statusCode = statusCode
+    return error
+  }
+
+  async #convertToWav(audio) {
+    const ffmpeg = typeof process.env.PERSON_WORKBENCH_FFMPEG === 'string' && process.env.PERSON_WORKBENCH_FFMPEG !== ''
+      ? process.env.PERSON_WORKBENCH_FFMPEG
+      : 'ffmpeg'
+    return new Promise((resolve, reject) => {
+      const child = spawn(ffmpeg, [
+        '-hide_banner', '-loglevel', 'error',
+        '-i', 'pipe:0',
+        '-ar', '16000', '-ac', '1',
+        '-f', 'wav', 'pipe:1',
+      ], { stdio: ['pipe', 'pipe', 'pipe'] })
+      const chunks = []
+      const errors = []
+      let size = 0
+      let settled = false
+      const finish = (error, value) => {
+        if (settled) return
+        settled = true
+        clearTimeout(timer)
+        if (error) reject(error)
+        else resolve(value)
+      }
+      const timer = setTimeout(() => {
+        try { child.kill() } catch { /* ignore */ }
+        finish(this.#speechError('音频转换超时', 'speech_timeout', 504))
+      }, 20_000)
+      timer.unref?.()
+      child.stdout.on('data', (chunk) => {
+        size += chunk.length
+        if (size > 20 * 1024 * 1024) {
+          try { child.kill() } catch { /* ignore */ }
+          finish(this.#speechError('转换后的音频过大', 'audio_too_large'))
+          return
+        }
+        chunks.push(chunk)
+      })
+      child.stderr.on('data', (chunk) => {
+        if (errors.length < 8) errors.push(chunk)
+      })
+      child.on('error', () => {
+        finish(this.#speechError('需要安装 FFmpeg 才能转换录音格式', 'ffmpeg_unavailable', 503))
+      })
+      child.on('close', (code) => {
+        if (code === 0 && chunks.length > 0) {
+          finish(null, Buffer.concat(chunks))
+          return
+        }
+        const detail = Buffer.concat(errors).toString('utf8').trim().split('\n').pop() || ''
+        finish(this.#speechError(detail ? `录音转换失败：${detail}` : '录音转换失败', 'speech_convert_failed', 502))
+      })
+      child.stdin.on('error', () => { /* 进程提前退出时忽略写入错误，由 close/error 处理 */ })
+      child.stdin.end(audio)
+    })
+  }
+
+  /**
+   * 语音转文字：把手机录音（aac/mp3/wav）转成 16k 单声道 WAV 后交给 DSH 的 speechToText 服务。
+   * 桌面端未启用语音识别或缺少 FFmpeg 时给出明确错误，不静默退回。
+   */
+  async transcribeSpeech(input = {}) {
+    if (!this.#hasService('speechToText', 'transcribe') || !this.#hasService('speechToText', 'resolve')) {
+      throw this.#speechError('桌面端没有启用语音识别', 'speech_unavailable', 503)
+    }
+    const audioBase64 = typeof input.audio === 'string' ? input.audio : ''
+    if (audioBase64 === '') throw this.#speechError('缺少音频数据')
+    let audio
+    try {
+      audio = Buffer.from(audioBase64, 'base64')
+    } catch {
+      throw this.#speechError('音频数据不合法')
+    }
+    if (audio.length === 0) throw this.#speechError('音频为空')
+    if (audio.length > 8 * 1024 * 1024) throw this.#speechError('录音过长，请缩短后再试')
+    const format = String(input.format || 'wav').toLowerCase()
+    const wav = format === 'wav' ? audio : await this.#convertToWav(audio)
+    const service = this.#service('speechToText', 'transcribe')
+    try {
+      const spec = service.resolve({
+        audio: new Uint8Array(wav),
+        ...(typeof input.language === 'string' && input.language !== '' ? { language: input.language } : {}),
+      })
+      const result = await service.transcribe(spec, requestSignal(120_000))
+      return {
+        text: typeof result?.text === 'string' ? result.text : '',
+        audioSeconds: Number(result?.audioSeconds) || 0,
+        inferenceSeconds: Number(result?.inferenceSeconds) || 0,
+      }
+    } catch (error) {
+      throw this.#speechError(error instanceof Error ? error.message : '语音识别失败', 'speech_failed', 502)
     }
   }
 

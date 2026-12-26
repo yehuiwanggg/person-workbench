@@ -308,6 +308,14 @@ export class BridgeUpstream {
     return this.#json(`/schedules/${encodeURIComponent(id)}`, { method: 'DELETE' })
   }
 
+  transcribeSpeech(body = {}) {
+    return this.#json('/speech/transcribe', {
+      method: 'POST',
+      headers: JSON_HEADERS,
+      body: JSON.stringify(body),
+    }, 130_000)
+  }
+
   async *followSession(sessionId, options = {}) {
     const query = new URLSearchParams()
     if (Number.isSafeInteger(options.maxMessages)) query.set('maxMessages', String(options.maxMessages))

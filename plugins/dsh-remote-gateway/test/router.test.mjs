@@ -84,6 +84,10 @@ function fakeUpstream(overrides = {}) {
       calls.push({ kind: 'schedule-delete', id })
       return { ok: true, deleted: true }
     },
+    transcribeSpeech: async (body) => {
+      calls.push({ kind: 'speech', body })
+      return { ok: true, text: '你好世界' }
+    },
     async *followSession(sessionId, options) {
       calls.push({ kind: 'follow', sessionId, options })
       yield { event: 'snapshot', data: JSON.stringify({ type: 'snapshot', sessionId }) }
@@ -312,6 +316,20 @@ test('定时任务路由代理到桥', async () => {
     const removed = await fetch(`http://127.0.0.1:${port}${PREFIX}/schedules/sch-2`, { method: 'DELETE' })
     assert.equal(removed.status, 200)
     assert.equal(upstream.calls.find((call) => call.kind === 'schedule-delete').id, 'sch-2')
+  })
+})
+
+test('语音转写路由代理到桥', async () => {
+  const upstream = fakeUpstream()
+  await withServer(upstream, async ({ port }) => {
+    const response = await fetch(`http://127.0.0.1:${port}${PREFIX}/speech/transcribe`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ audio: 'AAAA', format: 'aac' }),
+    })
+    assert.equal(response.status, 200)
+    assert.equal((await response.json()).text, '你好世界')
+    assert.equal(upstream.calls.find((call) => call.kind === 'speech').body.format, 'aac')
   })
 })
 

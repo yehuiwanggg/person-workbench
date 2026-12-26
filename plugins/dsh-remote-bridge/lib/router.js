@@ -184,8 +184,15 @@ export async function handleRequest(req, res, bridge) {
           '/workbench/action',
           '/workbench/logs',
           '/schedules',
+          '/speech/transcribe',
         ],
       })
+    }
+
+    if (method === 'POST' && pathname === '/speech/transcribe') {
+      if (!isJsonRequest(req)) return sendError(res, 415, 'json_required', '只接受 application/json')
+      const body = await readJsonBody(req, MAX_UPLOAD_BODY_BYTES)
+      return sendJson(res, 200, { ok: true, ...(await bridge.transcribeSpeech(body ?? {})) })
     }
 
     if (method === 'GET' && pathname === '/schedules') {

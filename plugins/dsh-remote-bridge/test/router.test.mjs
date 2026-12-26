@@ -64,6 +64,10 @@ function fakeBridge() {
       calls.push({ kind: 'schedule-delete', id })
       return { deleted: true }
     },
+    transcribeSpeech: async (input) => {
+      calls.push({ kind: 'speech', input })
+      return { text: '你好世界', audioSeconds: 1.2, inferenceSeconds: 0.4 }
+    },
     promptSubagent: async (parentId, childId, input) => {
       calls.push({ kind: 'subagent-prompt', parentId, childId, input })
       return { accepted: true, messageId: 'msg-1' }
@@ -215,6 +219,20 @@ test('定时任务路由列出、创建、操作与删除', async () => {
     })
     assert.equal(removed.status, 200)
     assert.equal(bridge.calls.find((call) => call.kind === 'schedule-delete').id, 'sch-2')
+  })
+})
+
+test('语音转写路由转发音频并返回文本', async () => {
+  await withServer(async ({ port, bridge }) => {
+    const response = await fetch(`http://127.0.0.1:${port}/remote-bridge/speech/transcribe`, {
+      method: 'POST',
+      headers: { ...auth('test-token'), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ audio: 'AAAA', format: 'aac', language: 'zh' }),
+    })
+    assert.equal(response.status, 200)
+    const body = await response.json()
+    assert.equal(body.text, '你好世界')
+    assert.equal(bridge.calls.find((call) => call.kind === 'speech').input.format, 'aac')
   })
 })
 

@@ -344,6 +344,12 @@ export async function handleRequest(req, res, upstream, access = null, preview =
       return sendJson(req, res, 200, await upstream.deleteSchedule(decodeURIComponent(schedule[1])))
     }
 
+    if (method === 'POST' && pathname === '/speech/transcribe') {
+      // 录音 base64 走中继时体积可能超过默认 1 MB，单独放宽到与附件相同的上限。
+      const body = await readJson(req, upstream, MAX_UPLOAD_BODY_BYTES)
+      return sendJson(req, res, 200, await upstream.transcribeSpeech(body ?? {}))
+    }
+
     if (method === 'GET' && pathname === '/sessions') {
       return sendJson(req, res, 200, await upstream.listSessions())
     }
