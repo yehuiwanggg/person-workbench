@@ -135,6 +135,19 @@ export class ControlPlaneClient {
     })
   }
 
+  /** 上报任务状态事件（工作台密钥认证）；服务端按 eventId 去重。 */
+  publishTaskEvents(
+    workbenchId: string,
+    secret: string,
+    events: unknown[],
+  ): Promise<{ ok: boolean; accepted: number; duplicates: number; cursor: number }> {
+    return this.request(`/cp/v1/workbenches/${encodeURIComponent(workbenchId)}/tasks/events`, {
+      method: 'POST',
+      workbenchSecret: secret,
+      body: { events },
+    })
+  }
+
   deleteWorkbench(token: string, workbenchId: string): Promise<void> {
     return this.request(`/cp/v1/workbenches/${workbenchId}`, { method: 'DELETE', token })
   }
