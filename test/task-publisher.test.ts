@@ -28,8 +28,9 @@ test('deriveTaskSnapshots 按待处理 > 运行中 > 已完成/暂停 推导任�
     { kind: 'approval', sessionId: 's3', status: 'settled' },
   ]
   const snapshots = deriveTaskSnapshots(sessions, attentions)
+  const bySession = Object.fromEntries(Array.from(snapshots.values(), (value) => [value.sessionId, value]))
   assert.deepEqual(
-    Object.fromEntries(Array.from(snapshots, ([id, value]) => [id, value.state])),
+    Object.fromEntries(Object.entries(bySession).map(([id, value]) => [id, value.state])),
     {
       s1: 'waiting_input',
       s2: 'waiting_approval',
@@ -38,8 +39,11 @@ test('deriveTaskSnapshots 按待处理 > 运行中 > 已完成/暂停 推导任�
       s5: 'paused',
     },
   )
-  assert.equal(snapshots.get('s1')?.summary, '等待回答')
-  assert.equal(snapshots.get('s6'), undefined)
+  assert.equal(bySession.s1?.summary, '等待回答')
+  assert.equal(bySession.s6, undefined)
+  // taskId 带上最后一次提问时间，下一轮提问会成为一条新任务。
+  assert.ok(snapshots.has('s4:100'))
+  assert.equal(bySession.s4?.data.promptAt, 100)
 })
 
 test('diffTaskEvents 只在状态/进展变化时发事件，eventId 唯一', () => {
@@ -63,6 +67,13 @@ test('diffTaskEvents 只在状态/进展变化时发事件，eventId 唯一', ()
   const updated = diffTaskEvents(first, next, 2000, () => 'evt-2')
   assert.equal(updated.length, 1)
   assert.equal(updated[0]?.eventId, 'evt-2')
+
+  // 新的一轮提问（updatedAt 变化）会生成新的 taskId，上一轮任务不再被覆盖。
+  const nextRound = deriveTaskSnapshots(
+    [{ ...sessions[0], updatedAt: 500, lastReplyAt: 0, running: true }],
+    [],
+  )
+  assert.deepEqual(Array.from(nextRound.keys()), ['s1:500'])
 })
 
 test('TaskEventPublisher 从桥读取状态并只上报变化事件', async () => {

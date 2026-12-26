@@ -106,7 +106,10 @@ export function deriveTaskSnapshots(
     else if (updatedAt > 0) state = 'paused'
     else continue
     const title = typeof raw.title === 'string' && raw.title.trim() !== '' ? raw.title.trim() : '未命名会话'
-    snapshots.set(id, {
+    // 一个会话可以有多轮任务：updatedAt 是桥给出的最后一次提问时间，
+    // 用它拼 taskId，下一次提问会自然成为一条新任务，上一轮快照保留为历史。
+    const taskId = updatedAt > 0 ? `${id}:${updatedAt}` : id
+    snapshots.set(taskId, {
       state,
       title,
       summary: STATE_SUMMARY[state],
@@ -114,6 +117,7 @@ export function deriveTaskSnapshots(
       project: typeof raw.cwd === 'string' ? raw.cwd : '',
       stamp: Math.max(lastReplyAt, updatedAt),
       data: {
+        promptAt: updatedAt > 0 ? updatedAt : null,
         lastReplyAt: lastReplyAt > 0 ? lastReplyAt : null,
         updatedAt: updatedAt > 0 ? updatedAt : null,
         model: raw.model ?? null,
