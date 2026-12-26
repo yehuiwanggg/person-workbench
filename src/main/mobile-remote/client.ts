@@ -148,6 +148,32 @@ export class ControlPlaneClient {
     })
   }
 
+  /** 工作台领取一条离线任务（工作台密钥认证）。 */
+  claimQueuedTask(
+    workbenchId: string,
+    secret: string,
+  ): Promise<{ task: { id: string; sessionId: string; prompt: string; title: string; expiresAt: string } | null }> {
+    return this.request(`/cp/v1/workbenches/${encodeURIComponent(workbenchId)}/queued-tasks/claim`, {
+      method: 'POST',
+      workbenchSecret: secret,
+      body: {},
+    })
+  }
+
+  /** 回传离线任务执行结果（重复回传幂等）。 */
+  completeQueuedTask(
+    workbenchId: string,
+    secret: string,
+    taskId: string,
+    result: { ok: boolean; error?: string },
+  ): Promise<{ ok: boolean }> {
+    return this.request(`/cp/v1/workbenches/${encodeURIComponent(workbenchId)}/queued-tasks/${encodeURIComponent(taskId)}/complete`, {
+      method: 'POST',
+      workbenchSecret: secret,
+      body: result,
+    })
+  }
+
   deleteWorkbench(token: string, workbenchId: string): Promise<void> {
     return this.request(`/cp/v1/workbenches/${workbenchId}`, { method: 'DELETE', token })
   }

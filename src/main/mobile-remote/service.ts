@@ -13,6 +13,7 @@ import { WorkbenchRelayAgent } from './relay'
 import { MobileRemoteStore, type StoredTokens } from './store'
 import { normalizeServerUrl } from './url'
 import { TaskEventPublisher } from './task-publisher'
+import { QueuedTaskRunner } from './queued-task-runner'
 
 const TOKEN_REFRESH_MARGIN_MS = 30_000
 
@@ -55,6 +56,7 @@ export class MobileRemoteService {
   /** 登录并绑定后，主动长轮询控制面，把手机请求转给本机网关。 */
   private readonly relay: WorkbenchRelayAgent
   private readonly taskPublisher: TaskEventPublisher
+  private readonly queuedTaskRunner: QueuedTaskRunner
   private readonly listeners = new Set<ChangeListener>()
 
   constructor(
@@ -94,6 +96,17 @@ export class MobileRemoteService {
       onLog: (message) => console.info(`[task-events] ${message}`),
     })
     this.taskPublisher.start()
+    this.queuedTaskRunner = new QueuedTaskRunner({
+      userDataDir,
+      credentials: () => {
+        const workbench = this.store.snapshot().workbench
+        return workbench ? { workbenchId: workbench.id, secret: workbench.secret } : null
+      },
+      claim: (workbenchId, secret) => this.client().claimQueuedTask(workbenchId, secret),
+      complete: (workbenchId, secret, taskId, result) => this.client().completeQueuedTask(workbenchId, secret, taskId, result),
+      onLog: (message) => console.info(`[queued-tasks] ${message}`),
+    })
+    this.queuedTaskRunner.start()
     void this.ensureHeartbeat()
     this.relay.sync()
   }
@@ -214,6 +227,7 @@ export class MobileRemoteService {
 
   dispose(): void {
     this.taskPublisher.dispose()
+    this.queuedTaskRunner.dispose()
     this.heartbeat.dispose()
     this.relay.stop()
     this.listeners.clear()
