@@ -5,9 +5,11 @@ import { BridgeControlReader } from './lib/control-reader.js'
 import { BridgeUpstream } from './lib/upstream.js'
 import { GatewayAccess } from './lib/access.js'
 import { handleRequest } from './lib/router.js'
+import { PreviewProxy } from './lib/preview.js'
 
 export const name = 'dsh-remote-gateway'
 const DEFAULT_PORT = 8791
+const DEFAULT_PREVIEW_PORT = 8793
 
 function resolvePort(config) {
   const fromEnv = Number(process.env.PERSON_WORKBENCH_GATEWAY_PORT)
@@ -25,6 +27,13 @@ function resolveHost(config) {
   return '127.0.0.1'
 }
 
+function resolvePreviewPort(config) {
+  const fromEnv = Number(process.env.PERSON_WORKBENCH_PREVIEW_PORT)
+  if (Number.isSafeInteger(fromEnv) && fromEnv > 0 && fromEnv < 65_536) return fromEnv
+  if (Number.isSafeInteger(config.previewPort) && config.previewPort > 0 && config.previewPort < 65_536) return config.previewPort
+  return DEFAULT_PREVIEW_PORT
+}
+
 export function apply(ctx, config = {}) {
   const remoteDir = typeof config.remoteDir === 'string' && config.remoteDir !== ''
     ? config.remoteDir
@@ -35,8 +44,10 @@ export function apply(ctx, config = {}) {
   const port = resolvePort(config)
   const host = resolveHost(config)
   const state = { port, host, listening: false, error: null }
+  // 短时预览代理独立端口：绑定 0.0.0.0 才能让同一局域网的手机访问，入口靠一次性 token + Cookie 保护。
+  const preview = new PreviewProxy({ port: resolvePreviewPort(config), host: '0.0.0.0' })
   const server = createServer((req, res) => {
-    void handleRequest(req, res, upstream, access)
+    void handleRequest(req, res, upstream, access, preview)
   })
   server.on('error', (error) => {
     state.error = error instanceof Error ? error.message : String(error)
@@ -54,7 +65,12 @@ export function apply(ctx, config = {}) {
     }
   }, 'remote-gateway: http server')
 
-  return { upstream, reader, access, state }
+  ctx.effect(() => {
+    preview.start()
+    return () => preview.dispose()
+  }, 'remote-gateway: preview server')
+
+  return { upstream, reader, access, state, preview }
 }
 
-export { BridgeUpstream, BridgeControlReader, GatewayAccess }
+export { BridgeUpstream, BridgeControlReader, GatewayAccess, PreviewProxy }

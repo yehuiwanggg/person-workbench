@@ -211,7 +211,7 @@ async function handleDeviceSession(req, res, upstream, access) {
   })
 }
 
-export async function handleRequest(req, res, upstream, access = null) {
+export async function handleRequest(req, res, upstream, access = null, preview = null) {
   const origin = req.headers?.origin
   const lanEnabled = access ? access.isLanEnabled() : false
   const method = req.method || 'GET'
@@ -299,6 +299,31 @@ export async function handleRequest(req, res, upstream, access = null) {
         generation: url.searchParams.get('generation') || '',
         cursor: url.searchParams.get('cursor') || '',
       }))
+    }
+
+    // 短时预览：只能打开开发工作台里正在运行的服务端口，返回同一局域网可访问的地址。
+    if (method === 'POST' && pathname === '/preview/open') {
+      if (!preview) return sendError(req, res, 503, 'preview_unavailable', '预览服务没有启动')
+      const body = await readJson(req, upstream)
+      const port = Number(body?.port)
+      if (!Number.isSafeInteger(port) || port <= 0 || port > 65535) {
+        return sendError(req, res, 400, 'bad_port', '端口不合法')
+      }
+      let state
+      try {
+        state = await upstream.getWorkbenchState()
+      } catch {
+        return sendError(req, res, 502, 'workbench_unavailable', '无法读取工作台服务状态')
+      }
+      const running = (Array.isArray(state?.servers) ? state.servers : [])
+        .some((server) => Number(server?.port) === port && server?.status === 'running')
+      if (!running) return sendError(req, res, 409, 'preview_not_running', '只能预览正在运行的服务')
+      try {
+        const result = await preview.open({ port, ttlSec: body?.ttlSec })
+        return sendJson(req, res, 200, { ok: true, ...result })
+      } catch (error) {
+        return sendError(req, res, error.statusCode || 500, error.code || 'preview_error', error.message || '打开预览失败')
+      }
     }
 
     if (method === 'GET' && pathname === '/sessions') {

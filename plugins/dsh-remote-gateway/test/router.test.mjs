@@ -57,6 +57,12 @@ function fakeUpstream(overrides = {}) {
     getSessionChangesDiff: async (sessionId, seq, index) => ({
       ok: true, sessionId, seq, index, kind: 'text', hunks: [],
     }),
+    getWorkbenchState: async () => ({
+      ok: true,
+      projects: [],
+      servers: [{ id: 'p1', port: 5173, status: 'running' }],
+      jobs: [],
+    }),
     promptSubagent: async (parentId, childId, body) => {
       calls.push({ kind: 'subagent-prompt', parentId, childId, body })
       return { ok: true, accepted: true, messageId: 'msg-1' }
@@ -177,7 +183,7 @@ test('设备页路由代理工作台状态、动作与日志', async () => {
   await withServer(upstream, async ({ port }) => {
     const state = await fetch(`http://127.0.0.1:${port}${PREFIX}/workbench/state`)
     assert.equal(state.status, 200)
-    assert.deepEqual((await state.json()).servers, [])
+    assert.equal((await state.json()).servers[0].status, 'running')
 
     const action = await fetch(`http://127.0.0.1:${port}${PREFIX}/workbench/action`, {
       method: 'POST',
@@ -222,6 +228,49 @@ test('子智能体续聊与中断代理到桥', async () => {
     assert.equal(stop.status, 200)
     assert.equal(upstream.calls.find((call) => call.kind === 'subagent-interrupt').childId, 'c1')
   })
+})
+
+test('短时预览只允许打开正在运行的服务端口', async () => {
+  const upstream = fakeUpstream()
+  const preview = {
+    opened: [],
+    async open(input) {
+      this.opened.push(input)
+      return { token: 'tok', expiresAt: 123, ttlSec: 600, urls: ['http://192.168.1.2:8793/_open/tok'] }
+    },
+  }
+  const server = createServer((req, res) => {
+    void handleRequest(req, res, upstream, null, preview)
+  })
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const { port } = server.address()
+  try {
+    const ok = await fetch(`http://127.0.0.1:${port}${PREFIX}/preview/open`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ port: 5173, ttlSec: 600 }),
+    })
+    assert.equal(ok.status, 200)
+    assert.equal((await ok.json()).token, 'tok')
+    assert.deepEqual(preview.opened[0], { port: 5173, ttlSec: 600 })
+
+    const notRunning = await fetch(`http://127.0.0.1:${port}${PREFIX}/preview/open`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ port: 8080 }),
+    })
+    assert.equal(notRunning.status, 409)
+    assert.equal((await notRunning.json()).error.code, 'preview_not_running')
+
+    const badPort = await fetch(`http://127.0.0.1:${port}${PREFIX}/preview/open`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ port: 0 }),
+    })
+    assert.equal(badPort.status, 400)
+  } finally {
+    await new Promise((resolve) => server.close(resolve))
+  }
 })
 
 test('prompt 透传 Idempotency-Key 并返回 202', async () => {
