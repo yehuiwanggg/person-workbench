@@ -326,6 +326,24 @@ export async function handleRequest(req, res, upstream, access = null, preview =
       }
     }
 
+    if (method === 'GET' && pathname === '/schedules') {
+      return sendJson(req, res, 200, await upstream.listSchedules())
+    }
+
+    if (method === 'POST' && pathname === '/schedules') {
+      const body = await readJson(req, upstream)
+      return sendJson(req, res, 201, await upstream.createSchedule(body ?? {}))
+    }
+
+    const schedule = pathname.match(/^\/schedules\/([^/]+)$/)
+    if (method === 'POST' && schedule) {
+      const body = await readJson(req, upstream)
+      return sendJson(req, res, 200, await upstream.updateSchedule(decodeURIComponent(schedule[1]), body ?? {}))
+    }
+    if (method === 'DELETE' && schedule) {
+      return sendJson(req, res, 200, await upstream.deleteSchedule(decodeURIComponent(schedule[1])))
+    }
+
     if (method === 'GET' && pathname === '/sessions') {
       return sendJson(req, res, 200, await upstream.listSessions())
     }

@@ -19,6 +19,7 @@ import {
   readWorkbenchState,
   runWorkbenchAction,
 } from './workbench-proxy.js'
+import { ScheduleStore, computeNextRun } from './schedules.js'
 
 const DEFAULT_TIMEOUT_MS = 15_000
 const REQUEST_TIMEOUT_MS = 8_000
@@ -691,6 +692,10 @@ export class RemoteBridge {
     // 设备页：本机开发工作台的 HTTP 端口由插件入口注入，通过回环代理访问。
     this.webServerPort = 0
     this.workbenchProxy = new WorkbenchProxy(() => this.webServerPort)
+    // 定时任务：由插件入口在拿到 remoteDir 后初始化持久化文件。
+    this.scheduleStore = null
+    this.scheduleTimer = null
+    this.scheduleBusy = false
   }
 
   start() {
@@ -715,6 +720,7 @@ export class RemoteBridge {
   }
 
   dispose() {
+    this.stopSchedules()
     for (const stop of this.disposers.splice(0)) {
       try {
         stop()
@@ -795,6 +801,98 @@ export class RemoteBridge {
   /** 设备页：某个项目的服务日志增量。 */
   async getWorkbenchLogs(query) {
     return readWorkbenchLogs(this.workbenchProxy, query)
+  }
+
+  /* ---------------- 定时任务 ---------------- */
+
+  initSchedules(filePath) {
+    if (this.scheduleStore !== null) return
+    this.scheduleStore = new ScheduleStore(filePath)
+    if (this.scheduleTimer === null) {
+      this.scheduleTimer = setInterval(() => void this.runDueSchedules(), 30_000)
+      this.scheduleTimer.unref?.()
+    }
+    void this.runDueSchedules()
+  }
+
+  stopSchedules() {
+    if (this.scheduleTimer !== null) {
+      clearInterval(this.scheduleTimer)
+      this.scheduleTimer = null
+    }
+  }
+
+  listSchedules() {
+    return this.scheduleStore === null ? [] : this.scheduleStore.list()
+  }
+
+  createSchedule(input) {
+    if (this.scheduleStore === null) throw badRequest('定时任务存储不可用', 'schedules_unavailable')
+    return this.scheduleStore.add(input)
+  }
+
+  async runScheduledPrompt(item) {
+    const controller = this.#service('sessionController', 'prompt')
+    await controller.prompt({
+      requestId: randomUUID(),
+      sessionId: item.sessionId,
+      mode: 'queue',
+      content: [{ type: 'text', text: item.prompt }],
+    }, requestSignal(30_000))
+  }
+
+  async updateSchedule(id, input = {}) {
+    if (this.scheduleStore === null) throw badRequest('定时任务存储不可用', 'schedules_unavailable')
+    const item = this.scheduleStore.get(id)
+    if (item === null) throw badRequest('定时任务不存在', 'not_found')
+    const action = String(input.action || '')
+    if (action === 'pause') return this.scheduleStore.update(id, { enabled: false })
+    if (action === 'resume') {
+      const nextRunAt = item.kind === 'once' ? item.runAt : computeNextRun(item, Date.now())
+      if (nextRunAt === null) throw badRequest('无法计算下次执行时间', 'bad_request')
+      return this.scheduleStore.update(id, { enabled: true, nextRunAt })
+    }
+    if (action === 'run') {
+      try {
+        await this.runScheduledPrompt(item)
+        return this.scheduleStore.update(id, { lastRunAt: Date.now(), lastStatus: 'ok', lastError: '' })
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error)
+        this.scheduleStore.update(id, { lastRunAt: Date.now(), lastStatus: 'error', lastError: message })
+        throw badRequest(message || '执行定时任务失败', 'schedule_run_failed')
+      }
+    }
+    throw badRequest('action 必须是 pause / resume / run', 'bad_request')
+  }
+
+  deleteSchedule(id) {
+    if (this.scheduleStore === null) throw badRequest('定时任务存储不可用', 'schedules_unavailable')
+    if (!this.scheduleStore.remove(id)) throw badRequest('定时任务不存在', 'not_found')
+    return { deleted: true }
+  }
+
+  async runDueSchedules() {
+    if (this.scheduleStore === null || this.scheduleBusy) return
+    const due = this.scheduleStore.due()
+    if (due.length === 0) return
+    this.scheduleBusy = true
+    try {
+      for (const item of due) {
+        const now = Date.now()
+        try {
+          await this.runScheduledPrompt(item)
+          this.scheduleStore.markRun(item.id, { now, status: 'ok' })
+        } catch (error) {
+          this.scheduleStore.markRun(item.id, {
+            now,
+            status: 'error',
+            error: error instanceof Error ? error.message : String(error),
+          })
+        }
+      }
+    } finally {
+      this.scheduleBusy = false
+    }
   }
 
   /**

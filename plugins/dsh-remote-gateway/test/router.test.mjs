@@ -71,6 +71,19 @@ function fakeUpstream(overrides = {}) {
       calls.push({ kind: 'subagent-interrupt', parentId, childId })
       return { ok: true, accepted: true }
     },
+    listSchedules: async () => ({ ok: true, items: [{ id: 'sch-1' }] }),
+    createSchedule: async (body) => {
+      calls.push({ kind: 'schedule-create', body })
+      return { ok: true, schedule: { id: 'sch-2', ...body } }
+    },
+    updateSchedule: async (id, body) => {
+      calls.push({ kind: 'schedule-update', id, body })
+      return { ok: true, schedule: { id, ...body } }
+    },
+    deleteSchedule: async (id) => {
+      calls.push({ kind: 'schedule-delete', id })
+      return { ok: true, deleted: true }
+    },
     async *followSession(sessionId, options) {
       calls.push({ kind: 'follow', sessionId, options })
       yield { event: 'snapshot', data: JSON.stringify({ type: 'snapshot', sessionId }) }
@@ -271,6 +284,35 @@ test('短时预览只允许打开正在运行的服务端口', async () => {
   } finally {
     await new Promise((resolve) => server.close(resolve))
   }
+})
+
+test('定时任务路由代理到桥', async () => {
+  const upstream = fakeUpstream()
+  await withServer(upstream, async ({ port }) => {
+    const list = await fetch(`http://127.0.0.1:${port}${PREFIX}/schedules`)
+    assert.equal(list.status, 200)
+    assert.equal((await list.json()).items[0].id, 'sch-1')
+
+    const created = await fetch(`http://127.0.0.1:${port}${PREFIX}/schedules`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sessionId: 's1', prompt: '写日报', kind: 'daily', time: '09:00' }),
+    })
+    assert.equal(created.status, 201)
+    assert.equal(upstream.calls.find((call) => call.kind === 'schedule-create').body.prompt, '写日报')
+
+    const paused = await fetch(`http://127.0.0.1:${port}${PREFIX}/schedules/sch-2`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'pause' }),
+    })
+    assert.equal(paused.status, 200)
+    assert.equal(upstream.calls.find((call) => call.kind === 'schedule-update').body.action, 'pause')
+
+    const removed = await fetch(`http://127.0.0.1:${port}${PREFIX}/schedules/sch-2`, { method: 'DELETE' })
+    assert.equal(removed.status, 200)
+    assert.equal(upstream.calls.find((call) => call.kind === 'schedule-delete').id, 'sch-2')
+  })
 })
 
 test('prompt 透传 Idempotency-Key 并返回 202', async () => {

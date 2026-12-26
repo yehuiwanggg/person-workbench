@@ -1,6 +1,7 @@
 import { RemoteBridge } from './lib/bridge.js'
 import { BridgeControlFile } from './lib/control-file.js'
 import { handleRequest, PREFIX } from './lib/router.js'
+import { join } from 'node:path'
 
 export const name = 'dsh-remote-bridge'
 
@@ -11,6 +12,8 @@ export function apply(ctx, config = {}) {
     : (typeof process.env.PERSON_WORKBENCH_REMOTE_DIR === 'string' ? process.env.PERSON_WORKBENCH_REMOTE_DIR : '')
   const controlFile = remoteDir === '' ? null : new BridgeControlFile(remoteDir)
   if (controlFile !== null) bridge.controlToken = controlFile.token
+  // 定时任务与桥控制文件同目录，随 DSH profile 持久化。
+  if (remoteDir !== '') bridge.initSchedules(join(remoteDir, 'schedules.json'))
 
   // 审批监听必须随插件生命周期卸载；否则宿主退出时还会留下一个等待中的审批。
   ctx.effect(() => {

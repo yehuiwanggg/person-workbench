@@ -183,8 +183,32 @@ export async function handleRequest(req, res, bridge) {
           '/workbench/state',
           '/workbench/action',
           '/workbench/logs',
+          '/schedules',
         ],
       })
+    }
+
+    if (method === 'GET' && pathname === '/schedules') {
+      return sendJson(res, 200, { ok: true, items: bridge.listSchedules() })
+    }
+
+    if (method === 'POST' && pathname === '/schedules') {
+      if (!isJsonRequest(req)) return sendError(res, 415, 'json_required', '只接受 application/json')
+      const body = await readJsonBody(req)
+      return sendJson(res, 201, { ok: true, schedule: bridge.createSchedule(body ?? {}) })
+    }
+
+    const schedule = pathname.match(/^\/schedules\/([^/]+)$/)
+    if (method === 'POST' && schedule) {
+      if (!isJsonRequest(req)) return sendError(res, 415, 'json_required', '只接受 application/json')
+      const body = await readJsonBody(req)
+      return sendJson(res, 200, {
+        ok: true,
+        schedule: await bridge.updateSchedule(decodeURIComponent(schedule[1]), body ?? {}),
+      })
+    }
+    if (method === 'DELETE' && schedule) {
+      return sendJson(res, 200, { ok: true, ...bridge.deleteSchedule(decodeURIComponent(schedule[1])) })
     }
 
     if (method === 'GET' && pathname === '/workbench/state') {

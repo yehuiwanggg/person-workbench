@@ -288,6 +288,26 @@ export class BridgeUpstream {
     return this.#json(`/workbench/logs${suffix}`)
   }
 
+  listSchedules() {
+    return this.#json('/schedules')
+  }
+
+  createSchedule(body = {}) {
+    return this.#json('/schedules', { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify(body) })
+  }
+
+  updateSchedule(id, body = {}) {
+    return this.#json(`/schedules/${encodeURIComponent(id)}`, {
+      method: 'POST',
+      headers: JSON_HEADERS,
+      body: JSON.stringify(body),
+    })
+  }
+
+  deleteSchedule(id) {
+    return this.#json(`/schedules/${encodeURIComponent(id)}`, { method: 'DELETE' })
+  }
+
   async *followSession(sessionId, options = {}) {
     const query = new URLSearchParams()
     if (Number.isSafeInteger(options.maxMessages)) query.set('maxMessages', String(options.maxMessages))

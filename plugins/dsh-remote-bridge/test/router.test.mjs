@@ -51,6 +51,19 @@ function fakeBridge() {
       kind: 'text', path: 'src/a.ts', display: 'src/a.ts', before: true, after: true, hunks: [], coarse: false,
       sessionId, seq, index,
     }),
+    listSchedules: () => [{ id: 'sch-1', sessionId: 's1', title: '日报', prompt: '写日报', kind: 'daily', time: '09:00' }],
+    createSchedule: (input) => {
+      calls.push({ kind: 'schedule-create', input })
+      return { id: 'sch-2', ...input }
+    },
+    updateSchedule: async (id, input) => {
+      calls.push({ kind: 'schedule-update', id, input })
+      return { id, ...input }
+    },
+    deleteSchedule: (id) => {
+      calls.push({ kind: 'schedule-delete', id })
+      return { deleted: true }
+    },
     promptSubagent: async (parentId, childId, input) => {
       calls.push({ kind: 'subagent-prompt', parentId, childId, input })
       return { accepted: true, messageId: 'msg-1' }
@@ -168,6 +181,40 @@ test('DSH 领域错误保留 409 与原始错误码', async () => {
     assert.equal(response.status, 409)
     const body = await response.json()
     assert.equal(body.error.code, 'session/steer-unavailable')
+  })
+})
+
+test('定时任务路由列出、创建、操作与删除', async () => {
+  await withServer(async ({ port, bridge }) => {
+    const headers = { ...auth('test-token'), 'Content-Type': 'application/json' }
+    const list = await fetch(`http://127.0.0.1:${port}/remote-bridge/schedules`, { headers: auth('test-token') })
+    assert.equal(list.status, 200)
+    assert.equal((await list.json()).items[0].id, 'sch-1')
+
+    const created = await fetch(`http://127.0.0.1:${port}/remote-bridge/schedules`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ sessionId: 's1', prompt: '写周报', kind: 'daily', time: '18:00' }),
+    })
+    assert.equal(created.status, 201)
+    assert.equal(bridge.calls.find((call) => call.kind === 'schedule-create').input.prompt, '写周报')
+
+    const paused = await fetch(`http://127.0.0.1:${port}/remote-bridge/schedules/sch-2`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ action: 'pause' }),
+    })
+    assert.equal(paused.status, 200)
+    assert.deepEqual(bridge.calls.find((call) => call.kind === 'schedule-update'), {
+      kind: 'schedule-update', id: 'sch-2', input: { action: 'pause' },
+    })
+
+    const removed = await fetch(`http://127.0.0.1:${port}/remote-bridge/schedules/sch-2`, {
+      method: 'DELETE',
+      headers: auth('test-token'),
+    })
+    assert.equal(removed.status, 200)
+    assert.equal(bridge.calls.find((call) => call.kind === 'schedule-delete').id, 'sch-2')
   })
 })
 
