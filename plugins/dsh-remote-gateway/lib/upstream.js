@@ -130,6 +130,20 @@ export class BridgeUpstream {
     return this.#json(`/sessions/${encodeURIComponent(sessionId)}/subagents`)
   }
 
+  promptSubagent(parentSessionId, childSessionId, body = {}) {
+    return this.#json(
+      `/sessions/${encodeURIComponent(parentSessionId)}/subagents/${encodeURIComponent(childSessionId)}/prompt`,
+      { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify(body) },
+    )
+  }
+
+  interruptSubagent(parentSessionId, childSessionId) {
+    return this.#json(
+      `/sessions/${encodeURIComponent(parentSessionId)}/subagents/${encodeURIComponent(childSessionId)}/interrupt`,
+      { method: 'POST' },
+    )
+  }
+
   getSessionTodos(sessionId) {
     return this.#json(`/sessions/${encodeURIComponent(sessionId)}/todos`)
   }

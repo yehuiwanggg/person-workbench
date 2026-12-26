@@ -51,6 +51,14 @@ function fakeBridge() {
       kind: 'text', path: 'src/a.ts', display: 'src/a.ts', before: true, after: true, hunks: [], coarse: false,
       sessionId, seq, index,
     }),
+    promptSubagent: async (parentId, childId, input) => {
+      calls.push({ kind: 'subagent-prompt', parentId, childId, input })
+      return { accepted: true, messageId: 'msg-1' }
+    },
+    interruptSubagent: async (parentId, childId) => {
+      calls.push({ kind: 'subagent-interrupt', parentId, childId })
+      return { accepted: true }
+    },
     attentions: { list: () => [], decide: () => ({ ok: false, code: 'not_found' }), transfer: () => ({ ok: false, code: 'not_found' }) },
   }
 }
@@ -118,6 +126,48 @@ test('文件对比路由校验参数并返回 diff', async () => {
       headers: auth('test-token'),
     })
     assert.equal(bad.status, 400)
+  })
+})
+
+test('子智能体续聊与中断路由转发到桥', async () => {
+  await withServer(async ({ port, bridge }) => {
+    const prompt = await fetch(`http://127.0.0.1:${port}/remote-bridge/sessions/s1/subagents/c1/prompt`, {
+      method: 'POST',
+      headers: { ...auth('test-token'), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: '继续', delivery: 'queue' }),
+    })
+    assert.equal(prompt.status, 200)
+    assert.equal((await prompt.json()).messageId, 'msg-1')
+    assert.deepEqual(
+      bridge.calls.find((call) => call.kind === 'subagent-prompt'),
+      { kind: 'subagent-prompt', parentId: 's1', childId: 'c1', input: { text: '继续', delivery: 'queue' } },
+    )
+
+    const stop = await fetch(`http://127.0.0.1:${port}/remote-bridge/sessions/s1/subagents/c1/interrupt`, {
+      method: 'POST',
+      headers: auth('test-token'),
+    })
+    assert.equal(stop.status, 200)
+    assert.equal((await stop.json()).accepted, true)
+    assert.equal(bridge.calls.find((call) => call.kind === 'subagent-interrupt').childId, 'c1')
+  })
+})
+
+test('DSH 领域错误保留 409 与原始错误码', async () => {
+  await withServer(async ({ port, bridge }) => {
+    bridge.updateQueue = async () => {
+      const error = new Error('current turn no longer accepts steering')
+      error.code = 'session/steer-unavailable'
+      throw error
+    }
+    const response = await fetch(`http://127.0.0.1:${port}/remote-bridge/sessions/s1/queue/q1`, {
+      method: 'POST',
+      headers: { ...auth('test-token'), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'steer' }),
+    })
+    assert.equal(response.status, 409)
+    const body = await response.json()
+    assert.equal(body.error.code, 'session/steer-unavailable')
   })
 })
 

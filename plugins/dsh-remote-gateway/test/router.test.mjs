@@ -57,6 +57,14 @@ function fakeUpstream(overrides = {}) {
     getSessionChangesDiff: async (sessionId, seq, index) => ({
       ok: true, sessionId, seq, index, kind: 'text', hunks: [],
     }),
+    promptSubagent: async (parentId, childId, body) => {
+      calls.push({ kind: 'subagent-prompt', parentId, childId, body })
+      return { ok: true, accepted: true, messageId: 'msg-1' }
+    },
+    interruptSubagent: async (parentId, childId) => {
+      calls.push({ kind: 'subagent-interrupt', parentId, childId })
+      return { ok: true, accepted: true }
+    },
     async *followSession(sessionId, options) {
       calls.push({ kind: 'follow', sessionId, options })
       yield { event: 'snapshot', data: JSON.stringify({ type: 'snapshot', sessionId }) }
@@ -195,6 +203,24 @@ test('文件对比路由代理到桥并拒绝非法序号', async () => {
 
     const bad = await fetch(`http://127.0.0.1:${port}${PREFIX}/sessions/s1/changes/-1/diff/1`)
     assert.equal(bad.status, 400)
+  })
+})
+
+test('子智能体续聊与中断代理到桥', async () => {
+  const upstream = fakeUpstream()
+  await withServer(upstream, async ({ port }) => {
+    const prompt = await fetch(`http://127.0.0.1:${port}${PREFIX}/sessions/s1/subagents/c1/prompt`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: '继续', delivery: 'steer' }),
+    })
+    assert.equal(prompt.status, 200)
+    assert.equal((await prompt.json()).messageId, 'msg-1')
+    assert.deepEqual(upstream.calls.find((call) => call.kind === 'subagent-prompt').body, { text: '继续', delivery: 'steer' })
+
+    const stop = await fetch(`http://127.0.0.1:${port}${PREFIX}/sessions/s1/subagents/c1/interrupt`, { method: 'POST' })
+    assert.equal(stop.status, 200)
+    assert.equal(upstream.calls.find((call) => call.kind === 'subagent-interrupt').childId, 'c1')
   })
 })
 

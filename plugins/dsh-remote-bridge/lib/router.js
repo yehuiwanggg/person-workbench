@@ -25,6 +25,12 @@ function invalid(res, error) {
   if (Number.isSafeInteger(error?.statusCode) && error.statusCode >= 400 && error.statusCode < 600) {
     return sendError(res, error.statusCode, error.code || 'workbench_error', error.message || '工作台操作失败')
   }
+  // DSH 领域错误（例如 session/steer-unavailable）保留 409 和原始 code，
+  // 手机端才能区分“当前轮已不接受插队”和真正的服务端故障。
+  if (typeof error?.code === 'string' && error.code.includes('/')) {
+    const status = /not[-_]?found/i.test(error.code) ? 404 : 409
+    return sendError(res, status, error.code, error.message || '操作未被接受')
+  }
   if (error?.code === 'payload_too_large') return sendError(res, 413, error.code, error.message)
   if (error?.code === 'invalid_json') return sendError(res, 400, error.code, error.message)
   if (error?.code === 'bad_query') return sendError(res, 400, error.code, error.message)
@@ -282,6 +288,31 @@ export async function handleRequest(req, res, bridge) {
     const subagents = pathname.match(/^\/sessions\/([^/]+)\/subagents$/)
     if (method === 'GET' && subagents) {
       return sendJson(res, 200, { ok: true, ...(await bridge.listSubagents(decodeURIComponent(subagents[1]))) })
+    }
+
+    const subagentPrompt = pathname.match(/^\/sessions\/([^/]+)\/subagents\/([^/]+)\/prompt$/)
+    if (method === 'POST' && subagentPrompt) {
+      if (!isJsonRequest(req)) return sendError(res, 415, 'json_required', '只接受 application/json')
+      const body = await readJsonBody(req)
+      return sendJson(res, 200, {
+        ok: true,
+        ...(await bridge.promptSubagent(
+          decodeURIComponent(subagentPrompt[1]),
+          decodeURIComponent(subagentPrompt[2]),
+          body ?? {},
+        )),
+      })
+    }
+
+    const subagentInterrupt = pathname.match(/^\/sessions\/([^/]+)\/subagents\/([^/]+)\/interrupt$/)
+    if (method === 'POST' && subagentInterrupt) {
+      return sendJson(res, 200, {
+        ok: true,
+        ...(await bridge.interruptSubagent(
+          decodeURIComponent(subagentInterrupt[1]),
+          decodeURIComponent(subagentInterrupt[2]),
+        )),
+      })
     }
 
     const todos = pathname.match(/^\/sessions\/([^/]+)\/todos$/)

@@ -1167,6 +1167,46 @@ export class RemoteBridge {
     return { sessionId, children }
   }
 
+  /** 校验子智能体确实是这个父会话的直接子代理，避免跨会话地址越权。 */
+  async #assertChildOf(parentSessionId, childSessionId) {
+    if (typeof parentSessionId !== 'string' || parentSessionId.trim() === '') throw badRequest('父会话 id 不能为空')
+    if (typeof childSessionId !== 'string' || childSessionId.trim() === '') throw badRequest('子智能体会话 id 不能为空')
+    const subagents = this.#service('subagents', 'listDescendants')
+    const entries = await subagents.listDescendants(parentSessionId, requestSignal(5_000))
+    const found = (Array.isArray(entries) ? entries : [])
+      .find((entry) => entry?.kind === 'child' && entry.id === childSessionId)
+    if (!found) throw badRequest('这个子智能体不属于当前会话', 'not_found')
+    return found
+  }
+
+  /** 继续对话：只有 continuable 子智能体可以接收人工消息。 */
+  async promptSubagent(parentSessionId, childSessionId, input = {}) {
+    const entry = await this.#assertChildOf(parentSessionId, childSessionId)
+    if (entry.mode !== 'continuable') throw badRequest('这个子智能体不支持继续对话', 'not_resumable')
+    const text = typeof input.text === 'string' ? input.text.trim() : ''
+    if (text === '') throw badRequest('消息不能为空', 'bad_request')
+    const service = this.#service('subagents', 'prompt')
+    try {
+      const receipt = await service.prompt({
+        requestId: randomUUID(),
+        childSessionId,
+        delivery: input.delivery === 'steer' ? 'steer' : 'queue',
+        content: [{ type: 'text', text }],
+      }, requestSignal(15_000))
+      return { accepted: true, messageId: receipt?.messageId ?? null }
+    } catch (error) {
+      throw badRequest(error instanceof Error ? error.message : '子智能体暂时无法继续', 'not_resumable')
+    }
+  }
+
+  /** 中断子智能体：不取消父会话。 */
+  async interruptSubagent(parentSessionId, childSessionId) {
+    await this.#assertChildOf(parentSessionId, childSessionId)
+    const service = this.#service('subagents', 'interruptByUser')
+    const receipt = service.interruptByUser(childSessionId)
+    return { accepted: receipt?.accepted !== false }
+  }
+
   /** 按 attachmentId 读出图片字节（base64）：引用来自时间线归一化时的缓存。 */
   async readSessionImage(sessionId, attachmentId) {
     if (typeof sessionId !== 'string' || sessionId.trim() === '') throw badRequest('sessionId 不能为空')

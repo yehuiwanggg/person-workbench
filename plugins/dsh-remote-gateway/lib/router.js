@@ -379,6 +379,24 @@ export async function handleRequest(req, res, upstream, access = null) {
       return sendJson(req, res, 200, await upstream.getSessionSubagents(cleanSessionId(decodeURIComponent(subagents[1]))))
     }
 
+    const subagentPrompt = pathname.match(/^\/sessions\/([^/]+)\/subagents\/([^/]+)\/prompt$/)
+    if (method === 'POST' && subagentPrompt) {
+      const body = await readJson(req, upstream)
+      return sendJson(req, res, 200, await upstream.promptSubagent(
+        cleanSessionId(decodeURIComponent(subagentPrompt[1])),
+        decodeURIComponent(subagentPrompt[2]),
+        { text: typeof body?.text === 'string' ? body.text : '', delivery: body?.delivery === 'steer' ? 'steer' : 'queue' },
+      ))
+    }
+
+    const subagentInterrupt = pathname.match(/^\/sessions\/([^/]+)\/subagents\/([^/]+)\/interrupt$/)
+    if (method === 'POST' && subagentInterrupt) {
+      return sendJson(req, res, 200, await upstream.interruptSubagent(
+        cleanSessionId(decodeURIComponent(subagentInterrupt[1])),
+        decodeURIComponent(subagentInterrupt[2]),
+      ))
+    }
+
     const todos = pathname.match(/^\/sessions\/([^/]+)\/todos$/)
     if (method === 'GET' && todos) {
       return sendJson(req, res, 200, await upstream.getSessionTodos(cleanSessionId(decodeURIComponent(todos[1]))))
