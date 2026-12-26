@@ -22,6 +22,9 @@ function routeOf(req) {
 }
 
 function invalid(res, error) {
+  if (Number.isSafeInteger(error?.statusCode) && error.statusCode >= 400 && error.statusCode < 600) {
+    return sendError(res, error.statusCode, error.code || 'workbench_error', error.message || '工作台操作失败')
+  }
   if (error?.code === 'payload_too_large') return sendError(res, 413, error.code, error.message)
   if (error?.code === 'invalid_json') return sendError(res, 400, error.code, error.message)
   if (error?.code === 'bad_query') return sendError(res, 400, error.code, error.message)
@@ -171,8 +174,30 @@ export async function handleRequest(req, res, bridge) {
           '/questions',
           '/questions/:callId/answer',
           '/mode',
+          '/workbench/state',
+          '/workbench/action',
+          '/workbench/logs',
         ],
       })
+    }
+
+    if (method === 'GET' && pathname === '/workbench/state') {
+      return sendJson(res, 200, await bridge.getWorkbenchState())
+    }
+
+    if (method === 'POST' && pathname === '/workbench/action') {
+      if (!isJsonRequest(req)) return sendError(res, 415, 'json_required', '只接受 application/json')
+      const body = await readJsonBody(req)
+      return sendJson(res, 200, { ok: true, ...(await bridge.workbenchAction(body ?? {})) })
+    }
+
+    if (method === 'GET' && pathname === '/workbench/logs') {
+      return sendJson(res, 200, await bridge.getWorkbenchLogs({
+        id: url.searchParams.get('id') || '',
+        from: url.searchParams.get('from') || '',
+        generation: url.searchParams.get('generation') || '',
+        cursor: url.searchParams.get('cursor') || '',
+      }))
     }
 
     if (method === 'GET' && pathname === '/sessions') {
@@ -240,6 +265,18 @@ export async function handleRequest(req, res, bridge) {
       const seq = Number(decodeURIComponent(changes[2]))
       if (!Number.isSafeInteger(seq) || seq < 0) return sendError(res, 400, 'bad_query', 'seq 必须是非负整数')
       return sendJson(res, 200, { ok: true, ...(await bridge.getSessionChanges(decodeURIComponent(changes[1]), seq)) })
+    }
+
+    const changesDiff = pathname.match(/^\/sessions\/([^/]+)\/changes\/([^/]+)\/diff\/([^/]+)$/)
+    if (method === 'GET' && changesDiff) {
+      const seq = Number(decodeURIComponent(changesDiff[2]))
+      const index = Number(decodeURIComponent(changesDiff[3]))
+      if (!Number.isSafeInteger(seq) || seq < 0) return sendError(res, 400, 'bad_query', 'seq 必须是非负整数')
+      if (!Number.isSafeInteger(index) || index < 0) return sendError(res, 400, 'bad_query', 'index 必须是非负整数')
+      return sendJson(res, 200, {
+        ok: true,
+        ...(await bridge.getSessionChangesDiff(decodeURIComponent(changesDiff[1]), seq, index)),
+      })
     }
 
     const subagents = pathname.match(/^\/sessions\/([^/]+)\/subagents$/)

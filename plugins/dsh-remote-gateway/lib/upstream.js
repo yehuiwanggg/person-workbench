@@ -122,6 +122,10 @@ export class BridgeUpstream {
     return this.#json(`/sessions/${encodeURIComponent(sessionId)}/changes/${seq}`)
   }
 
+  getSessionChangesDiff(sessionId, seq, index) {
+    return this.#json(`/sessions/${encodeURIComponent(sessionId)}/changes/${seq}/diff/${index}`)
+  }
+
   getSessionSubagents(sessionId) {
     return this.#json(`/sessions/${encodeURIComponent(sessionId)}/subagents`)
   }
@@ -246,6 +250,28 @@ export class BridgeUpstream {
       headers: JSON_HEADERS,
       body: JSON.stringify({ mode }),
     })
+  }
+
+  getWorkbenchState() {
+    return this.#json('/workbench/state', {}, 60_000)
+  }
+
+  workbenchAction(body = {}) {
+    return this.#json('/workbench/action', {
+      method: 'POST',
+      headers: JSON_HEADERS,
+      body: JSON.stringify({ action: body.action, id: body.id }),
+    }, 120_000)
+  }
+
+  getWorkbenchLogs(query = {}) {
+    const params = new URLSearchParams()
+    if (typeof query.id === 'string' && query.id !== '') params.set('id', query.id)
+    if (typeof query.from === 'string' && query.from !== '') params.set('from', query.from)
+    if (typeof query.generation === 'string' && query.generation !== '') params.set('generation', query.generation)
+    if (typeof query.cursor === 'string' && query.cursor !== '') params.set('cursor', query.cursor)
+    const suffix = params.size > 0 ? `?${params}` : ''
+    return this.#json(`/workbench/logs${suffix}`)
   }
 
   async *followSession(sessionId, options = {}) {

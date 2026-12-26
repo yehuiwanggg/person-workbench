@@ -280,6 +280,27 @@ export async function handleRequest(req, res, upstream, access = null) {
       })
     }
 
+    if (method === 'GET' && pathname === '/workbench/state') {
+      return sendJson(req, res, 200, await upstream.getWorkbenchState())
+    }
+
+    if (method === 'POST' && pathname === '/workbench/action') {
+      const body = await readJson(req, upstream)
+      return sendJson(req, res, 200, await upstream.workbenchAction({
+        action: typeof body?.action === 'string' ? body.action : '',
+        id: typeof body?.id === 'string' ? body.id : '',
+      }))
+    }
+
+    if (method === 'GET' && pathname === '/workbench/logs') {
+      return sendJson(req, res, 200, await upstream.getWorkbenchLogs({
+        id: url.searchParams.get('id') || '',
+        from: url.searchParams.get('from') || '',
+        generation: url.searchParams.get('generation') || '',
+        cursor: url.searchParams.get('cursor') || '',
+      }))
+    }
+
     if (method === 'GET' && pathname === '/sessions') {
       return sendJson(req, res, 200, await upstream.listSessions())
     }
@@ -337,6 +358,19 @@ export async function handleRequest(req, res, upstream, access = null) {
       return sendJson(req, res, 200, await upstream.getSessionChanges(
         cleanSessionId(decodeURIComponent(changes[1])),
         seq,
+      ))
+    }
+
+    const changesDiff = pathname.match(/^\/sessions\/([^/]+)\/changes\/([^/]+)\/diff\/([^/]+)$/)
+    if (method === 'GET' && changesDiff) {
+      const seq = Number(decodeURIComponent(changesDiff[2]))
+      const index = Number(decodeURIComponent(changesDiff[3]))
+      if (!Number.isSafeInteger(seq) || seq < 0) return sendError(req, res, 400, 'bad_query', 'seq 必须是非负整数')
+      if (!Number.isSafeInteger(index) || index < 0) return sendError(req, res, 400, 'bad_query', 'index 必须是非负整数')
+      return sendJson(req, res, 200, await upstream.getSessionChangesDiff(
+        cleanSessionId(decodeURIComponent(changesDiff[1])),
+        seq,
+        index,
       ))
     }
 

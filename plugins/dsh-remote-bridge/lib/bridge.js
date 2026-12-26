@@ -12,6 +12,13 @@ import { readFileSync, realpathSync, statSync } from 'node:fs'
 import { basename, extname, isAbsolute, relative, resolve, sep } from 'node:path'
 import { AttentionQueue } from './attention.js'
 import { VERSION } from './version.js'
+import {
+  WorkbenchProxy,
+  compactWorkbenchState,
+  readWorkbenchLogs,
+  readWorkbenchState,
+  runWorkbenchAction,
+} from './workbench-proxy.js'
 
 const DEFAULT_TIMEOUT_MS = 15_000
 const REQUEST_TIMEOUT_MS = 8_000
@@ -28,6 +35,27 @@ const INLINE_IMAGE_TYPES = new Map([
 ])
 const MARKDOWN_IMAGE_RE = /!\[[^\]]*\]\(\s*(?:<([^>\n]+)>|([^)\s]+))(?:\s+["'][^"']*["'])?\s*\)/g
 const MODES = new Set(['passthrough', 'bridge'])
+const MAX_DIFF_LINES = 4_000
+
+/** 文件对比可能很长：只保留前 4000 行 hunk 正文，并标记被截断。 */
+function compactDiff(diff, maxLines = MAX_DIFF_LINES) {
+  if (!diff || typeof diff !== 'object' || diff.kind !== 'text') return diff
+  let remaining = maxLines
+  let truncated = false
+  const hunks = []
+  for (const hunk of Array.isArray(diff.hunks) ? diff.hunks : []) {
+    if (remaining <= 0) {
+      truncated = true
+      break
+    }
+    const lines = Array.isArray(hunk.lines) ? hunk.lines : []
+    const kept = lines.slice(0, remaining)
+    if (kept.length < lines.length) truncated = true
+    remaining -= kept.length
+    hunks.push({ ...hunk, lines: kept })
+  }
+  return { ...diff, hunks, ...(truncated ? { truncated: true } : {}) }
+}
 // 会话列表补 lastReplyAt 时的尾部事件窗口：一个 turn 的 user/assistant/tool 事件
 // 远少于 20 条，够覆盖最近一轮且不会把整条时间线拖回来。
 const REPLY_PROBE_MAX_MESSAGES = 20
@@ -660,6 +688,9 @@ export class RemoteBridge {
     // 会话工作区缓存：assistant 正文里的本地图片只能从会话 cwd 内读取。
     this.sessionCwds = new Map()
     this.sessionCwdPending = new Map()
+    // 设备页：本机开发工作台的 HTTP 端口由插件入口注入，通过回环代理访问。
+    this.webServerPort = 0
+    this.workbenchProxy = new WorkbenchProxy(() => this.webServerPort)
   }
 
   start() {
@@ -749,6 +780,21 @@ export class RemoteBridge {
       .filter((item) => !archived.has(item.id))
     await this.#fillReplyTimes(views)
     return views
+  }
+
+  /** 设备页：本机开发工作台的运行状态（项目、服务、最近构建任务）。 */
+  async getWorkbenchState() {
+    return readWorkbenchState(this.workbenchProxy)
+  }
+
+  /** 设备页：启动/停止/构建/重启，仅接受工作台项目 id。 */
+  async workbenchAction(body) {
+    return runWorkbenchAction(this.workbenchProxy, body)
+  }
+
+  /** 设备页：某个项目的服务日志增量。 */
+  async getWorkbenchLogs(query) {
+    return readWorkbenchLogs(this.workbenchProxy, query)
   }
 
   /**
@@ -1186,6 +1232,17 @@ export class RemoteBridge {
         ...(file.oversized === true ? { oversized: true } : {}),
       })),
     }
+  }
+
+  /** 某一轮某个改动文件的前后对比（只读验收用）：DSH 的 workspaceChanges 按需计算。 */
+  async getSessionChangesDiff(sessionId, seq, index) {
+    if (typeof sessionId !== 'string' || sessionId.trim() === '') throw badRequest('sessionId 不能为空')
+    if (!Number.isSafeInteger(seq) || seq < 0) throw badRequest('seq 必须是非负整数')
+    if (!Number.isSafeInteger(index) || index < 0) throw badRequest('index 必须是非负整数')
+    const service = this.#service('workspaceChanges', 'diff')
+    const diff = await service.diff(sessionId, seq, index, requestSignal())
+    if (!diff) throw badRequest('这一轮的文件对比已不可用', 'not_found')
+    return compactDiff(diff)
   }
 
   async getSessionState(sessionId) {

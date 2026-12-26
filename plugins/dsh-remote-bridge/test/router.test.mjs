@@ -41,6 +41,16 @@ function fakeBridge() {
       yield { type: 'snapshot', sessionId: 's1', cursor: 1, hasMore: false, items: [] }
       yield { type: 'event', sessionId: 's1', item: { seq: 1, kind: 'assistant', text: 'ok' } }
     },
+    getWorkbenchState: async () => ({ ok: true, projects: [], servers: [], jobs: [] }),
+    workbenchAction: async (body) => {
+      calls.push({ kind: 'workbench-action', body })
+      return { ok: true, action: body.action }
+    },
+    getWorkbenchLogs: async (query) => ({ ok: true, lines: [], cursor: 0, query }),
+    getSessionChangesDiff: async (sessionId, seq, index) => ({
+      kind: 'text', path: 'src/a.ts', display: 'src/a.ts', before: true, after: true, hunks: [], coarse: false,
+      sessionId, seq, index,
+    }),
     attentions: { list: () => [], decide: () => ({ ok: false, code: 'not_found' }), transfer: () => ({ ok: false, code: 'not_found' }) },
   }
 }
@@ -67,6 +77,47 @@ test('控制文件 token 是硬门槛', async () => {
     assert.equal(denied.status, 401)
     const ok = await fetch(`http://127.0.0.1:${port}/remote-bridge/health`, { headers: auth('test-token') })
     assert.equal(ok.status, 200)
+  })
+})
+
+test('设备页路由读取工作台状态、转发动作和日志查询', async () => {
+  await withServer(async ({ port, bridge }) => {
+    const state = await fetch(`http://127.0.0.1:${port}/remote-bridge/workbench/state`, { headers: auth('test-token') })
+    assert.equal(state.status, 200)
+    assert.deepEqual((await state.json()).projects, [])
+
+    const action = await fetch(`http://127.0.0.1:${port}/remote-bridge/workbench/action`, {
+      method: 'POST',
+      headers: { ...auth('test-token'), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'build', id: 'p1' }),
+    })
+    assert.equal(action.status, 200)
+    assert.equal(bridge.calls.find((call) => call.kind === 'workbench-action').body.id, 'p1')
+
+    const logs = await fetch(
+      `http://127.0.0.1:${port}/remote-bridge/workbench/logs?id=p1&from=10&generation=g1&cursor=3`,
+      { headers: auth('test-token') },
+    )
+    assert.equal(logs.status, 200)
+    assert.deepEqual((await logs.json()).query, { id: 'p1', from: '10', generation: 'g1', cursor: '3' })
+  })
+})
+
+test('文件对比路由校验参数并返回 diff', async () => {
+  await withServer(async ({ port }) => {
+    const ok = await fetch(`http://127.0.0.1:${port}/remote-bridge/sessions/s1/changes/7/diff/2`, {
+      headers: auth('test-token'),
+    })
+    assert.equal(ok.status, 200)
+    const body = await ok.json()
+    assert.equal(body.seq, 7)
+    assert.equal(body.index, 2)
+    assert.equal(body.kind, 'text')
+
+    const bad = await fetch(`http://127.0.0.1:${port}/remote-bridge/sessions/s1/changes/x/diff/2`, {
+      headers: auth('test-token'),
+    })
+    assert.equal(bad.status, 400)
   })
 })
 

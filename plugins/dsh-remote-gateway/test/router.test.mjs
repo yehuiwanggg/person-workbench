@@ -45,6 +45,18 @@ function fakeUpstream(overrides = {}) {
     listQuestions: async () => ({ ok: true, items: [] }),
     answerQuestion: async (callId, answers) => ({ ok: true, callId, answers }),
     setMode: async (mode) => ({ ok: true, mode }),
+    getWorkbenchState: async () => ({ ok: true, projects: [], servers: [], jobs: [] }),
+    workbenchAction: async (body) => {
+      calls.push({ kind: 'workbench-action', body })
+      return { ok: true, action: body.action, id: body.id }
+    },
+    getWorkbenchLogs: async (query) => {
+      calls.push({ kind: 'workbench-logs', query })
+      return { ok: true, lines: [] }
+    },
+    getSessionChangesDiff: async (sessionId, seq, index) => ({
+      ok: true, sessionId, seq, index, kind: 'text', hunks: [],
+    }),
     async *followSession(sessionId, options) {
       calls.push({ kind: 'follow', sessionId, options })
       yield { event: 'snapshot', data: JSON.stringify({ type: 'snapshot', sessionId }) }
@@ -149,6 +161,40 @@ test('会话列表和状态代理到桥', async () => {
     const state = await fetch(`http://127.0.0.1:${port}${PREFIX}/sessions/s1/state`)
     assert.equal(state.status, 200)
     assert.equal((await state.json()).running, false)
+  })
+})
+
+test('设备页路由代理工作台状态、动作与日志', async () => {
+  const upstream = fakeUpstream()
+  await withServer(upstream, async ({ port }) => {
+    const state = await fetch(`http://127.0.0.1:${port}${PREFIX}/workbench/state`)
+    assert.equal(state.status, 200)
+    assert.deepEqual((await state.json()).servers, [])
+
+    const action = await fetch(`http://127.0.0.1:${port}${PREFIX}/workbench/action`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'restart', id: 'p1' }),
+    })
+    assert.equal(action.status, 200)
+    assert.deepEqual(upstream.calls.find((call) => call.kind === 'workbench-action').body, { action: 'restart', id: 'p1' })
+
+    const logs = await fetch(`http://127.0.0.1:${port}${PREFIX}/workbench/logs?id=p1&cursor=5`)
+    assert.equal(logs.status, 200)
+    assert.deepEqual(upstream.calls.find((call) => call.kind === 'workbench-logs').query, {
+      id: 'p1', from: '', generation: '', cursor: '5',
+    })
+  })
+})
+
+test('文件对比路由代理到桥并拒绝非法序号', async () => {
+  await withServer(fakeUpstream(), async ({ port }) => {
+    const ok = await fetch(`http://127.0.0.1:${port}${PREFIX}/sessions/s1/changes/3/diff/1`)
+    assert.equal(ok.status, 200)
+    assert.equal((await ok.json()).index, 1)
+
+    const bad = await fetch(`http://127.0.0.1:${port}${PREFIX}/sessions/s1/changes/-1/diff/1`)
+    assert.equal(bad.status, 400)
   })
 })
 

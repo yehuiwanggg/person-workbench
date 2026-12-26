@@ -36,7 +36,11 @@ export function apply(ctx, config = {}) {
     if (controlFile !== null) {
       inner.effect(() => {
         const port = typeof webServer.port === 'number' ? webServer.port : 0
-        if (port > 0) controlFile.write(port)
+        if (port > 0) {
+          // 设备页通过同一个 DSH webServer 的本机回环访问开发工作台路由。
+          bridge.webServerPort = port
+          controlFile.write(port)
+        }
         return () => controlFile.dispose()
       }, 'remote-bridge: control file')
     }
