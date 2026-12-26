@@ -45,7 +45,11 @@ export function apply(ctx, config = {}) {
   const host = resolveHost(config)
   const state = { port, host, listening: false, error: null }
   // 短时预览代理独立端口：绑定 0.0.0.0 才能让同一局域网的手机访问，入口靠一次性 token + Cookie 保护。
-  const preview = new PreviewProxy({ port: resolvePreviewPort(config), host: '0.0.0.0' })
+  const preview = new PreviewProxy({
+    port: resolvePreviewPort(config),
+    host: '0.0.0.0',
+    canServe: () => access.isLanEnabled(),
+  })
   const server = createServer((req, res) => {
     void handleRequest(req, res, upstream, access, preview)
   })

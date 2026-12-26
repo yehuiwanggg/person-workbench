@@ -88,6 +88,17 @@ export class GatewayAccess {
       (typeof req?.headers?.origin === 'string' && req.headers.origin !== '') ||
       typeof req?.headers?.['sec-fetch-mode'] === 'string'
 
+    // 局域网开关关闭时，非回环来源一律拒绝：即使携带之前配对的有效设备令牌也不行。
+    if (!loopback && !policy.lanEnabled) {
+      return {
+        ok: false,
+        lan: true,
+        status: 403,
+        code: 'loopback_only',
+        message: '网关只接受本机连接；请先在桌面端开启局域网访问',
+      }
+    }
+
     if (!options.remote && loopback && !policy.lanEnabled && !browserRequest) {
       return { ok: true, lan: false, status: 200, code: null, message: '', device: null }
     }
@@ -97,15 +108,6 @@ export class GatewayAccess {
     }
     if (tokenMatches(policy.token, provided)) {
       return { ok: true, lan: !loopback, status: 200, code: null, message: '', device: null }
-    }
-    if (!loopback && !policy.lanEnabled) {
-      return {
-        ok: false,
-        lan: true,
-        status: 403,
-        code: 'loopback_only',
-        message: '网关只接受本机连接；请先在桌面端开启局域网访问',
-      }
     }
     return {
       ok: false,

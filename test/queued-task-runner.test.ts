@@ -118,3 +118,35 @@ test('桥拒绝时回传失败原因，不抛错中断后续轮询', async () =>
     },
   )
 })
+
+test('执行成功但回传失败时不把任务上报为 failed', async () => {
+  const task: ClaimedQueuedTask = { id: 'qtask-3', sessionId: 's1', prompt: '继续', title: '', expiresAt: '' }
+  await withBridge(
+    () => ({ status: 202, body: { ok: true, accepted: true } }),
+    async (port) => {
+      const dir = makeDir(port)
+      const completed: Array<{ taskId: string; ok: boolean; error?: string }> = []
+      let calls = 0
+      const runner = new QueuedTaskRunner({
+        userDataDir: dir,
+        credentials: () => ({ workbenchId: 'wb1', secret: 'secret' }),
+        claim: async () => {
+          calls += 1
+          return { task: calls === 1 ? task : null }
+        },
+        complete: async (_wb, _secret, taskId, result) => {
+          completed.push({ taskId, ok: result.ok, error: result.error })
+          if (result.ok) throw new Error('控制面断网')
+        },
+        intervalMs: 60_000,
+      })
+      try {
+        await runner.poll()
+        assert.deepEqual(completed, [{ taskId: 'qtask-3', ok: true, error: undefined }])
+      } finally {
+        runner.dispose()
+        rmSync(dir, { recursive: true, force: true })
+      }
+    },
+  )
+})

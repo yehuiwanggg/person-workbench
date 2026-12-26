@@ -73,6 +73,7 @@ export class PreviewProxy {
     this.port = Number.isSafeInteger(options.port) && options.port > 0 ? options.port : 8793
     this.host = typeof options.host === 'string' && options.host !== '' ? options.host : '0.0.0.0'
     this.ttlMs = Number.isSafeInteger(options.ttlMs) && options.ttlMs > 0 ? options.ttlMs : DEFAULT_TTL_MS
+    this.canServe = typeof options.canServe === 'function' ? options.canServe : () => true
     this.tokens = new Map()
     this.server = null
     this.listening = false
@@ -135,6 +136,10 @@ export class PreviewProxy {
   }
 
   async #handle(req, res) {
+    if (!this.canServe()) {
+      plain(res, 403, '局域网访问已关闭，预览不可用')
+      return
+    }
     let url
     try {
       url = new URL(req.url || '/', 'http://preview.local')

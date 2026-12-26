@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { GatewayAccess } from '../lib/access.js'
+import { hashToken } from '../lib/device-tokens.js'
 
 function accessWith(policy) {
   return new GatewayAccess('C:\\remote', {
@@ -43,6 +44,18 @@ test('带浏览器头的回环请求不再免令牌', () => {
 test('未开启局域网时远端请求被拒绝', () => {
   const access = accessWith({ lanEnabled: false, token: 'secret' })
   const decision = access.check(request('192.168.1.20'))
+  assert.equal(decision.ok, false)
+  assert.equal(decision.status, 403)
+  assert.equal(decision.code, 'loopback_only')
+})
+
+test('未开启局域网时携带已配对设备令牌的远端请求也被拒绝', () => {
+  const access = accessWith({
+    lanEnabled: false,
+    token: 'secret',
+    devices: [{ id: 'dev-1', tokenHash: hashToken('device-token') }],
+  })
+  const decision = access.check(request('192.168.1.20', 'Bearer device-token'))
   assert.equal(decision.ok, false)
   assert.equal(decision.status, 403)
   assert.equal(decision.code, 'loopback_only')

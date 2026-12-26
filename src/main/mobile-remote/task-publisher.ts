@@ -184,7 +184,7 @@ export function readBridgeControl(userDataDir: string): BridgeControl | null {
 async function bridgeGet(control: BridgeControl, pathname: string): Promise<unknown> {
   const response = await fetch(`http://127.0.0.1:${control.port}/remote-bridge${pathname}`, {
     headers: { authorization: `Bearer ${control.token}` },
-    signal: AbortSignal.timeout(8_000),
+    signal: AbortSignal.timeout(60_000),
   })
   if (!response.ok) throw new Error(`bridge HTTP ${response.status}`)
   return response.json()
@@ -261,10 +261,12 @@ export class TaskEventPublisher {
         ? (attentions as { items: unknown[] }).items
         : []
       const next = deriveTaskSnapshots(sessionItems, attentionItems)
-      const events = diffTaskEvents(this.previous, next).slice(0, MAX_EVENTS_PER_BATCH)
-      if (events.length > 0) {
-        await this.options.publish(credentials.workbenchId, credentials.secret, events)
-        this.options.onLog?.(`任务事件已上报：${events.length} 条`)
+      const events = diffTaskEvents(this.previous, next)
+      // 超过单批上限时分批上报；全部成功后才推进基线，失败时下一轮重试，避免尾部事件被静默丢掉。
+      for (let offset = 0; offset < events.length; offset += MAX_EVENTS_PER_BATCH) {
+        const batch = events.slice(offset, offset + MAX_EVENTS_PER_BATCH)
+        await this.options.publish(credentials.workbenchId, credentials.secret, batch)
+        this.options.onLog?.(`任务事件已上报：${batch.length} 条`)
       }
       this.previous = next
     } catch {

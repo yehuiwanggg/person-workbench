@@ -73,12 +73,24 @@ export class QueuedTaskRunner {
         }
         const task = claimed?.task ?? null
         if (!task) break
+        let runError: Error | null = null
         try {
           await this.runTask(task)
-          await this.options.complete(credentials.workbenchId, credentials.secret, task.id, { ok: true })
-          this.options.onLog?.(`离线任务已执行：${task.id}`)
         } catch (error) {
-          const message = error instanceof Error ? error.message : String(error)
+          runError = error instanceof Error ? error : new Error(String(error))
+        }
+        if (runError === null) {
+          // prompt 已被受理但结果回传失败时，绝不能把已执行的任务报成 failed；
+          // 保留 claimed 等下一轮/重新领取后再回传，requestId 幂等保证不重复执行。
+          try {
+            await this.options.complete(credentials.workbenchId, credentials.secret, task.id, { ok: true })
+            this.options.onLog?.(`离线任务已执行：${task.id}`)
+          } catch (error) {
+            const message = error instanceof Error ? error.message : String(error)
+            this.options.onLog?.(`离线任务已执行但回传失败：${task.id} ${message}`)
+          }
+        } else {
+          const message = runError.message
           await this.options
             .complete(credentials.workbenchId, credentials.secret, task.id, { ok: false, error: message.slice(0, 500) })
             .catch(() => {})

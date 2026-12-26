@@ -235,6 +235,8 @@ export async function handleRequest(req, res, upstream, access = null, preview =
   const route = routeOf(req)
   if (route === null) return sendError(req, res, 404, 'not_found', '未知路径')
   const { pathname, url } = route
+  // 隧道、公网守护进程和控制面中继都会把来源伪装成 127.0.0.1，必须靠它们打的标记区分出「远端请求」。
+  const viaProxy = ['guard', 'relay'].includes(req.headers?.['x-pw-proxy'])
 
   // 配对换设备令牌：这一步用的是控制面签发的短期 pairingGrant，
   // 走完它就换成网关自己的长期设备令牌，之后手机不再依赖控制面在线。
@@ -244,12 +246,12 @@ export async function handleRequest(req, res, upstream, access = null, preview =
     return sendError(req, res, 409, 'workbench_mismatch', '工作台身份不匹配，请检查桌面端绑定')
   }
   if (method === 'POST' && pathname === '/device-session') {
+    if (!isLoopback(req) && !viaProxy && !lanEnabled) {
+      return sendError(req, res, 403, 'loopback_only', '网关只接受本机连接；请先在桌面端开启局域网访问')
+    }
     return handleDeviceSession(req, res, upstream, access)
   }
 
-  // 隧道、公网守护进程和控制面中继都会把来源伪装成 127.0.0.1，必须靠它们打的标记区分出「远端请求」，
-  // 否则关闭局域网访问时，回环地址会绕过设备令牌校验。
-  const viaProxy = ['guard', 'relay'].includes(req.headers?.['x-pw-proxy'])
   if (access) {
     const decision = access.check(req, { remote: viaProxy })
     if (!decision.ok) return sendError(req, res, decision.status, decision.code, decision.message)
@@ -304,6 +306,7 @@ export async function handleRequest(req, res, upstream, access = null, preview =
     // 短时预览：只能打开开发工作台里正在运行的服务端口，返回同一局域网可访问的地址。
     if (method === 'POST' && pathname === '/preview/open') {
       if (!preview) return sendError(req, res, 503, 'preview_unavailable', '预览服务没有启动')
+      if (access && !lanEnabled) return sendError(req, res, 403, 'loopback_only', '局域网访问已关闭，不能打开手机预览')
       const body = await readJson(req, upstream)
       const port = Number(body?.port)
       if (!Number.isSafeInteger(port) || port <= 0 || port > 65535) {
